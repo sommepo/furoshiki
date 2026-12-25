@@ -2,11 +2,19 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GameDatabase.h"
+#include "common/SettingsInterface.h"
+
+#include "AutoTune/AutoTuneApplier.h"
+#ifdef ARMSX2_EMBEDDED_RESOURCES
+#include "EmbeddedResources.h"
+#endif
 #include "GS/GS.h"
 #include "Host.h"
+#include "VMManager.h"
 #include "IconsFontAwesome.h"
 #include "vtlb.h"
 
+#include "common/ARCADE.h"
 #include "common/Console.h"
 #include "common/EnumOps.h"
 #include "common/Error.h"
@@ -41,16 +49,12 @@ namespace GameDatabase
 } // namespace GameDatabase
 
 static constexpr char GAMEDB_YAML_FILE_NAME[] = "GameIndex.yaml";
-// Loaded after the upstream GameDB. Entries here either NEW serials
-// upstream doesn't cover, or PARTIAL overrides — only fields the YAML
-// specifies replace upstream. Scalar fields (compat, eeRoundMode, etc.)
-// merge naturally via the has_child gates already in populateEntry; list
-// fields (gameFixes / speedHacks / gsHWFixes / memcardFilters / patches
-// / dynaPatches) get cleared when the override specifies them so we
-// REPLACE rather than append onto upstream's list. Use cases: pinning
-// ARMSX2-specific GS hardware fixes for mobile GPUs (Mali / Adreno /
-// PowerVR) and shipping per-game speedhack defaults without rebuilding
-// upstream's GameIndex.yaml.
+// ARMSX2 GameDB overrides — layered on top of upstream GameIndex.yaml after it
+// loads. Entries either add NEW serials upstream doesn't cover, or PARTIAL-
+// override existing upstream entries: scalar fields replace upstream when
+// present; list fields (gameFixes / speedHacks / gsHWFixes / memcardFilters /
+// patches / dynaPatches) get cleared when the override specifies them so we
+// REPLACE rather than append. The file is optional — missing is a silent skip.
 static constexpr char GAMEDB_OVERRIDE_YAML_FILE_NAME[] = "armsx2_overrides.yaml";
 
 static std::unordered_map<std::string, GameDatabaseSchema::GameEntry> s_game_db;
@@ -98,26 +102,17 @@ const char* GameDatabaseSchema::GameEntry::compatAsString() const
 	}
 }
 
-void GameDatabase::parseAndInsert(const std::string_view serial, const ryml::NodeRef& node)
-{
-	GameDatabaseSchema::GameEntry gameEntry;
-	populateEntry(gameEntry, serial, node, /*is_override=*/false);
-	s_game_db.emplace(std::string(serial), std::move(gameEntry));
-}
-
-void GameDatabase::mergeOverride(const std::string_view serial, const ryml::NodeRef& node)
-{
-	// get-or-insert default-constructed entry. If serial is new (not in
-	// upstream), the override creates it from scratch, same shape as a
-	// brand-new upstream entry. If it already exists, populateEntry
-	// merges in place.
-	auto& gameEntry = s_game_db[std::string(serial)];
-	populateEntry(gameEntry, serial, node, /*is_override=*/true);
-}
-
 void GameDatabase::populateEntry(GameDatabaseSchema::GameEntry& gameEntry, const std::string_view serial,
 	const ryml::NodeRef& node, bool is_override)
 {
+	// Arcade entries (PCSX2x6).
+	if (node.has_child("bootprog"))
+		node["bootprog"] >> gameEntry.arcade.bootprog;
+	if (node.has_child("media"))
+		node["media"] >> gameEntry.arcade.media;
+	if (node.has_child("input"))
+		node["input"] >> gameEntry.arcade.input;
+
 	if (node.has_child("name"))
 	{
 		node["name"] >> gameEntry.name;
@@ -225,11 +220,9 @@ void GameDatabase::populateEntry(GameDatabaseSchema::GameEntry& gameEntry, const
 	// Validate game fixes, invalid ones will be dropped!
 	if (node.has_child("gameFixes") && node["gameFixes"].has_children())
 	{
-		// Override REPLACES upstream's list — the user shipping a
-		// gameFixes block in the override file means "this is my
-		// authoritative list for this serial", not "append onto
-		// upstream". Dedupe inside the loop still applies.
-		if (is_override) gameEntry.gameFixes.clear();
+		// Override REPLACES upstream's list, it does not append.
+		if (is_override)
+			gameEntry.gameFixes.clear();
 		for (const auto& n : node["gameFixes"].children())
 		{
 			bool fixValidated = false;
@@ -260,7 +253,8 @@ void GameDatabase::populateEntry(GameDatabaseSchema::GameEntry& gameEntry, const
 
 	if (node.has_child("speedHacks") && node["speedHacks"].has_children())
 	{
-		if (is_override) gameEntry.speedHacks.clear();
+		if (is_override)
+			gameEntry.speedHacks.clear();
 		for (const auto& n : node["speedHacks"].children())
 		{
 			const std::string_view id_view = std::string_view(n.key().str, n.key().len);
@@ -284,7 +278,8 @@ void GameDatabase::populateEntry(GameDatabaseSchema::GameEntry& gameEntry, const
 
 	if (node.has_child("gsHWFixes"))
 	{
-		if (is_override) gameEntry.gsHWFixes.clear();
+		if (is_override)
+			gameEntry.gsHWFixes.clear();
 		for (const auto& n : node["gsHWFixes"].children())
 		{
 			const std::string_view id_name(n.key().data(), n.key().size());
@@ -326,7 +321,8 @@ void GameDatabase::populateEntry(GameDatabaseSchema::GameEntry& gameEntry, const
 	// - currently they are used as a '\n' delimited string in the app
 	if (node.has_child("memcardFilters") && node["memcardFilters"].has_children())
 	{
-		if (is_override) gameEntry.memcardFilters.clear();
+		if (is_override)
+			gameEntry.memcardFilters.clear();
 		for (const auto& n : node["memcardFilters"].children())
 		{
 			auto memcardFilter = std::string(n.val().str, n.val().len);
@@ -337,12 +333,10 @@ void GameDatabase::populateEntry(GameDatabaseSchema::GameEntry& gameEntry, const
 	// Game Patches
 	if (node.has_child("patches") && node["patches"].has_children())
 	{
-		// Patches map is keyed by CRC — clearing for override means
-		// upstream CRC-keyed patches are dropped if the override
-		// provides ANY patches block. That's the conservative
-		// interpretation; if we want CRC-by-CRC merge later, swap the
-		// clear for a per-key replace inside the loop.
-		if (is_override) gameEntry.patches.clear();
+		// Patches are keyed by CRC — clearing on override means upstream's
+		// CRC-keyed patches are dropped when the override ships its own block.
+		if (is_override)
+			gameEntry.patches.clear();
 		for (const auto& n : node["patches"].children())
 		{
 			// use a crc of 0 for default patches
@@ -368,7 +362,8 @@ void GameDatabase::populateEntry(GameDatabaseSchema::GameEntry& gameEntry, const
 
 	if (node.has_child("dynaPatches") && node["dynaPatches"].has_children())
 	{
-		if (is_override) gameEntry.dynaPatches.clear();
+		if (is_override)
+			gameEntry.dynaPatches.clear();
 		for (const auto& n : node["dynaPatches"].children())
 		{
 			Patch::DynamicPatch patch;
@@ -395,6 +390,24 @@ void GameDatabase::populateEntry(GameDatabaseSchema::GameEntry& gameEntry, const
 			gameEntry.dynaPatches.push_back(patch);
 		}
 	}
+
+}
+
+void GameDatabase::parseAndInsert(const std::string_view serial, const ryml::NodeRef& node)
+{
+	GameDatabaseSchema::GameEntry gameEntry;
+	populateEntry(gameEntry, serial, node, /*is_override=*/false);
+	s_game_db.emplace(std::string(serial), std::move(gameEntry));
+}
+
+void GameDatabase::mergeOverride(const std::string_view serial, const ryml::NodeRef& node)
+{
+	// Fetch-or-create: when the serial already exists (a PARTIAL override of
+	// upstream), the override's scalars replace and its list fields clear-then-
+	// replace; when it's a NEW serial, this creates it from scratch, same shape
+	// as a normal entry.
+	auto& gameEntry = s_game_db[std::string(serial)];
+	populateEntry(gameEntry, serial, node, /*is_override=*/true);
 }
 
 static const char* s_round_modes[static_cast<u32>(FPRoundMode::MaxCount)] = {
@@ -421,8 +434,11 @@ static const char* s_gs_hw_fix_names[] = {
 	"nativePaletteDraw",
 	"estimateTextureRegion",
 	"drawBuffering",
+	"rewriteLargeSTCoords",
 	"PCRTCOffsets",
 	"PCRTCOverscan",
+	"coalesceRenderPasses",
+	"nativeCounterDraws",
 	"trilinearFiltering",
 	"skipDrawStart",
 	"skipDrawEnd",
@@ -438,7 +454,12 @@ static const char* s_gs_hw_fix_names[] = {
 	"gpuPaletteConversion",
 	"minimumBlendingLevel",
 	"maximumBlendingLevel",
+	"copyRoadMaximumBlendingLevel",
 	"recommendedBlendingLevel",
+	"recommendedAccurateAlphaTest",
+	"recommendedHWAA1",
+	"backThread",
+	"hwDownloadMode",
 	"getSkipCount",
 	"beforeDraw",
 	"moveHandler",
@@ -458,6 +479,10 @@ static std::optional<GameDatabaseSchema::GSHWFixId> GameDatabaseSchema::parseHWF
 			return static_cast<GameDatabaseSchema::GSHWFixId>(i);
 	}
 
+	// ARMSX2 2.6.9 shipped this fix before upstream renamed it; custom databases may still use it.
+	if (name == "rewriteLargeST")
+		return GameDatabaseSchema::GSHWFixId::RewriteLargeSTCoords;
+
 	return std::nullopt;
 }
 
@@ -471,9 +496,11 @@ bool GameDatabaseSchema::isUserHackHWFix(GSHWFixId id)
 		case GSHWFixId::TrilinearFiltering:
 		case GSHWFixId::MinimumBlendingLevel:
 		case GSHWFixId::MaximumBlendingLevel:
+		case GSHWFixId::CopyRoadMaximumBlendingLevel:
 		case GSHWFixId::RecommendedBlendingLevel:
 		case GSHWFixId::PCRTCOffsets:
 		case GSHWFixId::PCRTCOverscan:
+		case GSHWFixId::BackThread:
 		case GSHWFixId::GetSkipCount:
 		case GSHWFixId::BeforeDraw:
 		case GSHWFixId::MoveHandler:
@@ -483,137 +510,265 @@ bool GameDatabaseSchema::isUserHackHWFix(GSHWFixId id)
 	}
 }
 
-void GameDatabaseSchema::GameEntry::applyGameFixes(Pcsx2Config& config, bool applyAuto) const
+// Which fixes a player can claim for themselves. Anything not listed keeps the old
+// behaviour, so the database still wins on the ones no UI exposes.
+static std::optional<GSUserHackOverride> UserHackOverrideForHWFix(GameDatabaseSchema::GSHWFixId id)
 {
+	switch (id)
+	{
+		case GameDatabaseSchema::GSHWFixId::AlignSprite:
+			return GSUserHackOverride::AlignSprite;
+		case GameDatabaseSchema::GSHWFixId::MergeSprite:
+			return GSUserHackOverride::MergeSprite;
+		case GameDatabaseSchema::GSHWFixId::RoundSprite:
+			return GSUserHackOverride::RoundSprite;
+		case GameDatabaseSchema::GSHWFixId::HalfPixelOffset:
+			return GSUserHackOverride::HalfPixelOffset;
+		case GameDatabaseSchema::GSHWFixId::ForceEvenSpritePosition:
+			return GSUserHackOverride::ForceEvenSpritePosition;
+		case GameDatabaseSchema::GSHWFixId::NativeScaling:
+			return GSUserHackOverride::NativeScaling;
+		case GameDatabaseSchema::GSHWFixId::NativePaletteDraw:
+			return GSUserHackOverride::NativePaletteDraw;
+		case GameDatabaseSchema::GSHWFixId::BilinearUpscale:
+			return GSUserHackOverride::BilinearHack;
+		case GameDatabaseSchema::GSHWFixId::AutoFlush:
+			return GSUserHackOverride::AutoFlush;
+		case GameDatabaseSchema::GSHWFixId::TextureInsideRT:
+			return GSUserHackOverride::TextureInsideRt;
+		case GameDatabaseSchema::GSHWFixId::PreloadFrameData:
+			return GSUserHackOverride::PreloadFrameData;
+		case GameDatabaseSchema::GSHWFixId::DisablePartialInvalidation:
+			return GSUserHackOverride::DisablePartialInvalidation;
+		case GameDatabaseSchema::GSHWFixId::GPUPaletteConversion:
+			return GSUserHackOverride::GPUPaletteConversion;
+		case GameDatabaseSchema::GSHWFixId::DisableDepthSupport:
+			return GSUserHackOverride::DisableDepthSupport;
+		case GameDatabaseSchema::GSHWFixId::CPUFramebufferConversion:
+			return GSUserHackOverride::CPUFBConversion;
+		case GameDatabaseSchema::GSHWFixId::Limit24BitDepth:
+			return GSUserHackOverride::Limit24BitDepth;
+		case GameDatabaseSchema::GSHWFixId::EstimateTextureRegion:
+			return GSUserHackOverride::EstimateTextureRegion;
+		case GameDatabaseSchema::GSHWFixId::DrawBuffering:
+			return GSUserHackOverride::DrawBuffering;
+		case GameDatabaseSchema::GSHWFixId::CPUSpriteRenderBW:
+			return GSUserHackOverride::CPUSpriteRenderBW;
+		case GameDatabaseSchema::GSHWFixId::CPUSpriteRenderLevel:
+			return GSUserHackOverride::CPUSpriteRenderLevel;
+		case GameDatabaseSchema::GSHWFixId::CPUCLUTRender:
+			return GSUserHackOverride::CPUCLUTRender;
+		case GameDatabaseSchema::GSHWFixId::GPUTargetCLUT:
+			return GSUserHackOverride::GPUTargetCLUT;
+		case GameDatabaseSchema::GSHWFixId::RewriteLargeSTCoords:
+			return GSUserHackOverride::RewriteLargeST;
+		case GameDatabaseSchema::GSHWFixId::SkipDrawStart:
+			return GSUserHackOverride::SkipDrawStart;
+		case GameDatabaseSchema::GSHWFixId::SkipDrawEnd:
+			return GSUserHackOverride::SkipDrawEnd;
+		case GameDatabaseSchema::GSHWFixId::NativeCounterDraws:
+			return GSUserHackOverride::NativeCounterDraws;
+		default:
+			return std::nullopt;
+	}
+}
+
+bool GameDatabase::ResolveDynamicPacing(const GameDatabaseSchema::GameEntry* game, const SettingsInterface* game_layer, bool apply_auto)
+{
+	bool enabled;
+	if (game_layer && game_layer->GetBoolValue("EmuCore/Speedhacks", "DynamicPacing", &enabled))
+		return enabled;
+
+	if (apply_auto && game)
+	{
+		for (const auto& [hack, value] : game->speedHacks)
+		{
+			if (hack == SpeedHack::DynamicPacing)
+				return value != 0;
+		}
+	}
+	return false;
+}
+
+void GameDatabaseSchema::GameEntry::applyGameFixes(
+	Pcsx2Config& config, bool applyAuto, const PerGameOverrides& overrides, ApplyMode mode) const
+{
+	std::string suppressed_fixes;
+	const bool quiet = (mode == ApplyMode::Hypothetical);
+
 	// Only apply core game fixes if the user has enabled them.
-	if (!applyAuto)
+	if (!applyAuto && !quiet)
 		Console.Warning("GameDB: Game Fixes are disabled");
 
-	if (eeRoundMode < FPRoundMode::MaxCount)
-	{
-		if (applyAuto)
+	// Decides whether one database value lands, and says why when it does not. Two
+	// reasons are possible and they are not the same thing: the global switch is off,
+	// or the player set this particular knob for this particular game. Only the second
+	// is worth putting on screen — the first they already know, they threw it.
+	//
+	// Names are the database's own YAML spelling so a log line and a GameIndex entry
+	// read together.
+	const auto wanted = [&](bool claimed, const char* name, std::optional<int> value = std::nullopt) {
+		if (quiet)
+			return applyAuto && !claimed;
+
+		const std::string label = value.has_value() ? fmt::format("{} = {}", name, value.value()) : std::string(name);
+
+		if (claimed)
 		{
+			Console.Warning("GameDB: Skipping %s, the per-game setting wins", label.c_str());
+			fmt::format_to(std::back_inserter(suppressed_fixes), "{}{}", suppressed_fixes.empty() ? "  " : "\n  ", label);
+			return false;
+		}
+
+		if (!applyAuto)
+		{
+			Console.Warning("GameDB: Skipping %s", label.c_str());
+			return false;
+		}
+
+		return true;
+	};
+
+	if (eeRoundMode < FPRoundMode::MaxCount &&
+		wanted(overrides.Has(CoreGameDBKnob::EERoundMode), "eeRoundMode", static_cast<int>(eeRoundMode)))
+	{
+		if (!quiet)
 			Console.WriteLn("GameDB: Changing EE/FPU roundmode to %d [%s]", eeRoundMode, s_round_modes[static_cast<u8>(eeRoundMode)]);
-			config.Cpu.FPUFPCR.SetRoundMode(eeRoundMode);
-		}
-		else
-		{
-			Console.Warning("GameDB: Skipping changing EE/FPU roundmode to %d [%s]", eeRoundMode, s_round_modes[static_cast<u8>(eeRoundMode)]);
-		}
+		config.Cpu.FPUFPCR.SetRoundMode(eeRoundMode);
 	}
 
-	if (eeDivRoundMode < FPRoundMode::MaxCount)
+	if (eeDivRoundMode < FPRoundMode::MaxCount &&
+		wanted(overrides.Has(CoreGameDBKnob::EEDivRoundMode), "eeDivRoundMode", static_cast<int>(eeDivRoundMode)))
 	{
-		if (applyAuto)
+		if (!quiet)
 		{
-			Console.WriteLn("GameDB: Changing EE/FPU divison roundmode to %d [%s]", eeRoundMode, s_round_modes[static_cast<u8>(eeDivRoundMode)]);
-			config.Cpu.FPUDivFPCR.SetRoundMode(eeDivRoundMode);
+			Console.WriteLn("GameDB: Changing EE/FPU divison roundmode to %d [%s]", eeDivRoundMode,
+				s_round_modes[static_cast<u8>(eeDivRoundMode)]);
 		}
-		else
-		{
-			Console.Warning("GameDB: Skipping changing EE/FPU roundmode to %d [%s]", eeRoundMode, s_round_modes[static_cast<u8>(eeRoundMode)]);
-		}
+		config.Cpu.FPUDivFPCR.SetRoundMode(eeDivRoundMode);
 	}
 
-	if (vu0RoundMode < FPRoundMode::MaxCount)
+	if (vu0RoundMode < FPRoundMode::MaxCount &&
+		wanted(overrides.Has(CoreGameDBKnob::VU0RoundMode), "vu0RoundMode", static_cast<int>(vu0RoundMode)))
 	{
-		if (applyAuto)
-		{
+		if (!quiet)
 			Console.WriteLn("GameDB: Changing VU0 roundmode to %d [%s]", vu0RoundMode, s_round_modes[static_cast<u8>(vu0RoundMode)]);
-			config.Cpu.VU0FPCR.SetRoundMode(vu0RoundMode);
-		}
-		else
-		{
-			Console.Warning("GameDB: Skipping changing VU0 roundmode to %d [%s]", vu0RoundMode, s_round_modes[static_cast<u8>(vu0RoundMode)]);
-		}
+		config.Cpu.VU0FPCR.SetRoundMode(vu0RoundMode);
 	}
 
-	if (vu1RoundMode < FPRoundMode::MaxCount)
+	if (vu1RoundMode < FPRoundMode::MaxCount &&
+		wanted(overrides.Has(CoreGameDBKnob::VU1RoundMode), "vu1RoundMode", static_cast<int>(vu1RoundMode)))
 	{
-		if (applyAuto)
-		{
+		if (!quiet)
 			Console.WriteLn("GameDB: Changing VU1 roundmode to %d [%s]", vu1RoundMode, s_round_modes[static_cast<u8>(vu1RoundMode)]);
-			config.Cpu.VU1FPCR.SetRoundMode(vu1RoundMode);
-		}
-		else
-		{
-			Console.Warning("GameDB: Skipping changing VU1 roundmode to %d [%s]", vu1RoundMode, s_round_modes[static_cast<u8>(vu1RoundMode)]);
-		}
+		config.Cpu.VU1FPCR.SetRoundMode(vu1RoundMode);
 	}
 
 	if (eeClampMode != GameDatabaseSchema::ClampMode::Undefined)
 	{
 		const int clampMode = enum_cast(eeClampMode);
-		if (applyAuto)
+		if (wanted(overrides.Has(CoreGameDBKnob::EEClampMode), "eeClampMode", clampMode))
 		{
-			Console.WriteLn("GameDB: Changing EE/FPU clamp mode [mode=%d]", clampMode);
+			if (!quiet)
+				Console.WriteLn("GameDB: Changing EE/FPU clamp mode [mode=%d]", clampMode);
 			config.Cpu.Recompiler.fpuOverflow = (clampMode >= 1);
 			config.Cpu.Recompiler.fpuExtraOverflow = (clampMode >= 2);
 			config.Cpu.Recompiler.fpuFullMode = (clampMode >= 3);
+			config.Cpu.Recompiler.fpuExactMode = (clampMode >= 4);
 		}
-		else
-			Console.Warning("GameDB: Skipping changing EE/FPU clamp mode [mode=%d]", clampMode);
 	}
 
 	if (vu0ClampMode != GameDatabaseSchema::ClampMode::Undefined)
 	{
 		const int clampMode = enum_cast(vu0ClampMode);
-		if (applyAuto)
+		if (wanted(overrides.Has(CoreGameDBKnob::VU0ClampMode), "vu0ClampMode", clampMode))
 		{
-			Console.WriteLn("GameDB: Changing VU0 clamp mode [mode=%d]", clampMode);
+			if (!quiet)
+				Console.WriteLn("GameDB: Changing VU0 clamp mode [mode=%d]", clampMode);
 			config.Cpu.Recompiler.vu0Overflow = (clampMode >= 1);
 			config.Cpu.Recompiler.vu0ExtraOverflow = (clampMode >= 2);
 			config.Cpu.Recompiler.vu0SignOverflow = (clampMode >= 3);
+			config.Cpu.Recompiler.vu0ExactMode = (clampMode >= 4);
 		}
-		else
-			Console.Warning("GameDB: Skipping changing VU0 clamp mode [mode=%d]", clampMode);
 	}
 
 	if (vu1ClampMode != GameDatabaseSchema::ClampMode::Undefined)
 	{
 		const int clampMode = enum_cast(vu1ClampMode);
-		if (applyAuto)
+		if (wanted(overrides.Has(CoreGameDBKnob::VU1ClampMode), "vu1ClampMode", clampMode))
 		{
-			Console.WriteLn("GameDB: Changing VU1 clamp mode [mode=%d]", clampMode);
+			if (!quiet)
+				Console.WriteLn("GameDB: Changing VU1 clamp mode [mode=%d]", clampMode);
 			config.Cpu.Recompiler.vu1Overflow = (clampMode >= 1);
 			config.Cpu.Recompiler.vu1ExtraOverflow = (clampMode >= 2);
 			config.Cpu.Recompiler.vu1SignOverflow = (clampMode >= 3);
+			config.Cpu.Recompiler.vu1ExactMode = (clampMode >= 4);
 		}
-		else
-			Console.Warning("GameDB: Skipping changing VU1 clamp mode [mode=%d]", clampMode);
 	}
 
 	// TODO - config - this could be simplified with maps instead of bitfields and enums
 	for (const auto& it : speedHacks)
 	{
-		if (!applyAuto)
-		{
-			Console.Warning("GameDB: Skipping setting Speedhack '%s' to [mode=%d]",
-				Pcsx2Config::SpeedhackOptions::GetSpeedHackName(it.first), it.second);
+		// mtvu and iopThread belong to the thread placement (Placement::ResolveStructure), which weighs them against
+		// the player's choice: off forces the thread off, on is where Auto starts.
+		if (it.first == SpeedHack::MTVU || it.first == SpeedHack::IOPThread)
 			continue;
-		}
+
+		if (!wanted(overrides.Has(it.first), Pcsx2Config::SpeedhackOptions::GetSpeedHackName(it.first), it.second))
+			continue;
+
 		// Legacy note - speedhacks are setup in the GameDB as integer values, but
 		// are effectively booleans like the gamefixes
 		config.Speedhacks.Set(it.first, it.second);
-		Console.WriteLn("GameDB: Setting Speedhack '%s' to [mode=%d]",
-			Pcsx2Config::SpeedhackOptions::GetSpeedHackName(it.first), it.second);
+
+		// Record that the database set the EE cycle rate: the resolved selector cannot say so
+		// afterwards, and the dynamic governor only moves a rate nobody claimed.
+		if (it.first == SpeedHack::EECycleRate)
+			config.GameDBSetEECycleRate = true;
+
+		if (!quiet)
+		{
+			Console.WriteLn("GameDB: Setting Speedhack '%s' to [mode=%d]",
+				Pcsx2Config::SpeedhackOptions::GetSpeedHackName(it.first), it.second);
+		}
 	}
 
 	// TODO - config - this could be simplified with maps instead of bitfields and enums
 	for (const GamefixId id : gameFixes)
 	{
-		if (!applyAuto)
-		{
-			Console.Warning("GameDB: Skipping Gamefix: %s", Pcsx2Config::GamefixOptions::GetGameFixName(id));
+		// A database gamefix is only ever switched on, so a player who turned one on
+		// per-game already got their way. The claim matters for the other direction:
+		// turning one off, which until now the database silently undid.
+		if (!wanted(overrides.Has(id), Pcsx2Config::GamefixOptions::GetGameFixName(id)))
 			continue;
-		}
+
 		// if the fix is present, it is said to be enabled
 		config.Gamefixes.Set(id, true);
-		Console.WriteLn("GameDB: Enabled Gamefix: %s", Pcsx2Config::GamefixOptions::GetGameFixName(id));
+		if (!quiet)
+			Console.WriteLn("GameDB: Enabled Gamefix: %s", Pcsx2Config::GamefixOptions::GetGameFixName(id));
 
-		// The LUT is only used for 1 game so we allocate it only when the gamefix is enabled (save 4MB)
-		if (id == Fix_GoemonTlbMiss && true)
+		// The LUT is only used for 1 game so we allocate it only when the gamefix is enabled (save 4MB).
+		// A hypothetical apply is not going to run anything, so it does not get the 4MB.
+		if (id == Fix_GoemonTlbMiss && !quiet)
 			vtlb_Alloc_Ppmap();
+	}
+
+	// Keyed so the next settings reload replaces or clears it, matching how the
+	// graphics half reports the same thing.
+	if (quiet)
+		return;
+
+	if (!suppressed_fixes.empty())
+	{
+		Host::AddKeyedOSDMessage("CoreFixesWarning",
+			fmt::format(ICON_FA_WAND_MAGIC_SPARKLES " {}\n{}",
+				TRANSLATE_SV("GameDatabase", "Your own choice was kept for these settings, so the automatic ones were not applied:"),
+				suppressed_fixes),
+			Host::OSD_ERROR_DURATION);
+	}
+	else
+	{
+		Host::RemoveKeyedOSDMessage("CoreFixesWarning");
 	}
 }
 
@@ -665,12 +820,21 @@ bool GameDatabaseSchema::GameEntry::configMatchesHWFix(const Pcsx2Config::GSOpti
 
 		case GSHWFixId::DrawBuffering:
 			return (static_cast<int>(config.UserHacks_DrawBuffering) == value);
+		
+		case GSHWFixId::RewriteLargeSTCoords:
+			return (static_cast<int>(config.UserHacks_RewriteLargeSTCoords) == value);
 
 		case GSHWFixId::PCRTCOffsets:
 			return (static_cast<int>(config.PCRTCOffsets) == value);
 
 		case GSHWFixId::PCRTCOverscan:
 			return (static_cast<int>(config.PCRTCOverscan) == value);
+
+		case GSHWFixId::CoalesceRenderPasses:
+			return (static_cast<int>(config.CoalesceRenderPasses) == value);
+
+		case GSHWFixId::NativeCounterDraws:
+			return (config.UpscaleMultiplier <= 1.0f || static_cast<int>(config.UserHacks_NativeCounterDraws) == value);
 
 		case GSHWFixId::Mipmap:
 			return (static_cast<int>(config.HWMipmap) == value);
@@ -702,6 +866,10 @@ bool GameDatabaseSchema::GameEntry::configMatchesHWFix(const Pcsx2Config::GSOpti
 		case GSHWFixId::Deinterlace:
 			return (config.InterlaceMode == GSInterlaceMode::Automatic || static_cast<int>(config.InterlaceMode) == value);
 
+		case GSHWFixId::HWDownloadMode:
+			// A non-default user choice already "matches" (we never override it — see the apply switch).
+			return (config.HWDownloadMode != GSHardwareDownloadMode::Enabled || static_cast<int>(config.HWDownloadMode) == value);
+
 		case GSHWFixId::CPUSpriteRenderBW:
 			return (config.UserHacks_CPUSpriteRenderBW == value);
 
@@ -711,16 +879,27 @@ bool GameDatabaseSchema::GameEntry::configMatchesHWFix(const Pcsx2Config::GSOpti
 		case GSHWFixId::CPUCLUTRender:
 			return (config.UserHacks_CPUCLUTRender == value);
 
+		case GSHWFixId::BackThread:
+			// Not read, so there is nothing for a player's choice to override.
+			return true;
+
 		case GSHWFixId::GPUTargetCLUT:
 			return (static_cast<int>(config.UserHacks_GPUTargetCLUTMode) == value);
 
 		case GSHWFixId::GPUPaletteConversion:
-			return (config.GPUPaletteConversion == ((value > 1) ? (config.TexturePreloading == TexturePreloadingLevel::Full) : (value != 0)));
+			return (value > 1) ? (config.TexturePreloading != TexturePreloadingLevel::Full || config.GPUPaletteConversion) :
+				(config.GPUPaletteConversion == (value != 0));
 
 		case GSHWFixId::MinimumBlendingLevel:
 			return (static_cast<int>(config.AccurateBlendingUnit) >= value);
 
 		case GSHWFixId::MaximumBlendingLevel:
+			return (static_cast<int>(config.AccurateBlendingUnit) <= value);
+
+		case GSHWFixId::CopyRoadMaximumBlendingLevel:
+			// The cap is a ceiling the GS applies later, and only on the roads that charge for a
+			// destination read, so a player already at or below it has nothing left for this fix
+			// to do, on any device.
 			return (static_cast<int>(config.AccurateBlendingUnit) <= value);
 
 		case GSHWFixId::RecommendedBlendingLevel:
@@ -740,21 +919,39 @@ bool GameDatabaseSchema::GameEntry::configMatchesHWFix(const Pcsx2Config::GSOpti
 	}
 }
 
-void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(Pcsx2Config::GSOptions& config) const
+void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(
+	Pcsx2Config::GSOptions& config, const PerGameOverrides& overrides, ApplyMode mode) const
 {
 	std::string disabled_fixes;
+	const bool quiet = (mode == ApplyMode::Hypothetical);
 
 	// Only apply GS HW fixes if the user hasn't manually enabled HW fixes.
 	const bool apply_auto_fixes = !config.ManualUserHacks;
-	const bool is_sw_renderer = EmuConfig.GS.Renderer == GSRendererType::SW;
-	if (!apply_auto_fixes)
+	const bool is_sw_renderer = config.Renderer == GSRendererType::SW;
+	bool conditional_palette_conversion = false;
+	if (!apply_auto_fixes && !quiet)
 		Console.Warning("GameDB: Manual GS hardware renderer fixes are enabled, not using automatic hardware renderer fixes from GameDB.");
 
 	for (const auto& [id, value] : gsHWFixes)
 	{
-		if (isUserHackHWFix(id) && !apply_auto_fixes)
+		// A pin is manual mode for one fix instead of all of them, so it takes the same
+		// road out: the player's value stays and this one gets named in the warning.
+		//
+		// Two vocabularies reach the same conclusion here. The stored UserHackOverrides
+		// mask only names the classic user hacks, and is what MaskUserHacks() and an
+		// already-written INI speak. The per-game overrides name every fix a settings
+		// key exists for, which is a wider set, and is how a setting like the mipmap or
+		// deinterlace picker gets claimed at all.
+		const std::optional<GSUserHackOverride> pin = UserHackOverrideForHWFix(id);
+		const bool pinned = (pin.has_value() && config.IsUserHackPinned(pin.value())) || overrides.Has(id);
+
+		// The pin is tested first and on its own. Nesting it under isUserHackHWFix()
+		// would leave the settings that were never user hacks — mipmapping, trilinear,
+		// deinterlacing, texture preloading, blend level, download mode — with no way
+		// to be claimed, which is most of what a player actually changes.
+		if (pinned || (isUserHackHWFix(id) && !apply_auto_fixes))
 		{
-			if (configMatchesHWFix(config, id, value))
+			if (configMatchesHWFix(config, id, value) || quiet)
 				continue;
 
 			Console.Warning("GameDB: Skipping GS Hardware Fix: %s to [mode=%d]", getHWFixName(id), value);
@@ -785,6 +982,25 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(Pcsx2Config::GSOptions&
 
 			case GSHWFixId::PreloadFrameData:
 				config.PreloadFrameWithGSData = (value > 0);
+				break;
+
+			case GSHWFixId::HWDownloadMode:
+				// GameDB carries the recommended GS Hardware Download Mode as a DEFAULT only:
+				// it fills in for games the player hasn't touched, but must never override a
+				// deliberate choice (their per-game/global Hardware Download Mode wins, since
+				// LoadCoreSettings runs before this). So only apply when the current value is
+				// still the default (Enabled). Enable manual HW fixes to force Accurate back.
+				// The bound is a RANGE check over the raw wire value, not an ordering by
+				// accuracy (see the GSHardwareDownloadMode comment in Config.h) — so it has
+				// to name the LAST enumerator. Asynchronous was appended after Disabled, so
+				// bounding at Disabled silently discarded a GameDB entry asking for it: the
+				// parser accepted the value and this dropped it with no diagnostic.
+				if (config.HWDownloadMode == GSHardwareDownloadMode::Enabled &&
+					value > static_cast<int>(GSHardwareDownloadMode::Enabled) &&
+					value <= static_cast<int>(GSHardwareDownloadMode::Asynchronous))
+				{
+					config.HWDownloadMode = static_cast<GSHardwareDownloadMode>(value);
+				}
 				break;
 
 			case GSHWFixId::DisablePartialInvalidation:
@@ -836,12 +1052,24 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(Pcsx2Config::GSOptions&
 				config.UserHacks_DrawBuffering = (value > 0);
 				break;
 
+			case GSHWFixId::RewriteLargeSTCoords:
+				config.UserHacks_RewriteLargeSTCoords = (value > 0);
+				break;
+
 			case GSHWFixId::PCRTCOffsets:
 				config.PCRTCOffsets = (value > 0);
 				break;
 
 			case GSHWFixId::PCRTCOverscan:
 				config.PCRTCOverscan = (value > 0);
+				break;
+
+			case GSHWFixId::CoalesceRenderPasses:
+				config.CoalesceRenderPasses = (value > 0);
+				break;
+
+			case GSHWFixId::NativeCounterDraws:
+				config.UserHacks_NativeCounterDraws = (value > 0);
 				break;
 
 			case GSHWFixId::Mipmap:
@@ -859,6 +1087,7 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(Pcsx2Config::GSOptions&
 					if (config.TriFilter == TriFiltering::Automatic)
 						config.TriFilter = static_cast<TriFiltering>(value);
 					else if (config.TriFilter > TriFiltering::Off)
+						if (!quiet)
 						Console.Warning("GameDB: Game requires trilinear filtering to be disabled.");
 				}
 			}
@@ -901,6 +1130,7 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(Pcsx2Config::GSOptions&
 					if (config.InterlaceMode == GSInterlaceMode::Automatic)
 						config.InterlaceMode = static_cast<GSInterlaceMode>(value);
 					else
+						if (!quiet)
 						Console.Warning("GameDB: Game requires different deinterlace mode but it has been overridden by user setting.");
 				}
 			}
@@ -918,6 +1148,9 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(Pcsx2Config::GSOptions&
 				config.UserHacks_CPUCLUTRender = value;
 				break;
 
+			case GSHWFixId::BackThread:
+				continue; // not read: the thread placement turns the split on by measurement
+
 			case GSHWFixId::GPUTargetCLUT:
 			{
 				if (value >= 0 && value <= static_cast<int>(GSGPUTargetCLUTMode::InsideTarget))
@@ -927,10 +1160,9 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(Pcsx2Config::GSOptions&
 
 			case GSHWFixId::GPUPaletteConversion:
 			{
-				// if 2, enable paltex when preloading is full, otherwise leave as-is
-				if (value > 1)
-					config.GPUPaletteConversion = (config.TexturePreloading == TexturePreloadingLevel::Full) ? true : config.GPUPaletteConversion;
-				else
+				// The conditional mode depends on the final texture preloading level.
+				conditional_palette_conversion = (value > 1);
+				if (!conditional_palette_conversion)
 					config.GPUPaletteConversion = (value != 0);
 			}
 			break;
@@ -949,8 +1181,23 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(Pcsx2Config::GSOptions&
 			}
 			break;
 
+			case GSHWFixId::CopyRoadMaximumBlendingLevel:
+			{
+				// Recorded, not applied. Whether the cap bites depends on how the device serves a
+				// render-target self-read, and that is not known here -- the GS device may not
+				// exist yet, and it is the GS thread's to read when it does. So the value rides to
+				// GSConfig and GS.cpp asks GSCopyRoadBlendingPolicy.h once the device is up.
+				if (value >= 0 && value <= static_cast<int>(AccBlendLevel::Maximum))
+					config.CopyRoadMaximumBlendingLevel = static_cast<s8>(value);
+			}
+			break;
+
 			case GSHWFixId::RecommendedBlendingLevel:
 			{
+				// Quiet also while auto-tune applies a trial: a toast per apply stacks up (see AutoTune::IsApplyingSettings).
+				if (quiet || AutoTune::IsApplyingSettings())
+					break;
+
 				if (!is_sw_renderer && value >= 0 && value <= static_cast<int>(AccBlendLevel::Maximum) && static_cast<int>(EmuConfig.GS.AccurateBlendingUnit) < value)
 				{
 					static constexpr std::array<const char*, static_cast<u8>(AccBlendLevel::MaxCount)> s_blending_option_names = {{
@@ -980,6 +1227,54 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(Pcsx2Config::GSOptions&
 			}
 			break;
 
+			case GSHWFixId::RecommendedAccurateAlphaTest:
+			{
+				if (quiet || AutoTune::IsApplyingSettings())
+					break;
+
+				if (!is_sw_renderer && value >= 0 && value <= 1 &&
+					static_cast<int>(config.HWAccurateAlphaTest) < value)
+				{
+					Host::AddKeyedOSDMessage("HWAlphaTestWarning",
+						fmt::format(TRANSLATE_FS("GameDatabase",
+										"{0} Accurate Alpha Test is currently disabled.\n"
+										"This game recommends enabling Accurate Alpha Test.\n"
+										"You can enable it in Game Properties to improve graphical\n"
+										"accuracy, but this may increase system requirements."),
+							ICON_FA_PAINTBRUSH),
+						Host::OSD_WARNING_DURATION);
+				}
+				else
+				{
+					Host::RemoveKeyedOSDMessage("HWAlphaTestWarning");
+				}
+			}
+			break;
+
+			case GSHWFixId::RecommendedHWAA1:
+			{
+				if (quiet || AutoTune::IsApplyingSettings())
+					break;
+
+				if (!is_sw_renderer && value >= 0 && value <= 1 &&
+					static_cast<int>(config.HWAA1) < value)
+				{
+					Host::AddKeyedOSDMessage("HWAA1Warning",
+						fmt::format(TRANSLATE_FS("GameDatabase",
+										"{0} AA1 is currently disabled.\n"
+										"This game recommends enabling AA1.\n"
+										"You can enable it in Game Properties to improve graphical\n"
+										"accuracy, but this may increase system requirements."),
+							ICON_FA_PAINTBRUSH),
+						Host::OSD_WARNING_DURATION);
+				}
+				else
+				{
+					Host::RemoveKeyedOSDMessage("HWAA1Warning");
+				}
+			}
+			break;
+
 			case GSHWFixId::GetSkipCount:
 				config.GetSkipCountFunctionId = static_cast<s16>(value);
 				break;
@@ -996,18 +1291,35 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(Pcsx2Config::GSOptions&
 				break;
 		}
 
-		Console.WriteLn("GameDB: Enabled GS Hardware Fix: %s to [mode=%d]", getHWFixName(id), value);
+		if (!quiet)
+			Console.WriteLn("GameDB: Enabled GS Hardware Fix: %s to [mode=%d]", getHWFixName(id), value);
 	}
 
-	// fixup skipdraw range just in case the db has a bad range (but the linter should catch this)
-	config.SkipDrawEnd = std::max(config.SkipDrawStart, config.SkipDrawEnd);
+	if (conditional_palette_conversion && config.TexturePreloading == TexturePreloadingLevel::Full)
+		config.GPUPaletteConversion = true;
+
+	// Where the end alone is explicitly claimed, keep it (including zero/off).
+	// Otherwise repair invalid ranges by raising the end as before.
+	const bool start_claimed = overrides.Has(GSHWFixId::SkipDrawStart) ||
+		config.IsUserHackPinned(GSUserHackOverride::SkipDrawStart);
+	const bool end_claimed = overrides.Has(GSHWFixId::SkipDrawEnd) ||
+		config.IsUserHackPinned(GSUserHackOverride::SkipDrawEnd);
+	if (end_claimed && !start_claimed)
+		config.SkipDrawStart = std::min(config.SkipDrawStart, config.SkipDrawEnd);
+	else
+		config.SkipDrawEnd = std::max(config.SkipDrawStart, config.SkipDrawEnd);
+
+	if (quiet)
+		return;
 
 	if (!is_sw_renderer && !disabled_fixes.empty())
 	{
+		// Pinning a single hack lands here too, and then blaming manual mode would be a lie.
+		const std::string_view reason = apply_auto_fixes ?
+			TRANSLATE_SV("GameDatabase", "Your own choice was kept for these graphics fixes, so the automatic ones were not applied:") :
+			TRANSLATE_SV("GameDatabase", "Manual GS hardware renderer fixes are enabled, automatic fixes were not applied:");
 		Host::AddKeyedOSDMessage("HWFixesWarning",
-			fmt::format(ICON_FA_WAND_MAGIC_SPARKLES " {}\n{}",
-				TRANSLATE_SV("GameDatabase", "Manual GS hardware renderer fixes are enabled, automatic fixes were not applied:"),
-				disabled_fixes),
+			fmt::format(ICON_FA_WAND_MAGIC_SPARKLES " {}\n{}", reason, disabled_fixes),
 			Host::OSD_ERROR_DURATION);
 	}
 	else
@@ -1016,9 +1328,68 @@ void GameDatabaseSchema::GameEntry::applyGSHardwareFixes(Pcsx2Config::GSOptions&
 	}
 }
 
+std::vector<GameDatabaseSchema::GameEntry::ClaimableSetting> GameDatabaseSchema::GameEntry::claimableSettings() const
+{
+	std::vector<ClaimableSetting> out;
+
+	// Names match the labels applyGameFixes() logs, so the list and a log line read together.
+	const auto add_knob = [&out](CoreGameDBKnob knob, const char* name, int value) {
+		const PerGameOverrideKeys::CoreKnobKeys keys = PerGameOverrideKeys::ForCoreKnob(knob);
+		if (!keys.section)
+			return;
+
+		ClaimableSetting& setting = out.emplace_back(ClaimableSetting{name, value, true, false, {}});
+		for (u32 i = 0; i < keys.count; i++)
+			setting.keys.emplace_back(keys.section, keys.keys[i]);
+	};
+
+	if (eeRoundMode < FPRoundMode::MaxCount)
+		add_knob(CoreGameDBKnob::EERoundMode, "eeRoundMode", static_cast<int>(eeRoundMode));
+	if (eeDivRoundMode < FPRoundMode::MaxCount)
+		add_knob(CoreGameDBKnob::EEDivRoundMode, "eeDivRoundMode", static_cast<int>(eeDivRoundMode));
+	if (vu0RoundMode < FPRoundMode::MaxCount)
+		add_knob(CoreGameDBKnob::VU0RoundMode, "vu0RoundMode", static_cast<int>(vu0RoundMode));
+	if (vu1RoundMode < FPRoundMode::MaxCount)
+		add_knob(CoreGameDBKnob::VU1RoundMode, "vu1RoundMode", static_cast<int>(vu1RoundMode));
+	if (eeClampMode != ClampMode::Undefined)
+		add_knob(CoreGameDBKnob::EEClampMode, "eeClampMode", enum_cast(eeClampMode));
+	if (vu0ClampMode != ClampMode::Undefined)
+		add_knob(CoreGameDBKnob::VU0ClampMode, "vu0ClampMode", enum_cast(vu0ClampMode));
+	if (vu1ClampMode != ClampMode::Undefined)
+		add_knob(CoreGameDBKnob::VU1ClampMode, "vu1ClampMode", enum_cast(vu1ClampMode));
+
+	for (const auto& [hack, value] : speedHacks)
+	{
+		if (const char* key = PerGameOverrideKeys::ForSpeedHack(hack))
+			out.push_back({Pcsx2Config::SpeedhackOptions::GetSpeedHackName(hack), value, true, false, {{"EmuCore/Speedhacks", key}}});
+	}
+
+	for (const GamefixId id : gameFixes)
+	{
+		if (const char* key = PerGameOverrideKeys::ForGamefix(id))
+			out.push_back({Pcsx2Config::GamefixOptions::GetGameFixName(id), 1, true, false, {{"EmuCore/Gamefixes", key}}});
+	}
+
+	for (const auto& [id, value] : gsHWFixes)
+	{
+		if (const char* key = PerGameOverrideKeys::ForGSHWFix(id))
+			out.push_back({getHWFixName(id), value, false, isUserHackHWFix(id), {{"EmuCore/GS", key}}});
+	}
+
+	return out;
+}
+
 void GameDatabase::loadFile(const std::string& path, const std::string& name, bool is_override)
 {
-	const std::optional<std::string> buffer = FileSystem::ReadFileToString(path.c_str());
+	std::optional<std::string> buffer;
+#ifdef ARMSX2_EMBEDDED_RESOURCES
+	// As with the shaders, the built-in copy wins over the resources directory.
+	// Without the database every game runs without its fixes and patches, which
+	// is not a failure anyone would connect back to a missing or stale file.
+	buffer = EmbeddedResources::Read(name.c_str());
+#endif
+	if (!buffer.has_value())
+		buffer = FileSystem::ReadFileToString(path.c_str());
 	if (!buffer.has_value())
 	{
 		// Override file is optional — silent skip when not shipped.
@@ -1031,7 +1402,7 @@ void GameDatabase::loadFile(const std::string& path, const std::string& name, bo
 	const ryml::csubstr yaml = ryml::to_csubstr(*buffer);
 
 	Error error;
-	std::optional<ryml::Tree> tree = ParseYAMLFromString(yaml, ryml::to_csubstr(name), &error);
+	std::optional<ryml::Tree> tree = ParseYAMLFromString(yaml, ryml::to_csubstr(name), &error, true);
 	if (!tree.has_value())
 	{
 		Console.ErrorFmt("GameDB: Failed to parse game database file {}:", path);
@@ -1079,22 +1450,52 @@ void GameDatabase::initDatabase()
 		/*is_override=*/true);
 }
 
-void GameDatabase::ensureLoaded()
+// The Android library can look a game up before the core has set its folders, and on the first launch
+// after an update the shipped resources are still being written then. A load at that point finds no file,
+// and call_once kept that empty database for the rest of the session, so no game got its fixes until the
+// app was restarted. Nothing loads until the resources folder is known; until then a lookup finds nothing.
+static bool loadOnceFolderIsSet()
 {
+	if (EmuFolders::Resources.empty())
+		return false;
+
 	std::call_once(s_load_once_flag, []() {
 		Common::Timer timer;
 		Console.WriteLn(fmt::format("GameDB: Has not been initialized yet, initializing..."));
-		initDatabase();
+		GameDatabase::initDatabase();
 		Console.WriteLn("GameDB: %zu games on record (loaded in %.2fms)", s_game_db.size(), timer.GetTimeMilliseconds());
 	});
+	return true;
+}
+
+void GameDatabase::ensureLoaded()
+{
+	loadOnceFolderIsSet();
 }
 
 const GameDatabaseSchema::GameEntry* GameDatabase::findGame(const std::string_view serial)
 {
-	GameDatabase::ensureLoaded();
+	if (!loadOnceFolderIsSet())
+		return nullptr;
 
 	auto iter = s_game_db.find(StringUtil::toLower(serial));
 	return (iter != s_game_db.end()) ? &iter->second : nullptr;
+}
+
+std::vector<std::pair<std::string, const GameDatabaseSchema::GameEntry*>> GameDatabase::findArcadeGames()
+{
+	if (!loadOnceFolderIsSet())
+		return {};
+
+	std::vector<std::pair<std::string, const GameDatabaseSchema::GameEntry*>> games;
+	for (const auto& [serial, entry] : s_game_db)
+	{
+		std::string id = StringUtil::toUpper(serial);
+		if (Arcade::IsGameId(id))
+			games.emplace_back(std::move(id), &entry);
+	}
+	std::sort(games.begin(), games.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+	return games;
 }
 
 bool GameDatabase::TrackHash::parseHash(const std::string_view str)

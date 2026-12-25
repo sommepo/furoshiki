@@ -5,29 +5,10 @@
 #include "GS/GSLocalMemory.h"
 #include "GS/GSExtra.h"
 #include "GS/GSPng.h"
+#include <algorithm>
+#include <atomic>
+#include <mutex>
 #include <unordered_set>
-
-template <typename Fn>
-static void foreachBlock(const GSOffset& off, GSLocalMemory* mem, const GSVector4i& r, u8* dst, int dstpitch, int bpp, Fn&& fn)
-{
-	pxAssert(off.isBlockAligned(r));
-	GSOffset::BNHelper bn = off.bnMulti(r.left, r.top);
-	int right = r.right >> off.blockShiftX();
-	int bottom = r.bottom >> off.blockShiftY();
-
-	int offset = dstpitch << off.blockShiftY();
-	int xAdd = (1 << off.blockShiftX()) * (bpp / 8);
-
-	for (; bn.blkY() < bottom; bn.nextBlockY(), dst += offset)
-	{
-		for (int x = 0; bn.blkX() < right; bn.nextBlockX(), x += xAdd)
-		{
-			const u8* src = mem->BlockPtr(bn.value());
-			u8* read_dst = dst + x;
-			fn(read_dst, src);
-		}
-	}
-}
 
 //
 
@@ -44,18 +25,32 @@ constexpr GSSwizzleInfo GSLocalMemory::swizzle4;
 
 GSLocalMemory::psm_t GSLocalMemory::m_psm[64];
 GSLocalMemory::readImage GSLocalMemory::m_readImageX;
+GSLocalMemory::writeBlocksOfPixel GSLocalMemory::m_writeBlocksOfPixel32;
+GSLocalMemory::writeBlocksOfPixel GSLocalMemory::m_writeBlocksOfPixel16;
 
 //
 
 GSLocalMemory::GSLocalMemory()
 	: m_clut(this)
 {
+	// The memset below is not a mark, so a fresh memory reads as entirely unseen by the dirty bitmap.
+	static std::atomic<u32> s_next_id{0};
+	m_id = ++s_next_id;
+	std::fill(std::begin(m_hash_dirty), std::end(m_hash_dirty), ~u64(0));
+
 	m_vm8 = (u8*)GSAllocateWrappedMemory(m_vmsize, 4);
 	if (!m_vm8)
 		pxFailRel("Failed to allocate GS memory storage.");
 
 	memset(m_vm8, 0, m_vmsize);
 
+	// Every GS memory shares the format table, and a second one can be made while other threads read it.
+	static std::once_flag s_format_table_once;
+	std::call_once(s_format_table_once, [this] { BuildFormatTable(); });
+}
+
+void GSLocalMemory::BuildFormatTable()
+{
 	MULTI_ISA_SELECT(GSLocalMemoryPopulateFunctions)(*this);
 
 	for (psm_t& psm : m_psm)
@@ -66,11 +61,8 @@ GSLocalMemory::GSLocalMemory()
 		psm.wp = &GSLocalMemory::WritePixel32;
 		psm.wpa = &GSLocalMemory::WritePixel32;
 		psm.rt = &GSLocalMemory::ReadTexel32;
-		psm.rta = &GSLocalMemory::ReadTexel32;
-		psm.wfa = &GSLocalMemory::WritePixel32;
 		psm.bpp = psm.trbpp = 32;
 		psm.pal = 0;
-		psm.cs = GSVector2i(8, 2);
 		psm.bs = GSVector2i(8, 8);
 		psm.pgs = GSVector2i(64, 32);
 		psm.msk = 0xff;
@@ -155,25 +147,6 @@ GSLocalMemory::GSLocalMemory()
 	m_psm[PSMZ16].rt = &GSLocalMemory::ReadTexel16Z;
 	m_psm[PSMZ16S].rt = &GSLocalMemory::ReadTexel16SZ;
 
-	m_psm[PSMCT24].rta = &GSLocalMemory::ReadTexel24;
-	m_psm[PSMCT16].rta = &GSLocalMemory::ReadTexel16;
-	m_psm[PSMCT16S].rta = &GSLocalMemory::ReadTexel16;
-	m_psm[PSMT8].rta = &GSLocalMemory::ReadTexel8;
-	m_psm[PSMT4].rta = &GSLocalMemory::ReadTexel4;
-	m_psm[PSMT8H].rta = &GSLocalMemory::ReadTexel8H;
-	m_psm[PSMT4HL].rta = &GSLocalMemory::ReadTexel4HL;
-	m_psm[PSMT4HH].rta = &GSLocalMemory::ReadTexel4HH;
-	m_psm[PSMZ24].rta = &GSLocalMemory::ReadTexel24;
-	m_psm[PSMZ16].rta = &GSLocalMemory::ReadTexel16;
-	m_psm[PSMZ16S].rta = &GSLocalMemory::ReadTexel16;
-
-	m_psm[PSMCT24].wfa = &GSLocalMemory::WritePixel24;
-	m_psm[PSMCT16].wfa = &GSLocalMemory::WriteFrame16;
-	m_psm[PSMCT16S].wfa = &GSLocalMemory::WriteFrame16;
-	m_psm[PSMZ24].wfa = &GSLocalMemory::WritePixel24;
-	m_psm[PSMZ16].wfa = &GSLocalMemory::WriteFrame16;
-	m_psm[PSMZ16S].wfa = &GSLocalMemory::WriteFrame16;
-
 	m_psm[PSGPU24].bpp = 16;
 	m_psm[PSMCT16].bpp = m_psm[PSMCT16S].bpp = 16;
 	m_psm[PSMT8].bpp = 8;
@@ -197,12 +170,6 @@ GSLocalMemory::GSLocalMemory()
 	m_psm[PSMCT24].fmt = m_psm[PSMZ24].fmt = PSM_FMT_24;
 	m_psm[PSMCT16].fmt = m_psm[PSMZ16].fmt = PSM_FMT_16;
 	m_psm[PSMCT16S].fmt = m_psm[PSMZ16S].fmt = PSM_FMT_16;
-
-	m_psm[PSGPU24].cs = GSVector2i(16, 2);
-	m_psm[PSMCT16].cs = m_psm[PSMCT16S].bs = GSVector2i(16, 2);
-	m_psm[PSMT8].cs = GSVector2i(16, 4);
-	m_psm[PSMT4].cs = GSVector2i(32, 4);
-	m_psm[PSMZ16].cs = m_psm[PSMZ16S].bs = GSVector2i(16, 2);
 
 	m_psm[PSGPU24].bs = GSVector2i(16, 8);
 	m_psm[PSMCT16].bs = m_psm[PSMCT16S].bs = GSVector2i(16, 8);
@@ -244,8 +211,6 @@ GSLocalMemory::~GSLocalMemory()
 	if (m_vm8)
 		GSFreeWrappedMemory(m_vm8, m_vmsize, 4);
 
-	for (auto& i : m_pomap)
-		_aligned_free(i.second);
 	for (auto& i : m_po4map)
 		_aligned_free(i.second);
 
@@ -253,59 +218,6 @@ GSLocalMemory::~GSLocalMemory()
 	{
 		delete[] i.second;
 	}
-}
-
-GSPixelOffset* GSLocalMemory::GetPixelOffset(const GIFRegFRAME& FRAME, const GIFRegZBUF& ZBUF)
-{
-	u32 fbp = FRAME.Block();
-	u32 zbp = ZBUF.Block();
-	u32 fpsm = FRAME.PSM;
-	u32 zpsm = ZBUF.PSM;
-	u32 bw = FRAME.FBW;
-
-	pxAssert(m_psm[fpsm].trbpp > 8 || m_psm[zpsm].trbpp > 8);
-
-	// "(psm & 0x0f) ^ ((psm & 0xf0) >> 2)" creates 4 bit unique identifiers for render target formats (only)
-
-	u32 fpsm_hash = (fpsm & 0x0f) ^ ((fpsm & 0x30) >> 2);
-	u32 zpsm_hash = (zpsm & 0x0f) ^ ((zpsm & 0x30) >> 2);
-
-	u32 hash = (FRAME.FBP << 0) | (ZBUF.ZBP << 9) | (bw << 18) | (fpsm_hash << 24) | (zpsm_hash << 28);
-
-	auto it = m_pomap.find(hash);
-
-	if (it != m_pomap.end())
-	{
-		return it->second;
-	}
-
-	GSPixelOffset* off = (GSPixelOffset*)_aligned_malloc(sizeof(GSPixelOffset), VECTOR_ALIGNMENT);
-
-	off->hash = hash;
-	off->fbp = fbp;
-	off->zbp = zbp;
-	off->fpsm = fpsm;
-	off->zpsm = zpsm;
-	off->bw = bw;
-
-	int fs = m_psm[fpsm].bpp >> 5;
-	int zs = m_psm[zpsm].bpp >> 5;
-
-	for (int i = 0; i < 2048; i++)
-	{
-		off->row[i].x = (int)m_psm[fpsm].info.pa(0, i, fbp, bw) << fs;
-		off->row[i].y = (int)m_psm[zpsm].info.pa(0, i, zbp, bw) << zs;
-	}
-
-	for (int i = 0; i < 2048; i++)
-	{
-		off->col[i].x = (m_psm[fpsm].info.pa(i, 0, 0, 32) - m_psm[fpsm].info.pa(0, 0, 0, 32)) << fs;
-		off->col[i].y = (m_psm[zpsm].info.pa(i, 0, 0, 32) - m_psm[zpsm].info.pa(0, 0, 0, 32)) << zs;
-	}
-
-	m_pomap[hash] = off;
-
-	return off;
 }
 
 GSPixelOffset4* GSLocalMemory::GetPixelOffset4(const GIFRegFRAME& FRAME, const GIFRegZBUF& ZBUF)
@@ -460,36 +372,101 @@ bool GSLocalMemory::IsPageAligned(u32 psm, const GSVector4i& rc)
 	return (rc & pgmsk).eq(GSVector4i::zero());
 }
 
+/// Whether the blocks of a page are numbered so that the top left block of any rectangle is its first and the bottom
+/// right block its last. The depth formats swap the halves of the page, and the 16S formats interleave its rows.
+static bool BlocksInReadingOrder(u32 psm)
+{
+	return !GSLocalMemory::m_psm[psm].depth && psm != PSMCT16S;
+}
+
+/// In a buffer narrower than a page every row of pages is the same memory. A rectangle that crosses from one row to the
+/// next is made one whole page high, so that its corners are in order again.
+static GSVector4i FoldPageRows(u32 bw, const GSVector2i& pgs, const GSVector4i& rect)
+{
+	if (static_cast<int>(bw * 64) >= pgs.x || ((rect.y ^ (rect.w - 1)) & ~(pgs.y - 1)) == 0)
+		return rect;
+	return GSVector4i(rect.x, 0, rect.z, pgs.y);
+}
+
+/// The first or last block of `part`, which lies inside one page. Not wrapped at the end of memory.
+static u32 OutermostBlock(u32 bp, u32 bw, u32 psm, const GSVector4i& part, bool last)
+{
+	const GSLocalMemory::psm_t& p = GSLocalMemory::m_psm[psm];
+	const GSOffset off(p.info, bp, bw, psm);
+	const bool base_on_page = (bp & (GS_BLOCKS_PER_PAGE - 1)) == 0;
+	if (psm != PSMCT16S && psm != PSMZ16S && base_on_page)
+	{
+		// A depth buffer. The right half of the page comes before the left, and the lower half before the upper. This runs
+		// for each target on each draw, and the search below is far too slow for that.
+		const int half_x = (part.x & ~(p.pgs.x - 1)) + p.pgs.x / 2;
+		const int half_y = (part.y & ~(p.pgs.y - 1)) + p.pgs.y / 2;
+		const bool split_x = part.x < half_x && part.z > half_x;
+		const bool split_y = part.y < half_y && part.w > half_y;
+		return last ? off.bnNoWrap((split_x ? half_x : part.z) - 1, (split_y ? half_y : part.w) - 1) :
+			off.bnNoWrap(split_x ? half_x : part.x, split_y ? half_y : part.y);
+	}
+
+	const int right = (part.z + p.bs.x - 1) / p.bs.x;
+	const int bottom = (part.w + p.bs.y - 1) / p.bs.y;
+	GSOffset::BNHelper bn = off.bnMulti(part.x, part.y);
+	u32 best = bn.valueNoWrap();
+	for (; bn.blkY() < bottom; bn.nextBlockY())
+	{
+		for (; bn.blkX() < right; bn.nextBlockX())
+			best = last ? std::max(best, bn.valueNoWrap()) : std::min(best, bn.valueNoWrap());
+	}
+	if (!p.depth || base_on_page)
+		return best;
+
+	// With the base off a page, the halves are swapped in the pages of memory and not in those of the rectangle, and
+	// the next page of the rectangle can hold the outermost block. It is in the same page of memory.
+	return last ? (best | (GS_BLOCKS_PER_PAGE - 1)) : (best & ~(GS_BLOCKS_PER_PAGE - 1));
+}
+
+u32 GSLocalMemory::FirstBlockNoWrap(u32 bp, u32 bw, u32 psm, const GSVector4i& r)
+{
+	const GSVector2i& pgs = m_psm[psm].pgs;
+	const GSVector4i rect = FoldPageRows(bw, pgs, r);
+	if (BlocksInReadingOrder(psm))
+		return GSOffset(m_psm[psm].info, bp, bw, psm).bnNoWrap(rect.x, rect.y);
+
+	// It is in the page of the top left corner.
+	const GSVector4i part(rect.x, rect.y, std::min(rect.z, (rect.x | (pgs.x - 1)) + 1), std::min(rect.w, (rect.y | (pgs.y - 1)) + 1));
+	return OutermostBlock(bp, bw, psm, part, false);
+}
+
+u32 GSLocalMemory::LastBlockNoWrap(u32 bp, u32 bw, u32 psm, const GSVector4i& r)
+{
+	const GSVector2i& pgs = m_psm[psm].pgs;
+	const GSVector4i rect = FoldPageRows(bw, pgs, r);
+	if (BlocksInReadingOrder(psm))
+		return GSOffset(m_psm[psm].info, bp, bw, psm).bnNoWrap(rect.z - 1, rect.w - 1);
+
+	// It is in the page of the bottom right corner.
+	const GSVector4i part(std::max(rect.x, (rect.z - 1) & ~(pgs.x - 1)), std::max(rect.y, (rect.w - 1) & ~(pgs.y - 1)), rect.z, rect.w);
+	return OutermostBlock(bp, bw, psm, part, true);
+}
+
 u32 GSLocalMemory::GetStartBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect)
 {
-	u32 result = m_psm[psm].info.bn(rect.x, rect.y, bp, bw); // Valid only for color formats
-
 	// If rect is page aligned, we can assume it's the start of the page. Z formats don't place block 0
 	// in the top-left, so we have to round them down.
 	const GSVector2i page_size = GSLocalMemory::m_psm[psm].pgs;
 	if ((rect.x & (page_size.x - 1)) == 0 && (rect.y & (page_size.y - 1)) == 0)
-	{
-		constexpr u32 page_mask = (1 << 5) - 1;
-		result &= ~page_mask;
-	}
+		return m_psm[psm].info.bn(rect.x, rect.y, bp, bw) & ~(GS_BLOCKS_PER_PAGE - 1);
 
-	return result;
+	return FirstBlockNoWrap(bp, bw, psm, rect) & (GS_MAX_BLOCKS - 1);
 }
 
 u32 GSLocalMemory::GetEndBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect)
 {
-	u32 result = m_psm[psm].info.bn(rect.z - 1, rect.w - 1, bp, bw); // Valid only for color formats
-
-	// If rect is page aligned, we can assume it's the start of the next block-1 as the max block position.
+	// If rect is page aligned, we can assume it ends on the last block of a page of memory.
 	// Using real end point for Z formats causes problems because it's a lower value.
 	const GSVector2i page_size = GSLocalMemory::m_psm[psm].pgs;
 	if ((rect.z & (page_size.x - 1)) == 0 && (rect.w & (page_size.y - 1)) == 0)
-	{
-		constexpr u32 page_mask = (1 << 5) - 1;
-		result = (((result + page_mask) & ~page_mask)) - 1;
-	}
+		return m_psm[psm].info.bn(rect.z - 1, rect.w - 1, bp, bw) | (GS_BLOCKS_PER_PAGE - 1);
 
-	return result;
+	return LastBlockNoWrap(bp, bw, psm, rect) & (GS_MAX_BLOCKS - 1);
 }
 
 u32 GSLocalMemory::GetUnwrappedEndBlockAddress(u32 bp, u32 bw, u32 psm, GSVector4i rect)
@@ -536,6 +513,184 @@ bool GSLocalMemory::HasOverlap(const u32 src_bp, const u32 src_bw, const u32 src
 }
 
 ///////////////////
+
+void GSLocalMemory::Move(const GIFRegBITBLTBUF& BITBLTBUF, const GIFRegTRXPOS& TRXPOS, const GIFRegTRXREG& TRXREG)
+{
+	// Measured on silicon (SCPH-30001, gs-mem hardware capture 2026-08-11): the GS
+	// stages a local-to-local transfer through a 128-PIXEL buffer -- it reads 128
+	// pixels in walk order, writes them, then reads the next 128. Overlap inside a
+	// chunk therefore behaves like a snapshot, and overlap across a chunk boundary
+	// smears by exactly one chunk. The buffer is 128 pixels at every pixel depth
+	// (512/256/128 bytes at 32/16/8 bpp -- pixels, not bytes), TRXPOS.DIR is
+	// honoured literally in both axes, and a cross-format copy moves the low
+	// min(src,dst) bits of each pixel, leaving the rest of the destination pixel
+	// untouched (a 16->32 copy keeps the destination's top sixteen bits). One
+	// parameter explains all 163,840 words of the capture's local-to-local section;
+	// the previous scan-order heuristics were 5,800 words wrong on its six
+	// overlapping copies.
+
+	const int w = TRXREG.RRW;
+	const int h = TRXREG.RRH;
+
+	const int xinc = TRXPOS.DIRX ? -1 : 1;
+	const int yinc = TRXPOS.DIRY ? -1 : 1;
+	const int sx = TRXPOS.DIRX ? (TRXPOS.SSAX + w - 1) : TRXPOS.SSAX;
+	const int dx = TRXPOS.DIRX ? (TRXPOS.DSAX + w - 1) : TRXPOS.DSAX;
+	const int sy = TRXPOS.DIRY ? (TRXPOS.SSAY + h - 1) : TRXPOS.SSAY;
+	const int dy = TRXPOS.DIRY ? (TRXPOS.DSAY + h - 1) : TRXPOS.DSAY;
+
+	const psm_t& spsm = m_psm[BITBLTBUF.SPSM];
+	const psm_t& dpsm = m_psm[BITBLTBUF.DPSM];
+
+	const int sbp = BITBLTBUF.SBP;
+	const int sbw = BITBLTBUF.SBW;
+	const int dbp = BITBLTBUF.DBP;
+	const int dbw = BITBLTBUF.DBW;
+	const GSOffset spo = GetOffset(sbp, sbw, BITBLTBUF.SPSM);
+	const GSOffset dpo = GetOffset(dbp, dbw, BITBLTBUF.DPSM);
+
+	// The chunked walk. Source values and destination addresses are gathered for
+	// up to 128 pixels before any store happens, which is what makes in-chunk
+	// overlap read pre-copy data while later chunks see earlier chunks' stores.
+	// Chunks run straight across row boundaries; only the pixel count matters.
+	static constexpr int kChunkPixels = 128;
+	const auto copy = [sx, sy, dx, dy, w, h, xinc, yinc](const GSOffset& dpo, const GSOffset& spo, auto&& readPx, auto&& writePx)
+	{
+		u32 vals[kChunkPixels];
+		u32 daddr[kChunkPixels];
+		int n = 0;
+		int _sy = sy, _dy = dy;
+		for (int y = 0; y < h; y++, _sy += yinc, _dy += yinc)
+		{
+			GSOffset::PAHelper s = spo.paMulti(0, _sy);
+			GSOffset::PAHelper d = dpo.paMulti(0, _dy);
+			int _sx = sx, _dx = dx;
+			for (int x = 0; x < w; x++, _sx += xinc, _dx += xinc)
+			{
+				vals[n] = readPx(s.value(_sx & 2047));
+				daddr[n] = d.value(_dx & 2047);
+				if (++n == kChunkPixels)
+				{
+					for (int i = 0; i < n; i++)
+						writePx(daddr[i], vals[i]);
+					n = 0;
+				}
+			}
+		}
+		for (int i = 0; i < n; i++)
+			writePx(daddr[i], vals[i]);
+	};
+
+	if (spsm.trbpp == dpsm.trbpp && spsm.trbpp >= 16)
+	{
+		if (spsm.trbpp == 32)
+		{
+			u32* vm = vm32();
+			copy(dpo.assertSizesMatch(GSLocalMemory::swizzle32), spo.assertSizesMatch(GSLocalMemory::swizzle32),
+				[vm](u32 soff) { return vm[soff]; },
+				[vm](u32 doff, u32 v) { vm[doff] = v; });
+		}
+		else if (spsm.trbpp == 24)
+		{
+			u32* vm = vm32();
+			copy(dpo.assertSizesMatch(GSLocalMemory::swizzle32), spo.assertSizesMatch(GSLocalMemory::swizzle32),
+				[vm](u32 soff) { return vm[soff]; },
+				[vm](u32 doff, u32 v) { vm[doff] = (vm[doff] & 0xff000000) | (v & 0x00ffffff); });
+		}
+		else // if (spsm.trbpp == 16)
+		{
+			u16* vm = vm16();
+			copy(dpo.assertSizesMatch(GSLocalMemory::swizzle16), spo.assertSizesMatch(GSLocalMemory::swizzle16),
+				[vm](u32 soff) -> u32 { return vm[soff]; },
+				[vm](u32 doff, u32 v) { vm[doff] = static_cast<u16>(v); });
+		}
+	}
+	else if (BITBLTBUF.SPSM == PSMT8 && BITBLTBUF.DPSM == PSMT8)
+	{
+		u8* vm = m_vm8;
+		copy(GSOffset::fromKnownPSM(dbp, dbw, PSMT8), GSOffset::fromKnownPSM(sbp, sbw, PSMT8),
+			[vm](u32 soff) -> u32 { return vm[soff]; },
+			[vm](u32 doff, u32 v) { vm[doff] = static_cast<u8>(v); });
+	}
+	else if (BITBLTBUF.SPSM == PSMT4 && BITBLTBUF.DPSM == PSMT4)
+	{
+		copy(GSOffset::fromKnownPSM(dbp, dbw, PSMT4), GSOffset::fromKnownPSM(sbp, sbw, PSMT4),
+			[this](u32 soff) { return ReadPixel4(soff); },
+			[this](u32 doff, u32 v) { WritePixel4(doff, v); });
+	}
+	else
+	{
+		// Cross-format: only the low min(src,dst) bits of each pixel move; the
+		// destination pixel keeps its remaining bits (console-measured -- a
+		// narrower source does NOT zero-extend into a wider destination).
+		const u32 move_bits = std::min(spsm.trbpp, dpsm.trbpp);
+		const u32 mask = (move_bits >= 32) ? 0xffffffffu : ((1u << move_bits) - 1);
+		copy(dpo, spo,
+			[this, &spsm, mask](u32 soff) { return (this->*spsm.rpa)(soff) & mask; },
+			[this, &dpsm, mask](u32 doff, u32 v) { (this->*dpsm.wpa)(doff, ((this->*dpsm.rpa)(doff) & ~mask) | v); });
+	}
+
+	// The direction only changes the order of the walk, not the set of pixels it writes.
+	if (w > 0 && h > 0)
+		MarkPagesWritten(dpo, GSVector4i(TRXPOS.DSAX, TRXPOS.DSAY, TRXPOS.DSAX + w, TRXPOS.DSAY + h));
+}
+
+void GSLocalMemory::MarkPagesWritten(const GSOffset& off, const GSVector4i& r)
+{
+	if (!HasPageSet(r)) [[unlikely]]
+	{
+		MarkAllPagesWritten();
+		return;
+	}
+
+	// A page whose blocks are all set already holds every mark this rectangle can add, so the walk over the
+	// blocks is skipped.
+	const u64 seq = ++m_write_seq;
+	bool all_marked = true;
+	off.loopPages(r, [this, seq, &all_marked](u32 page) {
+		m_page_stamp[page] = seq;
+		all_marked &= PageBlocksAllMarked(page);
+	});
+	if (all_marked)
+		return;
+
+	// loopBlocks walks the swizzle of `off`, so this marks exactly the blocks a pixel of `r` lives in (the
+	// page set above is sometimes a page larger).
+	off.loopBlocks(r, [this](u32 block) { SetBlockMarks(block); });
+}
+
+void GSLocalMemory::MarkPageRangeWritten(u32 first_page, u32 count)
+{
+	if (count == 0)
+		return;
+
+	if (count >= GS_MAX_PAGES) [[unlikely]]
+	{
+		MarkAllPagesWritten();
+		return;
+	}
+
+	const u64 seq = ++m_write_seq;
+	for (u32 i = 0, page = first_page % GS_MAX_PAGES; i < count; i++, page = (page + 1) % GS_MAX_PAGES)
+	{
+		m_page_stamp[page] = seq;
+		SetPageBlockMarks(page);
+	}
+}
+
+void GSLocalMemory::MarkAllPagesWritten()
+{
+	const u64 seq = ++m_write_seq;
+	std::fill(std::begin(m_page_stamp), std::end(m_page_stamp), seq);
+	MarkAllHashDirty();
+	m_mark_all_events++;
+	s_total_mark_all_events.fetch_add(1, std::memory_order_relaxed);
+}
+
+void GSLocalMemory::MarkAllHashDirty()
+{
+	std::fill(std::begin(m_hash_dirty), std::end(m_hash_dirty), ~u64(0));
+}
 
 void GSLocalMemory::ReadTexture(const GSOffset& off, const GSVector4i& r, u8* dst, int dstpitch, const GIFRegTEXA& TEXA)
 {

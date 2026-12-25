@@ -29,6 +29,8 @@ import org.readers.app.R
 import org.readers.app.reader.PresentedLine
 import org.readers.app.reader.ReaderSession
 import org.readers.app.reader.ReaderSettings
+import org.readers.app.reader.dict.DictionaryStore
+import org.readers.app.reader.dict.LineWord
 import org.readers.app.reader.screen.Area
 import org.readers.app.reader.stats.LineAccounting
 import org.readers.app.reader.stats.ReadingRules
@@ -153,6 +155,8 @@ class BacklogView(
         val frame = FrameLayout(context)
         listView = RecyclerView(context).apply {
             layoutManager = LinearLayoutManager(context)
+            // The chosen line has its own mark: without this Android tints the whole list on the first key.
+            defaultFocusHighlightEnabled = false
             adapter = this@BacklogView.adapter
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
@@ -181,9 +185,18 @@ class BacklogView(
         if (smooth) listView.smoothScrollBy(0, dy) else listView.scrollBy(0, dy)
     }
 
-    /** Moves the controller-selected row by [delta] and scrolls it into view. */
+    /** Puts the focus on the lines, so that the first press of a controller after a touch counts too. */
+    fun focusLines() {
+        listView.isFocusableInTouchMode = true
+        listView.descendantFocusability = FOCUS_BEFORE_DESCENDANTS
+        listView.requestFocus()
+    }
+
+    /** Moves the controller-selected row by [delta] and scrolls it into view. An open popup closes. */
     fun moveSelection(delta: Int) {
         if (adapter.itemCount == 0) return
+        lookups.close()
+        dropWords()
         val next = (adapter.selected + delta).coerceIn(0, adapter.itemCount - 1)
         adapter.setSelected(next)
         listView.scrollToPosition(next)
@@ -197,19 +210,86 @@ class BacklogView(
         }
     }
 
-    /** Opens a dictionary lookup on the first character of the currently selected line. */
-    fun lookupSelected() {
-        val pos = adapter.selected
-        if (pos !in 0 until adapter.itemCount) return
-        val holder = listView.findViewHolderForAdapterPosition(pos) as? LineHolder ?: return
-        val entry = adapter.entryAt(pos) ?: return
-        if (entry.line.text.isEmpty()) return
-        val presented = ReaderSession.recentLine(entry.id)
-            ?: PresentedLine(entry.line, LineAccounting(entry.characters, entry.reread, entry.counted, null), entry.id, entry.game)
-        val area = LookupLayer.areaOf(holder.text, lookups)
-        val row = Area(area.left, area.top, area.right, area.top + dp(36f))
-        lookups.lookup(holder.text, presented, 0, LookupLayer.Anchor(row, area.left))
+    /** Looks up the word a controller is at in the selected line, or the line's first. */
+    fun lookupSelected() = stepWord(0)
+
+    // The words of the selected line, for a controller's Left and Right.
+    @Volatile private var wordsOf = -1L // the entry they are of
+    private var words: List<LineWord>? = null // null while they are being found
+    private var wordAt = -1
+    private var stepsWaiting = 0
+
+    private fun dropWords() {
+        wordsOf = -1L
+        words = null
+        wordAt = -1
+        stepsWaiting = 0
     }
+
+    /**
+     * Looks up the next word of the selected line ([by] 1), the one before (-1) or the one it is at
+     * (0). From a line just selected, forward begins at its first word and back at its last.
+     * GameBacklogOverlay does the same on a computer.
+     */
+    fun stepWord(by: Int) {
+        val entry = adapter.entryAt(adapter.selected) ?: return
+        if (wordsOf == entry.id) {
+            if (words == null) stepsWaiting += by else showWord(by)
+            return
+        }
+        dropWords()
+        wordsOf = entry.id
+        stepsWaiting = by
+        worker.execute {
+            val found = runCatching {
+                DictionaryStore.get(context).lookup.lineWords(entry.line, game = entry.game.ifEmpty { game }) { !gone && wordsOf == entry.id }
+            }.getOrDefault(emptyList())
+            main.post {
+                if (gone || wordsOf != entry.id || words != null) return@post
+                words = found
+                showWord(stepsWaiting)
+            }
+        }
+    }
+
+    private fun showWord(by: Int) {
+        val line = words.orEmpty()
+        if (line.isEmpty()) return
+        wordAt = when {
+            wordAt >= 0 -> wordAt + by
+            by < 0 -> line.size + by
+            else -> maxOf(by - 1, 0)
+        }.coerceIn(0, line.lastIndex)
+        val word = line[wordAt]
+        val entry = adapter.entryAt(adapter.selected) ?: return
+        val holder = listView.findViewHolderForAdapterPosition(adapter.selected) as? LineHolder
+        if (holder == null) {
+            // Scrolled away with the stick: brought back first.
+            listView.scrollToPosition(adapter.selected)
+            listView.post {
+                val shown = listView.findViewHolderForAdapterPosition(adapter.selected) as? LineHolder
+                if (!gone && wordsOf == entry.id && shown != null) lookUp(shown, entry, word)
+            }
+            return
+        }
+        lookUp(holder, entry, word)
+    }
+
+    private fun lookUp(holder: LineHolder, entry: BacklogEntry, word: LineWord) {
+        val bounds = holder.text.boundsOf(word.first)
+        // A line longer than the list, or half out of it: the word's row comes into view.
+        val top = holder.itemView.top + holder.text.top + bounds.top
+        val bottom = top + bounds.height()
+        if (top < 0) listView.scrollBy(0, top) else if (bottom > listView.height) listView.scrollBy(0, bottom - listView.height)
+        val area = LookupLayer.areaOf(holder.text, lookups)
+        val row = Area(area.left, area.top + bounds.top, area.right, area.top + bounds.bottom)
+        lookups.lookup(holder.text, presentedOf(entry), word.first, LookupLayer.Anchor(row, area.left + bounds.left),
+            maxLength = word.last - word.first + 1)
+    }
+
+    /** Lines of this run still know their audio position and may have a screenshot. */
+    private fun presentedOf(entry: BacklogEntry) = ReaderSession.recentLine(entry.id)
+        ?: PresentedLine(entry.line, LineAccounting(entry.characters, entry.reread, entry.counted, null), entry.id, entry.game)
 
     /** Plays the selected line's audio again, or stops it when it is playing. */
     fun replaySelected() {
@@ -248,7 +328,7 @@ class BacklogView(
     /** Until when a second press deletes the repeated lines counted at the first, and how many. */
     private var clearUntil = 0L
     private var clearCount = 0
-    private var clearAsk: androidx.appcompat.app.AlertDialog? = null
+    private var clearAsk: ReaderSheet? = null
     private var clearCounting = false
 
     /**
@@ -277,7 +357,7 @@ class BacklogView(
                 }
                 clearCount = count
                 clearUntil = android.os.SystemClock.uptimeMillis() + CLEAR_AGAIN_MS
-                clearAsk = androidx.appcompat.app.AlertDialog.Builder(context)
+                clearAsk = SheetBuilder(context)
                     .setMessage(if (count == 1) "Delete 1 repeated line?" else "Delete $count repeated lines?")
                     .setPositiveButton("Delete") { _, _ -> deleteDuplicates() }
                     .setNegativeButton(android.R.string.cancel) { _, _ -> clearCount = 0 }
@@ -532,9 +612,7 @@ class BacklogView(
                 )
             )
             holder.text.setLine(line.text, line.ruby, settings.showFurigana)
-            // Lines of this run still know their audio position and may have a screenshot.
-            val presented = ReaderSession.recentLine(entry.id)
-                ?: PresentedLine(line, LineAccounting(entry.characters, entry.reread, entry.counted, null), entry.id, entry.game)
+            val presented = presentedOf(entry)
             holder.text.onCharacterTap = { offset, bounds ->
                 val pos = holder.bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) setSelected(pos)

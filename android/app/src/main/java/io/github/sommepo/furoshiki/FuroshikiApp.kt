@@ -19,6 +19,7 @@ import io.github.sommepo.furoshiki.reader.dict.SharedDictionaries
 import io.github.sommepo.furoshiki.reader.mining.Miner
 import io.github.sommepo.furoshiki.reader.ui.CrtSettings
 import io.github.sommepo.furoshiki.reader.ui.PopupStyle
+import io.github.sommepo.furoshiki.reader.ui.ReaderSettingsActivity
 import kotlin.concurrent.thread
 
 /** Process-level initialization run before the first screen is created. */
@@ -26,6 +27,8 @@ class FuroshikiApp : Application() {
     override fun onCreate() {
         super.onCreate()
         preferJapaneseForms()
+        ShelfLook.install()
+        ReaderSettingsActivity.popupEditor = { HomeScreen.openPage(it, HomeScreen.OPEN_POPUP_EDITOR) }
         Places.refreshCores(this)
         CrtSettings.source = { CrtLayers.values(it, CrtLayers.console, CrtLayers.game) }
         CrtMenus.install(this)

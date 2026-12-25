@@ -19,6 +19,7 @@
 #include <QDesktopServices>
 #include <QFileDialog>
 #include <QInputDialog>
+#include <QMimeData>
 #include <QPainter>
 #include <QUrl>
 #include <QIODevice>
@@ -81,6 +82,7 @@
 #include "text_strip.h"
 #include "companion_window.h"
 #include "x11_windows.h"
+#include "reader/qt/copied_text.h"
 #include "reader/qt/lookup_flow.h"
 #include "reader/qt/reader_controller.h"
 #include "reader/qt/reader_pad.h"
@@ -121,6 +123,7 @@
 #include "reader/qt/reader_session.h"
 #include "reader/qt/lookup_popup.h"
 #include "reader/desktop/popup_model.h"
+#include "reader/desktop/recommended_dictionaries.h"
 #include "reader/qt/popup_web.h"
 #include "crt_layers.h"
 #include "crt_menus.h"
@@ -133,7 +136,10 @@
 #include "reader/desktop/anki.h"
 #include "reader/desktop/word_audio.h"
 #include "reader/qt/reader_crt_page.h"
+#include "settings_cards.h"
+#ifndef READER_NO_SAVE_SYNC
 #include "settings_window.h"
+#endif
 #ifndef HOME_PUBLIC
 #include "feedback_dialog.h"
 #endif
@@ -157,27 +163,13 @@ QStringList ExplainModels() {
             QStringLiteral("claude-fable-5-2")};
 }
 
-/// The Popup page's steps of Opacity and Corners: the popup's own (80 %; 12 px, Rounded)
-/// among them, so that what it is drawn with is one of them. Opacity rises along its list,
-/// so that right (a step of +1) makes the popup more solid.
-const QStringList OpacitySteps{QStringLiteral("40"), QStringLiteral("60"), QStringLiteral("80"), QStringLiteral("90"),
-                               QStringLiteral("100")};
+/// The Popup page's opacity in per cent: below the least, the text behind shows through too much
+/// for the popup to be read.
+constexpr int OpacityLeast = 40, OpacityStep = 5;
+/// Its corners: the popup's own (12 px, Rounded) among them.
 const QStringList CornerSteps{QStringLiteral("-1"), QStringLiteral("0"), QStringLiteral("12"), QStringLiteral("24")};
 const QStringList CornerSaid{QStringLiteral("Style default"), QStringLiteral("Sharp"), QStringLiteral("Rounded"),
                              QStringLiteral("Rounded+")};
-
-/// Where the disc a game was last played on is kept.
-/// The step nearest a kept value (unset: the popup's 80 %).
-int OpacityIndex(const QString& raw) {
-    const int value = raw.isEmpty() ? 80 : raw.toInt();
-    int best = 0;
-    for (int i = 1; i < OpacitySteps.size(); ++i) {
-        if (std::abs(OpacitySteps[i].toInt() - value) < std::abs(OpacitySteps[best].toInt() - value)) {
-            best = i;
-        }
-    }
-    return best;
-}
 
 int CornerIndex(const QString& raw) {
     const int value = raw.isEmpty() ? 12 : raw.toInt();
@@ -823,9 +815,7 @@ MainWindow::MainWindow() {
             const QString own = play_settings.Raw(QStringLiteral("controller.") + key, QString::fromUtf8(current->core.info->key));
             return own.isEmpty() ? std::nullopt : std::optional<QString>(own);
         }
-        if (!key.startsWith(QStringLiteral("reader_popup_"))) {
-            return std::nullopt;
-        }
+        // The popup's: Layered has nothing for any other key.
         const bool running = game_open;
         return PopupStyle::Layered(play_settings, popup_folder, key,
                                    running ? QString::fromUtf8(current->core.info->key) : QString(),
@@ -858,6 +848,10 @@ MainWindow::MainWindow() {
         return true;
     });
     ReaderCrtPage::Load(ReaderUi::ReaderSession::Instance().Settings()); // all consoles' layer
+    play_settings.SetSaved([this](bool written) { PlaySettingsSaved(written); });
+    ReaderUi::ReaderSession::Instance().Settings().SetNotSaved([this] {
+        QMetaObject::invokeMethod(this, [this] { PlaySettingsSaved(false); }, Qt::QueuedConnection);
+    });
     home->SetSettingsWindow([this](const QString& tab) { OpenSettings(tab); });
     home->SetPopupPreview([this](const QRect& place) { PlacePopupPreview(place); });
     home->SetPopupThemePreview([this](int index) {
@@ -1016,8 +1010,8 @@ MainWindow::MainWindow() {
         }
     }
     // One-time migration: tidy reading time for older sessions recorded before automatic cleanup
-    // on game exit (ReaderDatabase::TidyReadingTime; reversible or repeatable from the Reading
-    // settings tab).
+    // on game exit (ReaderDatabase::TidyReadingTime; repeated or undone from Statistics ›
+    // Recalculate reading time).
     if (QSettings program; !program.contains(QStringLiteral("reading_time_tidied"))) {
         program.setValue(QStringLiteral("reading_time_tidied"), true);
         ReaderUi::ReaderSession::Instance().TidyReadingTime([this](const ReaderApp::TidyReport& report) {
@@ -1115,17 +1109,7 @@ MainWindow::MainWindow() {
         Settings& settings = session.Settings();
         // The reader's own rows (reader_rows.h), then the few that are something else.
         if (ReaderRows::IsNumber(row) && step == 0) {
-            if (ReaderRows::IsTyped(row)) {
-                bool ok = false;
-                const int now = row == QStringLiteral("D-pad frequency threshold for Lookup mode") ? settings.ReadStepSkipRank()
-                                                                                                    : settings.ReadSkipRank();
-                const int typed = QInputDialog::getInt(this, row, QStringLiteral("Frequency rank (0 for off)"), now, 0,
-                                                       100000, 100, &ok);
-                if (ok) {
-                    ReaderRows::SetNumber(settings, row, typed);
-                }
-            }
-            return;
+            return; // typed on a card (SetSettingNumber)
         }
         if (row == QStringLiteral("Popup theme")) {
             const PopupStyle::Layer layer = PopupPageLayer();
@@ -1138,33 +1122,60 @@ MainWindow::MainWindow() {
             ShowPopupPreviewSoon();
             return;
         }
-        if (row == QStringLiteral("How solid") || row == QStringLiteral("Corner radius")) {
+        if (row == QStringLiteral("How solid")) {
+            SetPopupOpacity(static_cast<int>(Home::Stepped(PopupOpacity(), step, OpacityStep, OpacityLeast, 100)));
+            return;
+        }
+        if (row == QStringLiteral("Corner radius")) {
             // A few fixed steps, the popup's own among them.
-            const bool opacity = row == QStringLiteral("How solid");
-            const QStringList& choices = opacity ? OpacitySteps : CornerSteps;
             const PopupStyle::Layer layer = PopupPageLayer();
-            const QString key = opacity ? QStringLiteral("popup.opacity") : QStringLiteral("popup.radius");
-            const QString raw = PopupStyle::Resolved(play_settings, key, layer);
-            const int now = opacity ? OpacityIndex(raw) : CornerIndex(raw);
-            const int delta = step == 0 ? 1 : step;
-            const int count = static_cast<int>(choices.size());
-            // Opacity is an amount: left and right stop at its ends (40 % does not turn into
-            // 100 %); pressing the row goes round, as every row of choices does.
-            const int next = opacity && step != 0 ? std::clamp(now + delta, 0, count - 1) : ((now + delta) % count + count) % count;
-            play_settings.Set(key, choices[next], layer.console, layer.game);
+            const int count = static_cast<int>(CornerSteps.size());
+            const int now = CornerIndex(PopupStyle::Resolved(play_settings, QStringLiteral("popup.radius"), layer));
+            play_settings.Set(QStringLiteral("popup.radius"), CornerSteps[((now + (step == 0 ? 1 : step)) % count + count) % count], layer.console, layer.game);
             play_settings.Save();
             ApplyPlaySettings(playing_id);
             ShowPopupPreview();
             return;
         }
+        if (row.contains(QStringLiteral("RetroAchievements"))) {
+            const auto changed = [this] {
+                home->SettingsChanged();
+                home->Refresh();
+            };
+            const auto say = [this](const QString& text) { home->Say(text); };
+            // A game that is open was started with the account from before.
+            const auto stored = [this, changed, say] {
+                changed();
+                if (current != nullptr) {
+                    say(QStringLiteral("This change takes effect the next time the game starts"));
+                }
+            };
+            if (row.endsWith(QStringLiteral("username"))) {
+                Home::SettingsCards::AskRetroUser(home, play_settings, stored);
+            } else if (row.endsWith(QStringLiteral("token"))) {
+                Home::SettingsCards::AskRetroToken(home, play_settings, stored);
+            } else if (row.endsWith(QStringLiteral("hardcore mode"))) {
+                Home::SettingsCards::SwitchRetroHardcore(play_settings);
+                stored();
+            } else if (row.startsWith(QStringLiteral("Sign in"))) {
+                Home::SettingsCards::SignInRetro(home, play_settings, say, changed);
+            } else if (row.startsWith(QStringLiteral("Sign out"))) {
+                Home::SettingsCards::SignOutRetro(play_settings);
+                changed();
+                say(QStringLiteral("Signed out of RetroAchievements"));
+            }
+            return;
+        }
         if (row == QStringLiteral("Audio sources")) {
             EditPopupText(QStringLiteral("popup.audio_sources"), row,
-                          QStringLiteral("One source on each line, tried in order: jpod, or an address with {term} and {reading}"));
+                          QStringLiteral("One source per line, tried in order"),
+                          QStringLiteral("jpod, or an address with {term} and {reading}"));
             return;
         }
         if (row == QStringLiteral("Text replacements")) {
             EditPopupText(QStringLiteral("popup.replacements"), row,
-                          QStringLiteral("One rule on each line, made before a word is looked up: pattern => replacement"));
+                          QStringLiteral("One rule per line, applied before lookup"),
+                          QStringLiteral("pattern => replacement"));
             return;
         }
         for (const PlaySetting& ps : PopupStyle::Settings(popup_folder)) {
@@ -1179,9 +1190,7 @@ MainWindow::MainWindow() {
                     const int count = static_cast<int>(ps.choices.size());
                     play_settings.Set(ps.key, ps.choices[((now + delta) % count + count) % count], layer.console, layer.game);
                 } else if (ps.kind == PlaySetting::Number && step != 0) {
-                    const int inc = std::max(1, static_cast<int>(ps.step));
-                    const int next = std::clamp(cur.toInt() + step * inc, static_cast<int>(ps.low), static_cast<int>(ps.high));
-                    play_settings.Set(ps.key, QString::number(next), layer.console, layer.game);
+                    play_settings.Set(ps.key, ps.Moved(cur, step), layer.console, layer.game);
                 }
                 play_settings.Save();
                 ApplyPlaySettings(playing_id);
@@ -1231,7 +1240,10 @@ MainWindow::MainWindow() {
         } else if (row == QStringLiteral("CRT picture")) {
             OpenCrtPage();
         } else if (row == QStringLiteral("Tidy reading time")) {
-            OpenSettings(QStringLiteral("Reading"));
+            Home::SettingsCards::AskTidyReading(home, [this](const QString& text) { home->Say(text); }, [this] {
+                home->SettingsChanged();
+                StatsChanged();
+            });
         } else if (row == QStringLiteral("Statistics management")) {
             home->OpenHistoryPage();
         } else if (row == QStringLiteral("Restore deleted statistics")) {
@@ -1241,16 +1253,17 @@ MainWindow::MainWindow() {
             if (dictionary_shelf) {
                 dictionary_shelf->Refresh();
             }
-        } else if (row == QStringLiteral("Download Jitendex")) {
+        } else if (row == QStringLiteral("Download dictionary")) {
             // The first steps' dictionary (welcome_page.inc): fetched and installed, and said.
+            const QString starter = QString::fromLatin1(ReaderApp::StarterDictionary().name);
             QString problem;
             if (ReaderUi::FetchStarterDictionary(this, &problem)) {
                 if (dictionary_shelf) {
                     dictionary_shelf->Refresh();
                 }
-                home->Say(QStringLiteral("Jitendex installed"));
+                home->Say(QStringLiteral("%1 installed").arg(starter));
             } else if (!problem.isEmpty()) {
-                home->Say(QStringLiteral("Couldn't install Jitendex: %1").arg(problem));
+                home->Say(QStringLiteral("Couldn't install %1: %2").arg(starter, problem));
             }
         } else if (row == QStringLiteral("Often looked up")) {
             if (often_words == nullptr) {
@@ -1306,14 +1319,96 @@ MainWindow::MainWindow() {
                 home->Refresh();
             }
         } else if (row == QStringLiteral("Study tracker")) {
-            bool ok = false;
-            const QString url = QInputDialog::getText(this, row, QStringLiteral("Study tracker address"), QLineEdit::Normal,
-                                                      home->TrackerUrl(), &ok).trimmed();
-            if (ok) {
-                home->SetTrackerUrl(url);
-            }
+            Home::AskCard::Question ask;
+            ask.title = QStringLiteral("Study tracker address");
+            ask.field = Home::AskCard::Field::Line;
+            ask.text = home->TrackerUrl();
+            ask.placeholder = QStringLiteral("http://host:8788");
+            Home::AskCard::Open(home, ask, [this](const QString& typed) {
+                home->SetTrackerUrl(typed.trimmed());
+                home->Refresh();
+            });
         }
     });
+    // What each of these rows is: asked for at every drawing, so each is worked out once.
+    home->SetSettingKind([this, known = QHash<QString, HomeWindow::Sign>()](const QString& row) mutable {
+        using Sign = HomeWindow::Sign;
+        if (row == QStringLiteral("Controller layout")) {
+            return ActivePad() != nullptr && !steam_last ? Sign::List : Sign::None;
+        }
+        if (const auto at = known.constFind(row); at != known.cend()) {
+            return *at;
+        }
+        static const QHash<QString, Sign> own{{QStringLiteral("Popup theme"), Sign::List},
+                                              {QStringLiteral("Corner radius"), Sign::List},
+                                              {QStringLiteral("Explain with"), Sign::List},
+                                              {QStringLiteral("How solid"), Sign::Number},
+                                              {QStringLiteral("Study tracker"), Sign::Typed},
+                                              {QStringLiteral("RetroAchievements username"), Sign::Typed},
+                                              {QStringLiteral("RetroAchievements token"), Sign::Typed},
+                                              {QStringLiteral("RetroAchievements hardcore mode"), Sign::Switch}};
+        Sign sign = own.value(row, Sign::Opens);
+        if (!own.contains(row)) {
+            const ReaderApp::ReaderSettings& settings = ReaderUi::ReaderSession::Instance().Settings();
+            int now = 0;
+            if (ReaderRows::IsNumber(row)) {
+                sign = Sign::Number;
+            } else if (!ReaderRows::Choices(settings, row, &now).isEmpty()) {
+                sign = Sign::List;
+            } else if (!ReaderRows::Value(settings, row).isEmpty()) {
+                sign = Sign::Switch;
+            } else {
+                for (const PlaySetting& setting : PopupStyle::Settings(popup_folder)) {
+                    sign = setting.label == row ? HomeWindow::SignOf(setting) : sign;
+                }
+            }
+        }
+        known.insert(row, sign);
+        return sign;
+    });
+    home->SetSettingNumber(
+        [this](const QString& row) -> std::optional<HomeWindow::NumberRow> {
+            if (row == QStringLiteral("How solid")) {
+                return HomeWindow::NumberRow{PopupOpacity(), OpacityLeast, 100, OpacityStep, 0, QStringLiteral(" per cent")};
+            }
+            if (const auto range = ReaderRows::RangeOf(ReaderUi::ReaderSession::Instance().Settings(), row)) {
+                return HomeWindow::NumberRow{range->now, range->low, range->high, range->step, 0, range->more};
+            }
+            if (row == QStringLiteral("Maximum width") || row.startsWith(QStringLiteral("Meanings before"))) {
+                for (const PlaySetting& setting : PopupStyle::Settings(popup_folder)) {
+                    if (setting.label == row && setting.kind == PlaySetting::Number) {
+                        const PopupStyle::Layer layer = PopupPageLayer();
+                        const bool width = row == QStringLiteral("Maximum width");
+                        return HomeWindow::NumberRow{static_cast<int>(std::lround(play_settings.Value(setting, layer.console, layer.game).value.toDouble())),
+                                                     static_cast<int>(setting.low), static_cast<int>(setting.high), static_cast<int>(setting.step),
+                                                     static_cast<int>(setting.least),
+                                                     width ? QStringLiteral(" pixels, 0 for automatic") : QString()};
+                    }
+                }
+            }
+            return std::nullopt;
+        },
+        [this](const QString& row, int value) {
+            if (row == QStringLiteral("How solid")) {
+                SetPopupOpacity(value);
+                return;
+            }
+            auto& session = ReaderUi::ReaderSession::Instance();
+            if (ReaderRows::SetNumber(session.Settings(), row, value)) {
+                session.Settings().Sync();
+                session.OnSettingsChanged();
+                return;
+            }
+            for (const PlaySetting& setting : PopupStyle::Settings(popup_folder)) {
+                if (setting.label == row && setting.kind == PlaySetting::Number) {
+                    const PopupStyle::Layer layer = PopupPageLayer();
+                    play_settings.Set(setting.key, QString::number(setting.Nearest(value)), layer.console, layer.game);
+                    play_settings.Save();
+                    ApplyPlaySettings(playing_id);
+                    ShowPopupPreview();
+                }
+            }
+        });
     // What each choice looks like in its picker: the backlog's font on a line, the mark's style
     // and colour on a word.
     home->SetSettingSample([](const QString& row) -> Home::ChoicePicker::Sample {
@@ -1375,13 +1470,6 @@ MainWindow::MainWindow() {
         if (row == QStringLiteral("Corner radius")) {
             return {CornerSaid, CornerIndex(PopupStyle::Resolved(play_settings, QStringLiteral("popup.radius"), PopupPageLayer()))};
         }
-        if (row == QStringLiteral("How solid")) {
-            QStringList said;
-            for (const QString& step : OpacitySteps) {
-                said.append(step + QLatin1Char('%'));
-            }
-            return {said, OpacityIndex(PopupStyle::Resolved(play_settings, QStringLiteral("popup.opacity"), PopupPageLayer()))};
-        }
         for (const PlaySetting& ps : PopupStyle::Settings(popup_folder)) {
             if (ps.label == row && ps.kind == PlaySetting::Choice && !ps.choices.isEmpty()) {
                 QStringList said;
@@ -1426,7 +1514,20 @@ MainWindow::MainWindow() {
             if (const QString key = PopupPageKey(row); !key.isEmpty()) {
                 return play_settings.IsSet(key, layer.console, layer.game);
             }
-            return ReaderRows::IsSet(ReaderUi::ReaderSession::Instance().Settings(), row);
+            const ReaderApp::ReaderSettings& settings = ReaderUi::ReaderSession::Instance().Settings();
+            if (row == QStringLiteral("Statistics folder")) {
+                return Home::SharedStats::Folder() != SharedFolder() + QStringLiteral("/stats");
+            }
+            if (row == QStringLiteral("Study tracker")) {
+                return !home->TrackerUrl().isEmpty();
+            }
+            if (row == QStringLiteral("Offline word audio")) {
+                return !settings.WordAudioLocal().isEmpty();
+            }
+            if (row == QStringLiteral("Explain with")) {
+                return settings.Has(ReaderApp::ReaderSettings::KeyExplainModel);
+            }
+            return ReaderRows::IsSet(settings, row);
         },
         [this](const QString& row) {
             if (const QString key = PopupPageKey(row); !key.isEmpty()) {
@@ -1442,7 +1543,18 @@ MainWindow::MainWindow() {
                 return;
             }
             auto& session = ReaderUi::ReaderSession::Instance();
-            if (ReaderRows::Reset(session.Settings(), row)) {
+            if (row == QStringLiteral("Statistics folder")) {
+                Home::SharedStats::SetFolder({});
+                home->ShareGoals();
+                home->Refresh();
+            } else if (row == QStringLiteral("Study tracker")) {
+                home->SetTrackerUrl({});
+            } else if (row == QStringLiteral("Offline word audio") || row == QStringLiteral("Explain with")) {
+                session.Settings().Remove(row == QStringLiteral("Explain with") ? ReaderApp::ReaderSettings::KeyExplainModel
+                                                                                : ReaderApp::ReaderSettings::KeyWordAudioLocal);
+                session.Settings().Sync();
+                session.OnSettingsChanged();
+            } else if (ReaderRows::Reset(session.Settings(), row)) {
                 session.OnSettingsChanged();
             }
         });
@@ -1459,13 +1571,48 @@ MainWindow::MainWindow() {
         }
         return reading;
     });
-    home->SetRowIdle([](const QString& row) {
+    home->SetRowIdle([this](const QString& row) -> QString {
         const ReaderApp::ReaderSettings& settings = ReaderUi::ReaderSession::Instance().Settings();
-        // The popup fitted to its entry has its own limit; the pointer's rows wait for its button
-        // (Button mapping, Pointer).
-        return (row == QStringLiteral("Height, at most") && settings.PopupFitEntry()) ||
-               ((row == QStringLiteral("Pointer button: press once") || row == QStringLiteral("Pointer speed")) &&
-                settings.CursorButton() < 0);
+        const auto is = [&row](std::initializer_list<const char*> names) {
+            return std::any_of(names.begin(), names.end(), [&row](const char* name) { return row == QLatin1String(name); });
+        };
+        if (row == QStringLiteral("Height, at most") && settings.PopupFitEntry()) {
+            return QStringLiteral("Fit height to entry");
+        }
+        // The pointer's rows wait for its button (Button mapping, Pointer).
+        if (is({"Pointer button: press once", "Pointer speed"}) && settings.CursorButton() < 0) {
+            return QStringLiteral("Map the controller");
+        }
+        if (row == QStringLiteral("Mark colour") && settings.WordMark() == ReaderUi::WordMark::None) {
+            return QStringLiteral("Mark the word looked up");
+        }
+        if (row == QStringLiteral("Pointer hover delay") && settings.HoverLookup() == QStringLiteral("off")) {
+            return QStringLiteral("Look up by pointing");
+        }
+        if (is({"Cut the clip to the voice", "Clip, at most", "Start the clip earlier by"}) && !settings.CaptureAudio()) {
+            return QStringLiteral("Keep the game's audio");
+        }
+        if (is({"Session line's look", "Reading stats period", "Show daily goal", "Reading stats size"}) && !settings.SessionHud()) {
+            return QStringLiteral("Session line over the game");
+        }
+#ifndef READER_NO_TEXT_SERVER
+        if (is({"Text server's port", "Other devices may connect", "Text server's format", "Speaker's name before the line"}) && !settings.TextHookEnabled()) {
+            return QStringLiteral("Text server");
+        }
+#endif
+        if (is({"Offline word audio", "Audio sources"})) {
+            const PopupStyle::Layer layer = PopupPageLayer();
+            if (PopupStyle::Resolved(play_settings, QStringLiteral("popup.audio"), layer) == QStringLiteral("off")) {
+                return QStringLiteral("Word audio");
+            }
+        }
+        if (row == QStringLiteral("Sign in to RetroAchievements") && Home::SettingsCards::RetroSignedIn(play_settings)) {
+            return QStringLiteral("Sign out of RetroAchievements");
+        }
+        if (row == QStringLiteral("Sign out of RetroAchievements") && !Home::SettingsCards::RetroSignedIn(play_settings)) {
+            return QStringLiteral("Sign in to RetroAchievements");
+        }
+        return {};
     });
     home->SetSettingValue([this](const QString& row) -> QString {
         if (row == QStringLiteral("CRT picture")) {
@@ -1509,11 +1656,18 @@ MainWindow::MainWindow() {
             return QStringLiteral("Ctrl+Shift+N · ") + pad_names.select + QLatin1Char('+') + pad_names.r1;
         }
         if (row == QStringLiteral("RetroAchievements")) {
-            const QString user = play_settings.Raw(QStringLiteral(READER_CORE_SETTING_ACHIEVEMENTS_USER));
-            if (!user.isEmpty()) {
-                return user.toUpper();
-            }
-            return qEnvironmentVariable("READER_RA_USER").isEmpty() ? QStringLiteral("NOT SIGNED IN") : QStringLiteral("SET BY ENVIRONMENT");
+            const bool signed_in = Home::SettingsCards::RetroSignedIn(play_settings) || !qEnvironmentVariable("READER_RA_USER").isEmpty();
+            return signed_in ? Home::SettingsCards::RetroUser(play_settings) : QStringLiteral("NOT SIGNED IN");
+        }
+        if (row == QStringLiteral("RetroAchievements username")) {
+            const QString user = Home::SettingsCards::RetroUser(play_settings);
+            return user.isEmpty() ? QStringLiteral("NOT SET") : user;
+        }
+        if (row == QStringLiteral("RetroAchievements token")) {
+            return play_settings.Raw(QStringLiteral(READER_CORE_SETTING_ACHIEVEMENTS_TOKEN)).isEmpty() ? QStringLiteral("NOT SET") : QStringLiteral("SET");
+        }
+        if (row == QStringLiteral("RetroAchievements hardcore mode")) {
+            return Home::SettingsCards::RetroHardcore(play_settings) ? QStringLiteral("ON") : QStringLiteral("OFF");
         }
         if (row == QStringLiteral("Dictionaries")) {
             // How many general dictionaries are installed (excluding per-game names dictionaries):
@@ -1540,8 +1694,7 @@ MainWindow::MainWindow() {
         }
         if (row == QStringLiteral("How solid")) {
             // What the popup is drawn with: unset is 80 % (PopupStyle::LookOf), not the first step.
-            const QString raw = PopupStyle::Resolved(play_settings, QStringLiteral("popup.opacity"), PopupPageLayer());
-            return QStringLiteral("%1%").arg(raw.isEmpty() ? 80 : std::clamp(raw.toInt(), 0, 100));
+            return QStringLiteral("%1%").arg(PopupOpacity());
         }
         if (row == QStringLiteral("Corner radius")) {
             return CornerSaid[CornerIndex(PopupStyle::Resolved(play_settings, QStringLiteral("popup.radius"), PopupPageLayer()))].toUpper();
@@ -3325,12 +3478,10 @@ void MainWindow::OpenSettings(const QString& tab) {
         ShowSettingsPages();
         return;
     }
+#ifndef READER_NO_SAVE_SYNC
     if (!settings_window) {
         SettingsWindow::Hooks hooks;
-#ifndef READER_NO_SAVE_SYNC
         hooks.sync_folders = [this] { return sync_folders; };
-#endif
-        hooks.stats_changed = [this] { StatsChanged(); };
         settings_window = new SettingsWindow(this, play_settings, home, std::move(hooks));
         settings_window->setAttribute(Qt::WA_DeleteOnClose);
     } else {
@@ -3340,6 +3491,7 @@ void MainWindow::OpenSettings(const QString& tab) {
     settings_window->show();
     settings_window->raise();
     settings_window->activateWindow();
+#endif
 }
 
 void MainWindow::AskAnkiDecks(const QString& make, std::function<void(const QStringList&, const QString&)> then) {
@@ -3648,18 +3800,88 @@ void MainWindow::ImportPopupStyle() {
     });
 }
 
-void MainWindow::EditPopupText(const QString& key, const QString& title, const QString& hint) {
-    QTimer::singleShot(0, this, [this, key, title, hint] {
-        const PopupStyle::Layer layer = PopupPageLayer();
-        bool ok = false;
-        const QString text = QInputDialog::getMultiLineText(this, title, hint, PopupStyle::Resolved(play_settings, key, layer), &ok);
-        if (!ok) {
-            return;
-        }
+void MainWindow::EditPopupText(const QString& key, const QString& title, const QString& hint, const QString& example) {
+    const PopupStyle::Layer layer = PopupPageLayer();
+    Home::AskCard::Question ask;
+    ask.title = title;
+    ask.field = Home::AskCard::Field::Lines;
+    ask.text = PopupStyle::Resolved(play_settings, key, layer);
+    ask.placeholder = example;
+    ask.hint = hint;
+    Home::AskCard::Open(home, ask, [this, key, layer](const QString& text) {
         play_settings.Set(key, text.trimmed().isEmpty() ? QString() : text, layer.console, layer.game);
         play_settings.Save();
         PopupSettingsChanged();
+        home->Refresh();
     });
+}
+
+int MainWindow::PopupOpacity() const {
+    // What the popup is drawn with: unset is 80 % (PopupStyle::LookOf).
+    const QString raw = PopupStyle::Resolved(play_settings, QStringLiteral("popup.opacity"), PopupPageLayer());
+    return raw.isEmpty() ? 80 : std::clamp(raw.toInt(), 0, 100);
+}
+
+void MainWindow::SetPopupOpacity(int per_cent) {
+    const PopupStyle::Layer layer = PopupPageLayer();
+    play_settings.Set(QStringLiteral("popup.opacity"), QString::number(per_cent), layer.console, layer.game);
+    play_settings.Save();
+    ApplyPlaySettings(playing_id);
+    ShowPopupPreview();
+}
+
+void MainWindow::Tell(const QString& text) {
+    if (pages->currentWidget() == home) {
+        home->Say(text);
+    } else {
+        ReaderUi::Notify(text);
+    }
+}
+
+QMap<QString, QString> MainWindow::StartValues() const {
+    QMap<QString, QString> values;
+    if (current == nullptr) {
+        return values;
+    }
+    const QString key = QString::fromUtf8(current->core.info->key);
+    for (const PlayConsole& console : std::as_const(consoles)) {
+        if (console.key == key) {
+            for (const PlaySetting& setting : console.settings) {
+                if (setting.at_start) {
+                    values.insert(setting.key, play_settings.Value(setting, key, playing_id).value);
+                }
+            }
+        }
+    }
+    return values;
+}
+
+void MainWindow::PlaySettingsSaved(bool written) {
+    if (!written) {
+        Tell(QStringLiteral("Couldn't save the setting. It applies until Furoshiki closes"));
+        return;
+    }
+    if (current == nullptr || !current->session) {
+        return;
+    }
+    // Handed over once for the several saves that one change can make.
+    if (!apply_waiting) {
+        apply_waiting = true;
+        QTimer::singleShot(0, this, [this] {
+            apply_waiting = false;
+            ApplyPlaySettings(playing_id);
+        });
+    }
+    const QMap<QString, QString> now = StartValues();
+    for (auto one = now.cbegin(); one != now.cend(); ++one) {
+        if (one.value() == start_said.value(one.key())) {
+            continue; // not what was changed
+        }
+        if (one.value() != started_with.value(one.key())) {
+            Tell(QStringLiteral("This change takes effect the next time the game starts"));
+        }
+    }
+    start_said = now;
 }
 
 void MainWindow::ApplyPlaySettings(const QString& game) {
@@ -3992,6 +4214,7 @@ bool MainWindow::Play(const QString& chosen, const QString& app, QString& error)
     AdoptOldStates(QString::fromUtf8(info.key), playing_id, path);
     StartAddons(QString::fromUtf8(info.key), playing_id);
     ApplyPlaySettings(playing_id);
+    started_with = start_said = StartValues();
     current->session->SetGameListener([this](const std::string& game_id) {
         ReaderUi::PostToGui([this, id = QString::fromStdString(game_id)] {
             if (current == nullptr) {
@@ -4004,6 +4227,7 @@ bool MainWindow::Play(const QString& chosen, const QString& app, QString& error)
                     ReaderUi::ReaderBridge::ReloadProfile(); // an add-on's script, come late
                 }
                 ApplyPlaySettings(id);
+                started_with = start_said = StartValues();
             }
             const bool added = !ocr_pending.isEmpty() && ocr_pending == playing;
             if (added) {
@@ -6228,6 +6452,15 @@ bool MainWindow::LinesCommand(const QString& word, const QString& rest) {
         if (strip != nullptr && strip->Lookups().IsOpen() && !strip->Lookups().Popup()->grab().save(rest.trimmed())) {
             qWarning("strip-popup-picture: couldn't write %s", qUtf8Printable(rest.trimmed()));
         }
+    } else if (word == QStringLiteral("popup-copy")) {
+        // popup-copy: copies from the popup that is open, as Ctrl+C does; the page answers a moment
+        // later, and the log then has what is on the clipboard.
+        const bool open = ReaderUi::LookupFlow::CopyFromOpen();
+        QTimer::singleShot(500, this, [open] {
+            const QClipboard* clipboard = QGuiApplication::clipboard();
+            qInfo("popup-copy: %s, clipboard \"%s\"%s", open ? "copied" : "no popup is open", qPrintable(clipboard->text()),
+                  clipboard->mimeData() != nullptr && clipboard->mimeData()->hasFormat(QLatin1String(ReaderUi::CopiedFormat)) ? " from a popup" : "");
+        });
     } else if (word == QStringLiteral("strip-say")) {
         // What the strip and its lookup hold, for a test to read in the log.
         if (strip != nullptr) {
@@ -6916,6 +7149,7 @@ void MainWindow::FindGames() {
             if (search.core.isEmpty() && !file.known &&
                 (search.key == QStringLiteral("system4") || search.key == QStringLiteral("bgi") || search.key == QStringLiteral("lucifen") ||
                  search.key == QStringLiteral("kirikiri") || search.key == QStringLiteral("nscripter") ||
+                 search.key == QStringLiteral("catsystem2") ||
                  QString::fromStdString(Identify::ConsoleOfExtension(info.suffix().toLower().toStdString())) == search.key)) {
                 search.needs_engine = true;
             }
@@ -6978,7 +7212,7 @@ void MainWindow::FindGames() {
                     continue;
                 }
                 // The shared reader rejects ordinary executables. Only a recognised BGI
-                // Lucifen, KiriKiri or NScripter program, a System 4 file, or a console-specific extension may hint a missing core
+                // Lucifen, KiriKiri, NScripter or CatSystem2 program, a System 4 file, or a console-specific extension may hint a missing core
                 // in an automatic folder.
                 const QString ext_console = QString::fromStdString(Identify::ConsoleOfExtension(suffix.toStdString()));
                 const bool engine = result == Identify::Result::Unknown &&
@@ -9779,7 +10013,7 @@ void MainWindow::OpenPickerOverlay(const QString& title, const QStringList& labe
                 }
             });
         },
-        {}, {}, note);
+        {}, note);
     if (current != nullptr) {
         // Blur a frame grabbed directly from the core instead of capturing the screen widget,
         // since widget grabs cannot read the core's native render surface cleanly.
@@ -10191,8 +10425,10 @@ void MainWindow::GrabStatePicture(int slot, int size) {
     staged_pictures[slot].append(file);
     const auto grabbed = [file, size](const uint8_t* rgba, uint32_t width, uint32_t height, uint32_t stride) {
         if (rgba != nullptr && width != 0 && height != 0) {
+            // Without the alpha: a console may leave it at 0 (the PSP does), and the picture would be clear.
             const QImage image = QImage(rgba, static_cast<int>(width), static_cast<int>(height), static_cast<int>(stride),
                                         QImage::Format_RGBA8888)
+                                     .convertToFormat(QImage::Format_RGB32)
                                      .scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
             QDir().mkpath(QFileInfo(file->Staged()).path());
             image.save(file->Staged(), "PNG");

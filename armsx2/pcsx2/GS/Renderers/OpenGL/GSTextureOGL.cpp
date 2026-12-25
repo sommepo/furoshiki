@@ -21,20 +21,46 @@ static constexpr u32 TEXTURE_UPLOAD_ALIGNMENT = 64;
 // We need 32 here for AVX2, so 64 is also fine.
 static constexpr u32 TEXTURE_UPLOAD_PITCH_ALIGNMENT = 64;
 
-GSTextureOGL::GSTextureOGL(Type type, int width, int height, int levels, Format format)
+static GLenum GetGLCompressedAstcFormat(GSTexture::Format format)
+{
+	// clang-format off
+	switch (format)
+	{
+		case GSTexture::Format::ASTC4x4:   return GL_COMPRESSED_RGBA_ASTC_4x4_KHR;
+		case GSTexture::Format::ASTC5x4:   return GL_COMPRESSED_RGBA_ASTC_5x4_KHR;
+		case GSTexture::Format::ASTC5x5:   return GL_COMPRESSED_RGBA_ASTC_5x5_KHR;
+		case GSTexture::Format::ASTC6x5:   return GL_COMPRESSED_RGBA_ASTC_6x5_KHR;
+		case GSTexture::Format::ASTC6x6:   return GL_COMPRESSED_RGBA_ASTC_6x6_KHR;
+		case GSTexture::Format::ASTC8x5:   return GL_COMPRESSED_RGBA_ASTC_8x5_KHR;
+		case GSTexture::Format::ASTC8x6:   return GL_COMPRESSED_RGBA_ASTC_8x6_KHR;
+		case GSTexture::Format::ASTC8x8:   return GL_COMPRESSED_RGBA_ASTC_8x8_KHR;
+		case GSTexture::Format::ASTC10x5:  return GL_COMPRESSED_RGBA_ASTC_10x5_KHR;
+		case GSTexture::Format::ASTC10x6:  return GL_COMPRESSED_RGBA_ASTC_10x6_KHR;
+		case GSTexture::Format::ASTC10x8:  return GL_COMPRESSED_RGBA_ASTC_10x8_KHR;
+		case GSTexture::Format::ASTC10x10: return GL_COMPRESSED_RGBA_ASTC_10x10_KHR;
+		case GSTexture::Format::ASTC12x10: return GL_COMPRESSED_RGBA_ASTC_12x10_KHR;
+		case GSTexture::Format::ASTC12x12: return GL_COMPRESSED_RGBA_ASTC_12x12_KHR;
+		default:
+			pxFailRel("Not an ASTC format");
+			return GL_NONE;
+	}
+	// clang-format on
+}
+
+GSTextureOGL::GSTextureOGL(Usage usage, int width, int height, int levels, Format format)
 {
 	// OpenGL didn't like dimensions of size 0
 	m_size.x = std::max(1, width);
 	m_size.y = std::max(1, height);
+	m_usage = usage;
 	m_format = format;
-	m_type = type;
 	m_texture_id = 0;
 	m_mipmap_levels = 1;
 
 	// Bunch of constant parameter
 	switch (m_format)
 	{
-		// 1 Channel integer
+		// 1 channel integer
 		case Format::PrimID:
 			m_gl_format = GL_R32F;
 			m_int_format = GL_RED;
@@ -54,14 +80,14 @@ GSTextureOGL::GSTextureOGL(Type type, int width, int height, int levels, Format 
 			m_int_shift = 1;
 			break;
 
-		// 1 Channel normalized
+		// 1 channel normalized
 		case Format::UNorm8:
 			m_gl_format = GL_R8;
 			m_int_format = GL_RED;
 			m_int_type = GL_UNSIGNED_BYTE;
 			m_int_shift = 0;
 			break;
-		
+
 		// 1 channel float
 		case Format::DepthColor:
 			m_gl_format = GL_R32F;
@@ -72,15 +98,29 @@ GSTextureOGL::GSTextureOGL(Type type, int width, int height, int levels, Format 
 
 		// 4 channel normalized
 		case Format::Color:
-		case Format::ColorHQ:
-		case Format::ColorHDR:
 			m_gl_format = GL_RGBA8;
 			m_int_format = GL_RGBA;
 			m_int_type = GL_UNSIGNED_BYTE;
 			m_int_shift = 2;
 			break;
 
+		// 4 channel normalized with 2 bits of alpha
+		case Format::ColorHQ:
+			m_gl_format = GL_RGB10_A2;
+			m_int_format = GL_RGBA;
+			m_int_type = GL_UNSIGNED_INT_2_10_10_10_REV;
+			m_int_shift = 2;
+			break;
+
 		// 4 channel float
+		case Format::ColorHDR:
+			m_gl_format = GL_RGBA16F;
+			m_int_format = GL_RGBA;
+			m_int_type = GL_HALF_FLOAT;
+			m_int_shift = 3;
+			break;
+
+		// 4 channel normalized  
 		case Format::ColorClip:
 			m_gl_format = GL_RGBA16;
 			m_int_format = GL_RGBA;
@@ -136,6 +176,26 @@ GSTextureOGL::GSTextureOGL(Type type, int width, int height, int levels, Format 
 			m_int_shift = 1;
 			break;
 
+		case Format::ASTC4x4:
+		case Format::ASTC5x4:
+		case Format::ASTC5x5:
+		case Format::ASTC6x5:
+		case Format::ASTC6x6:
+		case Format::ASTC8x5:
+		case Format::ASTC8x6:
+		case Format::ASTC8x8:
+		case Format::ASTC10x5:
+		case Format::ASTC10x6:
+		case Format::ASTC10x8:
+		case Format::ASTC10x10:
+		case Format::ASTC12x10:
+		case Format::ASTC12x12:
+			m_gl_format = GetGLCompressedAstcFormat(m_format);
+			m_int_format = m_gl_format;
+			m_int_type = GL_UNSIGNED_BYTE;
+			m_int_shift = 1;
+			break;
+
 		case Format::Invalid:
 			m_int_format = 0;
 			m_int_type = 0;
@@ -144,7 +204,7 @@ GSTextureOGL::GSTextureOGL(Type type, int width, int height, int levels, Format 
 	}
 
 	// Only 32 bits input texture will be supported for mipmap
-	if (m_type == Type::Texture)
+	if (IsTexture())
 		m_mipmap_levels = levels;
 
 	// Create a gl object (texture isn't allocated here)
@@ -179,9 +239,9 @@ void* GSTextureOGL::GetNativeHandle() const
 	return reinterpret_cast<void*>(static_cast<uintptr_t>(m_texture_id));
 }
 
-bool GSTextureOGL::Update(const GSVector4i& r, const void* data, int pitch, int layer)
+bool GSTextureOGL::DoUpdate(const GSVector4i& r, const void* data, int pitch, int layer)
 {
-	pxAssert(m_type != Type::DepthStencil);
+	pxAssert(!IsDepthStencil());
 
 	if (layer >= m_mipmap_levels)
 		return true;
@@ -213,11 +273,17 @@ bool GSTextureOGL::Update(const GSVector4i& r, const void* data, int pitch, int 
 	GLStreamBuffer* const sb = GSDeviceOGL::GetInstance()->GetTextureUploadBuffer();
 	if (IsCompressedFormat())
 	{
-		const u32 row_length = CalcUploadRowLengthFromPitch(pitch);
 		const u32 upload_size = CalcUploadSize(r.height(), pitch);
-		glPixelStorei(GL_UNPACK_ROW_LENGTH, row_length);
+		// Compressed row-length state (GL_UNPACK_ROW_LENGTH applied to a compressed
+		// upload) is not portable across GLES drivers. Replacement textures are tightly
+		// packed, i.e. the pitch equals the natural block pitch for the width, so leave
+		// UNPACK_ROW_LENGTH alone whenever there is nothing to skip.
+		const bool tightly_packed = (pitch == GSTexture::CalcUploadPitch(m_format, r.width()));
+		if (!tightly_packed)
+			glPixelStorei(GL_UNPACK_ROW_LENGTH, CalcUploadRowLengthFromPitch(pitch));
 		glCompressedTextureSubImage2D(m_texture_id, layer, r.x, r.y, r.width(), r.height(), m_int_format, upload_size, data);
-		glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+		if (!tightly_packed)
+			glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 	}
 	else if (!sb || map_size > sb->GetChunkSize())
 	{
@@ -248,7 +314,7 @@ bool GSTextureOGL::Update(const GSVector4i& r, const void* data, int pitch, int 
 	return true;
 }
 
-bool GSTextureOGL::Map(GSMap& m, const GSVector4i* _r, int layer)
+bool GSTextureOGL::DoMap(GSMap& m, const GSVector4i* _r, int layer)
 {
 	if (layer >= m_mipmap_levels || IsCompressedFormat())
 		return false;
@@ -263,7 +329,7 @@ bool GSTextureOGL::Map(GSMap& m, const GSVector4i* _r, int layer)
 	const u32 pitch = Common::AlignUpPow2(r.width() << m_int_shift, TEXTURE_UPLOAD_PITCH_ALIGNMENT);
 	m.pitch = pitch;
 
-	if (m_type == Type::Texture || m_type == Type::RenderTarget)
+	if (IsTexture() || IsRenderTarget())
 	{
 		const u32 upload_size = CalcUploadSize(r.height(), pitch);
 		GLStreamBuffer* sb = GSDeviceOGL::GetInstance()->GetTextureUploadBuffer();
@@ -292,7 +358,7 @@ bool GSTextureOGL::Map(GSMap& m, const GSVector4i* _r, int layer)
 
 void GSTextureOGL::Unmap()
 {
-	if (m_type == Type::Texture || m_type == Type::RenderTarget)
+	if (IsTexture() || IsRenderTarget())
 	{
 		GSDeviceOGL::GetInstance()->CommitClear(this, true);
 
@@ -416,7 +482,7 @@ std::unique_ptr<GSDownloadTextureOGL> GSDownloadTextureOGL::Create(u32 width, u3
 	return ret;
 }
 
-void GSDownloadTextureOGL::CopyFromTexture(
+void GSDownloadTextureOGL::DoCopyFromTexture(
 	const GSVector4i& drc, GSTexture* stex, const GSVector4i& src, u32 src_level, bool use_transfer_pitch)
 {
 	GSTextureOGL* const glTex = static_cast<GSTextureOGL*>(stex);
@@ -429,9 +495,9 @@ void GSDownloadTextureOGL::CopyFromTexture(
 	pxAssert(src_level < static_cast<u32>(glTex->GetMipmapLevels()));
 	pxAssert((drc.left == 0 && drc.top == 0) || !use_transfer_pitch);
 
-	u32 copy_offset, copy_size, copy_rows;
+	u32 copy_offset, copy_row_bytes, copy_rows;
 	m_current_pitch = GetTransferPitch(use_transfer_pitch ? static_cast<u32>(drc.width()) : m_width, TEXTURE_UPLOAD_PITCH_ALIGNMENT);
-	GetTransferSize(drc, &copy_offset, &copy_size, &copy_rows);
+	GetTransferSize(drc, &copy_offset, &copy_row_bytes, &copy_rows);
 	g_perfmon.Put(GSPerfMon::Readbacks, 1);
 
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, GSDeviceOGL::GetInstance()->GetFBORead());
@@ -452,8 +518,9 @@ void GSDownloadTextureOGL::CopyFromTexture(
 
 	if (m_cpu_buffer)
 	{
-		// If using CPU buffers, we never need to flush.
+		// If using CPU buffers, we never need to flush. glReadPixels into client memory waited for the GPU just now.
 		m_needs_flush = false;
+		g_perfmon.Put(GSPerfMon::GpuBlockingWaits, 1);
 	}
 	else
 	{
@@ -468,6 +535,11 @@ void GSDownloadTextureOGL::CopyFromTexture(
 	}
 
 	glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+
+	// Pack alignment is global context state and the value set above is per-format
+	// (1/2/4 by texel size), so leaving it behind hands the next reader that assumes
+	// the GL default a wrong row stride. Restore it alongside the row length.
+	glPixelStorei(GL_PACK_ALIGNMENT, 4);
 }
 
 bool GSDownloadTextureOGL::Map(const GSVector4i& read_rc)
@@ -489,9 +561,28 @@ void GSDownloadTextureOGL::Flush()
 
 	m_needs_flush = false;
 
-	glClientWaitSync(m_sync, GL_SYNC_FLUSH_COMMANDS_BIT, GL_TIMEOUT_IGNORED);
+	// A copy the GPU had not finished is a wait on the GPU out of turn, as in GSDeviceVK::WaitForFenceCounter.
+	if (glClientWaitSync(m_sync, GL_SYNC_FLUSH_COMMANDS_BIT, GL_TIMEOUT_IGNORED) != GL_ALREADY_SIGNALED)
+		g_perfmon.Put(GSPerfMon::GpuBlockingWaits, 1);
 	glDeleteSync(m_sync);
 	m_sync = {};
+}
+
+bool GSDownloadTextureOGL::Poll()
+{
+	// No sync object means the readback already went through a CPU buffer synchronously.
+	if (!m_needs_flush || !m_sync)
+		return true;
+
+	// Zero timeout: this is a test, not a wait.
+	const GLenum result = glClientWaitSync(m_sync, GL_SYNC_FLUSH_COMMANDS_BIT, 0);
+	if (result != GL_ALREADY_SIGNALED && result != GL_CONDITION_SATISFIED)
+		return false;
+
+	m_needs_flush = false;
+	glDeleteSync(m_sync);
+	m_sync = {};
+	return true;
 }
 
 #ifdef PCSX2_DEVBUILD

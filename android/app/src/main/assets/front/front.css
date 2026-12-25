@@ -246,7 +246,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #tabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
 
 /* ---- A choice among values, over the page ---- */
-#pick { position: fixed; inset: 0 0 var(--keyboard, 0px); display: grid; place-items: center; background: color-mix(in srgb, var(--ground) 82%, transparent); z-index: 1000; }
+/* Over every page, those that cover the window too (1100): any of them may open a list. */
+#pick { position: fixed; inset: 0 0 var(--keyboard, 0px); display: grid; place-items: center; background: color-mix(in srgb, var(--ground) 82%, transparent); z-index: 1150; }
 #pick[hidden] { display: none; }
 #pick-box { min-width: min(80vw, calc(420 * var(--s))); max-width: 90vw; max-height: min(82vh, 100vh - var(--keyboard, 0px) - 12px); display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--raised); border: 1px solid var(--rule); animation: come .14s ease-out; }
 #pick-title { margin: 0; padding: calc(14 * var(--s)) calc(18 * var(--s)); font: max(12px, calc(11 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--rule); }
@@ -631,9 +632,6 @@ body.two #main.shelf .row .plate.lying { height: auto; width: min(46vw, calc(520
 .map-row.on { color: var(--ink); }
 .map-row.on::before { content: ""; position: absolute; left: 0; top: 1px; bottom: 1px; width: 3px; background: var(--accent); }
 .map-row.fresh-card { animation: come .2s ease-out; }
-.map-row .dot { width: calc(7 * var(--s)); height: calc(7 * var(--s)); border-radius: 50%; border: 1px solid var(--rule); justify-self: center; }
-.map-row.bound .dot { background: var(--ink); border-color: var(--ink); }
-.map-row.inherited .dot { opacity: .45; }
 .map-row .name { min-width: 0; font: 500 calc(14.5 * var(--s)) var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-row .where { font: calc(9 * var(--s)) var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
 .map-row .chip {
@@ -642,35 +640,10 @@ body.two #main.shelf .row .plate.lying { height: auto; width: min(46vw, calc(520
   font: calc(11.5 * var(--s)) var(--mono); letter-spacing: .06em; color: var(--ink);
 }
 .map-row:not(.bound) .chip { color: var(--muted); }
-.map-row.inherited .chip { opacity: .5; border-style: dashed; }
+.map-row.inherited .chip { color: var(--muted); border-style: dashed; }
 /* A game button: dim while the controller's own button presses it, marked once another does. */
-.map-row.game:not(.changed) .chip { opacity: .55; }
+.map-row.game:not(.changed) .chip { color: var(--muted); }
 .map-row.game.changed .chip { border-color: var(--accent); color: var(--ink); }
-.map-row.game.changed .dot { background: var(--accent); border-color: var(--accent); }
-.map-row.more .chip, .map-row.more .dot { visibility: hidden; }
-.map-row button {
-  min-height: calc(28 * var(--s)); padding: 0 calc(10 * var(--s));
-  font: calc(9.5 * var(--s)) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
-}
-.map-row button[hidden] { display: block; visibility: hidden; }
-.map-row .learn { border: 1px solid var(--rule); color: var(--ink); min-width: calc(66 * var(--s)); }
-.map-row.on .learn { background: var(--accent); border-color: var(--accent); color: var(--ground); }
-.map-row:not(.on) .clear { visibility: hidden; }
-/* A shortcut's combo: dashed while it has none, the chosen row's offered at full strength. */
-.map-row .combo { border: 1px dashed var(--rule); }
-.map-row .combo.set { border-style: solid; color: var(--ink); text-transform: none; letter-spacing: .06em; font-size: calc(11 * var(--s)); }
-.map-row:not(.on) .combo:not(.set) { visibility: hidden; }
-/* With a mouse: the row under the pointer offers its buttons, and the one under the pointer lights alone. */
-@media (hover: hover) {
-  .map-row:hover .combo, .map-row:hover .clear { visibility: visible; }
-  .map-row button:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
-  .map-row.on .learn:hover { background: var(--accent); box-shadow: inset 0 0 0 2px var(--ink); color: var(--ground); }
-}
-.map-row button:active { transform: scale(.96); }
-/* Waiting for a button: the row says so, a hairline runs out with the time left. */
-.map-row.learning .where { color: var(--accent); }
-.map-row.learning .chip { border-color: var(--accent); color: var(--accent); }
-.map-row .wait { position: absolute; left: 0; bottom: -1px; height: 2px; width: 100%; background: var(--accent); transform-origin: left; animation: run-out linear forwards; }
 @keyframes run-out { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
 #map-foot {
@@ -1106,9 +1079,11 @@ body.lower #rail { display: none; }
 @keyframes placein { 0% { opacity: 0; transform: scale(.975); } 12% { opacity: 0; } 100% { opacity: 1; transform: none; } }
 #rail button:first-of-type { border-top: 0; }
 #rail button b {
-  writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap;
-  font: 400 max(11px, calc(10.5 * var(--s))) var(--display); letter-spacing: .2em; text-transform: uppercase;
+  writing-mode: vertical-rl; transform: rotate(180deg) scale(var(--squeeze, 1)); white-space: nowrap;
+  font: 400 calc(max(11px, 10.5 * var(--s)) * var(--fit, 1)) var(--display); letter-spacing: .2em; text-transform: uppercase;
 }
+/* A rail too short for equal tabs (front.js, fitRail): each gets height by its word. */
+#rail.tight button { flex: 1 1 auto; }
 #rail button.on { color: var(--ground); }
 /* Highlight the active rail tab edge in accent colour when controller focus is on the rail. */
 body.rail.pad #rail button.on { box-shadow: inset calc(-4 * var(--s)) 0 0 var(--accent); }
@@ -1437,22 +1412,20 @@ body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased .side 
   #boxart-foot button { flex: 1 1 0; min-width: 0; white-space: normal; line-height: 1.2; padding: calc(4 * var(--s)) calc(6 * var(--s)); }
 }
 
-/* Settings' sections, as the desktop lists them: each name alone in Michroma capitals, muted,
-   the chosen one in ink with a glow of the accent. No rules between them and no counts. */
-.row.section { border-bottom: 0; min-height: calc(52 * var(--s)); padding-left: 0; background: none; }
-.row.section .name {
-  font: 400 max(18px, calc(26 * var(--s))) "Machine", var(--text);
-  text-transform: uppercase; letter-spacing: .02em;
-  color: color-mix(in srgb, var(--muted) 72%, transparent);
-  transition: color .16s, text-shadow .16s, transform .16s;
-}
-.row.section .side { display: none; }
-.row.section.on { background: none; }
-.row.section.on::before { display: none; }
-.row.section.on .name {
-  color: var(--ink);
-  transform: translateX(calc(4 * var(--s)));
-  text-shadow: 0 0 1px var(--accent), 0 0 calc(8 * var(--s)) color-mix(in srgb, var(--accent) 75%, transparent);
+/* A console's page on so short a screen: two of the figures, the buttons straight under them, and the
+   card scrolls where large text needs more room than there is. */
+@media (max-height: 480px) and (orientation: landscape) {
+  body:not(.lower) #main.shelf #card { grid-template-rows: auto auto auto; row-gap: calc(8 * var(--s)); overflow-y: auto; scrollbar-width: none; }
+  body:not(.lower) #main.shelf #card::-webkit-scrollbar { display: none; }
+  body:not(.lower) #main.shelf #art { position: sticky; top: 0; align-self: start; height: auto; }
+  body:not(.lower) #main.shelf #cover { max-height: 62vh; }
+  body:not(.lower) #main.shelf #title { -webkit-line-clamp: 2; }
+  body:not(.lower) #main.shelf #sub:not(.long):not(.need) { -webkit-line-clamp: 1; }
+  /* A value too long to stand beside its name goes under it. */
+  body:not(.lower) #main.shelf #figures { display: block; line-height: 1.45; letter-spacing: .05em; }
+  body:not(.lower) #main.shelf #figures dt { float: left; clear: left; margin-right: calc(10 * var(--s)); }
+  body:not(.lower) #main.shelf #figures dd { display: flow-root; width: max-content; }
+  body:not(.lower) #main.shelf #figures > :nth-child(n + 5) { display: none; }
 }
 
 /* The app's version in the lower right corner: small and muted, never in the way of a tap. */
@@ -1488,30 +1461,6 @@ body.lower #build-version, #build-version:empty { display: none; }
 body.pad .side-rows li.on { border-left-color: var(--accent); background: var(--raised); }
 .side-name { font-size: calc(15 * var(--s)); }
 .side-value { font: calc(12 * var(--s)) var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.side-box { width: calc(16 * var(--s)); height: calc(16 * var(--s)); border: 1px solid var(--muted); display: grid; place-items: center; }
-[aria-checked="true"] > .side-box { background: var(--accent); border-color: var(--accent); }
-[aria-checked="true"] > .side-box::after {
-  content: ""; width: calc(4 * var(--s)); height: calc(9 * var(--s)); margin-top: calc(-2 * var(--s));
-  border: solid var(--ground); border-width: 0 calc(2 * var(--s)) calc(2 * var(--s)) 0; transform: rotate(45deg);
-}
-.side-line { grid-column: 1 / -1; height: calc(26 * var(--s)); display: flex; align-items: center; touch-action: none; position: relative; }
-.side-line::before { content: ""; position: absolute; left: 0; right: 0; height: 2px; background: var(--rule); }
-.side-line i { position: relative; height: 2px; background: var(--accent); }
-.side-line i::after {
-  content: ""; position: absolute; right: calc(-6 * var(--s)); top: calc(1px - 8 * var(--s));
-  width: calc(12 * var(--s)); height: calc(16 * var(--s)); background: var(--ink);
-}
-.side-back { justify-self: start; padding: calc(12 * var(--s)) 0 0; font: calc(11 * var(--s)) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-.side-back:active { color: var(--ink); }
-@media (orientation: portrait) {
-  .side-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .side-view { height: 75vw; max-height: 50vh; }
-  .side-panel { border-left: 0; border-top: 1px solid var(--rule); }
-}
-/* A list opened from the page (the kinds of screen) stands over it. */
-body:has(.side-page:not([hidden])) #pick { z-index: 1150; }
-.side-rows li:is([data-key="adjust"], [data-key="customise"]) .side-value { font-size: calc(22 * var(--s)); line-height: 1; }
-
 .side-colours { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: calc(5 * var(--s)); padding: calc(8 * var(--s)) 0 calc(4 * var(--s)); }
 .side-colours i { width: calc(28 * var(--s)); height: calc(28 * var(--s)); border: 1px solid var(--rule); }
 .side-colours i.now { outline: 2px solid var(--accent); outline-offset: 1px; }

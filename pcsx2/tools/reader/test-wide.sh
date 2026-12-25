@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build and run the tests of the wide picture's recipes (reader/core_library/wide_patches.cpp),
 # alone, without PCSX2. Given a folder of the community's pnach files (PCSX2's patches.zip
-# unpacked: ARMSX2's copy is armsx2/ARMSX2/app/src/main/assets/resources/patches.zip), each
+# unpacked: ARMSX2's copy is armsx2/bin/resources-overlay/patches.zip), each
 # recipe's 16:9 words are also compared with its patch's.
 #   tools/reader/test-wide.sh [PATCHES_FOLDER]
 set -euo pipefail

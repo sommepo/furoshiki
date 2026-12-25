@@ -123,8 +123,9 @@ private:
     [[nodiscard]] QRectF SpanRect(int index, int first, int last, double row_y, double text_x, double text_w) const;
     void BuildWordsForChosen();
     /// Looks up the word at `offset` of row `index`; `scroll`: the row is scrolled into view
-    /// (keys and clicks), not for a pointer resting on it.
-    void LookupAt(int index, int offset, bool scroll = true);
+    /// (keys and clicks), not for a pointer resting on it. `longest` above 0: no further than that
+    /// many characters, for a word stepped to with the keys (BuildWordsForChosen).
+    void LookupAt(int index, int offset, bool scroll = true, int longest = -1);
     void ToggleCounted(int index);
     /// Plays the chosen line's audio again, or stops it when it is that line's.
     void Replay();

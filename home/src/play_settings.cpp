@@ -44,6 +44,13 @@ bool PlaySetting::Hidden() const {
            (kind == Text && !key.startsWith(QStringLiteral("anki."))) || kind == Folder;
 }
 
+double Stepped(double now, int steps, double step, double low, double high) {
+    const double by = step > 0 ? step : 1;
+    constexpr double close = 1e-6;
+    const double at = now / by;
+    return std::clamp(((steps > 0 ? std::floor(at + close) : std::ceil(at - close)) + steps) * by, low, high);
+}
+
 QString PlaySetting::Moved(const QString& value, int steps) const {
     switch (kind) {
     case Switch:
@@ -57,18 +64,28 @@ QString PlaySetting::Moved(const QString& value, int steps) const {
         return choices[((at + steps) % n + n) % n];
     }
     case Number: {
-        const double step = this->step > 0 ? this->step : 1;
         bool ok = false;
         double now = value.toDouble(&ok);
         if (!ok) {
             now = default_value.toDouble();
         }
-        const double next = std::clamp(std::round((now + steps * step) / step) * step, low, high);
+        const double next = Stepped(now, steps, step, low, high);
+        if (least > 0 && next > low && next < least) {
+            return NumberText(steps > 0 ? least : low);
+        }
         return NumberText(next);
     }
     default:
         return value;
     }
+}
+
+double PlaySetting::Nearest(double typed) const {
+    const double inside = std::clamp(typed, low, high);
+    if (least <= 0 || inside <= low || inside >= least) {
+        return inside;
+    }
+    return inside - low < least - inside ? low : least;
 }
 
 QString PlaySetting::Said(const QString& value) const {
@@ -104,7 +121,8 @@ QString PlaySetting::Said(const QString& value) const {
             return value.toInt() == 0 ? QStringLiteral("All") : value;
         }
         if (key == QStringLiteral("popup.width")) {
-            return value.toInt() == 0 ? QStringLiteral("Default") : value + QStringLiteral(" px");
+            // One kept from before the smallest width counts as that width (PopupStyle::LookOf).
+            return value.toInt() <= 0 ? QStringLiteral("Default") : QStringLiteral("%1 px").arg(std::max(value.toInt(), static_cast<int>(least)));
         }
         return value;
     default: {
@@ -450,6 +468,14 @@ void PlaySettings::SetOldAppsRead() {
 }
 
 bool PlaySettings::Save() {
+    const bool written = Write();
+    if (saved) {
+        saved(written);
+    }
+    return written;
+}
+
+bool PlaySettings::Write() {
     if (file.isEmpty()) {
         return false;
     }

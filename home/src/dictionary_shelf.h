@@ -4,6 +4,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <memory>
 #include <QList>
 #include <QString>
@@ -52,10 +53,33 @@ struct DictionaryUpdate {
     QString new_revision;
 };
 
+/// A dictionary offered for download: its name, what it adds ("Words"), the download's size, and
+/// whether it is chosen at first (not where an installed one does its work already).
+struct RecommendedEntry {
+    QString name;
+    QString gives;
+    int megabytes{};
+    bool chosen{};
+};
+
+/// A file about to be imported that is another edition of an installed dictionary.
+struct DictionaryReplace {
+    QString file;
+    qint64 id{};    ///< The installed one's
+    QString title, revision;         ///< The installed one's
+    QString new_title, new_revision; ///< The file's
+    bool older{};   ///< The file is the earlier of the two
+};
+/// The answer: the ids of the dictionaries to replace, whose files take their places, names and
+/// categories (each old one stays until its new one is ready). Of the files left over, one of an
+/// installed title is left out and another edition is imported beside. No list at all: every file
+/// that was asked about is left out.
+using ReplaceAnswer = std::function<void(const std::optional<QList<qint64>>& ids)>;
+
 /// What the page says while it works: an import, a download or a deletion.
 struct DictionaryWork {
     bool busy{};
-    QString doing;  ///< "Importing 大辞泉", "Downloading Jitendex"
+    QString doing;  ///< "Importing 大辞泉", "Downloading JMdict"
     int done{};     ///< Banks done (or megabytes downloaded)
     int total{};    ///< Of all; 0 while not known
     QString unit;   ///< "" for banks, "MB" for a download
@@ -83,8 +107,8 @@ public:
     [[nodiscard]] virtual DictionaryWork Work() const = 0;
     /// What went wrong in the last import, one line a file; empty when nothing did.
     [[nodiscard]] virtual QStringList Problems() const = 0;
-    /// The last import in a line ("Imported 58 · 12 already installed · 1 problem"), until the
-    /// next or until it is put away (ClearProblems); empty when there is none.
+    /// The last import in a line ("Imported 58 · 12 already installed · 1 error"), until the
+    /// next or until its problems are put away (ClearProblems); empty when there is none.
     [[nodiscard]] virtual QString LastImport() const = 0;
     virtual void ClearProblems() = 0;
 
@@ -111,10 +135,11 @@ public:
     /// Files (.zip) and folders: a folder is every .zip in it and in its folders, at any depth.
     /// A .zip that is no dictionary is passed by without a word.
     virtual void Import(const QStringList& paths) = 0;
-    /// The recommended dictionaries (Jitendex for words, KANJIDIC for kanji) that are not
-    /// installed, by name; empty when both are.
-    [[nodiscard]] virtual QStringList RecommendedMissing() = 0;
-    /// Fetches and installs those, one after the other; said when done or when it could not.
+    /// The recommended dictionaries (words, kanji, word frequency) that are not installed.
+    [[nodiscard]] virtual QList<RecommendedEntry> Recommended() = 0;
+    /// Fetches and installs those of these names, one after the other; said when done or when it
+    /// could not. Without names: the ones chosen at first.
+    virtual void DownloadRecommended(const QStringList& names) = 0;
     virtual void DownloadRecommended() = 0;
     /// Whether any installed dictionary says where its newer revisions are (a Yomitan
     /// dictionary's isUpdatable, indexUrl and downloadUrl): the page offers the check only then.
@@ -141,6 +166,10 @@ public:
 
     /// Said on the window's thread whenever the list, the work or the problems change.
     std::function<void()> changed;
+    /// Asks which installed dictionaries the files replace, before anything is imported. Unset:
+    /// nothing is replaced, a file of an installed title is left out and another edition is
+    /// imported beside.
+    std::function<void(const QList<DictionaryReplace>& found, ReplaceAnswer take)> ask_replace;
     /// A short line for the page's foot ("Imported 3 dictionaries").
     std::function<void(const QString&)> say;
 };

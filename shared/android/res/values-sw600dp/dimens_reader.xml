@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The space at both sides of a native screen's rows and header. -->
+    <dimen name="shelf_margin">32dp</dimen>
+</resources>

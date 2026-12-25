@@ -279,6 +279,7 @@ private:
     QAction* action_explain{};
     QAction* action_word_card{};
     QAction* action_say_word{};
+    QAction* action_copy{};
     QAction* action_undo_card{};
     QAction* action_reload_profile{};
     QAction* action_pause_stats{};

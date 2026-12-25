@@ -43,6 +43,8 @@ constexpr Pair Keys[] = {
     {"reader_popup_scale", "popup.scale"},
 };
 
+constexpr int LeastWidth = 280; ///< The narrowest popup that lays out, on the page's scale
+
 QString ProgramKey(const QString& reader_key) {
     for (const Pair& pair : Keys) {
         if (reader_key == QLatin1String(pair.reader)) {
@@ -92,7 +94,7 @@ QJsonObject LookOf(const std::function<QString(const QString&)>& value) {
                        {QStringLiteral("pitch"), QStringList{QStringLiteral("graph"), QStringLiteral("text"), QStringLiteral("number"),
                                                              QStringLiteral("all"), QStringLiteral("off")}.contains(pitch)
                                                      ? pitch : QStringLiteral("over")},
-                       {QStringLiteral("width"), (!has_width || width <= 0) ? 0 : std::clamp(width, 280, 1000)},
+                       {QStringLiteral("width"), (!has_width || width <= 0) ? 0 : std::clamp(width, LeastWidth, 1000)},
                        {QStringLiteral("fold"), has_fold ? std::clamp(fold, -1, 9) : -1},
                        {QStringLiteral("frequency"), text("reader_popup_frequency") == QStringLiteral("lists")
                                                          ? QStringLiteral("lists") : QStringLiteral("auto")},
@@ -352,6 +354,8 @@ QList<PlaySetting> Settings(const QString& folder) {
         setting.default_value = QString::fromLatin1(otherwise);
         return setting;
     };
+    PlaySetting width = number("popup.width", "Maximum width", 0, 1000, 20, "0");
+    width.least = LeastWidth;
     PlaySetting hide;
     hide.key = QStringLiteral("popup.hide_tags");
     hide.label = QStringLiteral("Hide grammar tags");
@@ -420,7 +424,7 @@ QList<PlaySetting> Settings(const QString& folder) {
             lookups,
             number("popup.opacity", "Opacity", 0, 100, 5, "80"),
             number("popup.radius", "Corners", -1, 28, 1, "12"),
-            number("popup.width", "Maximum width", 0, 1000, 20, "0"),
+            width,
             // A console's or a game's own; all consoles' is the reader's (ReaderSettings::PopupScale).
             number("popup.scale", "Popup text size", 60, 200, 5, "100"),
             glossary,

@@ -11,7 +11,6 @@ import android.os.Looper
 import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.View
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.readers.app.R
 import org.readers.app.reader.ReaderNative
 import org.readers.app.reader.ReaderCatalog
@@ -66,7 +65,7 @@ class ReaderHost(
     override fun offerAnkiSetup(message: String): Boolean {
         if (activity.isFinishing || activity.isDestroyed) return false
         return runCatching {
-            MaterialAlertDialogBuilder(themed)
+            SheetBuilder(themed)
                 .setTitle(R.string.reader_card_failed_title)
                 .setMessage(message)
                 .setPositiveButton(R.string.reader_card_open_anki_setup) { _, _ -> openAnkiSetup() }
@@ -99,7 +98,7 @@ class ReaderHost(
                 name(choice)
             }
         }
-        MaterialAlertDialogBuilder(themed)
+        SheetBuilder(themed)
             .setTitle(R.string.reader_card_audio_game)
             .setSingleChoiceItems(labels.toTypedArray(), choices.indexOf(settings.cardAudioOf(game))) { dialog, which ->
                 settings.setCardAudioOf(game, choices[which])
@@ -113,12 +112,12 @@ class ReaderHost(
     override fun chooseGameAction() {
         val actions = gameActions()
         if (actions.isEmpty()) return
-        MaterialAlertDialogBuilder(themed)
+        SheetBuilder(themed)
             .setTitle(R.string.reader_game_actions)
             .setItems(actions.toTypedArray()) { _, which ->
                 val said = ReaderNative.runAction(which)
                 if (!said.isNullOrEmpty()) {
-                    MaterialAlertDialogBuilder(themed)
+                    SheetBuilder(themed)
                         .setTitle(actions[which])
                         .setMessage(said)
                         .setPositiveButton(android.R.string.ok, null)
@@ -171,13 +170,13 @@ class ReaderHost(
                 settings.preferences.edit()
                     .putBoolean(ReaderSettings.KEY_SCREEN_TEXT, !settings.screenText).apply()
             },
-            toggle(R.string.reader_pref_panel_enabled, settings.panelEnabled) to {
+            toggle(R.string.reader_section_text_panel, settings.panelEnabled) to {
                 settings.preferences.edit()
                     .putBoolean(ReaderSettings.KEY_PANEL_ENABLED, !settings.panelEnabled).apply()
             },
             activity.getString(R.string.reader_reload_profile) to { ReaderNative.reloadProfile() }
         )
-        MaterialAlertDialogBuilder(themed)
+        SheetBuilder(themed)
             .setTitle(R.string.reader_menu_title)
             .setItems(entries.map { it.first }.toTypedArray()) { _, which -> entries[which].second() }
             .setOnDismissListener { onClosed() }

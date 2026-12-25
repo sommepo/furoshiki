@@ -960,7 +960,7 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
                 PutResumeMark(p, tiny, sx + g.sw * 0.5, top_y - 28.0, l.ink, true);
             }
         } else {
-            Put(p, tiny, sx + g.sw * 0.5, top_y - 10.0, QStringLiteral("＋"), is_active ? l.accent : Faded(l.muted, 0.78), 2);
+            Put(p, tiny, sx + g.sw * 0.5, top_y - 10.0, QStringLiteral("＋"), is_active ? SmallAccent(ColoursOf(l)) : Faded(l.muted, 0.78), 2);
         }
 
         if (i < count) {
@@ -1151,7 +1151,7 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
         }
         if (rec.figures.Known()) {
             const QString jtxt = QStringLiteral("JITEN %1/5").arg(Home::Jiten::BadgeText(rec.figures.difficulty).toUpper());
-            Put(p, tiny, card.right() - 18.0, card.top() + 20.0, jtxt, l.accent, 1);
+            Put(p, tiny, card.right() - 18.0, card.top() + 20.0, jtxt, SmallAccent(ColoursOf(l)), 1);
         }
 
         double cur_y = card.top() + 28.0;
@@ -1438,7 +1438,7 @@ void HomeWindow::PaintShelfNeoPanel(QPainter& p, const QRectF& area) {
     }
     if (cut) {
         const double w = QFontMetricsF(link).horizontalAdvance(QStringLiteral("MORE"));
-        Put(p, link, left, ty + 2.0, QStringLiteral("MORE"), ShelfHovered(29, idx) ? l.ink : l.accent);
+        Put(p, link, left, ty + 2.0, QStringLiteral("MORE"), ShelfHovered(29, idx) ? l.ink : SmallAccent(ColoursOf(l)));
         shelf_hits.append({QRectF(left - 6, ty - 16, w + 12, 26), 29, idx});
     }
 }
@@ -2401,7 +2401,7 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
             const double at = about_full ? ShelfBottom - line_h * 0.2 : y + 2;
             const double w = QFontMetricsF(link).horizontalAdvance(word);
             const QRectF box(ShelfLeft - 6, at - 18, w + 12, 26);
-            Put(p, link, ShelfLeft, at, word, ShelfHovered(31, 0) ? l.ink : l.accent);
+            Put(p, link, ShelfLeft, at, word, ShelfHovered(31, 0) ? l.ink : SmallAccent(ColoursOf(l)));
             if (fp > 0.5) {
                 shelf_hits.append({box, 31, 0});
             }

@@ -35,8 +35,6 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import java.io.File
 import java.text.NumberFormat
@@ -47,6 +45,7 @@ import org.readers.app.reader.Net
 import org.readers.app.reader.ReaderLog
 import org.readers.app.reader.anki.CardBuilder
 import org.readers.app.reader.dict.DictionaryImporter
+import org.readers.app.reader.dict.DictionaryHistory
 import org.readers.app.reader.dict.DictionaryInfo
 import org.readers.app.reader.dict.DictionaryCategories
 import org.readers.app.reader.dict.DictionaryDatabase
@@ -121,10 +120,8 @@ class DictionaryManagerActivity : ReaderScreen() {
     private var sections: Map<Long, String> = emptyMap()
     private val marked = LinkedHashSet<Long>()
     private var query = ""
-    private var undoOrder: List<Long>? = null
-    /** The popup categories the last move changed, by title, as they were before it (null: automatic). */
-    private var undoKinds: Map<String, String?> = emptyMap()
-    private var undone = false
+    /** Every change made here since the page opened, for Undo and Redo. */
+    private val history = DictionaryHistory()
     private var moving = false
     private var movingFrom: List<Long> = emptyList()
     private var landing: Landing? = null
@@ -146,12 +143,10 @@ class DictionaryManagerActivity : ReaderScreen() {
     private var beforeImport: Set<Long> = emptySet()
     private val arrived = HashSet<Long>()
 
-    // Recommended dictionaries banner (RecommendedDictionaries): shown while any starter
-    // dictionary is missing, downloading missing packs to cache, importing them, and cleaning up.
-    // Reuses the strip above for download progress and retry on failure.
-    private lateinit var recommendedBox: LinearLayout
-    private lateinit var recommendedButton: Button
-    private lateinit var recommendedNote: TextView
+    // What the page has without a dictionary: the recommended ones (RecommendedDictionaries), each
+    // of which can be left out, and an import from a file. The strip above shows the download.
+    private lateinit var empty: ListParts.Empty
+    private lateinit var downloadButton: TextView
     private lateinit var importRetry: Button
     /** A download that failed after others came: said on the strip once those are imported. */
     private var downloadProblem: String? = null
@@ -175,14 +170,9 @@ class DictionaryManagerActivity : ReaderScreen() {
         settings.preferences.edit().putStringSet(KEY_FOLDED, now).apply()
     }
 
-    /**
-     * The empty list's line. Where the dictionaries are in the engine's library and an earlier
-     * version's SQLite file is still there, it also says that those are not read.
-     */
-    private fun noneSaid(): String {
-        val old = store.database.onEngine && getDatabasePath(DictionaryDatabase.DATABASE_NAME).isFile
-        return getString(R.string.reader_dict_none) + if (old) "\n" + getString(R.string.reader_dict_old_file) else ""
-    }
+    /** Said where an earlier version's SQLite file is still there: its dictionaries are not read. */
+    private fun oldFileSaid(): String =
+        if (store.database.onEngine && getDatabasePath(DictionaryDatabase.DATABASE_NAME).isFile) getString(R.string.reader_dict_old_file) else ""
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -217,20 +207,6 @@ class DictionaryManagerActivity : ReaderScreen() {
         importCard.buttons.addView(importRetry)
         importCard.buttons.addView(importOk)
         content.addView(importCard, LinearLayout.LayoutParams(MATCH, WRAP))
-
-        recommendedButton = Button(this).apply {
-            isAllCaps = false
-            setOnClickListener { downloadRecommended() }
-        }
-        recommendedNote = note("")
-        recommendedBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(dp(16f), dp(8f), dp(16f), dp(4f))
-            addView(recommendedButton, LinearLayout.LayoutParams(WRAP, WRAP))
-            addView(recommendedNote)
-        }
-        content.addView(recommendedBox, LinearLayout.LayoutParams(MATCH, WRAP))
 
         status = note("").apply {
             setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
@@ -278,6 +254,12 @@ class DictionaryManagerActivity : ReaderScreen() {
         // The label stays clear of the left of the rows, where their titles start.
         box.post { lineLabel.maxWidth = (box.width * 0.62f).toInt() }
         content.addView(box, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        empty = ListParts.Empty(this, getString(R.string.reader_dict_empty), getString(R.string.reader_dict_empty_said)).apply { visibility = View.GONE }
+        val wanted = recommendedRows(RecommendedDictionaries.ALL, empty.rows::addView) { chosen -> sayDownload(downloadButton, chosen) }
+        downloadButton = empty.button("", strong = true) { downloadRecommended(wanted()) }
+        empty.button(getString(R.string.reader_dict_import_file)) { chooseFiles() }
+        sayDownload(downloadButton, wanted())
+        box.addView(empty, FrameLayout.LayoutParams(MATCH, MATCH))
         touch = ItemTouchHelper(dragging).also { it.attachToRecyclerView(recycler) }
 
         foot = ListParts.Foot(this)
@@ -299,7 +281,9 @@ class DictionaryManagerActivity : ReaderScreen() {
         showFolder()
         // Asked for by the app's setup ("Download recommended dictionaries"): started at once, the
         // first time this screen is made for that request.
-        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_RECOMMENDED, false)) downloadRecommended()
+        if (savedInstanceState == null) intent.getStringArrayExtra(EXTRA_RECOMMENDED)?.let { files ->
+            downloadRecommended(RecommendedDictionaries.ALL.filter { it.file in files })
+        }
         importFromFolder()
     }
 
@@ -328,32 +312,23 @@ class DictionaryManagerActivity : ReaderScreen() {
         renderChrome()
     }
 
-    /** Import…: files, or a folder whose dictionaries are imported now and whenever this screen opens. */
+    /** Import: files, or a folder whose dictionaries are imported now and whenever this screen opens. */
     internal fun offerImport() {
         if (importing) return
-        showDialog(
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.reader_dict_import)
-                .setItems(arrayOf(getString(R.string.reader_dict_import_files), getString(R.string.reader_dict_import_folders))) { _, which ->
-                    if (which == 0) {
-                        pickFiles.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
-                    } else {
-                        pickFolder.launch(SharedDictionaries.folder(this@DictionaryManagerActivity))
-                    }
-                }
-        )
+        val sheet = ReaderSheet(this, getString(R.string.reader_dict_import))
+        sheet.row(getString(R.string.reader_dict_import_files)) { chooseFiles() }
+        sheet.row(getString(R.string.reader_dict_import_folders)) { pickFolder.launch(SharedDictionaries.folder(this)) }
+        showSheet(sheet)
     }
 
-    /** Setup…: the setup written to a file, or read from one. */
+    private fun chooseFiles() = pickFiles.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+
+    /** Setup: written to a file, or read from one. */
     internal fun offerSetup() {
-        showDialog(
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.reader_dict_setup)
-                .setItems(arrayOf(getString(R.string.reader_dict_setup_export), getString(R.string.reader_dict_setup_import))) { _, which ->
-                    if (which == 0) setupSave.launch("furoshiki-dictionaries.json")
-                    else setupOpen.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
-                }
-        )
+        val sheet = ReaderSheet(this, getString(R.string.reader_dict_setup))
+        sheet.row(getString(R.string.reader_dict_setup_export)) { setupSave.launch("furoshiki-dictionaries.json") }
+        sheet.row(getString(R.string.reader_dict_setup_import)) { setupOpen.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }
+        showSheet(sheet)
     }
 
     private fun closeSearch() {
@@ -371,7 +346,7 @@ class DictionaryManagerActivity : ReaderScreen() {
         val menu = toolbar.menu
         menu.clear()
         toolbar.setOnMenuItemClickListener(null)
-        fun icon(id: Int) = getDrawable(id)!!.mutate().apply { setTint(ListParts.muted(toolbar)) }
+        fun icon(id: Int) = getDrawable(id)!!.mutate().apply { setTint(ListParts.ink(toolbar)) }
         when {
             moving -> {
                 toolbar.navigationIcon = icon(R.drawable.ic_reader_x_close)
@@ -394,7 +369,7 @@ class DictionaryManagerActivity : ReaderScreen() {
             else -> {
                 toolbar.navigationIcon = icon(R.drawable.ic_reader_x_back)
                 toolbar.setNavigationContentDescription(R.string.reader_back)
-                toolbar.setNavigationOnClickListener { finish() }
+                toolbar.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
                 toolbar.subtitle = null
                 menu.add(Menu.NONE, MENU_SEARCH, Menu.NONE, R.string.reader_dict_search).apply {
                     setIcon(icon(R.drawable.ic_reader_x_search))
@@ -405,13 +380,10 @@ class DictionaryManagerActivity : ReaderScreen() {
                     setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
                     isEnabled = !importing
                 }
-                menu.add(Menu.NONE, MENU_SETUP, Menu.NONE, R.string.reader_dict_setup)
-                menu.add(Menu.NONE, MENU_UPDATES, Menu.NONE, R.string.reader_dict_updates).isEnabled = !importing && !checking
-                menu.add(Menu.NONE, MENU_ADVANCED, Menu.NONE, R.string.reader_dict_advanced).apply {
-                    isCheckable = true
-                    isChecked = advanced
+                menu.add(Menu.NONE, MENU_MORE, Menu.NONE, R.string.reader_dict_more).apply {
+                    setIcon(icon(R.drawable.ic_reader_x_more_vert))
+                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
                 }
-                if (folderSaid.isNotEmpty()) menu.add(Menu.NONE, MENU_FOLDER, Menu.NONE, folderSaid).isEnabled = !importing
             }
         }
         toolbar.setOnMenuItemClickListener { item ->
@@ -419,17 +391,27 @@ class DictionaryManagerActivity : ReaderScreen() {
                 MENU_ALL -> markAllShown()
                 MENU_SEARCH -> search.open()
                 MENU_IMPORT -> offerImport()
-                MENU_SETUP -> offerSetup()
-                MENU_UPDATES -> checkUpdates()
-                MENU_ADVANCED -> {
-                    settings.preferences.edit().putBoolean(KEY_ADVANCED, !advanced).apply()
-                    renderChrome()
-                    refresh()
-                }
-                MENU_FOLDER -> pickFolder.launch(SharedDictionaries.folder(this))
+                MENU_MORE -> offerMore()
             }
             true
         }
+    }
+
+    /** The rest of what the page does, from the header's last button. */
+    internal fun offerMore() {
+        val sheet = ReaderSheet(this, getString(R.string.reader_dictionaries))
+        if (!importing && RecommendedDictionaries.missing(rows.map { it.title }).isNotEmpty())
+            sheet.row(getString(R.string.reader_dict_recommended_title)) { offerRecommended() }
+        if (!importing && !checking) sheet.row(getString(R.string.reader_dict_updates)) { checkUpdates() }
+        sheet.row(getString(R.string.reader_dict_setup)) { offerSetup() }
+        if (!importing) sheet.row(getString(R.string.reader_dict_folder), folderSaid) { pickFolder.launch(SharedDictionaries.folder(this)) }
+        val use = SquareSwitch(this).apply { isChecked = advanced; isClickable = false; isFocusable = false }
+        sheet.row(getString(R.string.reader_dict_advanced), stay = true, widget = use) {
+            settings.preferences.edit().putBoolean(KEY_ADVANCED, !advanced).apply()
+            use.isChecked = advanced
+            refresh()
+        }
+        showSheet(sheet)
     }
 
     /**
@@ -514,9 +496,6 @@ class DictionaryManagerActivity : ReaderScreen() {
         val prevIds = rows.map { it.id }.toSet()
         val nextIds = dictionaries.map { it.id }.toSet()
         if (prevIds != nextIds) {
-            undoOrder = null
-            undoKinds = emptyMap()
-            undone = false
             if (moving) {
                 moving = false
                 hideLanding()
@@ -526,12 +505,9 @@ class DictionaryManagerActivity : ReaderScreen() {
         rows.addAll(dictionaries)
         marked.retainAll(nextIds)
         refresh()
-        if (dictionaries.isEmpty()) {
-            status.text = noneSaid()
-        } else if (status.text.toString() == noneSaid()) {
-            status.text = ""
-        }
-        showRecommended()
+        if (dictionaries.isEmpty() && status.text.isEmpty()) status.text = oldFileSaid()
+        else if (dictionaries.isNotEmpty() && status.text.toString() == oldFileSaid()) status.text = ""
+        showEmpty()
     }
 
     // ---- The sections ----
@@ -587,8 +563,9 @@ class DictionaryManagerActivity : ReaderScreen() {
                 Triple(getString(R.string.reader_dict_move), false) { beginMove() },
                 Triple(getString(R.string.reader_dict_delete_many), true) { deleteMarked() },
             )) { moreForMarked() }
-            undoOrder != null -> foot.show(getString(R.string.reader_dict_order_changed), listOf(
-                Triple(getString(if (undone) R.string.reader_dict_redo else R.string.reader_dict_undo), false) { undo() },
+            (history.canUndo || history.canRedo) && !importing -> foot.show("", listOfNotNull(
+                Triple(getString(R.string.reader_dict_undo), false) { go(history.undo(state())) }.takeIf { history.canUndo },
+                Triple(getString(R.string.reader_dict_redo), false) { go(history.redo(state())) }.takeIf { history.canRedo },
             ))
             else -> foot.hide()
         }
@@ -610,8 +587,13 @@ class DictionaryManagerActivity : ReaderScreen() {
             said += getString(R.string.reader_dict_rename) to { askOwn(one.title, ReaderSettings.KEY_DICTIONARY_NAMES, R.string.reader_dict_rename, false) }
             said += getString(R.string.reader_dict_css) to { askOwn(one.title, ReaderSettings.KEY_DICTIONARY_CSS, R.string.reader_dict_css, true) }
         }
-        showDialog(MaterialAlertDialogBuilder(this).setItems(said.map { it.first }.toTypedArray()) { _, which -> said[which].second() })
+        val sheet = ReaderSheet(this, resources.getQuantityString(R.plurals.reader_dict_marked_title, marked.size, marked.size))
+        for ((name, act) in said) sheet.row(name) { act() }
+        showSheet(sheet)
     }
+
+    /** The screen's margin, and what a row keeps clear inside it. */
+    private fun side(inside: Float) = resources.getDimensionPixelSize(R.dimen.shelf_margin) + dp(inside)
 
     private class Holder(view: View) : RecyclerView.ViewHolder(view)
 
@@ -625,13 +607,14 @@ class DictionaryManagerActivity : ReaderScreen() {
         }
         val meta = ListParts.caps(context, "", 11f)
         val cells = LinearLayout(context).apply { orientation = HORIZONTAL; setPadding(0, dp(6f), 0, 0) }
-        val use = MaterialSwitch(context)
+        // Unlike the other rows' switches it acts by itself: a tap on the rest of the row opens the options.
+        val use = SquareSwitch(context).apply { isClickable = true; isFocusable = true }
 
         init {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(64f)
-            setPadding(dp(16f), dp(8f), dp(12f), dp(8f))
+            setPadding(side(14f), dp(8f), side(10f), dp(8f))
             isClickable = true
             isFocusable = true
             layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
@@ -643,6 +626,14 @@ class DictionaryManagerActivity : ReaderScreen() {
                 addView(cells)
             }, LayoutParams(0, WRAP, 1f))
             addView(use, LayoutParams(WRAP, WRAP).apply { marginStart = dp(8f) })
+        }
+
+        /** The switch takes taps over the row's whole height and to its end: it is drawn small for a finger. */
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            super.onLayout(changed, l, t, r, b)
+            val area = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) android.graphics.Rect(0, 0, use.right + dp(8f), height)
+            else android.graphics.Rect(use.left - dp(8f), 0, width, height)
+            touchDelegate = android.view.TouchDelegate(area, use)
         }
     }
 
@@ -706,6 +697,7 @@ class DictionaryManagerActivity : ReaderScreen() {
         row.use.contentDescription = getString(R.string.reader_dict_enabled, info.title)
         val id = info.id
         row.use.setOnCheckedChangeListener { _, checked ->
+            history.remember(state())
             // A marked row's switch turns every marked one, as the desktop's does.
             val ids = if (id in marked) marked.toList() else listOf(id)
             for (one in ids) {
@@ -859,9 +851,10 @@ class DictionaryManagerActivity : ReaderScreen() {
     /**
      * [ids] into [section], after [after] (else before [before], else first): a dictionary that
      * comes from another section takes this one's popup category. The order is written section
-     * after section, as the list shows it; the order before, and the categories, kept for undo.
+     * after section, as the list shows it; undo takes back both.
      */
     private fun place(ids: List<Long>, section: String, after: Long?, before: Long?) {
+        history.remember(state())
         val order = rows.map { it.id }
         val kindsBefore = settings.preferences.getString(ReaderSettings.KEY_DICTIONARY_KINDS, null)
         var kinds = kindsBefore
@@ -882,30 +875,64 @@ class DictionaryManagerActivity : ReaderScreen() {
         val next = SECTIONS.flatMap { bySection.getValue(it) }.map { it.id }
         setFolded(section, false)
         applyOrder(next)
-        if (next != order || kinds != kindsBefore) saveOrder(next, order, kindsChanged(kindsBefore, kinds)) else refresh()
+        if (next != order || kinds != kindsBefore) writeOrder(next)
     }
 
     private fun setupInstalled() = rows.map {
         DictionarySetup.Installed(it.id, it.title, it.revision, it.enabled, it.scope.isNotEmpty())
     }
 
-    /** The recommended dictionaries' button: there while either is not installed, with what it downloads and how much. */
-    private fun showRecommended() {
-        val missing = RecommendedDictionaries.missing(rows.map { it.title })
-        // Not beside the import's card: on a phone held sideways the two would leave the list no room.
-        val hidden = missing.isEmpty() || importCard.visibility == View.VISIBLE
-        recommendedBox.visibility = if (hidden) View.GONE else View.VISIBLE
-        if (missing.isEmpty()) return
-        val megabytes = RecommendedDictionaries.megabytes(missing)
-        if (missing.size == 1) {
-            val one = missing[0]
-            recommendedButton.text = getString(R.string.reader_dict_recommended_one, one.name, megabytes)
-            recommendedNote.text = getString(R.string.reader_dict_recommended_note_one, "${one.name} (${one.kind})")
-        } else {
-            recommendedButton.text = getString(R.string.reader_dict_recommended, megabytes)
-            recommendedNote.text = getString(R.string.reader_dict_recommended_note, missing.joinToString(" and ") { "${it.name} (${it.kind})" })
+    /** The page without a dictionary, while nothing is coming in. Nothing in the empty list takes the focus. */
+    private fun showEmpty() {
+        val none = rows.isEmpty() && !importing
+        val was = empty.visibility == View.VISIBLE
+        empty.visibility = if (none) View.VISIBLE else View.GONE
+        recycler.visibility = if (none) View.GONE else View.VISIBLE
+        if (none && !was) downloadButton.post { if (downloadButton.isShown && !search.isOpen) downloadButton.requestFocus() }
+    }
+
+    /**
+     * A row for each of [entries], with its size and a switch that leaves it out, given to [add].
+     * A word dictionary is off beforehand where another one is installed. Returns what is chosen;
+     * [changed] is told as that changes.
+     */
+    private fun recommendedRows(entries: List<RecommendedDictionaries.Entry>, add: (View) -> Unit, changed: (List<RecommendedDictionaries.Entry>) -> Unit): () -> List<RecommendedDictionaries.Entry> {
+        val chosen = LinkedHashSet(RecommendedDictionaries.chosenAtFirst(entries, rows.map { it.title }))
+        val now = { entries.filter { it in chosen } }
+        for (entry in entries) {
+            val use = SquareSwitch(this).apply { isChecked = entry in chosen; isClickable = false; isFocusable = false }
+            add(ListParts.choice(this, entry.name, getString(R.string.reader_dict_recommended_said, getString(kindOf(entry)), RecommendedDictionaries.megabytes(listOf(entry))), use) {
+                if (!chosen.remove(entry)) chosen.add(entry)
+                use.isChecked = entry in chosen
+                changed(now())
+            })
         }
-        recommendedButton.isEnabled = !importing
+        return now
+    }
+
+    private fun kindOf(entry: RecommendedDictionaries.Entry): Int = when (entry.kind) {
+        RecommendedDictionaries.WORDS -> R.string.reader_dict_recommended_words
+        RecommendedDictionaries.KANJI -> R.string.reader_dict_recommended_kanji
+        else -> R.string.reader_dict_recommended_frequency
+    }
+
+    private fun sayDownload(button: TextView, chosen: List<RecommendedDictionaries.Entry>) {
+        button.isEnabled = chosen.isNotEmpty()
+        button.alpha = if (chosen.isEmpty()) .45f else 1f
+        button.text = if (chosen.isEmpty()) getString(R.string.reader_dict_download) else
+            resources.getQuantityString(R.plurals.reader_dict_download_chosen, chosen.size, chosen.size, RecommendedDictionaries.megabytes(chosen))
+    }
+
+    /** The recommended dictionaries that are not installed, offered beside those that are. */
+    internal fun offerRecommended() {
+        val missing = RecommendedDictionaries.missing(rows.map { it.title })
+        val sheet = ReaderSheet(this, getString(R.string.reader_dict_recommended_title))
+        lateinit var button: TextView
+        val wanted = recommendedRows(missing, { sheet.view(it) }) { sayDownload(button, it) }
+        sheet.button(getString(R.string.reader_dict_cancel))
+        button = sheet.button("", strong = true) { wanted().takeIf { it.isNotEmpty() }?.let { downloadRecommended(it) } } as TextView
+        sayDownload(button, wanted())
+        showSheet(sheet)
     }
 
     /**
@@ -930,7 +957,7 @@ class DictionaryManagerActivity : ReaderScreen() {
         importOk.visibility = View.GONE
         importRetry.visibility = View.GONE
         importCard.visibility = View.VISIBLE
-        showRecommended()
+        showEmpty()
         kotlin.concurrent.thread(name = "DictionaryDownload") {
             val folder = File(cacheDir, "reader/download")
             val files = ArrayList<File>()
@@ -1003,7 +1030,7 @@ class DictionaryManagerActivity : ReaderScreen() {
                     files.isEmpty() -> {
                         // Nothing was missing: both are installed.
                         importCard.visibility = View.GONE
-                        showRecommended()
+                        showEmpty()
                         status.text = getString(R.string.reader_dict_recommended_installed)
                     }
                     else -> {
@@ -1024,7 +1051,7 @@ class DictionaryManagerActivity : ReaderScreen() {
         importRetry.visibility = if (retry) View.VISIBLE else View.GONE
         importOk.visibility = View.VISIBLE
         importCard.visibility = View.VISIBLE
-        showRecommended()
+        showEmpty()
         importCard.announceForAccessibility(listOf(said, detail).filter { it.isNotEmpty() }.joinToString(". "))
     }
 
@@ -1078,21 +1105,11 @@ class DictionaryManagerActivity : ReaderScreen() {
                 }
                 null -> {}
             }
-            // The settings by title first, then the order (kept for undo) and on or off.
-            val p = settings.preferences
-            val now = DictionarySetup.Texts(
-                p.getString(ReaderSettings.KEY_DICTIONARY_KINDS, null), p.getString(ReaderSettings.KEY_DICTIONARY_CATEGORIES, null),
-                p.getString(ReaderSettings.KEY_DICTIONARY_FOLDS, null), p.getString(ReaderSettings.KEY_DICTIONARY_NAMES, null),
-                p.getString(ReaderSettings.KEY_DICTIONARY_CSS, null),
-            )
-            val next = DictionarySetup.applied(now, plan.settings)
-            p.edit()
-                .putString(ReaderSettings.KEY_DICTIONARY_KINDS, next.kinds)
-                .putString(ReaderSettings.KEY_DICTIONARY_CATEGORIES, next.categories)
-                .putString(ReaderSettings.KEY_DICTIONARY_FOLDS, next.folds)
-                .putString(ReaderSettings.KEY_DICTIONARY_NAMES, next.names)
-                .putString(ReaderSettings.KEY_DICTIONARY_CSS, next.css)
-                .apply()
+            // The settings by title first, then the order and on or off; one step for undo.
+            val was = java.util.concurrent.FutureTask { history.remember(state()) }
+            runOnUiThread(was)
+            was.get()
+            keep(DictionarySetup.applied(texts(), plan.settings))
             val on = plan.settings.filter { it.enabled }.map { it.id }
             val off = plan.settings.filter { !it.enabled }.map { it.id }
             val said = listOfNotNull(
@@ -1107,39 +1124,20 @@ class DictionaryManagerActivity : ReaderScreen() {
             loadNow()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (plan.order != before) {
-                    undoOrder = before
-                    undoKinds = emptyMap()
-                    undone = false
-                    renderFoot()
-                }
+                renderFoot()
                 status.text = said
             }
         }
     }
 
-    /**
-     * Writes [order], keeping [before] for undo, and [kindsBefore]: the popup categories this move
-     * changed, as they were. Undo puts back those and no other dictionary's category.
-     */
-    private fun saveOrder(order: List<Long>, before: List<Long>, kindsBefore: Map<String, String?> = emptyMap()) {
-        undoOrder = before
-        undoKinds = kindsBefore
-        undone = false
-        writeOrder(order)
-        refresh()
-    }
-
-    /** Writes [order]. When the library cannot save it, the order shown goes back and undo is forgotten. */
+    /** Writes [order]. When the library cannot save it, the order shown goes back and what undo knew is forgotten. */
     private fun writeOrder(order: List<Long>) = submit {
         store.database.setOrder(order)
         val now = store.database.dictionaries()
         if (ordered(now, order)) return@submit
         runOnUiThread {
             if (isDestroyed) return@runOnUiThread
-            undoOrder = null
-            undoKinds = emptyMap()
-            undone = false
+            history.clear()
             render(now)
             status.text = NOT_SAVED
         }
@@ -1153,22 +1151,51 @@ class DictionaryManagerActivity : ReaderScreen() {
         refresh()
     }
 
-    private fun undo() {
-        val back = undoOrder ?: return
-        // Only the categories the move changed go back; one set since for another dictionary stays.
-        val kindsNow = settings.preferences.getString(ReaderSettings.KEY_DICTIONARY_KINDS, null)
-        val forRedo = undoKinds.keys.associateWith { DictionaryKinds.parse(kindsNow)[it] }
-        if (undoKinds.isNotEmpty()) {
-            settings.preferences.edit().putString(ReaderSettings.KEY_DICTIONARY_KINDS, kindsRestored(kindsNow, undoKinds)).apply()
+    /** What undo puts back: the order, each dictionary on or off, and the settings kept by title. */
+    private fun state() = DictionaryHistory.State(rows.map { it.id }, rows.associate { it.id to it.enabled }, texts())
+
+    private fun texts() = settings.preferences.let { p ->
+        DictionarySetup.Texts(
+            p.getString(ReaderSettings.KEY_DICTIONARY_KINDS, null), p.getString(ReaderSettings.KEY_DICTIONARY_CATEGORIES, null),
+            p.getString(ReaderSettings.KEY_DICTIONARY_FOLDS, null), p.getString(ReaderSettings.KEY_DICTIONARY_NAMES, null),
+            p.getString(ReaderSettings.KEY_DICTIONARY_CSS, null),
+        )
+    }
+
+    private fun keep(next: DictionarySetup.Texts) = settings.preferences.edit()
+        .putString(ReaderSettings.KEY_DICTIONARY_KINDS, next.kinds)
+        .putString(ReaderSettings.KEY_DICTIONARY_CATEGORIES, next.categories)
+        .putString(ReaderSettings.KEY_DICTIONARY_FOLDS, next.folds)
+        .putString(ReaderSettings.KEY_DICTIONARY_NAMES, next.names)
+        .putString(ReaderSettings.KEY_DICTIONARY_CSS, next.css)
+        .apply()
+
+    /** The library as it was in [to]; a dictionary that came since keeps its place, one deleted since stays deleted. */
+    private fun go(to: DictionaryHistory.State?) {
+        if (to == null) return
+        keep(to.texts)
+        val order = DictionaryHistory.order(to.order, rows.map { it.id })
+        val on = rows.filter { !it.enabled && to.enabled[it.id] == true }.map { it.id }
+        val off = rows.filter { it.enabled && to.enabled[it.id] == false }.map { it.id }
+        for (at in rows.indices) to.enabled[rows[at].id]?.let { rows[at] = rows[at].copy(enabled = it) }
+        applyOrder(order)
+        submit {
+            store.database.setOrder(order)
+            if (on.isNotEmpty()) store.database.setEnabled(on, true)
+            if (off.isNotEmpty()) store.database.setEnabled(off, false)
+            val now = store.database.dictionaries()
+            if (ordered(now, order) && switched(now, on, true) && switched(now, off, false)) return@submit
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                history.clear()
+                render(now)
+                status.text = NOT_SAVED
+            }
         }
-        undoOrder = rows.map { it.id }
-        undoKinds = forRedo
-        undone = !undone
-        applyOrder(back)
-        writeOrder(back)
     }
 
     private fun switchMarked(on: Boolean) {
+        history.remember(state())
         val ids = marked.toList()
         change({ now -> switched(now, ids, on) }) { store.database.setEnabled(ids, on) }
     }
@@ -1184,106 +1211,75 @@ class DictionaryManagerActivity : ReaderScreen() {
         }.map { it.id }
         marked.clear()
         if (order == before) return refresh()
+        history.remember(state())
         applyOrder(order)
-        saveOrder(order, before)
+        writeOrder(order)
     }
 
     private fun deleteMarked() {
         val ids = marked.toList()
-        showDialog(
-            MaterialAlertDialogBuilder(this)
-                .setMessage(resources.getQuantityString(R.plurals.reader_dict_delete_many_confirm, ids.size, ids.size))
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.reader_dict_delete) { _, _ ->
-                    marked.clear()
-                    change({ now -> now.none { it.id in ids } }) { store.database.delete(ids) }
-                }
-        )
+        val titles = rows.filter { it.id in marked }.joinToString("\n") { it.title }
+        showSheet(ReaderSheet.ask(this, resources.getQuantityString(R.plurals.reader_dict_delete_many_confirm, ids.size, ids.size), titles,
+            getString(R.string.reader_dict_delete)) {
+            marked.clear()
+            change({ now -> now.none { it.id in ids } }) { store.database.delete(ids) }
+        })
     }
 
-    /** The popup category of [titles]: automatic, or one kind. */
-    private fun chooseKind(titles: List<String>) {
+    /** The popup category of [titles]: automatic, or one kind. [now] is in use where it is [known]. */
+    private fun chooseKind(titles: List<String>, now: String? = null, known: Boolean = false) {
         val values = listOf<String?>(null) + DictionaryKinds.ALL
         val names = values.map { if (it == null) getString(R.string.reader_dict_auto) else kindName(it) }
-        showDialog(
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.reader_dict_kind)
-                .setItems(names.toTypedArray()) { _, which ->
-                    var text = settings.preferences.getString(ReaderSettings.KEY_DICTIONARY_KINDS, null)
-                    for (title in titles) text = DictionaryKinds.with(DictionaryKinds.parse(text), title, values[which])
-                    settings.preferences.edit().putString(ReaderSettings.KEY_DICTIONARY_KINDS, text).apply()
-                    reload()
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-        )
+        val sheet = ReaderSheet.list(this, getString(R.string.reader_dict_kind), names, now = if (known) values.indexOf(now) else -1) { which ->
+            history.remember(state())
+            var text = settings.preferences.getString(ReaderSettings.KEY_DICTIONARY_KINDS, null)
+            for (title in titles) text = DictionaryKinds.with(DictionaryKinds.parse(text), title, values[which])
+            settings.preferences.edit().putString(ReaderSettings.KEY_DICTIONARY_KINDS, text).apply()
+            reload()
+        }
+        showSheet(sheet)
     }
 
     /** One dictionary's own name in the popup, or its own CSS: typed, and nothing typed takes it away. */
     private fun askOwn(title: String, key: String, heading: Int, css: Boolean) {
         val all = runCatching { org.json.JSONObject(settings.preferences.getString(key, null) ?: "{}") }.getOrDefault(org.json.JSONObject())
-        val field = android.widget.EditText(this).apply {
-            setText(all.optString(title))
-            if (css) {
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                    android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                minLines = 5
-                typeface = android.graphics.Typeface.MONOSPACE
-                hint = ".gloss-sc-ul { list-style: none; }"
-            } else {
-                setSingleLine()
-                hint = title
-            }
-        }
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val box = android.widget.FrameLayout(this).apply { setPadding(pad, pad / 2, pad, 0); addView(field) }
-        showDialog(
-            MaterialAlertDialogBuilder(this)
-                .setTitle(heading)
-                .setView(box)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    val text = field.text.toString().trim()
-                    if (text.isEmpty() || (!css && text == title)) all.remove(title) else all.put(title, text)
-                    settings.preferences.edit().putString(key, all.toString()).apply()
-                    reload()
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-        )
+        showSheet(ReaderSheet.type(this, getString(heading), all.optString(title), if (css) ".gloss-sc-ul { list-style: none; }" else title,
+            type = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                (if (css) android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0), lines = if (css) 5 else 1) { typed ->
+            val text = typed.trim()
+            history.remember(state())
+            if (text.isEmpty() || (!css && text == title)) all.remove(title) else all.put(title, text)
+            settings.preferences.edit().putString(key, all.toString()).apply()
+            reload()
+        })
     }
 
     /** Whether [titles] are open in the popup: automatic, always, never. */
-    private fun chooseFold(titles: List<String>) {
+    private fun chooseFold(titles: List<String>, now: String? = null, known: Boolean = false) {
         val values = listOf<String?>(null, "open", "folded")
-        val names = arrayOf(
-            getString(R.string.reader_dict_auto), getString(R.string.reader_dict_fold_open), getString(R.string.reader_dict_fold_folded)
-        )
-        showDialog(
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.reader_dict_fold)
-                .setItems(names) { _, which ->
-                    val folds = settings.dictionaryFolds
-                    for (title in titles) if (values[which] == null) folds.remove(title) else folds.put(title, values[which])
-                    settings.preferences.edit().putString(ReaderSettings.KEY_DICTIONARY_FOLDS, folds.toString()).apply()
-                    reload()
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-        )
+        val names = listOf(R.string.reader_dict_auto, R.string.reader_dict_fold_open, R.string.reader_dict_fold_folded).map { getString(it) }
+        val sheet = ReaderSheet.list(this, getString(R.string.reader_dict_fold), names, now = if (known) values.indexOf(now) else -1) { which ->
+            history.remember(state())
+            val folds = settings.dictionaryFolds
+            for (title in titles) if (values[which] == null) folds.remove(title) else folds.put(title, values[which])
+            settings.preferences.edit().putString(ReaderSettings.KEY_DICTIONARY_FOLDS, folds.toString()).apply()
+            reload()
+        }
+        showSheet(sheet)
     }
 
     /** What [titles] are on Anki cards: automatic, or one category. */
-    private fun chooseCategory(titles: List<String>) {
+    private fun chooseCategory(titles: List<String>, now: String? = null, known: Boolean = false) {
         val values = listOf<String?>(null) + DictionaryCategories.ALL
         val names = values.map { if (it == null) getString(R.string.reader_dict_auto) else categoryName(it) }
-        showDialog(
-            MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.reader_dict_cards)
-                .setItems(names.toTypedArray()) { _, which ->
-                    var text = settings.preferences.getString(ReaderSettings.KEY_DICTIONARY_CATEGORIES, null)
-                    for (title in titles) text = DictionaryCategories.with(DictionaryCategories.parse(text), title, values[which])
-                    settings.preferences.edit().putString(ReaderSettings.KEY_DICTIONARY_CATEGORIES, text).apply()
-                    reload()
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-        )
+        val sheet = ReaderSheet.list(this, getString(R.string.reader_dict_cards), names, now = if (known) values.indexOf(now) else -1) { which ->
+            history.remember(state())
+            var text = settings.preferences.getString(ReaderSettings.KEY_DICTIONARY_CATEGORIES, null)
+            for (title in titles) text = DictionaryCategories.with(DictionaryCategories.parse(text), title, values[which])
+            settings.preferences.edit().putString(ReaderSettings.KEY_DICTIONARY_CATEGORIES, text).apply()
+            reload()
+        }
+        showSheet(sheet)
     }
 
     // ---- Move…: the landing line ----
@@ -1428,142 +1424,92 @@ class DictionaryManagerActivity : ReaderScreen() {
     }
 
     /**
-     * One sheet for a dictionary, from a tap on its name: who made it and its revision, its
-     * popup tab, what it is on Anki cards, and its own card marker, which a tap copies. A choice
-     * is kept at once; the sheet stays open for the next.
+     * One panel for a dictionary, from a tap on its name: who made it and its revision, then its
+     * settings, each with what it is set to; a tap opens the setting's own list.
      */
     private fun chooseWhat(info: DictionaryInfo) {
-        val sheet = BottomSheetDialog(this)
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20f), dp(18f), dp(20f), dp(22f))
-        }
-        column.addView(heading(info.title))
-        listOf(info.author, info.revision).filter { it.isNotBlank() }.joinToString(" · ").takeIf { it.isNotEmpty() }
-            ?.let { column.addView(note(it)) }
-        column.addView(note(listOfNotNull(
-            info.termCount.takeIf { it > 0L }?.let { getString(R.string.reader_dict_terms, count(it)) },
-            info.kanjiCount.takeIf { it > 0L }?.let { getString(R.string.reader_dict_kanji_count, it) },
-            info.metaCount.takeIf { it > 0L }?.let { getString(R.string.reader_dict_extra, count(it)) }
-        ).joinToString(" · ")))
-
-        fun choices(label: Int, names: List<String>, chosen: Int, pick: (Int) -> Unit) {
-            column.addView(spacer(14f))
-            column.addView(note(getString(label)))
-            val group = ChipGroup(this).apply {
-                isSingleSelection = true
-                isSelectionRequired = true
-            }
-            names.forEachIndexed { index, name ->
-                group.addView(Chip(this).apply {
-                    id = View.generateViewId()
-                    text = name
-                    isCheckable = true
-                    isChecked = index == chosen
-                    setOnClickListener { pick(index); reload() }
-                })
-            }
-            column.addView(group)
-        }
-
-        val kinds = settings.dictionaryKinds
-        val kindValues = listOf<String?>(null) + DictionaryKinds.ALL
+        val sheet = ReaderSheet(this, info.title, capitals = false)
+        sheet.note(listOf(
+            listOf(info.author, info.revision).filter { it.isNotBlank() }.joinToString(" · "),
+            listOfNotNull(
+                info.termCount.takeIf { it > 0L }?.let { getString(R.string.reader_dict_terms, count(it)) },
+                info.kanjiCount.takeIf { it > 0L }?.let { getString(R.string.reader_dict_kanji_count, it) },
+                info.metaCount.takeIf { it > 0L }?.let { getString(R.string.reader_dict_extra, count(it)) }
+            ).joinToString(" · "),
+        ).filter { it.isNotEmpty() }.joinToString("\n"))
+        val titles = listOf(info.title)
+        fun auto(said: String, chosen: Boolean) = if (chosen) said else getString(R.string.reader_dict_kind_auto, said)
         // A list of frequencies or pitch accents is in no tab.
-        if (info.termCount > 0L || info.kanjiCount > 0L) choices(
-            R.string.reader_dict_kind,
-            kindValues.map { if (it == null) getString(R.string.reader_dict_kind_auto, kindName(automaticKind(info))) else kindName(it) },
-            kindValues.indexOf(kinds[info.title])
-        ) { which ->
-            settings.preferences.edit()
-                .putString(ReaderSettings.KEY_DICTIONARY_KINDS, DictionaryKinds.with(settings.dictionaryKinds, info.title, kindValues[which]))
-                .apply()
+        if (info.termCount > 0L || info.kanjiCount > 0L) {
+            val kind = settings.dictionaryKinds[info.title]
+            sheet.row(getString(R.string.reader_dict_kind), mark = auto(kindName(kind ?: automaticKind(info)), kind != null)) { chooseKind(titles, kind, true) }
         }
-
-        // What it is on cards and its marker: with ADVANCED, for a dictionary with definitions.
+        // What it is on cards, its marker, name and CSS: with ADVANCED, for a dictionary with definitions.
         if (info.termCount > 0L && advanced) {
-        val categories = settings.dictionaryCategories
-        val byTitle = if (info.scope.isEmpty()) DictionaryCategories.ofTitle(info.title) else null
-        val categoryValues = listOf<String?>(null) + DictionaryCategories.ALL
-        choices(
-            R.string.reader_dict_cards,
-            categoryValues.map { if (it == null) getString(R.string.reader_dict_kind_auto, categoryName(byTitle)) else categoryName(it) },
-            categoryValues.indexOf(categories[info.title])
-        ) { which ->
-            settings.preferences.edit()
-                .putString(
-                    ReaderSettings.KEY_DICTIONARY_CATEGORIES,
-                    DictionaryCategories.with(settings.dictionaryCategories, info.title, categoryValues[which])
-                )
-                .apply()
-        }
-
-        val marker = CardBuilder.singleGlossaryMarker(info.title)
-        if (marker.isNotEmpty()) {
-            column.addView(spacer(14f))
-            column.addView(note(getString(R.string.reader_dict_marker)))
-            column.addView(body("{$marker}").apply {
-                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary))
-                setPadding(0, dp(6f), 0, dp(6f))
-                setOnClickListener {
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText(marker, "{$marker}"))
-                    Toast.makeText(this@DictionaryManagerActivity, R.string.reader_dict_marker_copied, Toast.LENGTH_SHORT).show()
-                }
-            })
-        }
-        }
-        if (info.termCount > 0L && advanced) {
-            val foldValues = listOf<String?>(null, "open", "folded")
-            choices(
-                R.string.reader_dict_fold,
-                listOf(getString(R.string.reader_dict_auto), getString(R.string.reader_dict_fold_open), getString(R.string.reader_dict_fold_folded)),
-                foldValues.indexOf(settings.dictionaryFolds.optString(info.title).takeIf { it.isNotEmpty() })
-            ) { which ->
-                val folds = settings.dictionaryFolds
-                if (foldValues[which] == null) folds.remove(info.title) else folds.put(info.title, foldValues[which])
-                settings.preferences.edit().putString(ReaderSettings.KEY_DICTIONARY_FOLDS, folds.toString()).apply()
+            val category = settings.dictionaryCategories[info.title]
+            sheet.row(getString(R.string.reader_dict_cards), mark = auto(categoryName(category ?: categoryOf(info)), category != null)) { chooseCategory(titles, category, true) }
+            val fold = settings.dictionaryFolds.optString(info.title).takeIf { it.isNotEmpty() }
+            sheet.row(getString(R.string.reader_dict_fold), mark = getString(when (fold) {
+                "open" -> R.string.reader_dict_fold_open
+                "folded" -> R.string.reader_dict_fold_folded
+                else -> R.string.reader_dict_auto
+            })) { chooseFold(titles, fold, true) }
+            sheet.row(getString(R.string.reader_dict_rename), settings.dictionaryNames.optString(info.title)) {
+                askOwn(info.title, ReaderSettings.KEY_DICTIONARY_NAMES, R.string.reader_dict_rename, false)
+            }
+            sheet.row(getString(R.string.reader_dict_css)) { askOwn(info.title, ReaderSettings.KEY_DICTIONARY_CSS, R.string.reader_dict_css, true) }
+            val marker = CardBuilder.singleGlossaryMarker(info.title)
+            if (marker.isNotEmpty()) sheet.row(getString(R.string.reader_dict_marker), "{$marker}") {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText(marker, "{$marker}"))
+                Toast.makeText(this, R.string.reader_dict_marker_copied, Toast.LENGTH_SHORT).show()
             }
         }
-        // Its own name and CSS (with ADVANCED), and Delete…, at the sheet's foot.
-        column.addView(spacer(10f))
-        if (info.termCount > 0L && advanced) {
-            column.addView(ListParts.flat(this, getString(R.string.reader_dict_rename)) {
-                sheet.dismiss()
-                askOwn(info.title, ReaderSettings.KEY_DICTIONARY_NAMES, R.string.reader_dict_rename, false)
-            }, LinearLayout.LayoutParams(WRAP, dp(44f)))
-            column.addView(ListParts.flat(this, getString(R.string.reader_dict_css)) {
-                sheet.dismiss()
-                askOwn(info.title, ReaderSettings.KEY_DICTIONARY_CSS, R.string.reader_dict_css, true)
-            }, LinearLayout.LayoutParams(WRAP, dp(44f)))
-        }
-        column.addView(ListParts.flat(this, getString(if (info.id in marked) R.string.reader_dict_unmark_one else R.string.reader_dict_mark_one)) {
-            sheet.dismiss()
-            toggleMark(info.id)
-        }, LinearLayout.LayoutParams(WRAP, dp(44f)))
-        column.addView(ListParts.flat(this, getString(R.string.reader_dict_delete_many)) {
-            sheet.dismiss()
-            confirmDelete(info)
-        }.apply { setTextColor(ListParts.accent(this)) }, LinearLayout.LayoutParams(WRAP, dp(44f)))
-        sheet.setContentView(android.widget.ScrollView(this).apply { addView(column) })
-        // Open in full on a wide screen in landscape, where a half sheet would hide the choices.
-        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
-        sheet.behavior.skipCollapsed = true
-        showDialog(sheet)
+        sheet.row(getString(if (info.id in marked) R.string.reader_dict_unmark_one else R.string.reader_dict_mark_one)) { toggleMark(info.id) }
+        sheet.row(getString(R.string.reader_dict_delete_many)) { confirmDelete(info) }
+        showSheet(sheet)
     }
 
     private fun confirmDelete(info: DictionaryInfo) {
-        showDialog(
-            MaterialAlertDialogBuilder(this)
-                .setMessage(getString(R.string.reader_dict_delete_confirm, info.title))
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.reader_dict_delete) { _, _ ->
-                    change({ now -> now.none { it.id == info.id } }) { store.database.delete(info.id) }
-                }
-        )
+        showSheet(ReaderSheet.ask(this, getString(R.string.reader_dict_delete_confirm, info.title), null, getString(R.string.reader_dict_delete), capitals = false) {
+            change({ now -> now.none { it.id == info.id } }) { store.database.delete(info.id) }
+        })
     }
 
-    /** Imports [uris]; [finished] is told which of them are in the store afterwards (imported, or already there). */
-    internal fun import(uris: List<Uri>, finished: (Set<Uri>) -> Unit = {}) {
+    /** Another edition of an installed dictionary: imported beside it as [id], or a file of the same title not imported yet. */
+    private class Edition(val title: String, val installed: Long, val id: Long, val file: Uri?)
+
+    /**
+     * Asks whether the new editions take the installed ones' places. Until then nothing of an
+     * installed dictionary changes, and it goes only once the new one is ready.
+     */
+    private fun offerReplace(editions: List<Edition>) {
+        val sheet = ReaderSheet(this, resources.getQuantityString(R.plurals.reader_dict_replace_ask, editions.size, editions.size))
+        val now = rows.associateBy { it.id }
+        sheet.note(editions.joinToString("\n") { one ->
+            val old = now[one.installed]
+            if (old == null || old.title == one.title) one.title else getString(R.string.reader_dict_replace_pair, old.title, one.title)
+        } + "\n\n" + getString(R.string.reader_dict_replace_said))
+        sheet.button(getString(R.string.reader_dict_replace_no))
+        sheet.button(getString(R.string.reader_dict_replace_yes), strong = true) {
+            val beside = editions.filter { it.file == null }
+            if (beside.isNotEmpty()) change({ library -> beside.none { one -> library.any { it.id == one.installed } } }) {
+                for (one in beside) {
+                    val old = store.database.dictionaries().firstOrNull { it.id == one.installed } ?: continue
+                    if (store.database.takePlace(one.id, one.installed)) org.readers.app.reader.dict.DictionaryUpdates.carry(settings.preferences, old.title, one.title)
+                }
+            }
+            val files = editions.mapNotNull { one -> one.file?.let { it to one.installed } }
+            if (files.isNotEmpty()) import(files.map { it.first }, files.toMap())
+        }
+        showSheet(sheet)
+    }
+
+    /**
+     * Imports [uris]; [finished] is told which of them are in the store afterwards (imported, or
+     * already there). A file in [replace] takes the place of the dictionary with that id.
+     */
+    internal fun import(uris: List<Uri>, replace: Map<Uri, Long> = emptyMap(), finished: (Set<Uri>) -> Unit = {}) {
         if (importing) return
         cancelled.set(false)
         setImporting(true)
@@ -1574,6 +1520,7 @@ class DictionaryManagerActivity : ReaderScreen() {
         submit {
             val problems = ArrayList<String>()
             val done = HashSet<Uri>()
+            val editions = ArrayList<Edition>()
             var imported = 0
             var already = 0
             var updateLinksAdded = 0
@@ -1621,7 +1568,8 @@ class DictionaryManagerActivity : ReaderScreen() {
                                     synchronized(lock) {
                                         while ((0 until index).any { !over[it] }) lock.wait()
                                     }
-                                }
+                                },
+                                replaceId = replace[uri] ?: 0L
                             )
                             // In the list at once, marked New.
                             val now = store.database.dictionaries()
@@ -1629,6 +1577,7 @@ class DictionaryManagerActivity : ReaderScreen() {
                                 imported++
                                 last = result
                                 done.add(uri)
+                                if (result.olderEditionId != 0L) editions += Edition(result.title, result.olderEditionId, result.id, null)
                             }
                             runOnUiThread { if (!isDestroyed) arrive(now) }
                         }
@@ -1639,6 +1588,7 @@ class DictionaryManagerActivity : ReaderScreen() {
                                 done.add(uri)
                                 already++
                                 if (e.updateAddressAdded) updateLinksAdded++
+                                if (e.newer && e.sameTitleId != 0L && uri.scheme == "content") editions += Edition(e.title, e.sameTitleId, 0L, uri)
                             } else {
                                 problems.add(getString(R.string.reader_dict_failed, e.message ?: e.javaClass.simpleName))
                             }
@@ -1697,6 +1647,7 @@ class DictionaryManagerActivity : ReaderScreen() {
                     (problems + listOfNotNull(notDownloaded)).joinToString("\n")
                 )
                 importRetry.visibility = if (notDownloaded != null) View.VISIBLE else View.GONE
+                if (editions.isNotEmpty() && !cancelled.get()) offerReplace(editions)
             }
         }
     }
@@ -1711,7 +1662,7 @@ class DictionaryManagerActivity : ReaderScreen() {
         importOk.visibility = View.GONE
         importRetry.visibility = View.GONE
         importCard.visibility = View.VISIBLE
-        showRecommended()
+        showEmpty()
     }
 
     /** How far the import is: the files before this one, and this one's part. */
@@ -1740,7 +1691,7 @@ class DictionaryManagerActivity : ReaderScreen() {
     private fun closeImportCard() {
         importCard.visibility = View.GONE
         importRetry.visibility = View.GONE
-        showRecommended()
+        showEmpty()
         arrived.clear()
         refresh()
     }
@@ -1767,7 +1718,7 @@ class DictionaryManagerActivity : ReaderScreen() {
         if (importing) return
         val installed = rows.toList()
         if (installed.isEmpty()) {
-            status.text = getString(R.string.reader_dict_none)
+            status.text = getString(R.string.reader_lookup_no_dictionaries)
             return
         }
         if (installed.none { org.readers.app.reader.dict.DictionaryUpdates.updatable(it) }) {
@@ -1775,7 +1726,7 @@ class DictionaryManagerActivity : ReaderScreen() {
             // to re-import so existing settings are preserved while update URLs are recorded
             // (see engine AddUpdateAddressesLocked).
             showDialog(
-                MaterialAlertDialogBuilder(this)
+                SheetBuilder(this)
                     .setTitle(R.string.reader_dict_updates_reimport_title)
                     .setMessage(R.string.reader_dict_updates_reimport)
                     .setPositiveButton(R.string.reader_dict_import) { _, _ -> offerImport() }
@@ -1804,7 +1755,7 @@ class DictionaryManagerActivity : ReaderScreen() {
                 }
                 status.text = failedText
                 showDialog(
-                    MaterialAlertDialogBuilder(this)
+                    SheetBuilder(this)
                         .setTitle(resources.getQuantityString(R.plurals.reader_dict_updates_found, result.updates.size, result.updates.size))
                         .setMessage(result.updates.joinToString("\n") { "${it.title}\n${it.revision} → ${it.newRevision}" })
                         .setPositiveButton(R.string.reader_dict_update) { _, _ -> applyUpdates(result.updates) }
@@ -1876,7 +1827,7 @@ class DictionaryManagerActivity : ReaderScreen() {
     }
 
     companion object {
-        /** In the intent: the recommended dictionaries are downloaded as the screen opens (the app's setup asked). */
+        /** In the intent: the recommended dictionaries, by their files, that are downloaded as the screen opens (the app's setup asked). */
         const val EXTRA_RECOMMENDED = "recommended"
         private const val KEY_ADVANCED = "reader_dict_advanced"
         private const val KEY_FOLDED = "reader_dict_folded"
@@ -1884,20 +1835,6 @@ class DictionaryManagerActivity : ReaderScreen() {
         internal const val EXTRA = "extra"
         /** Said when the library could not save a change (its list could not be written). */
         private const val NOT_SAVED = "Couldn't save that change. Nothing was changed."
-
-        /** The titles whose popup category differs between two texts of the setting, with their kind in [before] (null: automatic). */
-        internal fun kindsChanged(before: String?, after: String?): Map<String, String?> {
-            val was = DictionaryKinds.parse(before)
-            val now = DictionaryKinds.parse(after)
-            return (was.keys + now.keys).filter { was[it] != now[it] }.associateWith { was[it] }
-        }
-
-        /** The setting's [text] with each title of [back] given its kind there (null: automatic); every other title is kept. */
-        internal fun kindsRestored(text: String?, back: Map<String, String?>): String {
-            var out = text
-            for ((title, kind) in back) out = DictionaryKinds.with(DictionaryKinds.parse(out), title, kind)
-            return out ?: DictionaryKinds.with(emptyMap(), "", null)
-        }
 
         /** Whether the library read back has [ids] switched as asked (those it still has). */
         internal fun switched(now: List<DictionaryInfo>, ids: List<Long>, on: Boolean): Boolean =
@@ -1913,10 +1850,7 @@ class DictionaryManagerActivity : ReaderScreen() {
         private const val MENU_ALL = 1
         private const val MENU_SEARCH = 2
         private const val MENU_IMPORT = 3
-        private const val MENU_SETUP = 4
-        private const val MENU_UPDATES = 5
-        private const val MENU_ADVANCED = 6
-        private const val MENU_FOLDER = 7
+        private const val MENU_MORE = 4
     }
 
     private fun setImporting(importing: Boolean) {
@@ -1925,7 +1859,7 @@ class DictionaryManagerActivity : ReaderScreen() {
             pendingFolder = null
             window.decorView.post { importChosenFolder(tree) }
         }
-        recommendedButton.isEnabled = !importing
+        showEmpty()
         cancelButton.visibility = if (importing) View.VISIBLE else View.GONE
         renderChrome()
         if (importing) {

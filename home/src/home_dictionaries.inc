@@ -294,7 +294,7 @@ void HomeWindow::SetCores(CoreShelf* shelf) {
     cores_panel = new CoresPanel(this, cores);
     cores_panel->hide();
     cores_panel->ask = [this](const QString& title, const QStringList& said, int now, std::function<void(int)> take, const QString& note) {
-        OpenChoices(title, said, now, std::move(take), {}, false, note);
+        OpenChoices(title, said, now, std::move(take), {}, {}, note);
     };
     cores_panel->sound = [this](int which) { PlayPageSound(which); };
     cores_panel->entered = [this] {
@@ -588,7 +588,7 @@ OcrPanel* HomeWindow::EnableOcr() {
     ocr_panel = new OcrPanel(this);
     ocr_panel->hide();
     ocr_panel->ask = [this](const QString& title, const QStringList& said, int now, std::function<void(int)> take, const QString& note) {
-        OpenChoices(title, said, now, std::move(take), {}, false, note);
+        OpenChoices(title, said, now, std::move(take), {}, {}, note);
     };
     ocr_panel->sound = [this](int which) { PlayPageSound(which); };
     ocr_panel->entered = [this] {

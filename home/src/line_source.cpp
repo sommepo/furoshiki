@@ -6,7 +6,9 @@
 #include <QClipboard>
 #include <QDateTime>
 #include "reader/core/audio_tap.h"
+#include "reader/qt/copied_text.h"
 #include <QGuiApplication>
+#include <QMimeData>
 
 namespace Home {
 
@@ -138,6 +140,10 @@ void LineSource::HandOver(const Lines::Feed::Out& out) {
 void LineSource::ClipboardChanged() {
     if (!running || by != QStringLiteral("clipboard")) {
         return;
+    }
+    const QMimeData* data = QGuiApplication::clipboard()->mimeData();
+    if (data != nullptr && data->hasFormat(QLatin1String(ReaderUi::CopiedFormat))) {
+        return; // copied from a popup of this program, not a line of the title
     }
     const QString text = QGuiApplication::clipboard()->text();
     if (text == clipboard_seen) {

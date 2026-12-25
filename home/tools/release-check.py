@@ -77,12 +77,13 @@ WEBSOCKET = b"101 Switching Protocols"
 PUBLIC_CORES = {"station", "flycast", "ppsspp", "azahar", "pcsx2", "armsx2", "vita3k", "melonds", "xsystem4", "openbgi", "lucifen"}
 # Published only as their own zips for Settings › Cores, never inside a package.
 DOWNLOADED_ONLY = {"xsystem4", "openbgi", "lucifen"}
-# What only Eden's core loads on Android (its driver, through adrenotools).
-EDEN_HOOKS = ("libhook_impl.so", "libmain_hook.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so")
+# What Eden's and ARMSX2's cores open a GPU driver with on Android (adrenotools). In a published
+# file only beside ARMSX2's core.
+DRIVER_HOOKS = ("libhook_impl.so", "libmain_hook.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so")
 # Texts that only a program built with the lines between dev-only marks has (public-tree.py cuts
 # them). A part that becomes public is taken out here.
 DEV_ONLY = {b"ff7-hand": "the popup's FF7 style", b"krkrrel": "how KiriKiri games are recognised",
-            b"nsaarc": "how NScripter games are recognised"}
+            b"nsaarc": "how NScripter games are recognised", b"cs2conf": "how CatSystem2 games are recognised"}
 # The folders whose C++ the program is built from.
 PROGRAM_SOURCES = ("home/src", "shared", "cores")
 # The marks, put together here so that public-tree.py does not take these lines for them.
@@ -225,8 +226,8 @@ def check(members, no_cores=False) -> int:
             problems.append(f"{name}: not a published core (PUBLIC_CORES in release-check.py)")
         elif core and core.group(1) in DOWNLOADED_ONLY:
             problems.append(f"{name}: a core published only as its own zip, never in a package (DOWNLOADED_ONLY)")
-        if base in EDEN_HOOKS and not EDEN:
-            problems.append(f"{name}: the driver hooks of Eden's core")
+        if base in DRIVER_HOOKS and not EDEN and no_cores:
+            problems.append(f"{name}: a core's driver hooks in a package without cores")
         if base.lower().endswith((".lua", ".charset")) and not EDEN:
             problems.append(f"{name}: a game script or character table")
         # Linux's: a library with its version after .so, the program (reader-home.bin), WebEngine's process.
@@ -307,21 +308,23 @@ def check_core(path: str) -> int:
         for needed in ("COPYING.txt", "SOURCE.txt", f"licenses/third-party/{core_id}.txt"):
             if needed not in names:
                 problems.append(f"no {needed}")
+        if core_id == "armsx2" and any(name.endswith(".so") for name in names):
+            problems += [f"no {hook}: GPU drivers would not open" for hook in DRIVER_HOOKS if hook not in names]
         for name in names:
             data = archive.read(name)
             if data.startswith(b"\x7fELF"):
                 for run_path in elf_run_paths(data):
                     if BUILD_PATH.search(run_path.encode()):
                         problems.append(f"{name}: RUNPATH names the build machine's folder: {run_path}")
-    # The checks of a package: Eden's hooks, scripts, character tables, save sync, addresses.
+    # The checks of a package: driver hooks, scripts, character tables, save sync, addresses.
     with zipfile.ZipFile(path) as archive:
         infos = [info for info in archive.infolist() if not info.is_dir()]
         problems_of_package = []
         personal = markers()
         for info in infos:
             base = info.filename.rsplit("/", 1)[-1]
-            if base in EDEN_HOOKS:
-                problems_of_package.append(f"{info.filename}: the driver hooks of Eden's core")
+            if base in DRIVER_HOOKS and core_id != "armsx2":
+                problems_of_package.append(f"{info.filename}: the driver hooks of another core")
             if base.lower().endswith((".lua", ".charset")):
                 problems_of_package.append(f"{info.filename}: a game script or character table")
             if base.lower().endswith((".dll", ".so")) or re.search(r"\.so(\.\d+)+$", base):

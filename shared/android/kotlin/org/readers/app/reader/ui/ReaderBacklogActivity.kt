@@ -50,24 +50,28 @@ class ReaderBacklogActivity : ReaderScreen() {
                 setOnClickListener { finish() }
             })
         }
-        // Taps on the panel stay there; only the space round it closes.
+        // Taps on the panel stay there; only the space round it closes. Neither takes the focus from the
+        // list, or Android would shade the whole window at the first press of the d-pad.
         panel.isClickable = true
+        panel.isFocusable = false
         frame.removeView(panel)
         val outside = android.widget.FrameLayout(this).apply {
             setOnClickListener { finish() }
+            isFocusable = false
         }
         val wide = resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels
         outside.addView(panel, android.widget.FrameLayout.LayoutParams(MATCH, MATCH).apply {
             setMargins(dp(if (wide) 32f else 8f), dp(12f), dp(if (wide) 32f else 8f), dp(12f))
         })
         frame.addView(outside, android.view.ViewGroup.LayoutParams(MATCH, MATCH))
+        backlog.focusLines()
     }
 
     /** A card that could not be made because Anki is not set up: the reason, and a button that opens Anki setup. */
     private fun offerAnkiSetup(message: String): Boolean {
         if (isFinishing || isDestroyed) return false
         return runCatching {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            SheetBuilder(this)
                 .setTitle(R.string.reader_card_failed_title)
                 .setMessage(message)
                 .setPositiveButton(R.string.reader_card_open_anki_setup) { _, _ ->
@@ -85,7 +89,7 @@ class ReaderBacklogActivity : ReaderScreen() {
         super.onDestroy()
     }
 
-    // ---- Without a finger on it: the d-pad and the stick scroll, and so does the pointer at an edge ----
+    // ---- Without a finger on it: the d-pad goes by line and word, the stick scrolls, and so does the pointer at an edge ----
 
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var edgeStep = 0
@@ -99,10 +103,29 @@ class ReaderBacklogActivity : ReaderScreen() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val editing = currentFocus is android.widget.EditText
-        if (!backlog.lookups.isOpen && !editing) {
-            val delta = when (event.keyCode) {
+        if (!editing) {
+            // Also over an open popup, as on a computer: Left and Right go on to the next word.
+            val step = when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                else -> 0
+            }
+            if (step != 0) {
+                if (event.action == android.view.KeyEvent.ACTION_DOWN) backlog.stepWord(step)
+                return true
+            }
+            val line = when (event.keyCode) {
                 android.view.KeyEvent.KEYCODE_DPAD_DOWN -> 1
                 android.view.KeyEvent.KEYCODE_DPAD_UP -> -1
+                else -> 0
+            }
+            if (line != 0) {
+                if (event.action == android.view.KeyEvent.ACTION_DOWN) backlog.moveSelection(line)
+                return true
+            }
+        }
+        if (!backlog.lookups.isOpen && !editing) {
+            val delta = when (event.keyCode) {
                 android.view.KeyEvent.KEYCODE_BUTTON_R1, android.view.KeyEvent.KEYCODE_PAGE_DOWN -> 6
                 android.view.KeyEvent.KEYCODE_BUTTON_L1, android.view.KeyEvent.KEYCODE_PAGE_UP -> -6
                 else -> 0

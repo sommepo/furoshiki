@@ -21,7 +21,15 @@
 #include <sys/ioctl.h>
 #include <string.h>
 
-#if defined(__FreeBSD__) || (__APPLE__)
+// TargetConditionals.h (which defines TARGET_OS_IPHONE) is an Apple-only header.
+// Guard the include so non-Apple POSIX targets (Linux, Android, FreeBSD) still
+// build: on those, TARGET_OS_IPHONE is undefined and evaluates to 0 in the #if
+// below, while the __FreeBSD__/__APPLE__ gate already keeps them out of the
+// BSD-socket block. The net effect is that only iOS is excluded here.
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#if (defined(__FreeBSD__) || (__APPLE__)) && !TARGET_OS_IPHONE
 #include <sys/types.h>
 #include <net/if_dl.h>
 #include <sys/param.h>
@@ -225,27 +233,49 @@ bool AdapterUtils::GetAdapterAuto(Adapter* adapter, AdapterBuffer* buffer)
 	do
 	{
 		if ((pAdapter->ifa_flags & IFF_LOOPBACK) == 0 &&
-			(pAdapter->ifa_flags & IFF_UP) != 0)
+			(pAdapter->ifa_flags & IFF_UP) != 0 &&
+			pAdapter->ifa_addr != nullptr &&
+			ReadAddressFamily(pAdapter->ifa_addr) == AF_INET)
 		{
 			// Search for an adapter with;
 			// IPv4 Address,
 			// Gateway.
 
 			bool hasIPv4 = false;
+#if (!defined(__APPLE__) || !TARGET_OS_IPHONE) && !defined(__ANDROID__)
 			bool hasGateway = false;
+#endif
 
 			if (GetAdapterIP(pAdapter).has_value())
 				hasIPv4 = true;
 
+#if (!defined(__APPLE__) || !TARGET_OS_IPHONE) && !defined(__ANDROID__)
 			if (GetGateways(pAdapter).size() > 0)
 				hasGateway = true;
+#endif
 
+#if (defined(__APPLE__) && TARGET_OS_IPHONE) || defined(__ANDROID__)
+			// iOS and Android sandboxes cannot read the host route table
+			// (getifaddrs exposes no gateway; /proc/net/route is blocked on
+			// Android's scoped network on recent target SDKs). Sockets mode only
+			// needs a usable IPv4 interface; the internal DHCP gateway is injected
+			// later. Without this, Auto selection fails and net.cpp force-disables
+			// DEV9 ("connection device not found") even when wlan0 is up.
+			if (hasIPv4)
+			{
+				Console.WriteLn("DEV9: Socket: Auto selected adapter '%s' without gateway probe", pAdapter->ifa_name);
+				*adapter = *pAdapter;
+				buffer->swap(adapterInfo);
+				return true;
+			}
+#else
 			if (hasIPv4 && hasGateway)
 			{
 				*adapter = *pAdapter;
 				buffer->swap(adapterInfo);
 				return true;
 			}
+#endif
 		}
 
 		pAdapter = pAdapter->ifa_next;
@@ -267,6 +297,11 @@ std::optional<MAC_Address> AdapterUtils::GetAdapterMAC(const Adapter* adapter)
 	}
 
 	return std::nullopt;
+}
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
+std::optional<MAC_Address> AdapterUtils::GetAdapterMAC(const Adapter* adapter)
+{
+    return std::nullopt;
 }
 #else
 std::optional<MAC_Address> AdapterUtils::GetAdapterMAC(const Adapter* adapter)
@@ -436,7 +471,7 @@ std::vector<IP_Address> AdapterUtils::GetGateways(const Adapter* adapter)
 	}
 	return collection;
 }
-#elif defined(__FreeBSD__) || defined(__APPLE__)
+#elif (defined(__FreeBSD__) || defined(__APPLE__)) && !TARGET_OS_IPHONE
 std::vector<IP_Address> AdapterUtils::GetGateways(const Adapter* adapter)
 {
 	if (adapter == nullptr)
@@ -518,7 +553,7 @@ std::vector<IP_Address> AdapterUtils::GetGateways(const Adapter* adapter)
 	return collection;
 }
 #else
-std::vector<IP_Address> AdapterUtils::GetGateways(Adapter* adapter)
+std::vector<IP_Address> AdapterUtils::GetGateways(const Adapter* adapter)
 {
 	Console.Error("DEV9: Unsupported OS, can't find Gateway");
 	return {};
@@ -567,8 +602,26 @@ std::vector<IP_Address> AdapterUtils::GetDNS(const Adapter* adapter)
 	if (servers.fail())
 	{
 		servers.close();
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+		// iOS app sandbox has no /etc/resolv.conf; fall back to public resolvers so the
+		// emulated PS2 gets a working DNS list. Overrideable via Network settings.
+		Console.WriteLn("DEV9: no /etc/resolv.conf on iOS; using public DNS fallback 1.1.1.1 / 8.8.8.8");
+		collection.push_back(IP_Address{{{1, 1, 1, 1}}});
+		collection.push_back(IP_Address{{{8, 8, 8, 8}}});
+		return collection;
+#else
+		// Android is DELIBERATELY not in the fallback above. Advertising real public
+		// resolvers makes the PS2 send DNS queries out through the sockets UDP forward
+		// path, whose session timing is wall-clock (steady_clock); under fast-forward the
+		// emulated retransmit/timeout cadence outruns the real round-trip and DNS fails
+		// (#379, worked on 2.6.3 which returned an empty list here). Leaving it empty
+		// restores 2.6.3 behaviour. A user who needs name resolution can set DNS to
+		// Internal in Network settings, which resolves host-side via getaddrinfo and is
+		// fast-forward-safe. The GetAdapterAuto gateway-probe skip (the actual "adapter
+		// not found" fix) is a separate hunk and stays.
 		Console.Error("DEV9: Failed to open /etc/resolv.conf");
 		return collection;
+#endif
 	}
 
 	std::string line;

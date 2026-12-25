@@ -51,18 +51,39 @@ public:
 private:
 	struct Analogs
 	{
-		u8 lx = Pad::ANALOG_NEUTRAL_POSITION;
-		u8 ly = Pad::ANALOG_NEUTRAL_POSITION;
-		u8 rx = Pad::ANALOG_NEUTRAL_POSITION;
-		u8 ry = Pad::ANALOG_NEUTRAL_POSITION;
+		SharedWord::Relaxed<u8> lx{Pad::ANALOG_NEUTRAL_POSITION};
+		SharedWord::Relaxed<u8> ly{Pad::ANALOG_NEUTRAL_POSITION};
+		SharedWord::Relaxed<u8> rx{Pad::ANALOG_NEUTRAL_POSITION};
+		SharedWord::Relaxed<u8> ry{Pad::ANALOG_NEUTRAL_POSITION};
 		bool lxInvert = false;
 		bool lyInvert = false;
 		bool rxInvert = false;
 		bool ryInvert = false;
 	};
 
-	u32 buttons = 0xffffffffu;
 	Analogs analogs;
+	// The pressure of each button's latest press. A release does not zero it, because the guest may not have read
+	// the press yet; for a button the guest reads as up it gets 0.
+	std::array<SharedWord::Relaxed<u8>, 16> pressPressure = {};
+	std::array<SharedWord::Relaxed<u8>, 16> pressPeak = {}; // the strongest pressure of that press so far
+
+	// While a script, a client or a recording holds the pad (PadScript.h), the game reads these instead of the
+	// player's input above, which keeps arriving and is read again on release. Written and read where the IOP
+	// runs.
+	struct Held
+	{
+		SharedWord::Relaxed<bool> on{false};
+		SharedWord::Relaxed<u32> buttons{0xffffffffu};
+		std::array<SharedWord::Relaxed<u8>, 16> pressure = {};
+		SharedWord::Relaxed<u8> lx{Pad::ANALOG_NEUTRAL_POSITION};
+		SharedWord::Relaxed<u8> ly{Pad::ANALOG_NEUTRAL_POSITION};
+		SharedWord::Relaxed<u8> rx{Pad::ANALOG_NEUTRAL_POSITION};
+		SharedWord::Relaxed<u8> ry{Pad::ANALOG_NEUTRAL_POSITION};
+	};
+	Held held;
+#ifdef ENABLE_PINE_DEBUGGER
+	bool observeHeld = false;
+#endif
 	// Analog button can be held without changing its state.
 	// We track here if it is currently held down, to avoid flipping in
 	// and out of analog mode every frame.
@@ -72,6 +93,8 @@ private:
 	std::array<u8, VIBRATION_MOTORS> vibrationMotors = {};
 	float axisScale = 1.0f;
 	float axisDeadzone = 0.0f;
+	// Determines if inputs from the host should be corrected from square pickup zone to circular
+	bool useDiagonalScaleCorrection = false;
 	std::array<float, 2> vibrationScale = {1.0f, 1.0f};
 	// When the pressure modifier binding is activated, this is multiplied against
 	// all values in pressures, to artificially reduce pressures and give players
@@ -106,6 +129,11 @@ private:
 		// remainder are analogs and not used here
 	}};
 
+	/// The host's write of one button: up, or down with this pressure.
+	void SetButton(u32 index, bool down, u8 pressure);
+	/// The pressure byte of a button, given the poll's buttons (active low).
+	u8 PollPressure(u32 polled, u32 index) const;
+
 	void ConfigLog();
 
 	u8 Mystery(u8 commandByte);
@@ -134,12 +162,18 @@ public:
 		return (index == Inputs::PAD_L2 || index == Inputs::PAD_R2);
 	}
 
+	/// The analog button's toggle: flips the analog light and the mode with it, and says so on the OSD. The IOP's
+	/// mode-switch command writes the same two fields (ModeSwitch), so with the IOP on its own thread the
+	/// toggle runs there: Set() posts it through the IOP thread's host command queue.
+	void ToggleAnalogLight();
+
 	Pad::ControllerType GetType() const override;
 	const Pad::ControllerInfo& GetInfo() const override;
 	void Set(u32 index, float value) override;
 	void SetRawAnalogs(const std::tuple<u8, u8> left, const std::tuple<u8, u8> right) override;
 	void SetRawPressureButton(u32 index, const std::tuple<bool, u8> value) override;
 	void SetAxisScale(float deadzone, float scale) override;
+	void SetDiagonalScaleCorrection(bool enabled) override;
 	float GetVibrationScale(u32 motor) const override;
 	void SetVibrationScale(u32 motor, float scale) override;
 	float GetPressureModifier() const override;
@@ -155,6 +189,12 @@ public:
 	u8 GetPressure(u32 index) const override;
 	bool IsAnalogLightEnabled() const override;
 	bool IsAnalogLocked() const override;
+	bool CapturePlayerInput(PadScript::PadFrame* out) override;
+	void SetHeldInput(const PadScript::PadFrame* state) override;
+#ifdef ENABLE_PINE_DEBUGGER
+	bool ObserveHeldInput(const PadScript::PadFrame& expected);
+	bool ObservingHeldInput() const { return observeHeld; }
+#endif
 
 	bool Freeze(StateWrapper& sw) override;
 

@@ -46,14 +46,16 @@
   }
 
   const said = row => row.key === 'scope' ? target().name
-    : row.key === 'menus' ? (crt.menus ? 'On' : 'Off')
-    : row.key === 'adjust' ? (crt.adjust ? '▴' : '▾')
     : row.key === 'another' ? (crt.loading ? 'Loading…' : crt.failed ? "Couldn't load" : '')
       : !row.param ? ''
         : row.param.kind === 'choice' ? row.param.choices[Math.round(crt.values[row.key] - row.param.low)]
-          : row.param.kind === 'toggle' ? (crt.values[row.key] >= .5 ? 'On' : 'Off')
-            : row.param.low < 0 ? (crt.values[row.key] > .0005 ? '+' : '') + Math.round(crt.values[row.key] * 100)
-              : Math.round(crt.values[row.key] * 100) + '%';
+          : '';
+
+  /** A number as a person reads it: a percentage, or either side of nothing with its sign. */
+  const numberOn = (one, value) => ({value: tidy(value * 100), low: tidy(one.low * 100), high: tidy(one.high * 100), step: tidy(one.step * 100),
+    said: shown => one.low < 0 ? (shown > 0 ? '+' : '') + Math.round(shown) : Math.round(shown) + '%'});
+  const kindOf = row => row.box || row.key === 'menus' || row.param?.kind === 'toggle' ? 'box' : row.param?.kind === 'slider' ? 'number'
+    : row.key === 'adjust' ? 'nest' : row.key === 'scope' || row.param?.kind === 'choice' ? 'list' : undefined;
 
   function set(key, value, keep = true) {
     crt.values[key] = value;
@@ -96,11 +98,6 @@
     draw();
   }
 
-  function slide(row, share, keep) {
-    const one = row.param, steps = Math.round((one.high - one.low) / one.step);
-    set(row.key, one.low + Math.round(Math.max(0, Math.min(1, share)) * steps) * one.step, keep);
-  }
-
   /** Left and right on the row in hand. */
   function step(by) {
     const row = crt.rows[crt.at];
@@ -111,8 +108,8 @@
     else if (row.key === 'adjust') { crt.adjust = by > 0; draw(); }
     else if (!row.param) return;
     else if (row.param.kind === 'slider') {
-      const one = row.param, on = (Math.round((crt.values[row.key] - one.low) / one.step) + by) * one.step + one.low;
-      set(row.key, Math.max(one.low, Math.min(one.high, on)));
+      const number = numberOn(row.param, crt.values[row.key]);
+      set(row.key, numberStep(number, number.value, by > 0) / 100);
     } else {
       const count = Math.round(row.param.high - row.param.low) + 1;
       set(row.key, row.param.low + (Math.round(crt.values[row.key] - row.param.low) + by + count) % count);
@@ -122,7 +119,7 @@
   /** A, or a tap on the row. */
   function take() {
     const row = crt.rows[crt.at];
-    if (row.param?.kind === 'slider') return;
+    if (row.param?.kind === 'slider') { $('crt-rows').children[crt.at]?.querySelector('.stepper-value')?.click(); return; }
     if (row.key === 'scope') pick(row.title, crt.targets.map(one => one.name), crt.target, aim);
     else if (row.key === 'menus') setMenus(!crt.menus);
     else if (row.key === 'nsfw') setNsfw(!crt.nsfw);
@@ -133,13 +130,13 @@
       store(target().console ? '' : join({...Object.fromEntries(crt.table.map(one => [one.key, one.first])), screen: crt.values.screen}));
       draw();
     } else if (row.param.kind === 'choice') {
-      pick(row.title, row.param.choices, Math.round(crt.values[row.key] - row.param.low), one => set(row.key, row.param.low + one));
+      pick(row.title, row.param.choices, Math.round(crt.values[row.key] - row.param.low), one => set(row.key, row.param.low + one), '', {first: Math.round(row.param.first - row.param.low)});
     } else if (row.param.kind === 'toggle') set(row.key, crt.values[row.key] >= .5 ? 0 : 1);
   }
 
   const show = sideRows($('crt-rows'), {
     take(at) { crt.at = at; draw(); take(); },
-    slide(at, share, keep) { crt.at = at; slide(crt.rows[at], share, keep); },
+    number(at, value, keep) { crt.at = at; set(crt.rows[at].key, value / 100, keep); },
   });
 
   function draw() {
@@ -148,9 +145,9 @@
     crt.at = heldRow(crt.rows, held, crt.at);
     show(crt.rows.map(row => {
       const one = row.param;
-      return {key: row.key, title: row.title, inside: row.inside, value: said(row), on: crt.nsfw,
-        kind: row.box ? 'box' : one?.kind === 'slider' ? 'slider' : undefined,
-        share: one?.kind === 'slider' ? (crt.values[row.key] - one.low) / (one.high - one.low) : 0};
+      return {key: row.key, title: row.title, inside: row.inside, value: said(row), kind: kindOf(row), open: crt.adjust,
+        on: row.box ? crt.nsfw : row.key === 'menus' ? crt.menus : crt.values[row.key] >= .5,
+        number: one?.kind === 'slider' ? numberOn(one, crt.values[row.key]) : undefined};
     }), crt.at);
     picture();
   }

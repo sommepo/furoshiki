@@ -17,8 +17,6 @@ class GSDrawScanline;
 
 class alignas(32) GSRasterizerData : public GSAlignedClass<32>
 {
-	static int s_counter;
-
 public:
 	GSVector4i scissor;
 	GSVector4i bbox;
@@ -28,11 +26,12 @@ public:
 	int vertex_count;
 	u16* index;
 	int index_count;
-	u64 frame;
-	u64 start;
-	int pixels;
-	int counter;
 	u8 scanmsk_value;
+	/// Set when two of the draw's rows share bytes, so two workers could write the
+	/// same memory: the draw reaches past its buffer's page row, where addressing
+	/// folds onto rows a page away, or its frame and Z buffers lie over each other.
+	/// The rasterizer list runs such draws whole, alone, on one thread.
+	bool serial;
 
 	GSScanlineGlobalData global;
 
@@ -49,12 +48,9 @@ public:
 		, vertex_count(0)
 		, index(NULL)
 		, index_count(0)
-		, frame(0)
-		, start(0)
-		, pixels(0)
 		, scanmsk_value(0)
+		, serial(false)
 	{
-		counter = s_counter++;
 	}
 
 	virtual ~GSRasterizerData()
@@ -67,7 +63,6 @@ public:
 class alignas(32) GSRasterizer final : public GSVirtualAlignedClass<32>
 {
 protected:
-	GSDrawScanline* m_ds;
 	int m_id;
 	int m_threads;
 	int m_thread_height;
@@ -77,8 +72,7 @@ protected:
 	GSVector4 m_fscissor_x;
 	GSVector4 m_fscissor_y;
 	struct { GSVertexSW* buff; int count; } m_edge;
-	struct { int sum, actual, total; } m_pixels;
-	int m_primcount;
+	int m_pixels = 0; // drawn since GetPixels last reset it
 
 	// For the current draw.
 	GSScanlineLocalData m_local = {};
@@ -110,26 +104,37 @@ protected:
 	using DrawEdgeLinePtr = void (GSRasterizer::*)(const GSVertexSW&, const GSVertexSW&, const GSVertexSW&);
 	static const DrawEdgeLinePtr m_draw_edge_line[2][2][2][2];
 
+	// ledge: the section's left edge's top vertex, where the attribute plane is
+	// evaluated. Position and depth still use p0.
 #if _M_SSE >= 0x501
-	__forceinline void DrawTriangleSection(int top, int bottom, GSVertexSW2& RESTRICT edge, const GSVertexSW2& RESTRICT dedge, const GSVertexSW2& RESTRICT dscan, const GSVector4& RESTRICT p0);
+	__forceinline void DrawTriangleSection(int top, int bottom, int prim_top, GSVertexSW2& RESTRICT edge, const GSVertexSW2& RESTRICT dedge, const GSVertexSW2& RESTRICT dscan, const GSVector4& RESTRICT p0, const GSVertexSW2& RESTRICT ledge);
 #else
-	__forceinline void DrawTriangleSection(int top, int bottom, GSVertexSW& RESTRICT edge, const GSVertexSW& RESTRICT dedge, const GSVertexSW& RESTRICT dscan, const GSVector4& RESTRICT p0);
+	__forceinline void DrawTriangleSection(int top, int bottom, int prim_top, GSVertexSW& RESTRICT edge, const GSVertexSW& RESTRICT dedge, const GSVertexSW& RESTRICT dscan, const GSVector4& RESTRICT p0, const GSVertexSW& RESTRICT ledge);
 #endif
 
-	void DrawEdge(const GSVertexSW& v0, const GSVertexSW& v1, const GSVertexSW& dv, int orientation, int side);
-
 	__forceinline void AddScanline(GSVertexSW* e, int pixels, int left, int top, const GSVertexSW& scan);
-	__forceinline void Flush(const GSVertexSW* vertex, const u16* index, const GSVertexSW& dscan, bool edge = false);
+
+	/// Wraps m_setup_prim and marks the colour walk tables stale for a primitive
+	/// with a walk (GSColourWalk.h). `cwalk_live` is true only for a triangle's main
+	/// pass; lines, points, sprites and the AA1 edge pass have no walk and take
+	/// zeroed tables, which carry over from one walkless primitive to the next.
+	__forceinline void SetupPrim(const GSVertexSW* vertex, const u16* index, const GSVertexSW& dscan, bool cwalk_live);
+	__forceinline void Flush(const GSVertexSW* vertex, const u16* index, const GSVertexSW& dscan, bool cwalk_live, bool edge = false);
 
 	__forceinline void DrawScanline(int pixels, int left, int top, const GSVertexSW& scan);
 	__forceinline void DrawEdge(int pixels, int left, int top, const GSVertexSW& scan);
 
 public:
-	GSRasterizer(GSDrawScanline* ds, int id, int threads);
+	/// How many scanlines and edge pixels m_edge holds between two flushes. The scissor
+	/// is at most 2048 pixels each way, so one side of an antialiased triangle takes at
+	/// most 2048 entries, and all three sides are held at once. An antialiased line takes
+	/// two entries a step, 4096 at most.
+	static constexpr int EDGE_BUFFER_SIZE = 3 * 2048;
+
+	GSRasterizer(int id, int threads);
 	~GSRasterizer();
 
 	__forceinline bool IsOneOfMyScanlines(int top) const;
-	__forceinline bool IsOneOfMyScanlines(int top, int bottom) const;
 	__forceinline int FindMyNextScanline(int top) const;
 
 	void Draw(GSRasterizerData& data);
@@ -145,7 +150,13 @@ public:
 	virtual void Sync() = 0;
 	virtual bool IsSynced() const = 0;
 	virtual int GetPixels(bool reset = true) = 0;
-	virtual void PrintStats() = 0;
+
+	/// Are rows `page_height` apart owned by different workers? If so, a draw
+	/// past its buffer's page row must run serially (GSRasterizerData::serial).
+	virtual bool RowsFoldAcrossWorkers(int page_height) const = 0;
+
+	/// Does a queued draw's rows go to more than one worker?
+	virtual bool SplitsDraws() const = 0;
 };
 
 class GSSingleRasterizer final : public IRasterizer
@@ -158,7 +169,8 @@ public:
 	void Sync() override;
 	bool IsSynced() const override;
 	int GetPixels(bool reset = true) override;
-	void PrintStats() override;
+	bool RowsFoldAcrossWorkers(int page_height) const override { return false; }
+	bool SplitsDraws() const override { return false; }
 
 	void Draw(GSRasterizerData& data);
 
@@ -177,12 +189,15 @@ protected:
 	// Worker threads depend on the rasterizers, so don't change the order.
 	std::vector<std::unique_ptr<GSRasterizer>> m_r;
 	std::vector<std::unique_ptr<GSWorker>> m_workers;
+	// Owns every scanline. Serial draws run on it, on the GS thread, with the
+	// workers drained.
+	std::unique_ptr<GSRasterizer> m_serial;
 	u8* m_scanline;
 	int m_thread_height;
 
 	GSRasterizerList(int threads);
 
-	static void OnWorkerStartup(int i, u64 affinity);
+	static void OnWorkerStartup(int i);
 	static void OnWorkerShutdown(int i);
 
 public:
@@ -196,7 +211,8 @@ public:
 	void Sync() override;
 	bool IsSynced() const override;
 	int GetPixels(bool reset) override;
-	void PrintStats() override;
+	bool RowsFoldAcrossWorkers(int page_height) const override;
+	bool SplitsDraws() const override { return m_workers.size() > 1; }
 };
 
 MULTI_ISA_UNSHARED_END

@@ -2,12 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include <time.h>
+#include <algorithm>
 #include <cmath>
 
 #include "Common.h"
+#include "GSPace.h"
 #include "R3000A.h"
 #include "Counters.h"
+#include "EECycleRateSampler.h"
 #include "IopCounters.h"
+#include "IopThread/IopBridge.h"
+#include "IopThread/SharedWord.h"
 
 #include "GS.h"
 #include "GS/GS.h"
@@ -15,6 +20,7 @@
 #include "PerformanceMetrics.h"
 #include "Patch.h"
 #include "ps2/HwInternal.h"
+#include "SIO/Pad/PadScript.h"
 #include "SIO/Sio.h"
 #include "SPU2/spu2.h"
 #include "Recording/InputRecording.h"
@@ -55,6 +61,36 @@ static bool IsProgressiveVideoMode()
 	// Also see "isReallyInterlaced()" in GSState.cpp
 	return !(*(u32*)PS2GS_BASE(GS_SYNCV) & 0x1) || !(*(u32*)PS2GS_BASE(GS_SMODE1) & 0x6000);
 }
+
+// From the vblank start to CSR's change of field.
+static bool s_field_swap_due = false;
+
+static void SwapField(tGS_CSR& csr)
+{
+	if (IsProgressiveVideoMode())
+		csr.SetField();
+	else
+		csr.SwapField();
+}
+
+u32 rcntGetNextFieldCSR(bool registers_are_older)
+{
+	tGS_CSR csr = CSRreg;
+	if (s_field_swap_due)
+		SwapField(csr);
+	// SMODE2: INT and FFMD.
+	const bool single_fields = (*(u32*)PS2GS_BASE(GS_SMODE2) & 3) == 3;
+	if (registers_are_older && single_fields && !IsProgressiveVideoMode() && !GSSMODE1reg.SINT)
+		csr.SwapField();
+	return csr._u32;
+}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+void SetFieldSwapDueForTest(bool due)
+{
+	s_field_swap_due = due;
+}
+#endif
 
 void rcntReset(int index)
 {
@@ -170,6 +206,7 @@ void rcntInit()
 	int i;
 
 	g_FrameCount = 0;
+	s_field_swap_due = false;
 
 	std::memset(counters, 0, sizeof(counters));
 
@@ -202,7 +239,7 @@ void rcntInit()
 
 static void vSyncInfoCalc(vSyncTimingInfo* info, double framesPerSecond, u32 scansPerFrame)
 {
-	constexpr double clock = static_cast<double>(PS2CLK);
+	const double clock = static_cast<double>(PS2CLK); // faster on an arcade System 256 (Common.h)
 
 	const u64 Frame = clock * 10000ULL / framesPerSecond;
 	const u64 Scanline = Frame / scansPerFrame;
@@ -215,7 +252,7 @@ static void vSyncInfoCalc(vSyncTimingInfo* info, double framesPerSecond, u32 sca
 	// Dynasty Warriors 3 Xtreme Legends - fake save corruption when loading save
 	// Jak II - random speedups
 	// Shadow of Rome - FMV audio issues
-	const bool ntsc_hblank = gsVideoMode != GS_VideoMode::PAL && gsVideoMode != GS_VideoMode::DVD_PAL;
+	const bool ntsc_hblank = gsVideoMode != GS_VideoMode::PAL && gsVideoMode != GS_VideoMode::DVD_PAL && (gsVideoMode != GS_VideoMode::Uninitialized || framesPerSecond != (Pcsx2Config::GSOptions::DEFAULT_FRAME_RATE_PAL / 2));
 	const u64 HalfFrame = Frame / 2;
 	const float extra_scanlines = static_cast<float>(IsProgressiveVideoMode()) * (ntsc_hblank ? 0.5f : 1.5f);
 	const u64 Blank = Scanline * ((ntsc_hblank ? 22.5f : 24.5f) + extra_scanlines);
@@ -307,10 +344,13 @@ double GetVerticalFrequency()
 	// https://web.archive.org/web/20120629231826fw_/http://ntsc-tv.com/index.html
 	// https://web.archive.org/web/20200831051302/https://www.hdretrovision.com/240p/
 
-	switch (gsVideoMode)
+	std::string cur_region = VMManager::Internal::GetCurrentRegion();
+
+	// Called from threads other than the one that sets the video mode (see gsSetVideoMode).
+	switch (SharedWord::LoadRelaxed(gsVideoMode))
 	{
 		case GS_VideoMode::Uninitialized: // SetGsCrt hasn't executed yet, give some temporary values.
-			return 60.00;
+			return (cur_region == "PAL") ? Pcsx2Config::GSOptions::DEFAULT_FRAME_RATE_PAL : Pcsx2Config::GSOptions::DEFAULT_FRAME_RATE_NTSC;
 		case GS_VideoMode::PAL:
 		case GS_VideoMode::DVD_PAL:
 			return (IsProgressiveVideoMode() == false) ? EmuConfig.GS.FrameratePAL : EmuConfig.GS.FrameratePAL - 0.24f;
@@ -331,7 +371,8 @@ double GetVerticalFrequency()
 	}
 }
 
-void UpdateVSyncRate(bool force)
+// Rebuilds the vsync timings and moves the counters onto them. Returns whether it did.
+static bool RetimeVSync(bool force)
 {
 	// Notice:  (and I probably repeat this elsewhere, but it's worth repeating)
 	//  The PS2's vsync timer is an *independent* crystal that is fixed to either 59.94 (NTSC)
@@ -345,6 +386,7 @@ void UpdateVSyncRate(bool force)
 
 	if (vSyncInfo.Framerate != frames_per_second || vSyncInfo.VideoMode != gsVideoMode || force)
 	{
+		const vSyncTimingInfo old = vSyncInfo;
 		u32 total_scanlines = 0;
 		bool custom = false;
 
@@ -352,9 +394,9 @@ void UpdateVSyncRate(bool force)
 		{
 			case GS_VideoMode::Uninitialized: // SYSCALL instruction hasn't executed yet, give some temporary values.
 				if (gsIsInterlaced)
-					total_scanlines = SCANLINES_TOTAL_NTSC_I;
+					total_scanlines = (vertical_frequency == Pcsx2Config::GSOptions::DEFAULT_FRAME_RATE_PAL) ? SCANLINES_TOTAL_PAL_I : SCANLINES_TOTAL_NTSC_I;
 				else
-					total_scanlines = SCANLINES_TOTAL_NTSC_NI;
+					total_scanlines = (vertical_frequency == Pcsx2Config::GSOptions::DEFAULT_FRAME_RATE_PAL) ? SCANLINES_TOTAL_PAL_NI : SCANLINES_TOTAL_NTSC_NI;
 				break;
 			case GS_VideoMode::PAL:
 			case GS_VideoMode::DVD_PAL:
@@ -408,21 +450,49 @@ void UpdateVSyncRate(bool force)
 		if (custom && video_mode_initialized)
 			Console.WriteLn(Color_StrongGreen, "  ... with user configured refresh rate: %.02f Hz", vertical_frequency);
 
-		s32 hdiff = hsyncCounter.deltaCycles;
-		s32 vdiff = vsyncCounter.deltaCycles;
-		hsyncCounter.deltaCycles = (hsyncCounter.Mode == MODE_HBLANK) ? vSyncInfo.hBlank : vSyncInfo.hRender;
-		vsyncCounter.deltaCycles = (vsyncCounter.Mode == MODE_GSBLANK) ?
-		                               vSyncInfo.GSBlank :
-		                               ((vsyncCounter.Mode == MODE_VBLANK) ? vSyncInfo.Blank : vSyncInfo.Render);
+		// The same timings again (a state load rebuilds the ones it saved) leave the counters as they are: the scanline
+		// in progress can carry the hSyncError a vsync start added, and re-basing it would push every later one back.
+		if (old.hRender != vSyncInfo.hRender || old.hBlank != vSyncInfo.hBlank || old.Render != vSyncInfo.Render ||
+			old.Blank != vSyncInfo.Blank || old.GSBlank != vSyncInfo.GSBlank)
+		{
+			s32 hdiff = hsyncCounter.deltaCycles;
+			s32 vdiff = vsyncCounter.deltaCycles;
+			hsyncCounter.deltaCycles = (hsyncCounter.Mode == MODE_HBLANK) ? vSyncInfo.hBlank : vSyncInfo.hRender;
+			vsyncCounter.deltaCycles = (vsyncCounter.Mode == MODE_GSBLANK) ?
+			                               vSyncInfo.GSBlank :
+			                               ((vsyncCounter.Mode == MODE_VBLANK) ? vSyncInfo.Blank : vSyncInfo.Render);
 
-		hsyncCounter.startCycle += hdiff - hsyncCounter.deltaCycles;
-		vsyncCounter.startCycle += vdiff - vsyncCounter.deltaCycles;
+			hsyncCounter.startCycle += hdiff - hsyncCounter.deltaCycles;
+			vsyncCounter.startCycle += vdiff - vsyncCounter.deltaCycles;
+		}
 
 		cpuRcntSet();
-
-		VMManager::Internal::FrameRateChanged();
+		return true;
 	}
+	return false;
 }
+
+void UpdateVSyncRate()
+{
+	if (RetimeVSync(false))
+		VMManager::Internal::FrameRateChanged();
+}
+
+void ResetVSyncRate()
+{
+	// A different video rate can suspend pacing. Discard the old holds
+	// before the limiter can reschedule them in the new EE event queue.
+	GSPace::OnShutdown();
+	RetimeVSync(true);
+	VMManager::Internal::FrameRateChanged();
+}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+void RetimeVSyncForTest()
+{
+	RetimeVSync(true);
+}
+#endif
 
 // FMV switch stuff
 extern u64 eecount_on_last_vdec;
@@ -431,86 +501,114 @@ extern bool EnableFMV;
 
 static bool s_last_fmv_state = false;
 
-static __fi void DoFMVSwitch()
+void UpdateCurrentAspectRatio()
 {
-	bool new_fmv_state = s_last_fmv_state;
-	if (EnableFMV)
-	{
-		DevCon.WriteLn("FMV started");
-		new_fmv_state = true;
-		EnableFMV = false;
-	}
-	else if (FMVstarted)
-	{
-		const int diff = cpuRegs.cycle - eecount_on_last_vdec;
-		if (diff > 60000000)
-		{
-			DevCon.WriteLn("FMV ended");
-			new_fmv_state = false;
-			FMVstarted = false;
-		}
-	}
+	// After their first member the two enums list the same shapes in the same order.
+	static_assert(static_cast<u8>(FMVAspectRatioSwitchType::RAuto4_3_3_2) == static_cast<u8>(AspectRatioType::RAuto4_3_3_2) &&
+				  static_cast<u8>(FMVAspectRatioSwitchType::Custom) == static_cast<u8>(AspectRatioType::Custom) &&
+				  static_cast<u8>(FMVAspectRatioSwitchType::MaxCount) == static_cast<u8>(AspectRatioType::MaxCount));
 
-	if (new_fmv_state == s_last_fmv_state)
+	const FMVAspectRatioSwitchType fmv_ratio = EmuConfig.GS.FMVAspectRatioSwitch;
+	EmuConfig.CurrentAspectRatio = (s_last_fmv_state && fmv_ratio != FMVAspectRatioSwitchType::Off) ?
+									   static_cast<AspectRatioType>(fmv_ratio) :
+									   EmuConfig.GS.AspectRatio;
+}
+
+static void SetFMVState(bool playing)
+{
+	if (playing == s_last_fmv_state)
 		return;
 
-	s_last_fmv_state = new_fmv_state;
+	s_last_fmv_state = playing;
 
-	switch (EmuConfig.GS.FMVAspectRatioSwitch)
-	{
-		case FMVAspectRatioSwitchType::Off:
-			break;
-		case FMVAspectRatioSwitchType::RAuto4_3_3_2:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::RAuto4_3_3_2 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R4_3:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R4_3 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R16_9:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R16_9 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R10_7:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R10_7 : EmuConfig.GS.AspectRatio;
-			break;
-		default:
-			break;
-	}
+	// With no shape chosen for videos, the current one stays: the player may have picked it with the hotkey.
+	if (EmuConfig.GS.FMVAspectRatioSwitch != FMVAspectRatioSwitchType::Off)
+		UpdateCurrentAspectRatio();
 
-	if (EmuConfig.Gamefixes.SoftwareRendererFMVHack && EmuConfig.GS.UseHardwareRenderer())
+	if (EmuConfig.Gamefixes.SoftwareRendererFMVHack && EmuConfig.GS.UseHardwareRenderer() && MTGS::IsOpen())
 	{
 		DevCon.Warning("FMV Switch");
 		// we don't use the sw toggle here, because it'll change back to auto if set to sw
-		MTGS::SetSoftwareRendering(new_fmv_state, new_fmv_state ? GSInterlaceMode::AdaptiveTFF : EmuConfig.GS.InterlaceMode, false);
+		MTGS::SetSoftwareRendering(playing, playing ? GSInterlaceMode::AdaptiveTFF : EmuConfig.GS.InterlaceMode, false);
 	}
 }
 
+void StopFMV()
+{
+	EnableFMV = false;
+	FMVstarted = false;
+	SetFMVState(false);
+}
+
+static __fi void DoFMVSwitch()
+{
+	if (EnableFMV)
+	{
+		DevCon.WriteLn("FMV started");
+		EnableFMV = false;
+		SetFMVState(true);
+	}
+	else if (FMVstarted)
+	{
+		// A state from before the last picture takes the cycle back behind it. The picture then counts as one of now.
+		eecount_on_last_vdec = std::min(eecount_on_last_vdec, cpuRegs.cycle);
+		if (cpuRegs.cycle - eecount_on_last_vdec > 60000000)
+		{
+			DevCon.WriteLn("FMV ended");
+			StopFMV();
+		}
+	}
+}
+
+template <IopThreadMode M>
 static __fi void VSyncStart(u64 sCycle)
 {
+	if (GSPace::Active())
+		GSPace::OnVSyncStart(sCycle);
+
 	// End-of-frame tasks.
 	DoFMVSwitch();
 	VMManager::Internal::VSyncOnCPUThread();
 
 	// Don't bother throttling if we're going to pause.
 	if (!VMManager::Internal::IsExecutionInterrupted())
-		VMManager::Internal::Throttle();
+	{
+		VMManager::Internal::Throttle(true);
+		if (GSPace::PacingOn())
+			GSPace::OnLimiterDone();
+	}
+	else
+	{
+		// Interrupted → no Throttle → drop the work period so the resume measurement excludes
+		// the pause, and mark the governor's window unmeasurable for the same reason.
+		PerformanceMetrics::OnFrameWorkPaused();
+		EECycleRateSampler::OnFrameNotThrottled();
+	}
 
-	gsPostVsyncStart(); // MUST be after framelimit; doing so before causes funk with frame times!
+	if (!EmuConfig.GS.AdvancedFrameDisplay)
+	{
+		gsPostVsyncStart(); // MUST be after framelimit; doing so before causes funk with frame times!
+	}
+	// After that: if the packet of the field before still waited it went there, with that field's CSR.
+	s_field_swap_due = !GSSMODE1reg.SINT;
 
 	// Poll input after MTGS frame push, just in case it has to stall to catch up.
 	VMManager::Internal::PollInputOnCPUThread();
+	// After the poll, so a recording samples this frame's input.
+	PadScript::OnVsync();
 
 	EECNT_LOG("    ================  EE COUNTER VSYNC START (frame: %d)  ================", g_FrameCount);
 
 	// Memcard auto ejection - Uses a tick system timed off of real time, decrementing one tick per frame.
-	AutoEject::CountDownTicks();
+	IopBridge::AutoEjectTick<M>();
 	// Memcard IO detection - Uses a tick system to determine when memcards are no longer being written.
-	MemcardBusy::Decrement();
+	IopBridge::MemcardBusyTick<M>();
 
 	if (!GSSMODE1reg.SINT)
 	{
 		hwIntcIrq(INTC_VBLANK_S);
 		rcntStartGate(true, sCycle); // Counters Start Gate code
-		psxVBlankStart();
+		IopBridge::VBlankStart<M>();
 	}
 
 	// INTC - VB Blank Start Hack --
@@ -544,14 +642,13 @@ static __fi void VSyncStart(u64 sCycle)
 
 static __fi void GSVSync()
 {
+	s_field_swap_due = false;
+
 	// CSR is swapped and GS vBlank IRQ is triggered roughly 3.5 hblanks after VSync Start
 	if (GSSMODE1reg.SINT)
 		return;
 
-	if (IsProgressiveVideoMode())
-		CSRreg.SetField();
-	else
-		CSRreg.SwapField();
+	SwapField(CSRreg);
 
 	if (!CSRreg.VSINT)
 	{
@@ -561,15 +658,35 @@ static __fi void GSVSync()
 	}
 }
 
+template <IopThreadMode M>
 static __fi void VSyncEnd(u64 sCycle)
 {
 	EECNT_LOG("    ================  EE COUNTER VSYNC END (frame: %d)  ================", g_FrameCount);
+	gsVblankEnd(); // before the framelimit, which can sleep here
+
+	if (!VMManager::Internal::IsExecutionInterrupted())
+	{
+		VMManager::Internal::Throttle(false);
+	}
+	else
+	{
+		PerformanceMetrics::OnFrameWorkPaused();
+		EECycleRateSampler::OnFrameNotThrottled();
+	}
+
+	if (GSPace::PacingOn())
+		GSPace::OnVSyncEnd(sCycle);
+
+	if (EmuConfig.GS.AdvancedFrameDisplay)
+	{
+		gsPostVsyncStart();
+	}
 
 	g_FrameCount++;
 	if (!GSSMODE1reg.SINT)
 	{
 		hwIntcIrq(INTC_VBLANK_E); // HW Irq
-		psxVBlankEnd(); // psxCounters vBlank End
+		IopBridge::VBlankEnd<M>();
 		rcntEndGate(true, sCycle); // Counters End Gate Code
 	}
 
@@ -584,6 +701,7 @@ static u32 hsc = 0;
 static int vblankinc = 0;
 #endif
 
+template <IopThreadMode M>
 __fi void rcntUpdate_vSync()
 {
 	if (!cpuTestCycle(vsyncCounter.startCycle, vsyncCounter.deltaCycles))
@@ -594,7 +712,7 @@ __fi void rcntUpdate_vSync()
 		vsyncCounter.startCycle += vSyncInfo.Blank;
 		vsyncCounter.deltaCycles = vSyncInfo.Render;
 
-		VSyncEnd(vsyncCounter.startCycle);
+		VSyncEnd<M>(vsyncCounter.startCycle);
 
 		vsyncCounter.Mode = MODE_VRENDER; // VSYNC END - Render begin
 	}
@@ -611,7 +729,7 @@ __fi void rcntUpdate_vSync()
 		vsyncCounter.startCycle += vSyncInfo.Render;
 		vsyncCounter.deltaCycles = vSyncInfo.GSBlank;
 
-		VSyncStart(vsyncCounter.startCycle);
+		VSyncStart<M>(vsyncCounter.startCycle);
 
 		vsyncCounter.Mode = MODE_GSBLANK;
 
@@ -631,6 +749,7 @@ __fi void rcntUpdate_vSync()
 	}
 }
 
+template <IopThreadMode M>
 __fi void rcntUpdate_hScanline()
 {
 	if (!cpuTestCycle(hsyncCounter.startCycle, hsyncCounter.deltaCycles))
@@ -646,7 +765,7 @@ __fi void rcntUpdate_hScanline()
 		if (!GSSMODE1reg.SINT)
 		{
 			rcntEndGate(false, hsyncCounter.startCycle);
-			psxHBlankEnd();
+			IopBridge::HBlankEnd<M>();
 		}
 
 		hsyncCounter.Mode = MODE_HRENDER;
@@ -667,7 +786,7 @@ __fi void rcntUpdate_hScanline()
 			}
 
 			rcntStartGate(false, hsyncCounter.startCycle);
-			psxHBlankStart();
+			IopBridge::HBlankStart<M>();
 		}
 
 		hsyncCounter.Mode = MODE_HBLANK;
@@ -737,7 +856,24 @@ __fi void rcntSyncCounter(int i)
 {
 	if (counters[i].mode.ClockSource != 0x3) // don't count hblank sources
 	{
-		const u32 change = (cpuRegs.cycle - counters[i].startCycle) / counters[i].rate;
+		// The baseline can transiently sit ahead of cpuRegs.cycle (savestate thaw and
+		// vsync-retime seams). The old u32 `change` turned that underflow into
+		// startCycle += 2^32 - rate and count += 0xFFFFFFFF: a poisoned counter that
+		// stayed dead until cycle crossed the bogus baseline (~14.6 s) and rode along
+		// in every savestate taken meanwhile. Skip the sync instead; the counter
+		// resumes when cycle catches up, at most one tick later.
+		if ((s64)(cpuRegs.cycle - counters[i].startCycle) < 0)
+		{
+			// Post-fix this should be unreachable for ungated counters: every
+			// baseline writer rounds down from cpuRegs.cycle. A fire means the
+			// EE clock moved backwards — that is how the cross-thread
+			// nextEventCycle poke poisoned GoW2 savestates. Loud on purpose.
+			Console.Warning("rcntSyncCounter: counter %d baseline ahead of cycle by %lld — EE clock went backwards?",
+				i, (long long)(counters[i].startCycle - cpuRegs.cycle));
+			return;
+		}
+
+		const u64 change = (cpuRegs.cycle - counters[i].startCycle) / counters[i].rate;
 		counters[i].startCycle += change * counters[i].rate;
 
 		counters[i].startCycle &= ~((u64)counters[i].rate - 1);
@@ -752,11 +888,12 @@ __fi void rcntSyncCounter(int i)
 // forceinline note: this method is called from two locations, but one
 // of them is the interpreter, which doesn't count. ;)  So might as
 // well forceinline it!
+template <IopThreadMode M>
 __fi void rcntUpdate()
 {
-	rcntUpdate_vSync();
+	rcntUpdate_vSync<M>();
 	// HBlank after as VSync can do error compensation
-	rcntUpdate_hScanline();
+	rcntUpdate_hScanline<M>();
 
 	// Update counters so that we can perform overflow and target tests.
 
@@ -773,6 +910,17 @@ __fi void rcntUpdate()
 
 	cpuRcntSet();
 }
+
+// One instance per IOP thread mode, called by the event test instance for the same mode.
+template void rcntUpdate_hScanline<IopThreadMode::Off>();
+template void rcntUpdate_hScanline<IopThreadMode::Lockstep>();
+template void rcntUpdate_hScanline<IopThreadMode::Threaded>();
+template void rcntUpdate_vSync<IopThreadMode::Off>();
+template void rcntUpdate_vSync<IopThreadMode::Lockstep>();
+template void rcntUpdate_vSync<IopThreadMode::Threaded>();
+template void rcntUpdate<IopThreadMode::Off>();
+template void rcntUpdate<IopThreadMode::Lockstep>();
+template void rcntUpdate<IopThreadMode::Threaded>();
 
 static __fi void _rcntSetGate(int index)
 {
@@ -958,6 +1106,41 @@ __fi u32 rcntRcount(int index)
 
 	ret = counters[index].count;
 
+	// Never expose a boundary crossing (wrap or target-reset) to the guest
+	// before the corresponding interrupt has actually been DELIVERED. On
+	// hardware the boundary and the interrupt are the same edge, and with
+	// interrupts enabled the handler preempts before any later read can
+	// execute — a wrapped count paired with the pre-overflow ISR state is an
+	// impossible observation. Under the JITs that window is real and spans
+	// two phases:
+	//   1. The count (derived from the live cpuRegs.cycle) has crossed the
+	//      boundary but the scheduled rcntUpdate event hasn't run yet.
+	//   2. rcntUpdate has processed the crossing (count wrapped, OVFF/EQUF
+	//      set, INTC raised) but the exception is still waiting for the next
+	//      event test to be dispatched, so the guest's ISR hasn't run.
+	// NFL 2K5's lock-free 64-bit clock (overflow-ISR-maintained wrap
+	// accumulator + T0_COUNT) reads time going backwards in that window and
+	// hangs in a runaway divide at the boot logo. Clamp the read to
+	// just-before-the-boundary until delivery. The deliverability guard makes
+	// this exact: with interrupts blocked (DI/EXL — including inside the
+	// handler itself) or the INTC source masked, the guest legitimately
+	// observes the wrapped count, as on hardware.
+	const u32 target = counters[index].target & 0xffff;
+	const bool intc_pending_delivery =
+		(psHu32(INTC_STAT) & psHu32(INTC_MASK) & (1u << counters[index].interrupt)) &&
+		(cpuRegs.CP0.n.Status.val & 0x400) &&
+		cpuRegs.CP0.n.Status.b.EIE && cpuRegs.CP0.n.Status.b.IE &&
+		!cpuRegs.CP0.n.Status.b.EXL && !cpuRegs.CP0.n.Status.b.ERL;
+	if (counters[index].mode.ZeroReturn)
+	{
+		if (target != 0 && (ret >= target || (counters[index].mode.TargetReached && intc_pending_delivery)))
+			ret = target - 1;
+	}
+	else if (ret > 0xffff || (counters[index].mode.OverflowReached && intc_pending_delivery))
+	{
+		ret = 0xffff;
+	}
+
 	// Spams the Console.
 	EECNT_LOG("EE Counter[%d] readCount32 = %x", index, ret);
 	return (u16)ret;
@@ -1047,7 +1230,35 @@ bool SaveStateBase::rcntFreeze()
 	Freeze(gsIsInterlaced);
 
 	if (IsLoading())
+	{
+		// Players keep states from builds before 2026-08-09, and in some of those a counter's
+		// baseline is a full 2^32 cycles in the future and its count far outside 16 bits. The
+		// counter would stand still until the cycle reaches the baseline. Nothing else in the
+		// file tells such a state from a good one, so every load is checked: the baseline
+		// moves back to now and the count is folded into 16 bits. cpuRegs is loaded before
+		// this, so cpuRegs.cycle is the state's own clock. The loop has to stay for as long as
+		// those states have to load.
+		for (int i = 0; i < 4; i++)
+		{
+			bool repaired = false;
+			if ((s64)(cpuRegs.cycle - counters[i].startCycle) < 0)
+			{
+				counters[i].startCycle = cpuRegs.cycle & ~((u64)counters[i].rate - 1);
+				repaired = true;
+			}
+			// A state saved later in a poisoned session has a sane baseline but a count
+			// still draining down from the +0xFFFFFFFF blowup. The counters are 16-bit;
+			// anything past one pending overflow's worth is unambiguous corruption.
+			if (counters[i].count > 0x20000)
+			{
+				counters[i].count &= 0xffff;
+				repaired = true;
+			}
+			if (repaired)
+				Console.Warning("rcntFreeze: counter %d carried a poisoned baseline/count; repaired", i);
+		}
 		cpuRcntSet();
+	}
 
 	return IsOkay();
 }

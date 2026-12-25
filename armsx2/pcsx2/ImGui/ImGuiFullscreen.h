@@ -64,6 +64,7 @@ namespace ImGuiFullscreen
 	extern ImVec4 UIPrimaryLightColor;
 	extern ImVec4 UIPrimaryDarkColor;
 	extern ImVec4 UIPrimaryTextColor;
+	extern ImVec4 UITextShadowColor;
 	extern ImVec4 UITextHighlightColor;
 	extern ImVec4 UIPrimaryLineColor;
 	extern ImVec4 UISecondaryColor;
@@ -194,7 +195,7 @@ namespace ImGuiFullscreen
 	void PrerenderMenuButtonBorder();
 	void AddTextWithShadow(ImDrawList* dl, std::pair<ImFont*, float> font, const ImVec2& pos, ImU32 col, const char* text,
 		const char* text_end = nullptr, float wrap_width = 0.0f, const ImVec4* cpu_fine_clip_rect = nullptr,
-		ImU32 shadow_col = IM_COL32(0, 0, 0, 64), bool strip_id_suffix = false);
+		ImU32 shadow_col = ImGui::GetColorU32(UITextShadowColor), bool strip_id_suffix = false);
 	void RenderTextClippedWithShadow(const ImVec2& pos_min, const ImVec2& pos_max, const char* text, const char* text_end = nullptr,
 		const ImVec2* text_size_if_known = nullptr, const ImVec2& align = ImVec2(0.0f, 0.0f), const ImRect* clip_rect = nullptr);
 	void BeginMenuButtons(u32 num_items = 0, float y_align = 0.0f, float x_padding = LAYOUT_MENU_BUTTON_X_PADDING,
@@ -288,7 +289,8 @@ namespace ImGuiFullscreen
 	{
 		None,
 		Numeric,
-		IPAddress
+		IPAddress,
+		Password ///< Anything, shown as one star per character.
 	};
 
 	void OpenInputStringDialog(
@@ -312,6 +314,8 @@ namespace ImGuiFullscreen
 	float GetNotificationVerticalDirection();
 	void SetNotificationVerticalPosition(float position, float direction);
 	void SetNotificationPosition(float horizontal_position, float vertical_position, float direction);
+	/// Size of notification popups relative to the normal layout, 1.0 = stock.
+	void SetNotificationScale(float scale);
 
 	void OpenProgressDialog(const char* str_id, std::string message, s32 min, s32 max, s32 value);
 	void UpdateProgressDialog(const char* str_id, std::string message, s32 min, s32 max, s32 value);
@@ -319,6 +323,11 @@ namespace ImGuiFullscreen
 
 	void AddNotification(std::string key, float duration, std::string title, std::string text, std::string image_path);
 	void ClearNotifications();
+
+	/// True while any toast notification (e.g. an achievement popup) is queued or on screen. Used to
+	/// decide whether a frame that would otherwise be skipped must still be presented so the toast
+	/// is actually drawn. GS-thread only, like the notification list itself.
+	bool HasActiveNotifications();
 
 	void ShowToast(std::string title, std::string message, float duration = 10.0f);
 	void ClearToast();

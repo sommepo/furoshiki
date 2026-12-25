@@ -34,6 +34,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.concurrent.thread
 import kotlin.math.abs
+import io.github.sommepo.furoshiki.reader.ui.SheetBuilder
 
 /**
  * One game, played through one core, in this process alone: it ends with the game. The reader
@@ -187,7 +188,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     /** The core's files in place and the core started: off the main thread. */
     private fun prepare(key: String): String? {
-        val file = Places.CORES[key] ?: return getString(R.string.game_no_emulator)
+        val file = Places.coreFor(key, path) ?: return getString(R.string.game_no_emulator)
         val corePath = Places.corePath(this, file)
         if (!File(corePath).isFile) return getString(R.string.game_no_core)
         val system = Places.system(this, key)
@@ -251,6 +252,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         if (Console.TWO_SCREENS) chooseScreens(settings.map { it.first })
+        if (Console.KEY == GpuDrivers.CONSOLE) GpuDrivers.start(this, gameId)
         adoptOldStates()
         GameNative.load(path)?.let { fail(getString(R.string.game_start_failed, it.removePrefix("core: "))) } ?: run {
             // The game's other discs, for the menu's "Change disc".
@@ -1243,7 +1245,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         row(if (guide?.shown == true) R.string.game_menu_guide_hide else R.string.game_menu_guide, guide?.offered() == true) { guide?.toggle() }
         row(R.string.game_menu_ocr_now, ocr?.active == true) { ocr?.readNow() }
         row(ocrSetupLabel(), ocr != null && started) { setUpOcr() }
-        list.keep(getString(R.string.reader_pref_panel_enabled), { onOff(settings.panelEnabled) }) {
+        list.keep(getString(R.string.reader_section_text_panel), { onOff(settings.panelEnabled) }) {
             settings.preferences.edit().putBoolean(ReaderSettings.KEY_PANEL_ENABLED, !settings.panelEnabled).apply()
         }
         row(R.string.reader_card_undo, Miner.canUndo) { undoCard() }
@@ -1489,7 +1491,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /** Material dialog builder for plain input dialogs (such as cheat codes). */
-    private fun dialog() = com.google.android.material.dialog.MaterialAlertDialogBuilder(
+    private fun dialog() = SheetBuilder(
         android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
     )
 

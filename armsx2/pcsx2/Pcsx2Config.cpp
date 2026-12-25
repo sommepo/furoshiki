@@ -3,6 +3,8 @@
 
 #include "common/CocoaTools.h"
 #include "common/FileSystem.h"
+#include "common/MemorySettingsInterface.h"
+#include "reader/core/emulator.h" // Reader fork
 #include "common/Path.h"
 #include "common/SettingsInterface.h"
 #include "common/SettingsWrapper.h"
@@ -11,8 +13,11 @@
 #include "Config.h"
 #include "GS.h"
 #include "CDVD/CDVDcommon.h"
+#include "GameDatabase.h"
 #include "Host.h"
 #include "Host/AudioStream.h"
+#include "IopThread/IopThreadMode.h"
+#include "SIO/Memcard/MemcardBackup.h"
 #include "SIO/Memcard/MemoryCardFile.h"
 #include "SIO/Pad/Pad.h"
 #include "USB/USB.h"
@@ -168,7 +173,6 @@ namespace EmuFolders
 	std::string GameSettings;
 	std::string Textures;
 	std::string InputProfiles;
-	std::string Videos;
 
 	static bool ShouldUsePortableMode();
 	static std::string GetPortableModePath();
@@ -319,11 +323,23 @@ bool TraceLogFilters::operator!=(const TraceLogFilters& right) const
 	return !this->operator==(right);
 }
 
+// A value from a settings file that is not one of the three is Auto.
+static ThreadSetting ValidThreadSetting(ThreadSetting value)
+{
+	return static_cast<u8>(value) <= static_cast<u8>(ThreadSetting::Off) ? value : ThreadSetting::Auto;
+}
+
 static constexpr const char* s_speed_hack_names[] = {
 	"mvuFlag",
 	"instantVU1",
 	"mtvu",
 	"eeCycleRate",
+	"iopThread",
+	// Not a game database name. gamedb-schema.json's speedHacks object is closed, so
+	// no entry can carry this one; it is here because GetSpeedHackName() is also the
+	// log and diagnostic spelling, and the table has to stay the length of the enum.
+	"dynamicEECycleRate",
+	"dynamicPacing",
 };
 
 const char* Pcsx2Config::SpeedhackOptions::GetSpeedHackName(SpeedHack id)
@@ -361,13 +377,32 @@ void Pcsx2Config::SpeedhackOptions::Set(SpeedHack id, int value)
 		case SpeedHack::EECycleRate:
 			EECycleRate = static_cast<int>(std::clamp<int>(value, MIN_EE_CYCLE_RATE, MAX_EE_CYCLE_RATE));
 			break;
+		case SpeedHack::IOPThread:
+			iopThread = (value != 0);
+			break;
+		case SpeedHack::DynamicPacing:
+			DynamicPacing = (value != 0);
+			break;
+		case SpeedHack::DynamicEECycleRate:
+			DynamicEECycleRate = (value != 0);
+			break;
 			jNO_DEFAULT
 	}
 }
 
+void Pcsx2Config::SpeedhackOptions::ClampForHardcoreMode()
+{
+	EECycleRate = std::max<s8>(EECycleRate, 0);
+	EECycleSkip = 0;
+	DynamicEECycleRate = false;
+}
+
+// DynamicEECycleRateTrace is not compared, on purpose. This operator is what
+// CheckForCPUConfigChanges() asks before throwing the EE and microVU code caches
+// away, and a trace file path changes no generated code. Everything else here does.
 bool Pcsx2Config::SpeedhackOptions::operator==(const SpeedhackOptions& right) const
 {
-	return OpEqu(bitset) && OpEqu(EECycleRate) && OpEqu(EECycleSkip);
+	return OpEqu(bitset) && OpEqu(EECycleRate) && OpEqu(EECycleSkip) && OpEqu(iopThreadLag);
 }
 
 bool Pcsx2Config::SpeedhackOptions::operator!=(const SpeedhackOptions& right) const
@@ -384,14 +419,16 @@ Pcsx2Config::SpeedhackOptions::SpeedhackOptions()
 	IntcStat = true;
 	vuFlagHack = true;
 	vu1Instant = true;
-	vuNeonFusions = true;
 }
 
 Pcsx2Config::SpeedhackOptions& Pcsx2Config::SpeedhackOptions::DisableAll()
 {
+	// bitset covers DynamicEECycleRate along with the rest. DynamicEECycleRateTrace is
+	// left alone: where a development trace goes is not a speedhack to turn off.
 	bitset = 0;
 	EECycleRate = 0;
 	EECycleSkip = 0;
+	iopThreadLag = IopThread::kDefaultSettingLag;
 
 	return *this;
 }
@@ -406,19 +443,28 @@ void Pcsx2Config::SpeedhackOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(IntcStat);
 	SettingsWrapBitBool(WaitLoop);
 	SettingsWrapBitBool(vuFlagHack);
-	SettingsWrapBitBool(vuThread);
+	SettingsWrapIntEnumEx(VU1ThreadChoice, "VU1ThreadChoice");
 	SettingsWrapBitBool(vu1Instant);
-	SettingsWrapBitBool(vuNeonFusions);
-	SettingsWrapBitBool(vuDeferredWrites);
-	SettingsWrapBitBool(vuSkipStallSim);
+	SettingsWrapIntEnumEx(IOPThreadChoice, "IOPThreadChoice");
+	SettingsWrapBitBool(iopThreadLockstep);
+	SettingsWrapBitBool(iopThreadDeferSif);
+	SettingsWrapEntry(iopThreadLag);
+	SettingsWrapBitBool(DynamicEECycleRate);
+	SettingsWrapEntry(DynamicEECycleRateTrace);
 
 	EECycleRate = std::clamp(EECycleRate, MIN_EE_CYCLE_RATE, MAX_EE_CYCLE_RATE);
 	EECycleSkip = std::min(EECycleSkip, MAX_EE_CYCLE_SKIP);
+	iopThreadLag = IopThread::ClampLag(iopThreadLag);
+	VU1ThreadChoice = ValidThreadSetting(VU1ThreadChoice);
+	IOPThreadChoice = ValidThreadSetting(IOPThreadChoice);
 }
 
 Pcsx2Config::ProfilerOptions::ProfilerOptions()
 	: bitset(0xfffffffe)
 {
+	// Default OFF: perf jitdump is opt-in to avoid GB-scale dumps every play
+	// session on USE_PERF_JITDUMP builds.
+	EnablePerfDump = false;
 }
 
 void Pcsx2Config::ProfilerOptions::LoadSave(SettingsWrapper& wrap)
@@ -430,6 +476,7 @@ void Pcsx2Config::ProfilerOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(RecBlocks_IOP);
 	SettingsWrapBitBool(RecBlocks_VU0);
 	SettingsWrapBitBool(RecBlocks_VU1);
+	SettingsWrapBitBool(EnablePerfDump);
 }
 
 bool Pcsx2Config::ProfilerOptions::operator!=(const ProfilerOptions& right) const
@@ -458,37 +505,24 @@ Pcsx2Config::RecompilerOptions::RecompilerOptions()
 	EnableVU1 = true;
 	EnableFastmem = true;
 	PauseOnTLBMiss = false;
-
-	// Default backends: original arm64 for EE/IOP/VU0, macOS-port for VU1.
-	// Flip individual CPUs to bisect regressions (see Config.h).
-	UseMacEE = false;
-	UseMacIOP = false;
-	UseMacVU0 = false;
-	UseMacVU1 = true;
-
-	// Phase 2 microVU inline FMAC stall — OFF by default until verified.
-	Vu1InlineFmacStall = false;
-	// Phase 3 microVU cross-block pState propagation — OFF by default.
-	Vu1CrossBlockPState = false;
-	// Inline-emit the FMAC drain instead of BL into vu1_TestPipes_VU1 at
-	// fmacOnlyTestPipes pairs. OFF by default until A/B-tested.
-	Vu1InlineDrainTestPipes = false;
-	// Mac-style flag-instance routing — OFF by default, first-cut port.
-	Vu1FmacInstanceRouting = false;
+	EnableVUProgramCache = false; // default off; opt-in until the on-disk cache is validated on the target hardware
+	EnableVUAot = true; // default on (arm64 builds; the setting is ignored elsewhere); it also turns the VU program cache on
 
 	// vu and fpu clamping default to standard overflow.
 	vu0Overflow = true;
 	//vu0ExtraOverflow = false;
 	//vu0SignOverflow = false;
-	//vu0Underflow = false;
+	//vu0ExactMode = false;
 	vu1Overflow = true;
 	//vu1ExtraOverflow = false;
 	//vu1SignOverflow = false;
-	//vu1Underflow = false;
+	//vu1ExactMode = false;
 
 	fpuOverflow = true;
 	//fpuExtraOverflow = false;
 	//fpuFullMode = false;
+	//fpuExactMode = false;
+	fpuGuardedAddSub = true; // PS2-accurate add/sub guard-bit emulation; opt-out for perf on titles verified not to need it.
 }
 
 void Pcsx2Config::RecompilerOptions::ApplySanityCheck()
@@ -501,12 +535,16 @@ void Pcsx2Config::RecompilerOptions::ApplySanityCheck()
 	if (fpuFullMode)
 		fpuIsRight = fpuOverflow && fpuExtraOverflow;
 
+	if (fpuExactMode)
+		fpuIsRight = fpuOverflow && fpuExtraOverflow && fpuFullMode;
+
 	if (!fpuIsRight)
 	{
 		// Values are wonky; assume the defaults.
 		fpuOverflow = RecompilerOptions().fpuOverflow;
 		fpuExtraOverflow = RecompilerOptions().fpuExtraOverflow;
 		fpuFullMode = RecompilerOptions().fpuFullMode;
+		fpuExactMode = RecompilerOptions().fpuExactMode;
 	}
 
 	bool vuIsOk = true;
@@ -515,6 +553,8 @@ void Pcsx2Config::RecompilerOptions::ApplySanityCheck()
 		vuIsOk = vuIsOk && vu0Overflow;
 	if (vu0SignOverflow)
 		vuIsOk = vuIsOk && vu0ExtraOverflow;
+	if (vu0ExactMode)
+		vuIsOk = vuIsOk && vu0SignOverflow;
 
 	if (!vuIsOk)
 	{
@@ -522,7 +562,7 @@ void Pcsx2Config::RecompilerOptions::ApplySanityCheck()
 		vu0Overflow = RecompilerOptions().vu0Overflow;
 		vu0ExtraOverflow = RecompilerOptions().vu0ExtraOverflow;
 		vu0SignOverflow = RecompilerOptions().vu0SignOverflow;
-		vu0Underflow = RecompilerOptions().vu0Underflow;
+		vu0ExactMode = RecompilerOptions().vu0ExactMode;
 	}
 
 	vuIsOk = true;
@@ -531,6 +571,8 @@ void Pcsx2Config::RecompilerOptions::ApplySanityCheck()
 		vuIsOk = vuIsOk && vu1Overflow;
 	if (vu1SignOverflow)
 		vuIsOk = vuIsOk && vu1ExtraOverflow;
+	if (vu1ExactMode)
+		vuIsOk = vuIsOk && vu1SignOverflow;
 
 	if (!vuIsOk)
 	{
@@ -538,7 +580,7 @@ void Pcsx2Config::RecompilerOptions::ApplySanityCheck()
 		vu1Overflow = RecompilerOptions().vu1Overflow;
 		vu1ExtraOverflow = RecompilerOptions().vu1ExtraOverflow;
 		vu1SignOverflow = RecompilerOptions().vu1SignOverflow;
-		vu1Underflow = RecompilerOptions().vu1Underflow;
+		vu1ExactMode = RecompilerOptions().vu1ExactMode;
 	}
 }
 
@@ -553,34 +595,28 @@ void Pcsx2Config::RecompilerOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(EnableVU1);
 	SettingsWrapBitBool(EnableFastmem);
 	SettingsWrapBitBool(PauseOnTLBMiss);
-
-	SettingsWrapBitBool(UseMacEE);
-	SettingsWrapBitBool(UseMacIOP);
-	SettingsWrapBitBool(UseMacVU0);
-	SettingsWrapBitBool(UseMacVU1);
-
-	SettingsWrapBitBool(Vu1InlineFmacStall);
-	SettingsWrapBitBool(Vu1CrossBlockPState);
-	SettingsWrapBitBool(Vu1InlineDrainTestPipes);
-	SettingsWrapBitBool(Vu1FmacInstanceRouting);
+	SettingsWrapBitBool(EnableVUProgramCache);
+	SettingsWrapBitBool(EnableVUAot);
 
 	SettingsWrapBitBool(vu0Overflow);
 	SettingsWrapBitBool(vu0ExtraOverflow);
 	SettingsWrapBitBool(vu0SignOverflow);
-	SettingsWrapBitBool(vu0Underflow);
+	SettingsWrapBitBool(vu0ExactMode);
 	SettingsWrapBitBool(vu1Overflow);
 	SettingsWrapBitBool(vu1ExtraOverflow);
 	SettingsWrapBitBool(vu1SignOverflow);
-	SettingsWrapBitBool(vu1Underflow);
+	SettingsWrapBitBool(vu1ExactMode);
 
 	SettingsWrapBitBool(fpuOverflow);
 	SettingsWrapBitBool(fpuExtraOverflow);
 	SettingsWrapBitBool(fpuFullMode);
+	SettingsWrapBitBool(fpuExactMode);
+	SettingsWrapBitBool(fpuGuardedAddSub);
 }
 
 u32 Pcsx2Config::RecompilerOptions::GetEEClampMode() const
 {
-	return fpuFullMode ? 3 : (fpuExtraOverflow ? 2 : (fpuOverflow ? 1 : 0));
+	return fpuExactMode ? 4 : (fpuFullMode ? 3 : (fpuExtraOverflow ? 2 : (fpuOverflow ? 1 : 0)));
 }
 
 void Pcsx2Config::RecompilerOptions::SetEEClampMode(u32 value)
@@ -588,11 +624,12 @@ void Pcsx2Config::RecompilerOptions::SetEEClampMode(u32 value)
 	fpuOverflow = (value >= 1);
 	fpuExtraOverflow = (value >= 2);
 	fpuFullMode = (value >= 3);
+	fpuExactMode = (value >= 4);
 }
 
 u32 Pcsx2Config::RecompilerOptions::GetVUClampMode() const
 {
-	return vu0SignOverflow ? 3 : (vu0ExtraOverflow ? 2 : (vu0Overflow ? 1 : 0));
+	return vu0ExactMode ? 4 : (vu0SignOverflow ? 3 : (vu0ExtraOverflow ? 2 : (vu0Overflow ? 1 : 0)));
 }
 
 bool Pcsx2Config::RecompilerOptions::operator!=(const RecompilerOptions& right) const
@@ -673,6 +710,10 @@ const char* Pcsx2Config::GSOptions::AspectRatioNames[(size_t)AspectRatioType::Ma
 	"4:3",
 	"16:9",
 	"10:7",
+	"21:9",
+	"20:9",
+	"19.5:9",
+	"Custom",
 	nullptr};
 
 const char* Pcsx2Config::GSOptions::FMVAspectRatioSwitchNames[(size_t)FMVAspectRatioSwitchType::MaxCount + 1] = {
@@ -681,6 +722,17 @@ const char* Pcsx2Config::GSOptions::FMVAspectRatioSwitchNames[(size_t)FMVAspectR
 	"4:3",
 	"16:9",
 	"10:7",
+	"21:9",
+	"20:9",
+	"19.5:9",
+	"Custom",
+	nullptr};
+
+const char* Pcsx2Config::GSOptions::DisplayRotationNames[(size_t)DisplayRotation::MaxCount + 1] = {
+	"0",
+	"90",
+	"180",
+	"270",
 	nullptr};
 
 const char* Pcsx2Config::GSOptions::BlendingLevelNames[] = {
@@ -692,15 +744,6 @@ const char* Pcsx2Config::GSOptions::BlendingLevelNames[] = {
 	"Maximum",
 	nullptr};
 
-const char* Pcsx2Config::GSOptions::CaptureContainers[] = {
-	"mp4",
-	"mkv",
-	"mov",
-	"avi",
-	"wav",
-	"mp3",
-	nullptr};
-const char* Pcsx2Config::GSOptions::DEFAULT_CAPTURE_CONTAINER = "mp4";
 
 const char* Pcsx2Config::AchievementsOptions::OverlayPositionNames[(size_t)AchievementOverlayPosition::MaxCount + 1] = {
 	"TopLeft",
@@ -719,15 +762,16 @@ const char* Pcsx2Config::GSOptions::GetRendererName(GSRendererType type)
 	switch (type)
 	{
 			// clang-format off
-		case GSRendererType::Auto:  return "Auto";
-		case GSRendererType::DX11:  return "Direct3D 11";
-		case GSRendererType::DX12:  return "Direct3D 12";
-		case GSRendererType::Metal: return "Metal";
-		case GSRendererType::OGL:   return "OpenGL";
-		case GSRendererType::VK:    return "Vulkan";
-		case GSRendererType::SW:    return "Software";
-		case GSRendererType::Null:  return "Null";
-		default:                    return "";
+		case GSRendererType::Auto:   return "Auto";
+		case GSRendererType::DX11:   return "Direct3D 11";
+		case GSRendererType::DX12:   return "Direct3D 12";
+		case GSRendererType::Metal:  return "Metal";
+		case GSRendererType::OGL:    return "OpenGL";
+		case GSRendererType::VK:     return "Vulkan";
+		case GSRendererType::SW:     return "Software";
+		case GSRendererType::Null:   return "Null";
+		case GSRendererType::NullHW: return "Null (HW)";
+		default:                     return "";
 			// clang-format on
 	}
 }
@@ -744,16 +788,22 @@ Pcsx2Config::GSOptions::GSOptions()
 
 	PCRTCAntiBlur = true;
 	DisableInterlaceOffset = false;
+	MovieCombDeinterlace = false;
 	PCRTCOffsets = false;
 	PCRTCOverscan = false;
 	IntegerScaling = false;
+	TrimUpscaledEdges = true;
 	LinearPresent = GSPostBilinearMode::BilinearSmooth;
 	UseDebugDevice = false;
 	UseBlitSwapChain = false;
+	DisableSwapChainPreRotation = false;
 	DisableShaderCache = false;
+	PrecompilePipelines = true;
 	DisableFramebufferFetch = false;
 	DisableVertexShaderExpand = false;
+	ForceMaliFramebufferFetch = false;
 	SkipDuplicateFrames = true;
+	AdvancedFrameDisplay = false;
 	OsdMessagesPos = OsdOverlayPos::TopLeft;
 	OsdPerformancePos = OsdOverlayPos::TopRight;
 	OsdShowSpeed = false;
@@ -764,6 +814,7 @@ Pcsx2Config::GSOptions::GSOptions()
 	OsdShowCPU = false;
 	OsdShowGPU = false;
 	OsdShowGPUDebug = false;
+	OsdShowGPUStats = false;
 	OsdShowIndicators = true;
 	OsdShowFrameTimes = false;
 	OsdShowHardwareInfo = false;
@@ -771,7 +822,6 @@ Pcsx2Config::GSOptions::GSOptions()
 	OsdShowSettings = false;
 	OsdshowPatches = false;
 	OsdShowInputs = false;
-	OsdShowVideoCapture = true;
 	OsdShowInputRec = true;
 	OsdShowTextureReplacements = false;
 
@@ -786,9 +836,10 @@ Pcsx2Config::GSOptions::GSOptions()
 	HWAccurateAlphaTest = false;
 	HWAA1 = false;
 	UseDebugBlend = false;
-	HWROV = true;
+	HWROV = false;
 	HWROVLogging = false;
 	HWROVBarriersVK = false;
+	CoalesceRenderPasses = false;
 
 	ManualUserHacks = false;
 	UserHacks_AlignSpriteX = false;
@@ -804,6 +855,7 @@ Pcsx2Config::GSOptions::GSOptions()
 	UserHacks_ForceEvenSpritePosition = false;
 	UserHacks_BilinearHack = GSBilinearDirtyMode::Automatic;
 	UserHacks_NativePaletteDraw = false;
+	UserHacks_NativeCounterDraws = false;
 
 	DumpReplaceableTextures = false;
 	DumpReplaceableMipmaps = false;
@@ -814,10 +866,6 @@ Pcsx2Config::GSOptions::GSOptions()
 	LoadTextureReplacementsAsync = true;
 	PrecacheTextureReplacements = false;
 
-	EnableVideoCapture = true;
-	EnableVideoCaptureParameters = false;
-	EnableAudioCapture = true;
-	EnableAudioCaptureParameters = false;
 }
 
 bool Pcsx2Config::GSOptions::operator==(const GSOptions& right) const
@@ -825,12 +873,14 @@ bool Pcsx2Config::GSOptions::operator==(const GSOptions& right) const
 	return (
 		OpEqu(SynchronousMTGS) &&
 		OpEqu(VsyncQueueSize) &&
+		OpEqu(PanelSync) &&
 
 		OpEqu(FramerateNTSC) &&
 		OpEqu(FrameratePAL) &&
 
 		OpEqu(AspectRatio) &&
 		OpEqu(FMVAspectRatioSwitch) &&
+		OpEqu(Rotation) &&
 
 		OptionsAreEqual(right));
 }
@@ -840,17 +890,22 @@ bool Pcsx2Config::GSOptions::OptionsAreEqual(const GSOptions& right) const
 	return (
 		OpEqu(bitsets[0]) &&
 		OpEqu(bitsets[1]) &&
+		// Pinning or unpinning changes what the GameDB is allowed to write, so it has to
+		// count as a settings change even when no hack value moved with it.
+		OpEqu(UserHackOverrides) &&
 
 		OpEqu(InterlaceMode) &&
 		OpEqu(LinearPresent) &&
 
 		OpEqu(StretchY) &&
+		OpEqu(CustomAspectRatio) &&
 		OpEqu(Crop[0]) &&
 		OpEqu(Crop[1]) &&
 		OpEqu(Crop[2]) &&
 		OpEqu(Crop[3]) &&
 
 		OpEqu(OsdScale) &&
+		OpEqu(OsdColor) &&
 		OpEqu(OsdMargin) &&
 		OpEqu(OsdFontPath) &&
 		OpEqu(OsdMessagesPos) &&
@@ -860,11 +915,15 @@ bool Pcsx2Config::GSOptions::OptionsAreEqual(const GSOptions& right) const
 		OpEqu(UpscaleMultiplier) &&
 
 		OpEqu(AccurateBlendingUnit) &&
+		OpEqu(CopyRoadMaximumBlendingLevel) &&
 		OpEqu(TextureFiltering) &&
 		OpEqu(TexturePreloading) &&
+		OpEqu(TextureUpscale) &&
 		OpEqu(GSDumpCompression) &&
 		OpEqu(HWDownloadMode) &&
 		OpEqu(CASMode) &&
+		OpEqu(Upscaler) &&
+		OpEqu(MetalFXQuality) &&
 		OpEqu(Dithering) &&
 		OpEqu(MaxAnisotropy) &&
 		OpEqu(SWExtraThreads) &&
@@ -892,8 +951,11 @@ bool Pcsx2Config::GSOptions::OptionsAreEqual(const GSOptions& right) const
 		OpEqu(UserHacks_BilinearHack) &&
 		OpEqu(OverrideTextureBarriers) &&
 		OpEqu(DepthFeedbackMode) &&
+		OpEqu(BackThread) &&
 
 		OpEqu(CAS_Sharpness) &&
+		OpEqu(FSR_Sharpness) &&
+		OpEqu(SGSR_Sharpness) &&
 		OpEqu(ShadeBoost_Brightness) &&
 		OpEqu(ShadeBoost_Contrast) &&
 		OpEqu(ShadeBoost_Saturation) &&
@@ -911,16 +973,19 @@ bool Pcsx2Config::GSOptions::OptionsAreEqual(const GSOptions& right) const
 		OpEqu(ScreenshotFormat) &&
 		OpEqu(ScreenshotQuality) &&
 
-		OpEqu(CaptureContainer) &&
-		OpEqu(VideoCaptureCodec) &&
-		OpEqu(VideoCaptureFormat) &&
-		OpEqu(VideoCaptureParameters) &&
-		OpEqu(AudioCaptureCodec) &&
-		OpEqu(AudioCaptureParameters) &&
-		OpEqu(VideoCaptureBitrate) &&
-		OpEqu(VideoCaptureWidth) &&
-		OpEqu(VideoCaptureHeight) &&
-		OpEqu(AudioCaptureBitrate) &&
+		OpEqu(ShaderChainEnabled) &&
+		OpEqu(ShaderChainPreset) &&
+		OpEqu(ShaderChainScale) &&
+
+		OpEqu(LsfgEnabled) &&
+		OpEqu(LsfgMultiplier) &&
+		OpEqu(LsfgDllPath) &&
+		OpEqu(LsfgPerformance) &&
+		OpEqu(LsfgFp16) &&
+		OpEqu(LsfgModel) &&
+		OpEqu(LsfgFlowScale) &&
+		OpEqu(LsfgTargetRate) &&
+
 
 		OpEqu(Adapter) &&
 		OpEqu(AndroidGpuProfileOverride) &&
@@ -934,15 +999,51 @@ bool Pcsx2Config::GSOptions::operator!=(const GSOptions& right) const
 	return !operator==(right);
 }
 
+bool Pcsx2Config::GSOptions::IsRestartOption(const char* ini_key)
+{
+	// INI key names for the fields compared in RestartOptionsAreEqual below; keep the
+	// two in sync. Names match the field names.
+	static constexpr const char* keys[] = {
+		"Renderer",
+		"Adapter",
+		"UseDebugDevice",
+		"DebugLabels",
+		"UseBlitSwapChain",
+		"DisableSwapChainPreRotation",
+		"DisableShaderCache",
+		"PrecompilePipelines",
+		"DisableFramebufferFetch",
+		"DisableVertexShaderExpand",
+		"ForceMaliFramebufferFetch",
+		"OverrideTextureBarriers",
+		"DepthFeedbackMode",
+		"HWAA1",
+		"ExclusiveFullscreenControl",
+	};
+
+	for (const char* key : keys)
+	{
+		if (StringUtil::Strcasecmp(key, ini_key) == 0)
+			return true;
+	}
+	return false;
+}
+
 bool Pcsx2Config::GSOptions::RestartOptionsAreEqual(const GSOptions& right) const
 {
 	return OpEqu(Renderer) &&
 		   OpEqu(Adapter) &&
 		   OpEqu(UseDebugDevice) &&
+		   // Selects the VK_EXT_debug_utils instance extension, which is fixed at
+		   // instance creation -- toggling it in place would silently do nothing.
+		   OpEqu(DebugLabels) &&
 		   OpEqu(UseBlitSwapChain) &&
+		   OpEqu(DisableSwapChainPreRotation) &&
 		   OpEqu(DisableShaderCache) &&
+		   OpEqu(PrecompilePipelines) &&
 		   OpEqu(DisableFramebufferFetch) &&
 		   OpEqu(DisableVertexShaderExpand) &&
+		   OpEqu(ForceMaliFramebufferFetch) &&
 		   OpEqu(OverrideTextureBarriers) &&
 		   OpEqu(DepthFeedbackMode) &&
 		   OpEqu(HWAA1) &&
@@ -962,18 +1063,22 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(ExtendedUpscalingMultipliers);
 
 	SettingsWrapEntry(VsyncQueueSize);
+#ifdef __ANDROID__
+	SettingsWrapEntry(PanelSync);
+#endif
 
 	SettingsWrapEntry(FramerateNTSC);
 	SettingsWrapEntry(FrameratePAL);
 
 	SettingsWrapEnumEx(AspectRatio, "AspectRatio", AspectRatioNames);
 	SettingsWrapEnumEx(FMVAspectRatioSwitch, "FMVAspectRatioSwitch", FMVAspectRatioSwitchNames);
+	SettingsWrapEnumEx(Rotation, "DisplayRotation", DisplayRotationNames);
 	SettingsWrapIntEnumEx(ScreenshotSize, "ScreenshotSize");
 	SettingsWrapIntEnumEx(ScreenshotFormat, "ScreenshotFormat");
 	SettingsWrapEntry(ScreenshotQuality);
 	SettingsWrapBitBoolEx(OrganizeSnapshotsByGame, "OrganizeScreenshotsByGame");
-	SettingsWrapBitBoolEx(OrganizeVideoCaptureByGame, "OrganizeVideoCaptureByGame");
 	SettingsWrapEntry(StretchY);
+	SettingsWrapEntry(CustomAspectRatio);
 	SettingsWrapEntryEx(Crop[0], "CropLeft");
 	SettingsWrapEntryEx(Crop[1], "CropTop");
 	SettingsWrapEntryEx(Crop[2], "CropRight");
@@ -983,21 +1088,30 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	// using these variables, we need to use the old names. Maybe post 2.0 we can change this.
 	SettingsWrapBitBoolEx(PCRTCAntiBlur, "pcrtc_antiblur");
 	SettingsWrapBitBoolEx(DisableInterlaceOffset, "disable_interlace_offset");
+	SettingsWrapBitBoolEx(MovieCombDeinterlace, "movie_comb_deinterlace");
 	SettingsWrapBitBoolEx(PCRTCOffsets, "pcrtc_offsets");
 	SettingsWrapBitBoolEx(PCRTCOverscan, "pcrtc_overscan");
 	SettingsWrapBitBool(IntegerScaling);
+	SettingsWrapBitBool(TrimUpscaledEdges);
 	SettingsWrapBitBool(UseDebugDevice);
+	SettingsWrapBitBool(DebugLabels);
+	SettingsWrapBitBool(DumpDrawLog);
 	SettingsWrapBitBool(UseBlitSwapChain);
+	SettingsWrapBitBool(DisableSwapChainPreRotation);
 	SettingsWrapBitBool(DisableShaderCache);
+	SettingsWrapBitBool(PrecompilePipelines);
 	SettingsWrapBitBool(DisableFramebufferFetch);
 	SettingsWrapBitBool(DisableVertexShaderExpand);
+	SettingsWrapBitBool(ForceMaliFramebufferFetch);
 	SettingsWrapBitBool(SkipDuplicateFrames);
+	SettingsWrapBitBool(AdvancedFrameDisplay);
 	SettingsWrapBitBool(OsdShowSpeed);
 	SettingsWrapBitBool(OsdShowFPS);
 	SettingsWrapBitBool(OsdShowVPS);
 	SettingsWrapBitBool(OsdShowCPU);
 	SettingsWrapBitBool(OsdShowGPU);
 	SettingsWrapBitBool(OsdShowGPUDebug);
+	SettingsWrapBitBool(OsdShowGPUStats);
 	SettingsWrapBitBool(OsdShowResolution);
 	SettingsWrapBitBool(OsdShowGSStats);
 	SettingsWrapBitBool(OsdShowIndicators);
@@ -1007,7 +1121,6 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(OsdShowFrameTimes);
 	SettingsWrapBitBool(OsdShowVersion);
 	SettingsWrapBitBool(OsdShowHardwareInfo);
-	SettingsWrapBitBool(OsdShowVideoCapture);
 	SettingsWrapBitBool(OsdShowInputRec);
 	SettingsWrapBitBool(OsdShowTextureReplacements);
 	SettingsWrapBitBool(OsdBoldText);
@@ -1019,6 +1132,9 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBoolEx(PreloadFrameWithGSData, "preload_frame_with_gs_data");
 	SettingsWrapBitBoolEx(Mipmap, "mipmap");
 	SettingsWrapBitBoolEx(ManualUserHacks, "UserHacks");
+	// Bit per GSUserHackOverride. Written by the frontend when someone changes one hack
+	// on purpose, not something to hand-edit.
+	SettingsWrapEntryEx(UserHackOverrides, "UserHackOverrides");
 	SettingsWrapBitBoolEx(UserHacks_AlignSpriteX, "UserHacks_align_sprite_X");
 	SettingsWrapIntEnumEx(UserHacks_AutoFlush, "UserHacks_AutoFlushLevel");
 	SettingsWrapBitBoolEx(UserHacks_CPUFBConversion, "UserHacks_CPU_FB_Conversion");
@@ -1031,10 +1147,12 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBoolEx(UserHacks_ForceEvenSpritePosition, "UserHacks_ForceEvenSpritePosition");
 	SettingsWrapIntEnumEx(UserHacks_BilinearHack, "UserHacks_BilinearHack");
 	SettingsWrapBitBoolEx(UserHacks_NativePaletteDraw, "UserHacks_NativePaletteDraw");
+	SettingsWrapBitBoolEx(UserHacks_NativeCounterDraws, "UserHacks_NativeCounterDraws");
 	SettingsWrapIntEnumEx(UserHacks_TextureInsideRt, "UserHacks_TextureInsideRt");
 	SettingsWrapIntEnumEx(UserHacks_Limit24BitDepth, "UserHacks_Limit24BitDepth");
 	SettingsWrapBitBoolEx(UserHacks_EstimateTextureRegion, "UserHacks_EstimateTextureRegion");
 	SettingsWrapBitBoolEx(UserHacks_DrawBuffering, "UserHacks_DrawBuffering");
+	SettingsWrapBitBoolEx(UserHacks_RewriteLargeSTCoords, "UserHacks_RewriteLargeST");
 	SettingsWrapBitBoolEx(FXAA, "fxaa");
 	SettingsWrapBitBool(ShadeBoost);
 	SettingsWrapBitBoolEx(DumpGSData, "DumpGSData");
@@ -1056,16 +1174,12 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(LoadTextureReplacements);
 	SettingsWrapBitBool(LoadTextureReplacementsAsync);
 	SettingsWrapBitBool(PrecacheTextureReplacements);
-	SettingsWrapBitBool(EnableVideoCapture);
-	SettingsWrapBitBool(EnableVideoCaptureParameters);
-	SettingsWrapBitBool(VideoCaptureAutoResolution);
-	SettingsWrapBitBool(EnableAudioCapture);
-	SettingsWrapBitBool(EnableAudioCaptureParameters);
 
 	SettingsWrapIntEnumEx(LinearPresent, "linear_present_mode");
 	SettingsWrapIntEnumEx(InterlaceMode, "deinterlace_mode");
 
 	SettingsWrapEntry(OsdScale);
+	SettingsWrapEntry(OsdColor);
 	SettingsWrapEntry(OsdMargin);
 	SettingsWrapEntry(OsdFontPath);
 	SettingsWrapIntEnumEx(OsdMessagesPos, "OsdMessagesPos");
@@ -1081,13 +1195,36 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(HWROV);
 	SettingsWrapBitBool(HWROVLogging);
 	SettingsWrapBitBool(HWROVBarriersVK);
+	SettingsWrapBitBool(CoalesceRenderPasses);
 	SettingsWrapIntEnumEx(AccurateBlendingUnit, "accurate_blending_unit");
 	SettingsWrapIntEnumEx(TextureFiltering, "filter");
 	SettingsWrapIntEnumEx(TexturePreloading, "texture_preloading");
+	{
+		// Persisted as an integer, so a hand-edited or newer value must not become an invalid
+		// enumerator. Read as an int: the enum is a u8, and a stored 257 would wrap onto 1.
+		int texture_upscale = static_cast<int>(TextureUpscale);
+		SettingsWrapEntryEx(texture_upscale, "TextureUpscale");
+		if (texture_upscale < static_cast<int>(GSTextureUpscaleMode::Off) ||
+			texture_upscale > static_cast<int>(GSTextureUpscaleMode::Raisr4x))
+			texture_upscale = static_cast<int>(GSTextureUpscaleMode::Off);
+		TextureUpscale = static_cast<GSTextureUpscaleMode>(texture_upscale);
+	}
 	SettingsWrapIntEnumEx(GSDumpCompression, "GSDumpCompression");
 	SettingsWrapIntEnumEx(HWDownloadMode, "HWDownloadMode");
 	SettingsWrapIntEnumEx(CASMode, "CASMode");
+	SettingsWrapIntEnumEx(Upscaler, "Upscaler");
+	{
+		int quality = static_cast<int>(MetalFXQuality);
+		SettingsWrapEntryEx(quality, "MetalFXQuality");
+		if (quality < 0 || quality >= static_cast<int>(GSMetalFXQuality::MaxCount))
+			quality = static_cast<int>(DEFAULT_METALFX_QUALITY);
+		MetalFXQuality = static_cast<GSMetalFXQuality>(quality);
+	}
 	SettingsWrapBitfieldEx(CAS_Sharpness, "CASSharpness");
+	// Bitfield, not Entry: FSR_Sharpness is a u8, same as CAS_Sharpness above.
+	SettingsWrapBitfieldEx(FSR_Sharpness, "FSRSharpness");
+	// Bitfield for the same reason: u8.
+	SettingsWrapBitfieldEx(SGSR_Sharpness, "SGSRSharpness");
 	SettingsWrapBitfieldEx(Dithering, "dithering_ps2");
 	SettingsWrapBitfieldEx(MaxAnisotropy, "MaxAnisotropy");
 	SettingsWrapBitfieldEx(SWExtraThreads, "extrathreads");
@@ -1109,6 +1246,8 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapIntEnumEx(TriFilter, "TriFilter");
 	SettingsWrapBitfieldEx(OverrideTextureBarriers, "OverrideTextureBarriers");
 	SettingsWrapIntEnumEx(DepthFeedbackMode, "DepthFeedbackMode");
+	SettingsWrapIntEnumEx(SplitChoice, "GSSplitChoice");
+	SplitChoice = ValidThreadSetting(SplitChoice);
 
 	SettingsWrapBitfield(ShadeBoost_Brightness);
 	SettingsWrapBitfield(ShadeBoost_Contrast);
@@ -1123,16 +1262,21 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitfieldEx(SaveFrameCount, "SaveFrameCount");
 	SettingsWrapBitfieldEx(SaveFrameBy, "SaveFrameBy");
 
-	SettingsWrapEntryEx(CaptureContainer, "CaptureContainer");
-	SettingsWrapEntryEx(VideoCaptureCodec, "VideoCaptureCodec");
-	SettingsWrapEntryEx(VideoCaptureFormat, "VideoCaptureFormat");
-	SettingsWrapEntryEx(VideoCaptureParameters, "VideoCaptureParameters");
-	SettingsWrapEntryEx(AudioCaptureCodec, "AudioCaptureCodec");
-	SettingsWrapEntryEx(AudioCaptureParameters, "AudioCaptureParameters");
-	SettingsWrapBitfieldEx(VideoCaptureBitrate, "VideoCaptureBitrate");
-	SettingsWrapBitfieldEx(VideoCaptureWidth, "VideoCaptureWidth");
-	SettingsWrapBitfieldEx(VideoCaptureHeight, "VideoCaptureHeight");
-	SettingsWrapBitfieldEx(AudioCaptureBitrate, "AudioCaptureBitrate");
+	SettingsWrapEntryEx(ShaderChainEnabled, "ShaderChainEnabled");
+	SettingsWrapEntryEx(ShaderChainPreset, "ShaderChainPreset");
+	SettingsWrapEntryEx(ShaderChainScale, "ShaderChainScale");
+
+	SettingsWrapEntryEx(LsfgEnabled, "LsfgEnabled");
+	// Bitfield, not Entry: LsfgMultiplier is a u8, and the plain entry wrapper has no
+	// overload for one — the same reason CAS_Sharpness above uses it.
+	SettingsWrapBitfieldEx(LsfgMultiplier, "LsfgMultiplier");
+	SettingsWrapEntryEx(LsfgDllPath, "LsfgDllPath");
+	SettingsWrapEntryEx(LsfgPerformance, "LsfgPerformance");
+	SettingsWrapEntryEx(LsfgFp16, "LsfgFp16");
+	SettingsWrapBitfieldEx(LsfgModel, "LsfgModel");
+	SettingsWrapBitfieldEx(LsfgFlowScale, "LsfgFlowScale");
+	SettingsWrapBitfieldEx(LsfgTargetRate, "LsfgTargetRate");
+
 
 	SettingsWrapEntry(Adapter);
 	SettingsWrapEntry(AndroidGpuProfileOverride);
@@ -1157,40 +1301,84 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	}
 }
 
-void Pcsx2Config::GSOptions::MaskUserHacks()
+void Pcsx2Config::GSOptions::MaskUserHacks(bool respect_claims, bool individual_hardware_fixes)
 {
-	if (ManualUserHacks)
+	if (ManualUserHacks && respect_claims)
 		return;
 
-	UserHacks_AlignSpriteX = false;
-	UserHacks_MergePPSprite = false;
-	UserHacks_ForceEvenSpritePosition = false;
-	UserHacks_NativePaletteDraw = false;
-	UserHacks_DisableSafeFeatures = false;
-	UserHacks_DisableRenderFixes = false;
-	UserHacks_HalfPixelOffset = GSHalfPixelOffset::Off;
-	UserHacks_RoundSprite = 0;
-	UserHacks_NativeScaling = GSNativeScaling::Off;
-	UserHacks_AutoFlush = GSHWAutoFlushLevel::Disabled;
-	GPUPaletteConversion = false;
-	PreloadFrameWithGSData = false;
-	UserHacks_DisablePartialInvalidation = false;
-	UserHacks_DisableDepthSupport = false;
-	UserHacks_CPUFBConversion = false;
-	UserHacks_ReadTCOnClose = false;
-	UserHacks_TextureInsideRt = GSTextureInRtMode::Disabled;
-	UserHacks_Limit24BitDepth = GSLimit24BitDepth::Disabled;
-	UserHacks_EstimateTextureRegion = false;
-	UserHacks_DrawBuffering = false;
-	UserHacks_TCOffsetX = 0;
-	UserHacks_TCOffsetY = 0;
-	UserHacks_CPUSpriteRenderBW = 0;
-	UserHacks_CPUSpriteRenderLevel = 0;
-	UserHacks_CPUCLUTRender = 0;
-	UserHacks_GPUTargetCLUTMode = GSGPUTargetCLUTMode::Disabled;
-	UserHacks_BilinearHack = GSBilinearDirtyMode::Automatic;
-	SkipDrawStart = 0;
-	SkipDrawEnd = 0;
+	// A pinned hack is the player's answer, so it survives here and past the GameDB.
+	const auto keep = [this, respect_claims, individual_hardware_fixes](GSUserHackOverride hack, bool exposed = true) {
+		return respect_claims && (IsUserHackPinned(hack) || (individual_hardware_fixes && exposed));
+	};
+
+	if (!keep(GSUserHackOverride::AlignSprite))
+		UserHacks_AlignSpriteX = false;
+	if (!keep(GSUserHackOverride::MergeSprite))
+		UserHacks_MergePPSprite = false;
+	if (!keep(GSUserHackOverride::ForceEvenSpritePosition))
+		UserHacks_ForceEvenSpritePosition = false;
+	if (!keep(GSUserHackOverride::NativePaletteDraw))
+		UserHacks_NativePaletteDraw = false;
+	if (!keep(GSUserHackOverride::HalfPixelOffset))
+		UserHacks_HalfPixelOffset = GSHalfPixelOffset::Off;
+	if (!keep(GSUserHackOverride::RoundSprite))
+		UserHacks_RoundSprite = 0;
+	if (!keep(GSUserHackOverride::NativeScaling))
+		UserHacks_NativeScaling = GSNativeScaling::Off;
+	if (!keep(GSUserHackOverride::AutoFlush))
+		UserHacks_AutoFlush = GSHWAutoFlushLevel::Disabled;
+	if (!keep(GSUserHackOverride::TextureInsideRt))
+		UserHacks_TextureInsideRt = GSTextureInRtMode::Disabled;
+	if (!keep(GSUserHackOverride::BilinearHack))
+		UserHacks_BilinearHack = GSBilinearDirtyMode::Automatic;
+	if (!keep(GSUserHackOverride::TextureOffsetX))
+		UserHacks_TCOffsetX = 0;
+	if (!keep(GSUserHackOverride::TextureOffsetY))
+		UserHacks_TCOffsetY = 0;
+	if (!keep(GSUserHackOverride::PreloadFrameData))
+		PreloadFrameWithGSData = false;
+	if (!keep(GSUserHackOverride::DisablePartialInvalidation))
+		UserHacks_DisablePartialInvalidation = false;
+
+	if (!keep(GSUserHackOverride::GPUPaletteConversion))
+		GPUPaletteConversion = false;
+	if (!keep(GSUserHackOverride::DisableDepthSupport))
+		UserHacks_DisableDepthSupport = false;
+	if (!keep(GSUserHackOverride::CPUFBConversion))
+		UserHacks_CPUFBConversion = false;
+	if (!keep(GSUserHackOverride::ReadTCOnClose))
+		UserHacks_ReadTCOnClose = false;
+	if (!keep(GSUserHackOverride::Limit24BitDepth))
+		UserHacks_Limit24BitDepth = GSLimit24BitDepth::Disabled;
+	if (!keep(GSUserHackOverride::EstimateTextureRegion))
+		UserHacks_EstimateTextureRegion = false;
+	if (!keep(GSUserHackOverride::DrawBuffering))
+		UserHacks_DrawBuffering = false;
+	if (!keep(GSUserHackOverride::CPUSpriteRenderBW))
+		UserHacks_CPUSpriteRenderBW = 0;
+	if (!keep(GSUserHackOverride::CPUSpriteRenderLevel))
+		UserHacks_CPUSpriteRenderLevel = 0;
+	if (!keep(GSUserHackOverride::CPUCLUTRender))
+		UserHacks_CPUCLUTRender = 0;
+	if (!keep(GSUserHackOverride::GPUTargetCLUT))
+		UserHacks_GPUTargetCLUTMode = GSGPUTargetCLUTMode::Disabled;
+	if (!keep(GSUserHackOverride::RewriteLargeST, false))
+		UserHacks_RewriteLargeSTCoords = false;
+
+	// Android exposes these two diagnostic switches independently of manual mode.
+	if (!respect_claims || !individual_hardware_fixes)
+	{
+		UserHacks_DisableSafeFeatures = false;
+		UserHacks_DisableRenderFixes = false;
+	}
+	if (!keep(GSUserHackOverride::NativeCounterDraws, false))
+		UserHacks_NativeCounterDraws = false;
+	if (!keep(GSUserHackOverride::SkipDrawStart))
+		SkipDrawStart = 0;
+	if (!keep(GSUserHackOverride::SkipDrawEnd))
+		SkipDrawEnd = 0;
+	// A retained start is valid even when its unclaimed end was masked.
+	SkipDrawEnd = std::max(SkipDrawStart, SkipDrawEnd);
 }
 
 void Pcsx2Config::GSOptions::MaskUpscalingHacks()
@@ -1198,16 +1386,58 @@ void Pcsx2Config::GSOptions::MaskUpscalingHacks()
 	if (UpscaleMultiplier > 1.0f)
 		return;
 
+	// Pins deliberately don't count here. At native res the renderer skips these anyway
+	// (GSRendererHW::Draw wants rt->GetScale() > 1), so honouring a pin would only leave
+	// GSConfig and the settings overlay claiming something that never runs.
+
+	// Say what gets turned off. The GameDB apply has already announced several of these as
+	// "Enabled GS Hardware Fix", and until this line existed nothing ever contradicted it --
+	// so a log read at face value overstated what was in force, and did exactly that during
+	// the Rogue Galaxy work. Naming only the fixes that were really on keeps repeat calls
+	// quiet too: after the first pass there is nothing left to clear, so a settings re-apply
+	// adds no noise. Fix names match the GameDB ones so the two lines can be read together.
+	std::string cleared;
+	const auto note = [&cleared](const char* name) {
+		fmt::format_to(std::back_inserter(cleared), "{}{}", cleared.empty() ? "" : ", ", name);
+	};
+
+	if (UserHacks_AlignSpriteX)
+		note("alignSprite");
+	if (UserHacks_MergePPSprite)
+		note("mergeSprite");
+	if (UserHacks_ForceEvenSpritePosition)
+		note("forceEvenSpritePosition");
+	if (UserHacks_BilinearHack != GSBilinearDirtyMode::Automatic)
+		note("bilinearUpscale");
+	if (UserHacks_NativePaletteDraw)
+		note("nativePaletteDraw");
+	if (UserHacks_NativeCounterDraws)
+		note("nativeCounterDraws");
+	if (UserHacks_HalfPixelOffset != GSHalfPixelOffset::Off)
+		note("halfPixelOffset");
+	if (UserHacks_RoundSprite != 0)
+		note("roundSprite");
+	if (UserHacks_NativeScaling != GSNativeScaling::Off)
+		note("nativeScaling");
+	if (UserHacks_TCOffsetX != 0)
+		note("textureOffsetX");
+	if (UserHacks_TCOffsetY != 0)
+		note("textureOffsetY");
+
 	UserHacks_AlignSpriteX = false;
 	UserHacks_MergePPSprite = false;
 	UserHacks_ForceEvenSpritePosition = false;
 	UserHacks_BilinearHack = GSBilinearDirtyMode::Automatic;
 	UserHacks_NativePaletteDraw = false;
+	UserHacks_NativeCounterDraws = false;
 	UserHacks_HalfPixelOffset = GSHalfPixelOffset::Off;
 	UserHacks_RoundSprite = 0;
 	UserHacks_NativeScaling = GSNativeScaling::Off;
 	UserHacks_TCOffsetX = 0;
 	UserHacks_TCOffsetY = 0;
+
+	if (!cleared.empty())
+		Console.WriteLn("GS: Native resolution, so these upscaling-only fixes do not apply and were turned off: %s", cleared.c_str());
 }
 
 bool Pcsx2Config::GSOptions::UseHardwareRenderer() const
@@ -1306,6 +1536,7 @@ void Pcsx2Config::SPU2Options::LoadSave(SettingsWrapper& wrap)
 		SettingsWrapEntry(StandardVolume);
 		SettingsWrapEntry(FastForwardVolume);
 		SettingsWrapEntry(OutputMuted);
+		SettingsWrapEntry(LightweightMode);
 		SettingsWrapParsedEnum(Backend, "Backend", &AudioStream::ParseBackendName, &AudioStream::GetBackendName);
 		SettingsWrapParsedEnum(SyncMode, "SyncMode", &ParseSyncMode, &GetSyncModeName);
 		SettingsWrapEntry(DriverName);
@@ -1325,6 +1556,7 @@ bool Pcsx2Config::SPU2Options::operator==(const SPU2Options& right) const
 		   OpEqu(StandardVolume) &&
 		   OpEqu(FastForwardVolume) &&
 		   OpEqu(OutputMuted) &&
+		   OpEqu(LightweightMode) &&
 		   OpEqu(Backend) &&
 		   OpEqu(StreamParameters) &&
 		   OpEqu(DriverName) &&
@@ -1337,6 +1569,7 @@ const char* Pcsx2Config::DEV9Options::NetApiNames[] = {
 	"PCAP Switched",
 	"TAP",
 	"Sockets",
+	"Local Link",
 	nullptr};
 
 const char* Pcsx2Config::DEV9Options::DnsModeNames[] = {
@@ -1359,6 +1592,11 @@ void Pcsx2Config::DEV9Options::LoadSave(SettingsWrapper& wrap)
 		SettingsWrapEntry(EthDevice);
 		SettingsWrapEntry(EthLogDHCP);
 		SettingsWrapEntry(EthLogDNS);
+		SettingsWrapEntry(LocalLinkHost);
+		SettingsWrapEntry(LocalLinkAddress);
+		SettingsWrapEntry(LocalLinkPort);
+		SettingsWrapEntry(LocalLinkPeerId);
+		SettingsWrapEntry(LocalLinkRoomCode);
 
 		SettingsWrapEntry(InterceptDHCP);
 
@@ -1386,7 +1624,7 @@ void Pcsx2Config::DEV9Options::LoadSave(SettingsWrapper& wrap)
 			LoadIPHelper(Mask, maskStr);
 			LoadIPHelper(Gateway, gatewayStr);
 			LoadIPHelper(DNS1, dns1Str);
-			LoadIPHelper(DNS1, dns1Str);
+			LoadIPHelper(DNS2, dns2Str);
 		}
 
 		SettingsWrapEntry(AutoMask);
@@ -1453,6 +1691,11 @@ bool Pcsx2Config::DEV9Options::operator==(const DEV9Options& right) const
 		   OpEqu(EthDevice) &&
 		   OpEqu(EthLogDHCP) &&
 		   OpEqu(EthLogDNS) &&
+		   OpEqu(LocalLinkHost) &&
+		   OpEqu(LocalLinkAddress) &&
+		   OpEqu(LocalLinkPort) &&
+		   OpEqu(LocalLinkPeerId) &&
+		   OpEqu(LocalLinkRoomCode) &&
 
 		   OpEqu(InterceptDHCP) &&
 		   (*(int*)PS2IP == *(int*)right.PS2IP) &&
@@ -1922,6 +2165,13 @@ Pcsx2Config::AchievementsOptions::AchievementsOptions()
 	EncoreMode = false;
 	SpectatorMode = false;
 	UnofficialTestMode = false;
+	// Off on Android, whose RetroAchievements settings have the switch to turn them on. The other
+	// front ends have no switch, so they keep the bonus sets the site gives them.
+#ifdef __ANDROID__
+	BonusSets = false;
+#else
+	BonusSets = true;
+#endif
 	Notifications = true;
 	LeaderboardNotifications = true;
 	SoundEffects = true;
@@ -1930,6 +2180,38 @@ Pcsx2Config::AchievementsOptions::AchievementsOptions()
 	LBSubmitSound = true;
 	Overlays = true;
 	LBOverlays = true;
+}
+
+const char* Pcsx2Config::ArcadeOptions::CardReaderBackendNames[] = {"Native", "External", "Disabled", nullptr};
+
+void Pcsx2Config::ArcadeOptions::LoadSave(SettingsWrapper& wrap)
+{
+	{
+		SettingsWrapSection("Arcade");
+		SettingsWrapEntry(ATAVerboseReads);
+		SettingsWrapEntry(RAMVerboseReads);
+		SettingsWrapEntry(SRAMVerboseReads);
+		SettingsWrapEntry(UARTVerbose);
+	}
+	{
+		SettingsWrapSection("CardReader");
+		SettingsWrapEnumEx(CardReaderBackend, "Backend", CardReaderBackendNames);
+		SettingsWrapEntryEx(CardReaderPipe, "Pipe");
+		SettingsWrapEntryEx(CardReaderFolder, "Folder");
+		SettingsWrapEntryEx(CardReaderKeepOriginal, "KeepOriginalBin");
+	}
+}
+
+bool Pcsx2Config::ArcadeOptions::operator==(const ArcadeOptions& right) const
+{
+	return OpEqu(ATAVerboseReads) && OpEqu(RAMVerboseReads) && OpEqu(SRAMVerboseReads) && OpEqu(UARTVerbose) &&
+		   OpEqu(CardReaderBackend) && OpEqu(CardReaderPipe) && OpEqu(CardReaderFolder) &&
+		   OpEqu(CardReaderKeepOriginal);
+}
+
+bool Pcsx2Config::ArcadeOptions::operator!=(const ArcadeOptions& right) const
+{
+	return !this->operator==(right);
 }
 
 void Pcsx2Config::AchievementsOptions::LoadSave(SettingsWrapper& wrap)
@@ -1941,6 +2223,7 @@ void Pcsx2Config::AchievementsOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(EncoreMode);
 	SettingsWrapBitBool(SpectatorMode);
 	SettingsWrapBitBool(UnofficialTestMode);
+	SettingsWrapBitBool(BonusSets);
 	SettingsWrapBitBool(Notifications);
 	SettingsWrapBitBool(LeaderboardNotifications);
 	SettingsWrapBitBool(SoundEffects);
@@ -1951,6 +2234,7 @@ void Pcsx2Config::AchievementsOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(LBOverlays);
 	SettingsWrapEntry(NotificationsDuration);
 	SettingsWrapEntry(LeaderboardsDuration);
+	SettingsWrapEntry(NotificationScale);
 	SettingsWrapIntEnumEx(OverlayPosition, "OverlayPosition");
 	SettingsWrapIntEnumEx(NotificationPosition, "NotificationPosition");
 	SettingsWrapEntry(InfoSoundName);
@@ -1962,13 +2246,14 @@ void Pcsx2Config::AchievementsOptions::LoadSave(SettingsWrapper& wrap)
 		//Clamp in case setting was updated manually using the INI
 		NotificationsDuration = std::clamp(NotificationsDuration, MINIMUM_NOTIFICATION_DURATION, MAXIMUM_NOTIFICATION_DURATION);
 		LeaderboardsDuration = std::clamp(LeaderboardsDuration, MINIMUM_NOTIFICATION_DURATION, MAXIMUM_NOTIFICATION_DURATION);
+		NotificationScale = std::clamp(NotificationScale, MINIMUM_NOTIFICATION_SCALE, MAXIMUM_NOTIFICATION_SCALE);
 	}
 }
 
 bool Pcsx2Config::AchievementsOptions::operator==(const AchievementsOptions& right) const
 {
 	return OpEqu(bitset) && OpEqu(NotificationsDuration) && OpEqu(LeaderboardsDuration) &&
-		   OpEqu(OverlayPosition) && OpEqu(NotificationPosition);
+		   OpEqu(NotificationScale) && OpEqu(OverlayPosition) && OpEqu(NotificationPosition);
 }
 
 bool Pcsx2Config::AchievementsOptions::operator!=(const AchievementsOptions& right) const
@@ -1987,7 +2272,9 @@ Pcsx2Config::Pcsx2Config()
 	InhibitScreensaver = true;
 	UseSavestateSelector = true;
 	BackupSavestate = true;
+	McdAutoBackup = MemcardBackup::AutoBackupDefault(); // off where the front end has no backup screen of the shared kind
 	WarnAboutUnsafeSettings = true;
+	AutoTune = false;
 	EnableDiscordPresence = false;
 	ManuallySetRealTimeClock = false;
 	UseSystemLocaleFormat = false;
@@ -2003,6 +2290,8 @@ Pcsx2Config::Pcsx2Config()
 
 	GzipIsoIndexTemplate = "$(f).pindex.tmp";
 	PINESlot = 28011;
+	AutosaveIntervalMinutes = 0;
+	AutosaveKeep = 3;
 	RtcYear = 0;
 	RtcMonth = 1;
 	RtcDay = 1;
@@ -2025,14 +2314,16 @@ void Pcsx2Config::LoadSaveCore(SettingsWrapper& wrap)
 	SettingsWrapBitBool(EnableNoInterlacingPatches);
 	SettingsWrapBitBool(EnableFastBoot);
 	SettingsWrapBitBool(EnableFastBootFastForward);
-	SettingsWrapBitBool(EnableThreadPinning);
 	SettingsWrapBitBool(EnableRecordingTools);
 	SettingsWrapBitBool(EnableGameFixes);
 	SettingsWrapBitBool(SaveStateOnShutdown);
+	SettingsWrapBitBool(AutosaveOnShutdown);
 	SettingsWrapBitBool(UseSavestateSelector);
 	SettingsWrapBitBool(EnableDiscordPresence);
 	SettingsWrapBitBool(InhibitScreensaver);
 	SettingsWrapBitBool(HostFs);
+	SettingsWrapBitBool(AutoTune);
+	SettingsWrapEntry(AutoTuneTrace);
 
 	SettingsWrapBitBool(BackupSavestate);
 
@@ -2056,9 +2347,12 @@ void Pcsx2Config::LoadSaveCore(SettingsWrapper& wrap)
 	Trace.LoadSave(wrap);
 
 	Achievements.LoadSave(wrap);
+	Arcade.LoadSave(wrap);
 
 	SettingsWrapEntry(GzipIsoIndexTemplate);
 	SettingsWrapEntry(PINESlot);
+	SettingsWrapEntry(AutosaveIntervalMinutes);
+	SettingsWrapEntry(AutosaveKeep);
 	SettingsWrapEntry(RtcYear);
 	SettingsWrapEntry(RtcMonth);
 	SettingsWrapEntry(RtcDay);
@@ -2093,6 +2387,8 @@ void Pcsx2Config::LoadSave(SettingsWrapper& wrap)
 
 void Pcsx2Config::LoadSaveMemcards(SettingsWrapper& wrap)
 {
+	McdAutoBackup = wrap.EntryBitBool("MemoryCards", "AutoBackup", !!McdAutoBackup, McdAutoBackup);
+
 	for (uint slot = 0; slot < 2; ++slot)
 	{
 		wrap.Entry("MemoryCards", StringUtil::StdStringFromFormat("Slot%u_Enable", slot + 1).c_str(),
@@ -2123,6 +2419,13 @@ std::string Pcsx2Config::FullpathToBios() const
 
 std::string Pcsx2Config::FullpathToMcd(uint slot) const
 {
+	// Reader fork: while a game runs, the first slot holds that game's own card (save sync).
+	if (slot == 0)
+	{
+		std::string own = Reader::Emu::MemoryCardOverride();
+		if (!own.empty())
+			return own;
+	}
 	return Path::Combine(EmuFolders::MemoryCards, Mcd[slot].Filename);
 }
 
@@ -2134,6 +2437,7 @@ void Pcsx2Config::CopyRuntimeConfig(Pcsx2Config& cfg)
 	CurrentAspectRatio = cfg.CurrentAspectRatio;
 	CurrentCustomAspectRatio = cfg.CurrentCustomAspectRatio;
 	IsPortableMode = cfg.IsPortableMode;
+	TextureDumpingChoice = cfg.TextureDumpingChoice;
 
 	for (u32 i = 0; i < sizeof(Mcd) / sizeof(Mcd[0]); i++)
 	{
@@ -2141,7 +2445,7 @@ void Pcsx2Config::CopyRuntimeConfig(Pcsx2Config& cfg)
 	}
 }
 
-void Pcsx2Config::CopyConfiguration(SettingsInterface* dest_si, SettingsInterface& src_si)
+void Pcsx2Config::CopyConfiguration(SettingsInterface* dest_si, SettingsInterface& src_si, const std::string_view game_serial)
 {
 	FPControlRegisterBackup fpcr_backup(FPControlRegister::GetDefault());
 
@@ -2150,10 +2454,45 @@ void Pcsx2Config::CopyConfiguration(SettingsInterface* dest_si, SettingsInterfac
 		SettingsLoadWrapper wrapper(src_si);
 		temp.LoadSaveCore(wrapper);
 	}
+
+	// Two things a value can agree with, and agreeing with either means writing it
+	// down would decide nothing.
+	//
+	// Stock defaults: the value is simply untouched, and the file would carry it only
+	// as noise. Copying the whole configuration verbatim is what buried the handful of
+	// real choices under hundreds of these, and in a per-game file a key that is
+	// present is a key the player is taken to have claimed — which is how one press of
+	// this button used to disable every automatic fix a game had.
+	//
+	// What the database would set: it is going to set it regardless, so writing it can
+	// only turn into a claim that suppresses the very fix it agrees with.
+	//
+	// Note the reference is a default configuration with the database applied, not this
+	// one — the question is what the database wants, not what it would leave the source
+	// at. That matters for the few fixes that clamp rather than assign; for those this
+	// errs towards writing the player's value, never towards dropping a fix.
+	MemorySettingsInterface defaults_si;
 	{
-		SettingsSaveWrapper wrapper(*dest_si);
-		temp.LoadSaveCore(wrapper);
+		Pcsx2Config defaults;
+		SettingsSaveWrapper wrapper(defaults_si);
+		defaults.LoadSaveCore(wrapper);
 	}
+
+	MemorySettingsInterface database_si;
+	{
+		Pcsx2Config database;
+		if (const GameDatabaseSchema::GameEntry* game = GameDatabase::findGame(game_serial))
+		{
+			game->applyGameFixes(database, true, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
+			game->applyGSHardwareFixes(database.GS, {}, GameDatabaseSchema::ApplyMode::Hypothetical);
+		}
+
+		SettingsSaveWrapper wrapper(database_si);
+		database.LoadSaveCore(wrapper);
+	}
+
+	SettingsSaveDeviationsWrapper wrapper(*dest_si, {&defaults_si, &database_si});
+	temp.LoadSaveCore(wrapper);
 }
 
 void Pcsx2Config::ClearConfiguration(SettingsInterface* dest_si)
@@ -2163,6 +2502,7 @@ void Pcsx2Config::ClearConfiguration(SettingsInterface* dest_si)
 	Pcsx2Config temp;
 	SettingsClearWrapper wrapper(*dest_si);
 	temp.LoadSaveCore(wrapper);
+	dest_si->DeleteValue("EmuCore/Speedhacks", "DynamicPacing");
 }
 
 void Pcsx2Config::ClearInvalidPerGameConfiguration(SettingsInterface* si)
@@ -2249,24 +2589,24 @@ bool EmuFolders::SetDataDirectory(Error* error)
 		if (EmuConfig.CustomDataPath.empty())
 		{
 #if defined(_WIN32)
-			// On Windows, use My Documents\PCSX2 to match old installs.
+			// On Windows, use My Documents\ARMSX2.
 			PWSTR documents_directory;
 			if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, NULL, &documents_directory)))
 			{
 				if (std::wcslen(documents_directory) > 0)
-					DataRoot = Path::Combine(StringUtil::WideStringToUTF8String(documents_directory), "PCSX2");
+					DataRoot = Path::Combine(StringUtil::WideStringToUTF8String(documents_directory), "ARMSX2");
 				CoTaskMemFree(documents_directory);
 			}
 #elif defined(__linux__) || defined(__FreeBSD__)
-			// Use $XDG_CONFIG_HOME/PCSX2 if it exists.
+			// Use $XDG_CONFIG_HOME/ARMSX2 if it exists.
 			const char* xdg_config_home = getenv("XDG_CONFIG_HOME");
 			if (xdg_config_home && Path::IsAbsolute(xdg_config_home))
 			{
-				DataRoot = Path::RealPath(Path::Combine(xdg_config_home, "PCSX2"));
+				DataRoot = Path::RealPath(Path::Combine(xdg_config_home, "ARMSX2"));
 			}
 			else
 			{
-				// Use ~/PCSX2 for non-XDG, and ~/.config/PCSX2 for XDG.
+				// Use ~/ARMSX2 for non-XDG, and ~/.config/ARMSX2 for XDG.
 				const char* home_dir = getenv("HOME");
 				if (home_dir)
 				{
@@ -2275,18 +2615,18 @@ bool EmuFolders::SetDataDirectory(Error* error)
 					if (!FileSystem::DirectoryExists(config_dir.c_str()))
 						FileSystem::CreateDirectoryPath(config_dir.c_str(), false);
 
-					DataRoot = Path::RealPath(Path::Combine(config_dir, "PCSX2"));
+					DataRoot = Path::RealPath(Path::Combine(config_dir, "ARMSX2"));
 				}
 			}
 #elif defined(__APPLE__)
-			static constexpr char MAC_DATA_DIR[] = "Library/Application Support/PCSX2";
+			static constexpr char MAC_DATA_DIR[] = "Library/Application Support/ARMSX2";
 			const char* home_dir = getenv("HOME");
 			if (home_dir)
 				DataRoot = Path::RealPath(Path::Combine(home_dir, MAC_DATA_DIR));
 #endif
 			}
 			else // Otherwise use the custom path provided by the user
-				DataRoot = Path::RealPath(Path::Combine(EmuConfig.CustomDataPath, "PCSX2"));
+				DataRoot = Path::RealPath(Path::Combine(EmuConfig.CustomDataPath, "ARMSX2"));
 		}
 
 	// Couldn't determine the data directory, or using portable mode? fallback to portable.
@@ -2299,7 +2639,7 @@ bool EmuFolders::SetDataDirectory(Error* error)
 		if (getenv("APPIMAGE"))
 		{
 			std::string_view appimage_path = Path::GetDirectory(getenv("APPIMAGE"));
-			DataRoot = Path::RealPath(Path::Combine(appimage_path, "PCSX2"));
+			DataRoot = Path::RealPath(Path::Combine(appimage_path, "ARMSX2"));
 		}
 		else
 			DataRoot = Path::Combine(AppRoot, GetPortableModePath());
@@ -2330,7 +2670,6 @@ void EmuFolders::SetDefaults(SettingsInterface& si)
 	si.SetStringValue("Folders", "Cache", "cache");
 	si.SetStringValue("Folders", "Textures", "textures");
 	si.SetStringValue("Folders", "InputProfiles", "inputprofiles");
-	si.SetStringValue("Folders", "Videos", "videos");
 	si.SetStringValue("Folders", "DebuggerLayouts", "debuggerlayouts");
 	si.SetStringValue("Folders", "DebuggerSettings", "debuggersettings");
 }
@@ -2358,7 +2697,6 @@ void EmuFolders::LoadConfig(SettingsInterface& si)
 	Cache = LoadPathFromSettings(si, DataRoot, "Cache", "cache");
 	Textures = LoadPathFromSettings(si, DataRoot, "Textures", "textures");
 	InputProfiles = LoadPathFromSettings(si, DataRoot, "InputProfiles", "inputprofiles");
-	Videos = LoadPathFromSettings(si, DataRoot, "Videos", "videos");
 	DebuggerLayouts = LoadPathFromSettings(si, Settings, "DebuggerLayouts", "debuggerlayouts");
 	DebuggerSettings = LoadPathFromSettings(si, Settings, "DebuggerSettings", "debuggersettings");
 
@@ -2376,7 +2714,6 @@ void EmuFolders::LoadConfig(SettingsInterface& si)
 	Console.WriteLn("Cache Directory: %s", Cache.c_str());
 	Console.WriteLn("Textures Directory: %s", Textures.c_str());
 	Console.WriteLn("Input Profile Directory: %s", InputProfiles.c_str());
-	Console.WriteLn("Video Dumping Directory: %s", Videos.c_str());
 	Console.WriteLn("Debugger Layouts Directory: %s", DebuggerLayouts.c_str());
 	Console.WriteLn("Debugger Settings Directory: %s", DebuggerSettings.c_str());
 }
@@ -2397,9 +2734,27 @@ bool EmuFolders::EnsureFoldersExist()
 	result = FileSystem::CreateDirectoryPath(Cache.c_str(), false) && result;
 	result = FileSystem::CreateDirectoryPath(Textures.c_str(), false) && result;
 	result = FileSystem::CreateDirectoryPath(InputProfiles.c_str(), false) && result;
-	result = FileSystem::CreateDirectoryPath(Videos.c_str(), false) && result;
 	result = FileSystem::CreateDirectoryPath(DebuggerLayouts.c_str(), false) && result;
 	result = FileSystem::CreateDirectoryPath(DebuggerSettings.c_str(), false) && result;
+
+#ifdef __ANDROID__
+	// Android's MediaScanner indexes image files (PNG/DDS replacement textures
+	// and texture dumps) in any folder without a .nomedia marker, so on the
+	// shared-storage "sdcard" data setting the user's texture packs end up in
+	// their gallery/camera roll. Drop a .nomedia in the textures folder only —
+	// the scanner applies it recursively, so it also covers the per-game
+	// dumps/replacements subdirs. Screenshots (snaps), cover art and videos are
+	// intentionally left out so they STILL appear in the gallery.
+	if (!Textures.empty())
+	{
+		const std::string marker(Path::Combine(Textures, ".nomedia"));
+		if (!FileSystem::FileExists(marker.c_str()))
+		{
+			if (std::FILE* fp = FileSystem::OpenCFile(marker.c_str(), "wb"))
+				std::fclose(fp);
+		}
+	}
+#endif
 	return result;
 }
 

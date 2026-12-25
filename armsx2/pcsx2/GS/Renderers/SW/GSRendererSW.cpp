@@ -1,7 +1,13 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "DebugTools/PineDraw.h"
 #include "GS/Renderers/SW/GSRendererSW.h"
+#include "GS/Renderers/SW/GSLevelOfDetail.h"
+#include "GS/Renderers/SW/GSCoordinateLag.h"
+#include "GS/Renderers/SW/GSVertexQDivide.h"
+#include "GS/Renderers/SW/GSStqExtremes.h"
+#include "GS/Renderers/SW/GSSwTargetAlias.h"
 #include "GS/GSGL.h"
 #include "GS/GSPng.h"
 #include "GS/GSUtil.h"
@@ -15,16 +21,20 @@ GSRenderer* CURRENT_ISA::makeGSRendererSW(int threads)
 	return new GSRendererSW(threads);
 }
 
-#define LOG 0
-
-[[maybe_unused]] static FILE* s_fp = LOG ? fopen("c:\\temp1\\_.txt", "w") : nullptr;
-
 static constexpr GSVector4 s_pos_scale = GSVector4::cxpr(1.0f / 16, 1.0f / 16, 1.0f, 128.0f);
 
 GSRendererSW::GSRendererSW(int threads)
 	: GSRenderer(), m_fzb(NULL)
 {
+#ifdef ARCH_ARM64
+	// S, T and Q reach the renderer as written (GSStqExtremes.h); the x86 route keeps
+	// the front end's fix-ups, since its per-pixel divide has nothing else to fall back on.
+	// ResetHandlers below arms the parse for it.
+	m_keep_gif_q = true;
+#endif
+
 	m_nativeres = true; // ignore ini, sw is always native
+	SetCullGrid(EngineCullGrid()); // ... and so is its cull grid
 
 	m_tc = std::make_unique<GSTextureCacheSW>();
 	m_rl = GSRasterizerList::Create(threads);
@@ -33,6 +43,9 @@ GSRendererSW::GSRendererSW(int threads)
 
 	std::fill(std::begin(m_fzb_pages), std::end(m_fzb_pages), 0);
 	std::fill(std::begin(m_tex_pages), std::end(m_tex_pages), 0);
+
+	// The GSState constructor armed the parse handlers before m_keep_gif_q was set.
+	ResetHandlers();
 }
 
 GSRendererSW::~GSRendererSW()
@@ -45,7 +58,7 @@ GSRendererSW::~GSRendererSW()
 
 void GSRendererSW::Reset(bool hardware_reset)
 {
-	Sync(-1);
+	Sync();
 
 	m_tc->RemoveAll();
 
@@ -68,38 +81,32 @@ void GSRendererSW::Destroy()
 	m_output = nullptr;
 }
 
-void GSRendererSW::VSync(u32 field, bool registers_written, bool idle_frame)
+void GSRendererSW::ReleaseDeviceObjects()
 {
-	Sync(0); // IncAge might delete a cached texture in use
-
-	/*
-	int draw[8], sum = 0;
-
-	for(size_t i = 0; i < std::size(draw); i++)
+	// The output textures are sized again on the next frame.
+	for (GSTexture*& tex : m_texture)
 	{
-		draw[i] = m_perfmon.CPU(GSPerfMon::WorkerDraw0 + i);
-		sum += draw[i];
+		delete tex;
+		tex = nullptr;
 	}
 
-	printf("CPU %d Sync %d W %d %d %d %d %d %d %d %d (%d)\n",
-		m_perfmon.CPU(GSPerfMon::Main),
-		m_perfmon.CPU(GSPerfMon::Sync),
-		draw[0], draw[1], draw[2], draw[3], draw[4], draw[5], draw[6], draw[7], sum);
+	GSRenderer::ReleaseDeviceObjects();
+}
 
-	//
-	*/
+void GSRendererSW::VSync(u32 field, bool registers_written, bool idle_frame)
+{
+	Sync(); // IncAge might delete a cached texture in use
 
 	GSRenderer::VSync(field, registers_written, idle_frame);
 
 	m_tc->IncAge();
 
 	m_draw_transfers.clear();
-	// if ((m_perfmon.GetFrame() & 255) == 0) m_rl->PrintStats();
 }
 
 GSTexture* GSRendererSW::GetOutput(int i, float& scale, int& y_offset)
 {
-	Sync(1);
+	Sync();
 
 	int index = i >= 0 ? i : 1;
 	GSPCRTCRegs::PCRTCDisplay& curFramebuffer = PCRTCDisplays.PCRTCDisplays[index];
@@ -287,125 +294,6 @@ void ConvertVertexBuffer(const GSDrawingContext* RESTRICT ctx, GSVertexSW* RESTR
 	}
 }
 
-// Fix ST coordinates that would overflow the rasterizer fixed point format by rewriting the vertices.
-template <u32 primclass>
-void GSRendererSW::RewriteVerticesIfSTOverflow()
-{
-	if (PRIM->TME && PRIM->FST == 0)
-	{
-		const GSVector4 tsize = GSVector4(
-			static_cast<float>(1 << m_context->TEX0.TW),
-			static_cast<float>(1 << m_context->TEX0.TH),
-			1.0f,
-			1.0f);
-
-		// SW rasterizer stores UV in 1.15.16 format so clamp to +/- (2^15 - 2) (-2 so bilinear doesn't overflow).
-		// Do the division by texture size here to avoid divisions for each vertex.
-		const GSVector4 OVERFLOW_VAL = GSVector4::cxpr(static_cast<float>((1 << 15) - 2)) / tsize;
-
-		// Only rewrite big/small S or T when the clamping mode is CLAMP or REGION_CLAMP.
-		const GSVector4i clamp_mode = GSVector4i(
-			(m_context->CLAMP.WMS == CLAMP_CLAMP || m_context->CLAMP.WMS == CLAMP_REGION_CLAMP) ? 0xFFFFFFFF : 0,
-			(m_context->CLAMP.WMT == CLAMP_CLAMP || m_context->CLAMP.WMT == CLAMP_REGION_CLAMP) ? 0xFFFFFFFF : 0,
-			0,
-			0);
-
-		const bool st_overflow =
-			((GSVector4i::cast(m_vt.m_min.t <= -OVERFLOW_VAL * tsize) & clamp_mode).mask() & 3) ||
-			((GSVector4i::cast(m_vt.m_max.t >= OVERFLOW_VAL * tsize) & clamp_mode).mask() & 3) ||
-			m_vt.nan.value;
-
-		if (st_overflow)
-		{
-			constexpr int n = GSUtil::GetClassVertexCount(primclass);
-
-			// Make sure the copy buffer is large enough.
-			while (m_vertex->maxcount < m_index->tail)
-				GrowVertexBuffer();
-
-			GSVertex* RESTRICT vertex = m_vertex->buff;
-			GSVertex* RESTRICT vertex_copy = m_vertex->buff_copy;
-			u16* RESTRICT index = m_index->buff;
-
-			for (int i = 0; i < static_cast<int>(m_index->tail); i += n)
-			{
-				GSVector4 stcq[n];
-
-				// Load STQ for this primitive.
-				for (int j = 0; j < n; j++)
-					stcq[j] = GSVector4::cast(GSVector4i(vertex[index[i + j]].m[0]));
-
-				// Perform Q division and see which values need to be rewritten.
-				GSVector4 uv[n];
-				GSVector4i small{}, big{}, nan{};
-				for (int j = 0; j < n; j++)
-				{
-					// For sprites always use Q of second vertex.
-					const GSVector4 q = primclass == GS_SPRITE_CLASS ? stcq[1].wwww() : stcq[j].wwww();
-					uv[j] = (stcq[j] / q).xyzw(GSVector4::zero());
-					small |= GSVector4i::cast(uv[j] <= -OVERFLOW_VAL);
-					big |= GSVector4i::cast(uv[j] >= OVERFLOW_VAL);
-					nan |= GSVector4i::cast(uv[j] != uv[j]);
-				}
-
-				// Get the new values for fields that will be rewritten.
-				// The follows rules are used:
-				// 1. If there are small values but not big or nans, make all vertices small.
-				// 2. If there are big values but not small or nans, make all vertices big.
-				// 3. If there are both big and small values, or nans, make all vertices zero.
-				GSVector4 uv_new = GSVector4::zero();
-				uv_new = uv_new.blend32(-OVERFLOW_VAL, GSVector4::cast(small));
-				uv_new = uv_new.blend32(OVERFLOW_VAL, GSVector4::cast(big));
-				uv_new = uv_new.blend32(GSVector4::zero(), GSVector4::cast((small & big) | nan));
-
-				const GSVector4i rewrite = (((small | big) & clamp_mode) | nan).upl64(GSVector4i::zero());
-
-				// If both S and T are rewritten, no point in keeping Q. Just set it to 1.0f;
-				if ((GSVector4::cast(rewrite).mask() & 3) == 3)
-				{
-					for (int j = 0; j < n; j++)
-						stcq[j] = stcq[j].template insert32<0, 3>(GSVector4::m_one);
-				}
-				
-				// Rewrite the fields that require it and write to the copy buffer.
-				for (int j = 0; j < n; j++)
-				{
-					// For sprites always use Q of second vertex.
-					const GSVector4 q = (primclass == GS_SPRITE_CLASS) ? stcq[1].wwww() : stcq[j].wwww();
-					stcq[j] = stcq[j].blend32(uv_new * q, GSVector4::cast(rewrite));
-
-					vertex_copy[i + j].m[0] = GSVector4i::cast(stcq[j]);
-					vertex_copy[i + j].m[1] = vertex[index[i + j]].m[1];
-					index[i + j] = i + j;
-				}
-			}
-
-			// Swap the buffers and fix the counts.
-			std::swap(m_vertex->buff, m_vertex->buff_copy);
-			m_vertex->head = m_vertex->next = m_vertex->tail = m_index->tail;
-			
-			// Recalculate ST min/max/eq in the vertex trace.
-			GSVector4 tmin = GSVector4::cxpr(FLT_MAX);
-			GSVector4 tmax = GSVector4::cxpr(-FLT_MAX);
-			for (int i = 0; i < static_cast<int>(m_index->tail); i += n)
-			{
-				for (int j = 0; j < n; j++)
-				{
-					GSVector4 stcq = GSVector4::cast(GSVector4i(m_vertex->buff[i + j].m[0]));
-					const float Q = (primclass == GS_SPRITE_CLASS) ? stcq.w : m_vertex->buff[i + 1].RGBAQ.Q;
-					stcq = (stcq / Q).xyzw(stcq);
-					
-					tmin = tmin.min(stcq);
-					tmax = tmax.max(stcq);
-				}
-			}
-			m_vt.m_min.t = tmin.xyww() * tsize;
-			m_vt.m_max.t = tmax.xyww() * tsize;
-			m_vt.m_eq.stq = (m_vt.m_min.t == m_vt.m_max.t).mask();
-		}
-	}
-}
-
 void GSVertexSWInitStatic()
 {
 #define InitCVB4(P, T, F, Q) GSVertexSW::s_cvb[P][T][F][Q] = ConvertVertexBuffer<P, T, F, Q>;
@@ -428,44 +316,93 @@ void GSRendererSW::Draw()
 {
 	const GSDrawingContext* context = m_context;
 
-	switch (m_vt.m_primclass)
+	// Read the GIF's words before anything rewrites them (GSStqExtremes.h). The front
+	// end has computed this already when its texel rounding asked.
+	const u32 stq_need = m_stq_need_valid ? m_stq_need : ClassifyStqDraw();
+	m_stq_need_valid = false;
+
+	if (stq_need != 0)
 	{
-		case GS_POINT_CLASS:
-			RewriteVerticesIfSTOverflow<GS_POINT_CLASS>();
-			break;
-		case GS_LINE_CLASS:
-			RewriteVerticesIfSTOverflow<GS_LINE_CLASS>();
-			break;
-		case GS_TRIANGLE_CLASS:
-			RewriteVerticesIfSTOverflow<GS_TRIANGLE_CLASS>();
-			break;
-		case GS_SPRITE_CLASS:
-			RewriteVerticesIfSTOverflow<GS_SPRITE_CLASS>();
-			break;
-		default:
-			pxFailRel("Unknown primitive class.");
-			break;
+		// The vertex trace's bounds can be NaN or infinite here. FLT_MAX is how
+		// GetTextureMinMax is told to load the whole texture. The large-ST rewrite works
+		// around the same overflow the rule resolves, so it stays out of the way.
+		m_vt.m_min.t = GSVector4(-FLT_MAX, -FLT_MAX, m_vt.m_min.t.z, m_vt.m_min.t.w);
+		m_vt.m_max.t = GSVector4(FLT_MAX, FLT_MAX, m_vt.m_max.t.z, m_vt.m_max.t.w);
+	}
+	else if (!GSConfig.UserHacks_RewriteLargeSTCoords)
+	{
+		// SW rasterizer stores UV in 1.15.16 format so clamp to +/- (2^15 - 2) (-2 so bilinear doesn't overflow).
+		// Also only do this for CLAMP and CLAMP_REGION modes to reduce the performance impact.
+		const GSVector4 tsize = GSVector4(
+			static_cast<float>(1 << m_context->TEX0.TW),
+			static_cast<float>(1 << m_context->TEX0.TH),
+			1.0f,
+			1.0f);
+
+		// Large value is given in terms of normalized ST / Q coordinates.
+		const GSVector4 large_val = GSVector4::cxpr(static_cast<float>((1 << 15) - 2)) / tsize;
+		RewriteVerticesIfLargeST(large_val, true);
+	}
+	else
+	{
+		// More sensitive as the rewrite threshold is lower and we do it for all clamp mode.
+		// The performance cost will also be higher.
+		RewriteVerticesIfLargeST(GSVector4::cxpr(16.0f), false);
 	}
 	
 	auto data = m_vertex_heap.make_shared<SharedData>().cast<GSRasterizerData>();
 	SharedData* sd = static_cast<SharedData*>(data.get());
 
 	sd->primclass = m_vt.m_primclass;
-	sd->buff = (u8*)m_vertex_heap.alloc(sizeof(GSVertexSW) * ((m_vertex->next + 1) & ~1) + sizeof(u32) * m_index->tail, 64);
+
+	// A primitive that takes the vertex rule gets its own vertices: the rule's grid is per
+	// primitive, and strip neighbours need not share one.
+	const bool stq_rule = (stq_need & GS_STQ_NEED_PRIMITIVE_RULE) != 0;
+	const u32 vertex_count = stq_rule ? m_index->tail : m_vertex->next;
+
+	sd->buff = (u8*)m_vertex_heap.alloc(sizeof(GSVertexSW) * ((vertex_count + 1) & ~1) + sizeof(u32) * m_index->tail, 64);
 	sd->vertex = (GSVertexSW*)sd->buff;
-	sd->vertex_count = m_vertex->next;
-	sd->index = (u16*)(sd->buff + sizeof(GSVertexSW) * ((m_vertex->next + 1) & ~1));
+	sd->vertex_count = vertex_count;
+	sd->index = (u16*)(sd->buff + sizeof(GSVertexSW) * ((vertex_count + 1) & ~1));
 	sd->index_count = m_index->tail;
 	sd->scanmsk_value = m_draw_env->SCANMSK.MSK;
 
 	// skip per pixel division if q is constant.
 	// Optimize the division by 1 with a nop. It also means that GS_SPRITE_CLASS must be processed when !m_vt.m_eq.q.
 	// If you have both GS_SPRITE_CLASS && m_vt.m_eq.q, it will depends on the first part of the 'OR'
-	u32 q_div = !IsMipMapActive() && ((m_vt.m_eq.q && m_vt.m_min.t.z != 1.0f) || (!m_vt.m_eq.q && m_vt.m_primclass == GS_SPRITE_CLASS));
+	const u32 q_div = GSUseVertexQDivide(m_vt.m_primclass, IsMipMapActive(),
+		m_vt.m_eq.q != 0, m_vt.m_min.t.z) ? 1u : 0u;
 
-	GSVertexSW::s_cvb[m_vt.m_primclass][PRIM->TME][PRIM->FST][q_div](m_context, sd->vertex, m_vertex->buff, m_vertex->next);
+	if (stq_rule)
+	{
+		std::vector<GSVertexSW> converted(m_vertex->next + 1);
 
-	std::memcpy(sd->index, m_index->buff, sizeof(u16) * m_index->tail);
+		GSVertexSW::s_cvb[m_vt.m_primclass][PRIM->TME][PRIM->FST][q_div](m_context, converted.data(), m_vertex->buff, m_vertex->next);
+		ApplyStqRule(sd, converted.data());
+
+		for (u32 i = 0; i < m_index->tail; i++)
+			sd->index[i] = static_cast<u16>(i);
+	}
+	else
+	{
+		GSVertexSW::s_cvb[m_vt.m_primclass][PRIM->TME][PRIM->FST][q_div](m_context, sd->vertex, m_vertex->buff, m_vertex->next);
+
+		if ((stq_need & GS_STQ_NEED_RAW_WORDS) && BuildsConsolePlane())
+		{
+			// The plane reads S, T and Q as written; the 2^(16 + TW) scale cannot carry
+			// these words (GSStqExtremes.h).
+			for (u32 i = 0; i < m_vertex->next; i++)
+			{
+				GSVertexSW& v = sd->vertex[i];
+
+				v.t.x = std::bit_cast<float>(m_vertex->buff[i].ST.S);
+				v.t.y = std::bit_cast<float>(m_vertex->buff[i].ST.T);
+				v.t.z = std::bit_cast<float>(m_vertex->buff[i].RGBAQ.Q);
+			}
+		}
+
+		std::memcpy(sd->index, m_index->buff, sizeof(u16) * m_index->tail);
+	}
 
 	GSVector4i scissor = context->scissor.in;
 	GSVector4i bbox;
@@ -492,32 +429,16 @@ void GSRendererSW::Draw()
 
 	sd->scissor = scissor;
 	sd->bbox = bbox;
-	sd->frame = g_perfmon.GetFrame();
+
+	m_stq_applied = stq_need;
 
 	if (!GetScanlineGlobalData(sd))
 	{
+#ifdef ENABLE_PINE_DEBUGGER
+		if (PineDraw::Selected())
+			PineDraw::OmitSubmission(s_n, true);
+#endif
 		return;
-	}
-
-	if constexpr (LOG && false)
-	{
-		int n = GSUtil::GetVertexCount(PRIM->PRIM);
-
-		for (u32 i = 0, j = 0; i < m_index->tail; i += n, j++)
-		{
-			for (int k = 0; k < n; k++)
-			{
-				GSVertex* v = &m_vertex->buff[m_index->buff[i + k]];
-				GSVertex* vn = &m_vertex->buff[m_index->buff[i + n - 1]];
-
-				fprintf(s_fp, "%d:%d %f %f %f %f\n",
-					j, k,
-					(float)(v->XYZ.X - context->XYOFFSET.OFX) / 16,
-					(float)(v->XYZ.Y - context->XYOFFSET.OFY) / 16,
-					PRIM->FST ? (float)(v->U) / 16 : v->ST.S / (PRIM->PRIM == GS_SPRITE ? vn->RGBAQ.Q : v->RGBAQ.Q),
-					PRIM->FST ? (float)(v->V) / 16 : v->ST.T / (PRIM->PRIM == GS_SPRITE ? vn->RGBAQ.Q : v->RGBAQ.Q));
-			}
-		}
 	}
 
 	//
@@ -540,6 +461,24 @@ void GSRendererSW::Draw()
 		zb_pages = &_zb_pages;
 	}
 
+	// Workers split a draw by scanline, which is safe only while distinct rows are
+	// distinct bytes. Past the buffer's page row the GS folds the address onto the
+	// row one page below (no clamp, no wrap), so two rows owned by different
+	// workers alias and the later writer wins. Run such draws single-threaded.
+	sd->serial =
+		(sd->global.sel.fb && r.right > m_context->offset.fb.pageRowWidth() &&
+			m_rl->RowsFoldAcrossWorkers(GSLocalMemory::m_psm[m_context->offset.fb.psm()].pgs.y)) ||
+		(sd->global.sel.zb && r.right > m_context->offset.zb.pageRowWidth() &&
+			m_rl->RowsFoldAcrossWorkers(GSLocalMemory::m_psm[m_context->offset.zb.psm()].pgs.y));
+
+	// The same split fails when the frame and the Z buffer lie over each other: a
+	// frame row and a Z row that share bytes belong to different workers
+	// (GSSwTargetAlias.h). Reading both is harmless.
+	if (!sd->serial && fb_pages && zb_pages && (sd->global.sel.fwrite || sd->global.sel.zwrite) && m_rl->SplitsDraws())
+	{
+		sd->serial = GSSwFrameAndDepthSharePages(m_context->offset.fb, m_context->offset.zb, r);
+	}
+
 	// check if there is an overlap between this and previous targets
 
 	if (CheckTargetPages(fb_pages, zb_pages, r))
@@ -558,9 +497,24 @@ void GSRendererSW::Draw()
 
 	sd->UsePages(fb_pages, m_context->offset.fb.psm(), zb_pages, m_context->offset.zb.psm());
 
-	if (GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
+	if (PineDraw::Selected() && (PineDraw::Wants("texture") ||
+		PineDraw::Wants("target") || PineDraw::Wants("depth") || PineDraw::Wants("alpha"))) [[unlikely]]
 	{
-		Sync(2);
+		Sync();
+		const auto& tex = m_context->TEX0;
+		PineDraw::Local("texture", m_mem, tex.TBP0, tex.TBW, tex.PSM, 1 << tex.TW, 1 << tex.TH);
+
+		Queue(data);
+		Sync();
+		const auto& fb = m_context->FRAME;
+		const auto& zb = m_context->ZBUF;
+		PineDraw::Local("target", m_mem, fb.Block(), fb.FBW, fb.PSM, r.z, r.w);
+		PineDraw::Local("alpha", m_mem, fb.Block(), fb.FBW, fb.PSM, r.z, r.w);
+		PineDraw::Local("depth", m_mem, zb.Block(), fb.FBW, zb.PSM, r.z, r.w);
+	}
+	else if (GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
+	{
+		Sync();
 
 		std::string s;
 
@@ -605,7 +559,7 @@ void GSRendererSW::Draw()
 
 		Queue(data);
 
-		Sync(3);
+		Sync();
 
 		if (GSConfig.SaveRT)
 		{
@@ -631,17 +585,6 @@ void GSRendererSW::Draw()
 	{
 		Queue(data);
 	}
-
-	/*
-	if(0)//stats.ticks > 5000000)
-	{
-		printf("* [%lld | %012llx] ticks %lld prims %d (%d) pixels %d (%d)\n",
-			m_perfmon.GetFrame(), gd->sel.key,
-			stats.ticks,
-			stats.prims, stats.prims > 0 ? (int)(stats.ticks / stats.prims) : -1,
-			stats.pixels, stats.pixels > 0 ? (int)(stats.ticks / stats.pixels) : -1);
-	}
-	*/
 }
 
 void GSRendererSW::Queue(GSRingHeap::SharedPtr<GSRasterizerData>& item)
@@ -650,7 +593,7 @@ void GSRendererSW::Queue(GSRingHeap::SharedPtr<GSRasterizerData>& item)
 
 	if (sd->m_syncpoint == SharedData::SyncSource)
 	{
-		Sync(4);
+		Sync();
 	}
 
 	// update previously invalidated parts
@@ -659,24 +602,14 @@ void GSRendererSW::Queue(GSRingHeap::SharedPtr<GSRasterizerData>& item)
 
 	if (sd->m_syncpoint == SharedData::SyncTarget)
 	{
-		Sync(5);
+		Sync();
 	}
 
-	if constexpr (LOG)
-	{
-		GSScanlineGlobalData& gd = ((SharedData*)item.get())->global;
-
-		fprintf(s_fp, "[%d] queue %05x %d (%d) %05x %d (%d) %05x %d %dx%d (%d %d %d) | %u %d %d\n",
-			sd->counter,
-			m_context->FRAME.Block(), m_context->FRAME.PSM, gd.sel.fwrite,
-			m_context->ZBUF.Block(), m_context->ZBUF.PSM, gd.sel.zwrite,
-			PRIM->TME ? m_context->TEX0.TBP0 : 0xfffff, m_context->TEX0.PSM, (int)m_context->TEX0.TW, (int)m_context->TEX0.TH, m_context->TEX0.CSM, m_context->TEX0.CPSM, m_context->TEX0.CSA,
-			PRIM->PRIM, sd->vertex_count, sd->index_count);
-
-		fflush(s_fp);
-	}
-
-	m_rl->Queue(item);
+#ifdef ENABLE_PINE_DEBUGGER
+	// The isolated one-draw trial still runs the normal texture and page accounting.
+	if (!PineDraw::Selected() || !PineDraw::OmitSubmission(s_n))
+#endif
+		m_rl->Queue(item);
 
 	// invalidate new parts rendered onto
 
@@ -691,54 +624,116 @@ void GSRendererSW::Queue(GSRingHeap::SharedPtr<GSRasterizerData>& item)
 	}
 }
 
-void GSRendererSW::Sync(int reason)
+u32 GSRendererSW::ClassifyStqDraw()
 {
-	//printf("sync %d\n", reason);
+	const u32 primclass = m_vt.m_primclass;
 
-	u64 t = LOG ? GetCPUTicks() : 0;
+	m_stq_force_plane = false;
 
+	if (!PRIM->TME || PRIM->FST || (primclass != GS_SPRITE_CLASS && primclass != GS_TRIANGLE_CLASS))
+		return 0;
+
+	// No capture covers the mipmapped chain's extremes; it keeps its own route.
+	if (IsMipMapActive())
+		return 0;
+
+	const bool sprite = (primclass == GS_SPRITE_CLASS);
+	const bool plane = BuildsConsolePlane();
+
+	// The perspective triangles the plane does not cover (AA1, and every one on x86) keep
+	// their per-pixel divide and the old handling.
+	if (!sprite && !plane && !GSUseAffineRoute(primclass, m_vt.m_eq.q != 0, m_vt.m_min.t.z))
+		return 0;
+
+	const int n = sprite ? 2 : 3;
+	const int tw = m_context->TEX0.TW;
+	const int th = m_context->TEX0.TH;
+	u32 need = 0;
+
+	for (u32 i = 0; i < m_index->tail; i += n)
+	{
+		GSStqWords w[3];
+
+		for (int k = 0; k < n; k++)
+		{
+			const GSVertex& v = m_vertex->buff[m_index->buff[i + k]];
+
+			w[k] = {std::bit_cast<u32>(v.ST.S), std::bit_cast<u32>(v.ST.T), std::bit_cast<u32>(v.RGBAQ.Q)};
+		}
+
+		need |= GSStqClassifyPrimitive(w, n, sprite, plane, tw, th);
+
+		if (need == (GS_STQ_NEED_RAW_WORDS | GS_STQ_NEED_FIELD_EDGE | GS_STQ_NEED_PRIMITIVE_RULE))
+			break;
+	}
+
+#ifdef ARCH_ARM64
+	// An affine triangle (Q identically one) that needs the rule is drawn on the plane
+	// route rather than rewritten at its vertices: the plane holds a huge S or T per
+	// pixel, which a 16.16 float seed and an integer step cannot, and with Q = 1 its
+	// reciprocal is exact. AA1 walks its own float vertices, so it stays out.
+	if (!sprite && !plane && (need & GS_STQ_NEED_PRIMITIVE_RULE) && !PRIM->AA1)
+	{
+		m_stq_force_plane = true;
+		need &= ~GS_STQ_NEED_PRIMITIVE_RULE;
+		need |= GS_STQ_NEED_FIELD_EDGE;
+	}
+#endif
+
+	return need;
+}
+
+bool GSRendererSW::SkipsTexelRounding()
+{
+	m_stq_need = ClassifyStqDraw();
+	m_stq_need_valid = true;
+
+	return m_stq_need != 0 || BuildsConsolePlane();
+}
+
+void GSRendererSW::ApplyStqRule(SharedData* sd, const GSVertexSW* converted)
+{
+	const bool sprite = (m_vt.m_primclass == GS_SPRITE_CLASS);
+	const int n = sprite ? 2 : 3;
+	const int tw = m_context->TEX0.TW;
+	const int th = m_context->TEX0.TH;
+
+	for (u32 i = 0; i < m_index->tail; i += n)
+	{
+		GSStqWords w[3];
+		GSStqCounts counts[3];
+		int exp;
+
+		for (int k = 0; k < n; k++)
+		{
+			const GSVertex& v = m_vertex->buff[m_index->buff[i + k]];
+
+			w[k] = {std::bit_cast<u32>(v.ST.S), std::bit_cast<u32>(v.ST.T), std::bit_cast<u32>(v.RGBAQ.Q)};
+			sd->vertex[i + k] = converted[m_index->buff[i + k]];
+		}
+
+		GSStqPrimitiveCounts(w, n, counts, exp);
+
+		for (int k = 0; k < n; k++)
+		{
+			// A sprite divides by the second vertex's Q, as its conversion does.
+			const u32 q = counts[sprite ? 1 : k].q;
+
+			sd->vertex[i + k].t.x = GSStqCoordinateFloat(GSStqCoordinate(counts[k].s, q, tw));
+			sd->vertex[i + k].t.y = GSStqCoordinateFloat(GSStqCoordinate(counts[k].t, q, th));
+		}
+	}
+}
+
+void GSRendererSW::Sync()
+{
 	m_rl->Sync();
 
-	if constexpr (LOG && false)
-	{
-		std::string s;
-
-		if (GSConfig.SaveRT)
-		{
-			s = GetDrawDumpPath("%05lld_f%05lld_rt1_%05x_%s.bmp", s_n, g_perfmon.GetFrame(), m_context->FRAME.Block(), GSUtil::GetPSMName(m_context->FRAME.PSM));
-
-			m_mem.SaveBMP(s, m_context->FRAME.Block(), m_context->FRAME.FBW, m_context->FRAME.PSM, PCRTCDisplays.GetFramebufferRect(-1).width(), 512);
-		}
-
-		if (GSConfig.SaveDepth)
-		{
-			s = GetDrawDumpPath("%05lld_f%05lld_zb1_%05x_%s.bmp", s_n, g_perfmon.GetFrame(), m_context->ZBUF.Block(), GSUtil::GetPSMName(m_context->ZBUF.PSM));
-
-			m_mem.SaveBMP(s, m_context->ZBUF.Block(), m_context->FRAME.FBW, m_context->ZBUF.PSM, PCRTCDisplays.GetFramebufferRect(-1).width(), 512);
-		}
-	}
-
-	t = LOG ? (GetCPUTicks() - t) : 0;
-
-	int pixels = m_rl->GetPixels();
-
-	if constexpr (LOG)
-	{
-		fprintf(s_fp, "sync n=%lld r=%d t=%" PRIu64 " p=%d %c\n", s_n, reason, t, pixels, t > 10000000 ? '*' : ' ');
-		fflush(s_fp);
-	}
-
-	g_perfmon.Put(GSPerfMon::Fillrate, pixels);
+	g_perfmon.Put(GSPerfMon::Fillrate, m_rl->GetPixels());
 }
 
 void GSRendererSW::InvalidateVideoMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r)
 {
-	if constexpr (LOG)
-	{
-		fprintf(s_fp, "w %05x %u %u, %d %d %d %d\n", BITBLTBUF.DBP, BITBLTBUF.DBW, BITBLTBUF.DPSM, r.x, r.y, r.z, r.w);
-		fflush(s_fp);
-	}
-
 	GSOffset off = m_mem.GetOffset(BITBLTBUF.DBP, BITBLTBUF.DBW, BITBLTBUF.DPSM);
 	GSOffset::PageLooper pages = off.pageLooperForRect(r);
 
@@ -750,24 +745,18 @@ void GSRendererSW::InvalidateVideoMem(const GIFRegBITBLTBUF& BITBLTBUF, const GS
 		{
 			if (m_fzb_pages[page] | m_tex_pages[page])
 			{
-				Sync(6);
+				Sync();
 				return false;
 			}
 			return true;
 		});
 	}
 
-	m_tc->InvalidatePages(pages, off.psm()); // if texture update runs on a thread and Sync(5) happens then this must come later
+	m_tc->InvalidatePages(pages, off.psm()); // if texture update runs on a thread and the sync after UpdateSource happens then this must come later
 }
 
-void GSRendererSW::InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r, bool clut)
+bool GSRendererSW::InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r, bool clut)
 {
-	if constexpr (LOG)
-	{
-		fprintf(s_fp, "%s %05x %u %u, %d %d %d %d\n", clut ? "rp" : "r", BITBLTBUF.SBP, BITBLTBUF.SBW, BITBLTBUF.SPSM, r.x, r.y, r.z, r.w);
-		fflush(s_fp);
-	}
-
 	if (!m_rl->IsSynced())
 	{
 		GSOffset off = m_mem.GetOffset(BITBLTBUF.SBP, BITBLTBUF.SBW, BITBLTBUF.SPSM);
@@ -777,12 +766,13 @@ void GSRendererSW::InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GS
 		{
 			if (m_fzb_pages[page])
 			{
-				Sync(7);
+				Sync();
 				return false;
 			}
 			return true;
 		});
 	}
+	return true;
 }
 
 void GSRendererSW::UsePages(const GSOffset::PageLooper& pages, const int type)
@@ -896,16 +886,8 @@ bool GSRendererSW::CheckTargetPages(const GSOffset::PageLooper* fb_pages, const 
 		{
 			if (used)
 			{
-				if constexpr (LOG)
-				{
-					fprintf(s_fp, "syncpoint 0\n");
-					fflush(s_fp);
-				}
-
 				res = true;
 			}
-
-			//if(LOG) {fprintf(s_fp, "no syncpoint *\n"); fflush(s_fp);}
 		}
 	}
 	else
@@ -956,12 +938,6 @@ bool GSRendererSW::CheckTargetPages(const GSOffset::PageLooper* fb_pages, const 
 			{
 				if (used)
 				{
-					if constexpr (LOG)
-					{
-						fprintf(s_fp, "syncpoint 1\n");
-						fflush(s_fp);
-					}
-
 					res = true;
 				}
 			}
@@ -978,12 +954,6 @@ bool GSRendererSW::CheckTargetPages(const GSOffset::PageLooper* fb_pages, const 
 				{
 					if (m_fzb_pages[page] & 0xffff0000)
 					{
-						if constexpr (LOG)
-						{
-							fprintf(s_fp, "syncpoint 2\n");
-							fflush(s_fp);
-						}
-
 						res = true;
 						return false;
 					}
@@ -998,12 +968,6 @@ bool GSRendererSW::CheckTargetPages(const GSOffset::PageLooper* fb_pages, const 
 				{
 					if (m_fzb_pages[page] & 0x0000ffff)
 					{
-						if constexpr (LOG)
-						{
-							fprintf(s_fp, "syncpoint 3\n");
-							fflush(s_fp);
-						}
-
 						res = true;
 						return false;
 					}
@@ -1019,6 +983,19 @@ bool GSRendererSW::CheckTargetPages(const GSOffset::PageLooper* fb_pages, const 
 
 bool GSRendererSW::CheckSourcePages(SharedData* sd)
 {
+	// A texture invalidated while a queued draw was reading its buffer: the refill
+	// waits for that draw (GSSwTextureReaders.h). Every level is asked, the answer
+	// clears the texture's flag.
+	bool readers = false;
+
+	for (size_t i = 0; sd->m_tex[i].t != NULL; i++)
+	{
+		readers |= sd->m_tex[i].t->m_readers.DrainBeforeUpdate();
+	}
+
+	if (readers)
+		return true;
+
 	if (!m_rl->IsSynced())
 	{
 		for (size_t i = 0; sd->m_tex[i].t != NULL; i++)
@@ -1061,6 +1038,9 @@ bool GSRendererSW::GetScanlineGlobalData(SharedData* data)
 	gd.fzbc = context->offset.fzb4->col;
 
 	gd.sel.key = 0;
+
+	gd.coord_grain_floor[0] = 0;
+	gd.coord_grain_floor[1] = 0;
 
 	gd.sel.fpsm = 3;
 	gd.sel.zpsm = 3;
@@ -1177,7 +1157,10 @@ bool GSRendererSW::GetScanlineGlobalData(SharedData* data)
 
 			GIFRegTEX0 TEX0 = m_context->GetSizeFixedTEX0(m_vt.m_min.t.xyxy(m_vt.m_max.t), m_vt.IsLinear(), mipmap);
 
-			GSVector4i r = GetTextureMinMax(TEX0, context->CLAMP, gd.sel.ltf, true).coverage;
+			GSVector4i r = GSCoverageWithCoordinateField(
+				GSCoverageWithCoordinateLag(
+					GetTextureMinMax(TEX0, context->CLAMP, gd.sel.ltf, true).coverage, m_vt.m_primclass),
+				m_vt.m_min.t, m_vt.m_max.t, TEX0);
 
 			GSTextureCacheSW::Texture* t = m_tc->Lookup(TEX0, env.TEXA);
 
@@ -1224,11 +1207,6 @@ bool GSRendererSW::GetScanlineGlobalData(SharedData* data)
 					gd.sel.mmin = 1; // tri-linear is meaningless
 				}
 
-				if (gd.sel.mmin == 2)
-				{
-					mxl--; // don't sample beyond the last level (TODO: add a dummy level instead?)
-				}
-
 				if (gd.sel.fst)
 				{
 					pxAssert(gd.sel.lcm == 1);
@@ -1245,7 +1223,11 @@ bool GSRendererSW::GetScanlineGlobalData(SharedData* data)
 					}
 
 					gd.lod.i = GSVector4i(lod >> 16);
-					gd.lod.f = GSVector4i(lod & 0xffff).xxxxl().xxzz();
+					// Every 16-bit lane must carry the fraction: the scanline blends
+					// [r,b]/[g,a] channel pairs of four pixels against these lanes.
+					// xxxxl().xxzz() would leave lanes 5 and 7 zero, so pixels 2 and 3
+					// would never blend b/a.
+					gd.lod.f = GSVector4i(lod & 0xffff).xxxxlh();
 
 					// TODO: lot to optimize when lod is constant
 				}
@@ -1254,6 +1236,15 @@ bool GSRendererSW::GetScanlineGlobalData(SharedData* data)
 					gd.mxl = GSVector4((float)mxl);
 					gd.l = GSVector4((float)(-(0x10000 << context->TEX1.L)));
 					gd.k = GSVector4((float)k);
+
+					// The level of detail is a table lookup on Q's mantissa, not a
+					// log curve (see GSLevelOfDetail.h). TEX1.K is in sixteenths of a
+					// level, the table's own unit, so it goes across unscaled. `k`
+					// above is the 16.16 form for the float path.
+					gd.lodtab = GSLevelOfDetailTable[context->TEX1.L];
+					gd.lodk = context->TEX1.K;
+					gd.lodshift = 4 + context->TEX1.L;
+					gd.lodmxl = mxl;
 				}
 
 				GIFRegCLAMP MIP_CLAMP = context->CLAMP;
@@ -1281,7 +1272,8 @@ bool GSRendererSW::GetScanlineGlobalData(SharedData* data)
 						return false;
 					}
 
-					GSVector4i r = GetTextureMinMax(MIP_TEX0, MIP_CLAMP, gd.sel.ltf, true).coverage;
+					GSVector4i r = GSCoverageWithCoordinateLag(
+						GetTextureMinMax(MIP_TEX0, MIP_CLAMP, gd.sel.ltf, true).coverage, m_vt.m_primclass);
 
 					data->SetSource(t, r, i);
 				}
@@ -1291,10 +1283,48 @@ bool GSRendererSW::GetScanlineGlobalData(SharedData* data)
 			}
 			else
 			{
-				// skip per pixel division if q is constant. Sprite uses flat
-				// q, so it's always constant by primitive.
-				// Note: the 'q' division was done in GSRendererSW::ConvertVertexBuffer
-				gd.sel.fst |= (m_vt.m_eq.q || primclass == GS_SPRITE_CLASS);
+				// Mark the coordinate affine only where the vertex conversion actually
+				// divided it; the two must agree. A constant-Q triangle keeps its Q and
+				// takes the per-pixel reciprocal: the GS multiplies by a reciprocal
+				// truncated to 14 fractional bits, which a vertex divide would not
+				// reproduce. See GSVertexQDivide.h.
+				gd.sel.fst |= !m_stq_force_plane && (GSUseVertexQDivide(primclass, IsMipMapActive(), m_vt.m_eq.q != 0,
+					m_vt.m_min.t.z) || GSUseAffineRoute(primclass, m_vt.m_eq.q != 0, m_vt.m_min.t.z));
+
+				// An affine STQ triangle's coordinate is held to one grain for the whole
+				// primitive, not one per vertex (see GSCoordinateWalk.h). The rasterizer
+				// needs only the grain floor, which is TEX0's size.
+				//
+				// Gated to where the front end already rounds texels (constant Z, STQ,
+				// textured) and the triangle takes the affine route. Inside that gate
+				// the vertices are already truncated on a finer grid, so re-truncating
+				// them onto the primitive's grain is consistent with the front end.
+				if (primclass == GS_TRIANGLE_CLASS && !PRIM->FST && m_vt.m_eq.z
+					&& GSUseAffineRoute(primclass, m_vt.m_eq.q != 0, m_vt.m_min.t.z)
+					&& !m_stq_force_plane && !(m_stq_applied & GS_STQ_NEED_PRIMITIVE_RULE))
+				{
+					gd.coord_grain_floor[0] = static_cast<s32>(context->TEX0.TW) + 2;
+					gd.coord_grain_floor[1] = static_cast<s32>(context->TEX0.TH) + 2;
+				}
+
+				// The GS picks MMAG versus MMIN per pixel from that pixel's level. When
+				// the primitive straddles lod == 0 and the filters differ, pass the Q at
+				// which the level reaches zero and let the scanline decide per pixel.
+				// lod = -log2(Q) * 2^L + K, so lod > 0 is exactly Q < 2^(K / 2^L).
+				//
+				// ARM64 only: the x86 generator lacks this, and setting the bit there
+				// would make the x86 JIT disagree with its C++ fallback. x86 keeps the
+				// per-primitive choice. The rule to port is in GSDrawScanline.cpp.
+#ifdef ARCH_ARM64
+				if (m_vt.IsFilterCrossover() && !gd.sel.fst)
+				{
+					const float K = static_cast<float>(context->TEX1.K) / 16;
+
+					gd.sel.ltfx = 1;
+					gd.sel.ltfx_ge = m_vt.IsCrossoverLinearOnMag();
+					gd.ltfx_q = GSVector4(std::exp2(K / static_cast<float>(1 << context->TEX1.L)));
+				}
+#endif
 
 				if (gd.sel.ltf && gd.sel.fst)
 				{
@@ -1385,6 +1415,19 @@ bool GSRendererSW::GetScanlineGlobalData(SharedData* data)
 			gd.t.max = gd.t.max.xxxxlh();
 			gd.t.mask = gd.t.mask.xxzz();
 			gd.t.invmask = ~gd.t.mask;
+
+			// Coordinates that walk in the GS's 12.15 truncating accumulator: UV
+			// (FST) draws and sprites whose ST the vertex conversion resolved. A
+			// constant-Q triangle's ST keeps its exact plane.
+			//
+			// Must be a subset of the final fst: a mipmapped STQ sprite walks the
+			// perspective route, and giving it an integer step with no Q step
+			// corrupts its output.
+			//
+			// ARM64 only, same reason as ltfx above. x86 keeps the wide accumulator.
+#ifdef ARCH_ARM64
+			gd.sel.uvwalk = gd.sel.fst && (PRIM->FST || primclass == GS_SPRITE_CLASS);
+#endif
 		}
 
 		if (PRIM->FGE)
@@ -1538,12 +1581,42 @@ bool GSRendererSW::GetScanlineGlobalData(SharedData* data)
 		}
 	}
 
+#ifdef ARCH_ARM64
+	// A perspective triangle draws the console's S, T and Q planes (GSPerspectivePlane.h) rather than
+	// the exact plane: the coordinate stays STQ (not UV, not the affine route a constant Q of one
+	// takes), so the scanline divides. Triangles only (a sprite's ST is resolved at the vertex; lines
+	// and points have no plane), and not AA1, whose edge pass walks its own float vertices. ARM64
+	// only, like ltfx and uvwalk: the x86 generators lack it.
+	if (gd.sel.tfx != TFX_NONE && (m_stq_force_plane || GSUseConsolePlane(primclass, PRIM->FST != 0, gd.sel.aa1 != 0, IsMipMapActive(), m_vt.m_eq.q != 0, m_vt.m_min.t.z)))
+	{
+		gd.sel.stqplane = 1;
+		gd.plane_shift[0] = 16 + static_cast<s32>(context->TEX0.TW);
+		gd.plane_shift[1] = 16 + static_cast<s32>(context->TEX0.TH);
+		gd.plane_raw_words = (m_stq_applied & GS_STQ_NEED_RAW_WORDS) != 0;
+	}
+
+	// The console's limits on the formed coordinate (GSStqExtremes.h), keyed to the draw so
+	// nothing else pays for them. ARM64 only, like ltfx: the x86 generators keep the old
+	// half-then-saturate order.
+	if (gd.sel.tfx != TFX_NONE && !IsMipMapActive() && (m_stq_applied & GS_STQ_NEED_FIELD_EDGE))
+		gd.sel.stqfield = 1;
+#endif
+
 	return true;
 }
 
 bool GSRendererSW::IsCoverageAlphaSupported()
 {
 	return IsCoverageAlpha();
+}
+
+bool GSRendererSW::BuildsConsolePlane()
+{
+#ifdef ARCH_ARM64
+	return PRIM->TME && (m_stq_force_plane || GSUseConsolePlane(m_vt.m_primclass, PRIM->FST != 0, PRIM->AA1 != 0, IsMipMapActive(), m_vt.m_eq.q != 0, m_vt.m_min.t.z));
+#else
+	return false;
+#endif
 }
 
 GSRendererSW::SharedData::SharedData()
@@ -1568,16 +1641,6 @@ GSRendererSW::SharedData::~SharedData()
 		GSRingHeap::free(global.clut);
 	if (global.dimx)
 		GSRingHeap::free(global.dimx);
-
-	if constexpr (LOG)
-	{
-		fprintf(s_fp, "[%d] done t=%" PRId64 " p=%d | %d %d %d | %08x_%08x\n",
-			counter,
-			GetCPUTicks() - start, pixels,
-			primclass, vertex_count, index_count,
-			global.sel.hi, global.sel.lo);
-		fflush(s_fp);
-	}
 }
 
 //static TransactionScope::Lock s_lock;
@@ -1603,6 +1666,7 @@ void GSRendererSW::SharedData::UsePages(const GSOffset::PageLooper* fb_pages, in
 		for (size_t i = 0; m_tex[i].t != NULL; i++)
 		{
 			GSRendererSW::GetInstance()->UsePages(m_tex[i].t->m_pages, 2);
+			m_tex[i].t->m_readers.Acquire();
 		}
 	}
 
@@ -1637,6 +1701,7 @@ void GSRendererSW::SharedData::ReleasePages()
 		for (size_t i = 0; m_tex[i].t != NULL; i++)
 		{
 			GSRendererSW::GetInstance()->ReleasePages(m_tex[i].t->m_pages, 2);
+			m_tex[i].t->m_readers.Release();
 		}
 	}
 
@@ -1655,11 +1720,14 @@ void GSRendererSW::SharedData::SetSource(GSTextureCacheSW::Texture* t, const GSV
 
 void GSRendererSW::SharedData::UpdateSource()
 {
+	size_t levels = 0;
+
 	for (size_t i = 0; m_tex[i].t; i++)
 	{
 		if (m_tex[i].t->Update(m_tex[i].r))
 		{
 			global.tex[i] = m_tex[i].t->m_buff;
+			levels = i + 1;
 		}
 		else
 		{
@@ -1669,7 +1737,13 @@ void GSRendererSW::SharedData::UpdateSource()
 		}
 	}
 
-	if (GSConfig.SaveTexture && GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
+	// Dummy level for the trilinear ceiling (see GSScanlineEnvironment.h). A LOD at
+	// or above MXL is MXL at weight zero, so the second tap must point at the same
+	// level, not one past the end.
+	if (levels != 0)
+		global.tex[levels] = global.tex[levels - 1];
+
+	if (GSConfig.SaveTexture && GSConfig.ShouldDump(g_gs_renderer->s_n, g_perfmon.GetFrame()))
 	{
 		const u64 frame = g_perfmon.GetFrame();
 

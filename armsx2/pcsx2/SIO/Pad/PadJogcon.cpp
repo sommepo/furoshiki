@@ -7,6 +7,7 @@
 
 #include "Common.h"
 #include "Input/InputManager.h"
+#include "IopThread/EeBridge.h"
 #include "Host.h"
 
 #include "IconsPromptFont.h"
@@ -91,7 +92,7 @@ u8 PadJogcon::ButtonQuery(u8 commandByte)
 
 u8 PadJogcon::Poll(u8 commandByte)
 {
-	const u32 buttons = GetButtons();
+	const u32 buttons = PollButtons();
 	u8 largeMotor = 0x00;
 	u8 smallMotor = 0x00;
 
@@ -132,7 +133,7 @@ u8 PadJogcon::Poll(u8 commandByte)
 			}
 
 			// Order is reversed here - SetPadVibrationIntensity takes large motor first, then small. PS2 orders small motor first, large motor second.
-			InputManager::SetPadVibrationIntensity(this->unifiedSlot,
+			EeBridge::SetPadVibration(this->unifiedSlot,
 				std::min(static_cast<float>(largeMotor) * GetVibrationScale(1) * (1.0f / 255.0f), 1.0f),
 				// Small motor on the PS2 is either on full power or zero power, it has no variable speed. If the game supplies any value here at all,
 				// the pad in turn supplies full power to the motor, or no power at all if zero.
@@ -324,7 +325,7 @@ const Pad::ControllerInfo& PadJogcon::GetInfo() const
 
 void PadJogcon::Set(u32 index, float value)
 {
-	if (index > Inputs::LENGTH)
+	if (index >= Inputs::LENGTH)
 	{
 		return;
 	}
@@ -334,21 +335,13 @@ void PadJogcon::Set(u32 index, float value)
 		const float dz_value = (this->dialDeadzone > 0.0f && value < this->dialDeadzone) ? 0.0f : value;
 		this->rawInputs[index] = static_cast<u8>(std::clamp(dz_value * this->dialScale * 255.0f, 0.0f, 255.0f));
 
-		this->dial = this->rawInputs[Inputs::PAD_DIAL_RIGHT] != 0
-				   ? this->rawInputs[Inputs::PAD_DIAL_RIGHT]
-				   : -this->rawInputs[Inputs::PAD_DIAL_LEFT];
+		const int dial_right = this->rawInputs[Inputs::PAD_DIAL_RIGHT];
+		this->dial = static_cast<s16>(dial_right != 0 ? dial_right : -static_cast<int>(this->rawInputs[Inputs::PAD_DIAL_LEFT]));
 		return;
 	}
 
 	this->rawInputs[index] = static_cast<u8>(std::clamp(value * 255.0f, 0.0f, 255.0f));
-	if (this->rawInputs[index] > 0.0f)
-	{
-		this->buttons &= ~(1u << bitmaskMapping[index]);
-	}
-	else
-	{
-		this->buttons |= (1u << bitmaskMapping[index]);
-	}
+	this->buttons.Set(bitmaskMapping[index], this->rawInputs[index] > 0.0f);
 }
 
 void PadJogcon::SetRawAnalogs(const std::tuple<u8, u8> left, const std::tuple<u8, u8> right)
@@ -360,20 +353,17 @@ void PadJogcon::SetRawPressureButton(u32 index, const std::tuple<bool, u8> value
 {
 	this->rawInputs[index] = std::get<1>(value);
 
-	if (std::get<0>(value))
-	{
-		this->buttons &= ~(1u << bitmaskMapping[index]);
-	}
-	else
-	{
-		this->buttons |= (1u << bitmaskMapping[index]);
-	}
+	this->buttons.Set(bitmaskMapping[index], std::get<0>(value));
 }
 
 void PadJogcon::SetAxisScale(float deadzone, float scale)
 {
 	this->dialDeadzone = deadzone;
 	this->dialScale = scale;
+}
+
+void PadJogcon::SetDiagonalScaleCorrection(bool enabled)
+{
 }
 
 float PadJogcon::GetVibrationScale(u32 motor) const
@@ -442,7 +432,7 @@ std::tuple<u8, u8> PadJogcon::GetRawRightAnalog() const
 
 u32 PadJogcon::GetButtons() const
 {
-	return buttons;
+	return buttons.HostState();
 }
 
 u8 PadJogcon::GetPressure(u32 index) const

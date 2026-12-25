@@ -24,6 +24,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <QWidget>
+#include "ask_card.h"
 #include "choice_picker.h"
 #include "line_titles.h"
 #include "cover_files.h"
@@ -203,6 +204,8 @@ public:
     }
     /// Active shelf theme palette for in-game overlays (Game menu, Backlog, Explain).
     [[nodiscard]] ChoicePicker::Colours ShelfThemeColours(int win_w, int win_h) const;
+    /// The same for a card that asks (ask_card.h) over `over`, at that widget's size.
+    [[nodiscard]] AskCard::Colours AskColours(QWidget* over);
     void ChooseMotion(bool on) {
         SetMotion(on, true);
     }
@@ -229,7 +232,28 @@ public:
     }
     /// Rows of the Settings pages that do nothing just now because of another setting, left off
     /// their page meanwhile (Maximum height while Fit height to entry is on).
-    void SetRowIdle(std::function<bool(const QString& row)> idle);
+    /// `idle` answers with the row that decides it, where a search for the hidden one goes; empty
+    /// for a row that does something.
+    void SetRowIdle(std::function<QString(const QString& row)> idle);
+    /// What a settings row is, which its sign at the right says and a click, Enter and the arrows
+    /// follow: a switch, a list to choose from, a number with two arrows, something typed, a way
+    /// to another page or window, or only said.
+    enum class Sign { None, Switch, List, Number, Typed, Opens };
+    [[nodiscard]] static Sign SignOf(const PlaySetting& setting);
+    /// The same for the program's own rows, by their names.
+    void SetSettingKind(std::function<Sign(const QString& row)> kind) {
+        setting_kind = std::move(kind);
+    }
+    /// A number row's value and ends, for the card it is typed in.
+    struct NumberRow {
+        int now{}, low{}, high{}, step{1};
+        int least{};  ///< The smallest above `low` that does anything (PlaySetting::least)
+        QString more; ///< After the range under the field: " characters, 0 for off"
+    };
+    void SetSettingNumber(std::function<std::optional<NumberRow>(const QString& row)> of, std::function<void(const QString& row, int value)> take) {
+        setting_number = std::move(of);
+        setting_number_take = std::move(take);
+    }
     /// A row of the program's under a group of the settings: a console, the game playing.
     struct SubRow {
         QString name;
@@ -606,7 +630,7 @@ public:
     }
     /// A question on the page, in its own look: `take` hears the index of the choice taken.
     void Ask(const QString& title, const QStringList& choices, std::function<void(int)> take, const QString& note = {}) {
-        OpenChoices(title, choices, 0, std::move(take), {}, false, note);
+        OpenChoices(title, choices, 0, std::move(take), {}, {}, note);
     }
 
 protected:
@@ -634,10 +658,12 @@ private:
         int setting;   ///< Index into SettingRows, or -1
         bool dim{};    ///< Value is inherited rather than set on this layer (CONSOLES: "same as all")
         bool yours{};  ///< Modified from default: highlighted and resettable with Backspace
-        bool steps{};  ///< Supports left/right stepping (draws inline arrows for mouse input)
+        bool steps{};  ///< Left and right change it
         /// A group of settings and what is in it: 1 a group, closed; 2 a group, open; 3 a setting
         /// in the open group; 4 its last setting.
         int nest{};
+        Sign sign{Sign::None};
+        bool on{}; ///< A switch's state
     };
     struct Hit {
         QRectF area; ///< On the sheet
@@ -802,7 +828,20 @@ private:
     void PaintPages(QPainter& p);
     void SetPages(bool on);
     /// The settings a search for `text` finds: rows of the table, by their names and pages.
-    [[nodiscard]] QList<int> FoundSettings(const QString& text) const;
+    struct FoundSetting {
+        int setting{-1};           ///< A row of the table,
+        int page{-1};              ///< or a page,
+        QString console, core_key; ///< or a core's option (no console: the default settings)
+        QString name, place;
+    };
+    [[nodiscard]] QList<FoundSetting> FoundSettings(const QString& text);
+    void GoToFound(const FoundSetting& found);
+    void OpenSearch();
+    /// Takes what is typed for the search, which it opens where its field is in hand; false for a key of the page's.
+    bool SearchText(int key, const QString& text);
+    void CloseSearch();
+    void PaintSearchField(QPainter& p);
+    void PaintFound(QPainter& p, double left, double right);
     /// The consoles whose save folder can be chosen: key, and name with the folder as a choice says it.
     [[nodiscard]] QList<QPair<QString, QString>> SaveFolderConsoles() const;
     /// The Saves page's Game saves with its choice of a console's save folder open.
@@ -830,7 +869,8 @@ private:
     bool ShelfKey(int key);
     void ShelfMove(int by);
     void ShelfPlay();
-    bool ShelfClick(const QPointF& at);
+    /// `held`: the mouse's button is still down, so that an arrow beside a number goes on.
+    bool ShelfClick(const QPointF& at, bool held = false);
     /// The pointer over the shelf's pages: a hand over what a click takes, and that thing lit.
     void ShelfHover(const QPointF& at, bool lights);
     [[nodiscard]] bool ShelfHovered(int kind, int index) const { return shelf_hover_kind == kind && shelf_hover_index == index; }
@@ -1336,7 +1376,38 @@ private:
     /// The program's row a page's `row` is, or one with no setting.
     [[nodiscard]] SettingLine SubOf(const Item& item, int row) const;
     QString find_text;       ///< What is typed to find a setting; null while nothing is looked for
+    int pages_room{12};      ///< How many whole rows the page's list had room for
     int find_choice{};       ///< Which of the found is in hand
+    int find_first{};        ///< The first of them shown
+    int find_seen{-1};       ///< Which was in hand when they were drawn last
+    bool find_in_hand{};     ///< The search field over the sections is where the keys are
+    // A settings row by what it is (setting_rows.inc).
+    [[nodiscard]] Sign SignOf(int index) const;
+    [[nodiscard]] std::optional<NumberRow> NumberOf(int index) const;
+    /// Asks for a number row's value; false for a row that is none.
+    bool OpenNumber(int index);
+    /// Whether a row has another value than it starts with, and putting that back.
+    [[nodiscard]] bool RowChanged(int index) const;
+    bool ResetRow(int index);
+    [[nodiscard]] QString ShelfThemeKey() const;
+    void SetLayout(int layout);
+    void ShowJapaneseTitles(bool japanese);
+    void ShowAllGames(bool all);
+    /// An arrow beside a number held down: it goes on by itself, faster after a moment.
+    void HoldArrow(int key);
+    void LetArrowGo();
+    std::unique_ptr<QTimer> hold_timer;
+    int hold_key{}, hold_times{};
+    /// How many whole rows a list has room for, and how tall it stands.
+    struct RowsRoom {
+        int whole{};
+        double tall{};
+    };
+    [[nodiscard]] static RowsRoom RoomFor(int count, double top, double row_height);
+    /// How strongly a row starting at `top` is drawn in a list that ends at `end`: faint where the
+    /// end cuts it.
+    [[nodiscard]] static double RowShare(double top, double row_height, double end);
+    void PaintSign(QPainter& p, const Row& row, int index, double middle, double right, const QColor& ink, bool in_hand);
     // The pages under the mouse (shelf_page.inc): the list scrolls by the wheel apart from the
     // row in hand, what the pointer is over comes up and goes softly, the mark glides.
     struct Eased {
@@ -1583,10 +1654,12 @@ private:
     std::function<void(int)> popup_theme_preview;
     QRectF popup_preview_area; ///< On the sheet, as PaintPages last left it
     QRect popup_preview_said;
-    bool picker_keeps_preview{};
     std::function<QString(const QString&)> setting_value;
     std::function<void(const QString&, int)> setting_step;
     std::function<std::pair<QStringList, int>(const QString&)> setting_choices;
+    std::function<Sign(const QString&)> setting_kind;
+    std::function<std::optional<NumberRow>(const QString&)> setting_number;
+    std::function<void(const QString&, int)> setting_number_take;
     std::function<ChoicePicker::Sample(const QString&)> setting_sample;
     /// A choice row's every choice at once (choice_picker.h): Enter or a click on the row.
     struct Pick {
@@ -1595,14 +1668,19 @@ private:
         int now{-1};
         std::function<void(int)> take;
         std::function<void(int)> focus;
-        bool keep_preview{};
         ChoicePicker::Sample sample; ///< What each choice looks like, where it can be shown
     };
     [[nodiscard]] Pick PickAt(int row);
     bool OpenPick(int row);
     /// A picker of these choices over the window, in the page's colours (OpenPick's).
+    /// With `beside`, the row's place in the window, the list stands at that row and the page
+    /// stays as it is round it.
     void OpenChoices(const QString& title, const QStringList& said, int now, std::function<void(int)> take,
-                     std::function<void(int)> focus = {}, bool keep_preview = false, const QString& note = {});
+                     std::function<void(int)> focus = {}, const QRectF& beside = {}, const QString& note = {});
+    [[nodiscard]] ChoicePicker::Colours PickerColours();
+    /// Where the row in hand of the settings pages stands in the window; empty elsewhere.
+    [[nodiscard]] QRectF RowPlace();
+    QHash<int, QRectF> row_places; ///< Where the page's rows were drawn last, on the sheet
     /// The Dictionaries page (home_dictionaries.inc): a list of its own over the page's place for
     /// rows (dictionary_panel.h), placed and dressed as the page is drawn.
     void DictionaryImportAsk();

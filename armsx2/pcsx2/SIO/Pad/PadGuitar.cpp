@@ -85,7 +85,7 @@ u8 PadGuitar::ButtonQuery(u8 commandByte)
 
 u8 PadGuitar::Poll(u8 commandByte)
 {
-	const u32 buttons = GetButtons();
+	const u32 buttons = PollButtons();
 
 	switch (this->commandBytesReceived)
 	{
@@ -258,7 +258,7 @@ const Pad::ControllerInfo& PadGuitar::GetInfo() const
 
 void PadGuitar::Set(u32 index, float value)
 {
-	if (index > Inputs::LENGTH)
+	if (index >= Inputs::LENGTH)
 	{
 		return;
 	}
@@ -303,14 +303,7 @@ void PadGuitar::Set(u32 index, float value)
 			0 // TILT
 		}};
 
-		if (dzValue > 0.0f)
-		{
-			this->buttons &= ~(1u << bitmaskMapping[index]);
-		}
-		else
-		{
-			this->buttons |= (1u << bitmaskMapping[index]);
-		}
+		this->buttons.Set(bitmaskMapping[index], dzValue > 0.0f);
 	}
 }
 
@@ -322,20 +315,17 @@ void PadGuitar::SetRawPressureButton(u32 index, const std::tuple<bool, u8> value
 {
 	this->rawInputs[index] = std::get<1>(value);
 
-	if (std::get<0>(value))
-	{
-		this->buttons &= ~(1u << bitmaskMapping[index]);
-	}
-	else
-	{
-		this->buttons |= (1u << bitmaskMapping[index]);
-	}
+	this->buttons.Set(bitmaskMapping[index], std::get<0>(value));
 }
 
 void PadGuitar::SetAxisScale(float deadzone, float scale)
 {
 	this->whammyDeadzone = deadzone;
 	this->whammyAxisScale = scale;
+}
+
+void PadGuitar::SetDiagonalScaleCorrection(bool enabled)
+{
 }
 
 float PadGuitar::GetVibrationScale(u32 motor) const
@@ -391,7 +381,7 @@ std::tuple<u8, u8> PadGuitar::GetRawRightAnalog() const
 
 u32 PadGuitar::GetButtons() const
 {
-	return buttons;
+	return buttons.HostState();
 }
 
 u8 PadGuitar::GetPressure(u32 index) const
@@ -418,7 +408,11 @@ bool PadGuitar::Freeze(StateWrapper& sw)
 		return false;
 
 	// Private PadGuitar members
-	sw.Do(&whammy);
+	{
+		u8 whammy_value = whammy;
+		sw.Do(&whammy_value);
+		whammy = whammy_value;
+	}
 	sw.Do(&analogLight);
 	sw.Do(&analogLocked);
 	sw.Do(&commandStage);

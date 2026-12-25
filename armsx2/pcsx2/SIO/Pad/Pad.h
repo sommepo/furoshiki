@@ -54,6 +54,12 @@ namespace Pad
 	bool MapController(
 		SettingsInterface& si, u32 controller, const std::vector<std::pair<GenericInputBinding, std::string>>& mapping);
 
+	// The same for a host that reads no keyboard, where only a controller can open the pause menu: Guide with Triangle and
+	// Select with Triangle are added to what opens it, unless another hotkey has them. Guide is left off the pad itself. A
+	// button of the pad acts whatever else is held, so as Analog Toggle it would switch the mode each time the menu is opened.
+	bool MapControllerWithPauseMenu(
+		SettingsInterface& si, u32 controller, InputManager::GenericInputBindingMapping mapping);
+
 	// Returns a list of input profiles available.
 	std::vector<std::string> GetInputProfileNames();
 	std::string GetConfigSection(u32 pad_index);
@@ -65,6 +71,13 @@ namespace Pad
 
 	// Sets the specified bind on a controller to the specified pressure (normalized to 0..1).
 	void SetControllerState(u32 controller, u32 bind, float value);
+
+	// Resets all input binds on a controller to their default state.
+	void ResetControllerInputs(u32 controller);
+	void ResetAllControllerInputs();
+
+	// Drops the button presses the guest has not read yet, on every pad. Buttons the player holds stay pressed.
+	void ForgetUnreadPresses();
 
 	bool Freeze(StateWrapper& sw);
 

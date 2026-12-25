@@ -6,7 +6,7 @@
    and 10px rounded popup corners. Every colour is exposed as a CSS custom property. */
 :root {
   --font: "Noto Sans JP", "Yu Gothic UI", "Hiragino Sans", "Meiryo", sans-serif;
-  --ground: #101a3a; --raised: #18244d; --text: #ece5d3; --dim: #8a93b5; --accent: #ffffff;
+  --ground: #101a3a; --raised: #18244d; --text: #ece5d3; --dim: #b0b8d4; --accent: #ffffff;
   --rule: rgba(236, 229, 211, 0.22); --headword: #ffffff; --top: #ffffff;
   --edge: var(--rule); --radius: 10px;
   --box: transparent; --box-pressed: var(--raised); --sign: var(--text); --book: var(--dim);

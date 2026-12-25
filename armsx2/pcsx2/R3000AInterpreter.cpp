@@ -6,50 +6,28 @@
 #include "Config.h"
 #include "VMManager.h"
 
-#include "R5900OpcodeTables.h"
+#include "DebugTools/PineStep.h"
+#include "DebugTools/PinePoint.h"
 #include "DebugTools/Breakpoints.h"
 #include "IopBios.h"
 #include "IopHw.h"
+#include "IopThread/EeBridge.h"
+#include "IopThread/IopThreadMode.h"
 
-#if defined(__aarch64__) || defined(_M_ARM64)
-#include "arm64/TraceBlocks.h"
-#endif
+#include <optional>
 
 using namespace R3000A;
 
 // Used to flag delay slot instructions when throwig exceptions.
 bool iopIsDelaySlot = false;
 
-// During iop_shadow_verify's interp replay, suppress doBranch's iopEventTest
-// call. The JIT block exit emits iPsxBranchTest which has already handled
-// any pending event; replaying iopEventTest from inside the interp run would
-// mutate cpuRegs / iopHw / counter scheduling a second time and corrupt the
-// post-block state we're trying to compare against. Single-thread (IOP runs
-// on EE thread).
-bool iopShadowSuppressEventTest = false;
-
-// =====================  IOP PER-INSTRUCTION CYCLE MULTIPLIER  =====================
-// Real R3000A executes at ~0.5-0.7 effective IPC due to memory stalls /
-// cache misses; PCSX2 advances psxRegs.cycle by exactly 1 per instruction
-// (= 1.0 IPC), so per real-second PCSX2 runs 1.4-2x more game code than
-// real PS1 — game logic outpaces audio (which is keyed correctly to
-// psxRegs.cycle). This knob inflates the per-instruction cycle cost so
-// the IOP runs proportionally fewer instructions per emulator-frame.
-//
-// SPU2, RTC, T0-T5 counters, and vsync ALL pace by psxRegs.cycle's
-// wall-clock advance, which is set by the EE-side budget (unchanged) —
-// they stay at correct wall-clock rate. Only game CODE slows.
-//
-//   1 = upstream behavior (1.0 IPC, ~1.4x speedup vs real PS1)
-//   2 = 0.5 IPC — game runs ~half speed of upstream  (test/prove path)
-//   3 = ~0.33 IPC — should slow game even more
-//
-// Find the value that brings game speed to match real PS1, then we'll
-// tune more carefully (per-op cycle costs for loads/stores etc).
-u32 g_iopCycleMultiplier = 1;
-
 static bool branch2 = 0;
 static u32 branchPC;
+#if defined(ENABLE_PINE_DEBUGGER) && (defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD))
+static bool s_changeWatch;
+#else
+static constexpr bool s_changeWatch = false;
+#endif
 
 static void doBranch(s32 tar);	// forward declared prototype
 
@@ -141,112 +119,135 @@ void psxJR()
 
 void psxJALR()
 {
+	const u32 target = _u32(_rRs_); // latch the target before linking
 	if (_Rd_)
 	{
 		_SetLink(_Rd_);
 	}
-	doBranch(_u32(_rRs_));
+	doBranch(target);
 }
 
-void psxBreakpoint(bool memcheck)
+#if defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER)
+static bool CheckIOPDataAccess(u32 branch, u32 op, bool skip, bool stage)
 {
-	u32 pc = psxRegs.pc;
-	if (CBreakPoints::CheckSkipFirst(BREAKPOINT_IOP, pc) != 0)
+	u32 size = IOPAccessSize(op);
+	if (!size || !CBreakPoints::GetNumMemchecks())
+		return false;
+
+	const u32 base = (op >> 21) & 31;
+	u32 value = psxRegs.GPR.r[base];
+	// A link instruction supplies the new return address to its slot.
+	if (branch && base)
+	{
+		const u32 major = branch >> 26;
+		if ((major == 0 && (branch & 63) == 9 && ((branch >> 11) & 31) == base) ||
+			(base == 31 && (major == 3 || (major == 1 && (branch & (1u << 20))))))
+			value = psxRegs.pc + 8;
+	}
+
+	u32 effective = value + static_cast<s16>(op);
+	switch (op >> 26)
+	{
+		case 0x22: case 0x2a: // LWL, SWL
+			size = (effective & 3) + 1;
+			effective &= ~3u;
+			break;
+		case 0x26: case 0x2e: // LWR, SWR
+			size -= effective & 3;
+			break;
+	}
+
+	const auto access = (op & (1u << 29)) ? MEMCHECK_WRITE : MEMCHECK_READ;
+	const u32 pc = branch ? psxRegs.pc + 4 : psxRegs.pc;
+#ifdef ENABLE_PINE_DEBUGGER
+	u32 change_address = UINT32_MAX;
+#endif
+	for (const auto& check : CBreakPoints::GetMemChecks(BREAKPOINT_IOP))
+	{
+		if (!check.result || !(check.memCond & access))
+			continue;
+
+		u32 address = effective;
+		if (check.pine)
+		{
+			// iopMemRead/Write mask the segment and map the low 8 MiB
+			// through mirrors of the configured IOP RAM.
+			if (address & 0x1f800000u)
+				continue;
+			address &= Ps2MemSize::ExposedIopRam - 1;
+		}
+		else if ((address & 0xc0000000u) == 0x80000000u)
+			address &= 0x1fffffffu;
+
+		if (address >= check.end || static_cast<u64>(address) + size <= check.start)
+			continue;
+#ifdef ENABLE_PINE_DEBUGGER
+		if (check.pineChange || check.pineAfterAccess)
+		{
+			if (stage)
+				change_address = address;
+			continue;
+		}
+#endif
+		if (skip || (!check.pine && check.hasCond && !check.cond.Evaluate()))
+			continue;
+		if (CBreakPoints::HandleMemCheckHit(BREAKPOINT_IOP, check.start, check.end, pc,
+				address, size, access, effective) && (check.result & MEMCHECK_BREAK))
+		{
+			CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_IOP, check.pine, access, address);
+			return true;
+		}
+	}
+#ifdef ENABLE_PINE_DEBUGGER
+	// Wait for all prospective checks on this instruction to let it proceed.
+	if (change_address != UINT32_MAX)
+		PinePoint::Stage(BREAKPOINT_IOP, pc, op, effective, change_address, size, access);
+#endif
+	return false;
+}
+
+bool CheckIOPDebugStop()
+{
+	const u32 pc = psxRegs.pc;
+#ifdef ENABLE_PINE_DEBUGGER
+	PinePoint::Dispatch dispatch(BREAKPOINT_IOP, pc);
+	PinePoint::Cancel(BREAKPOINT_IOP);
+#endif
+	const bool skip = CBreakPoints::CheckSkipFirst(BREAKPOINT_IOP, pc);
+	if (skip)
 	{
 		CBreakPoints::ClearSkipFirst(BREAKPOINT_IOP);
-		return;
+		CBreakPoints::CommitClearSkipFirst(BREAKPOINT_IOP);
+#ifdef ENABLE_PINE_DEBUGGER
+		if (!CBreakPoints::HasPineChanges(BREAKPOINT_IOP))
+#endif
+			return false;
 	}
 
-	if (!memcheck)
+	const u32 op = iopMemRead32(pc);
+	const bool slot = IOPHasDelaySlot(op);
+	for (u32 offset = 0; !skip && offset <= (slot ? 4u : 0u); offset += 4)
 	{
-		auto cond = CBreakPoints::GetBreakPointCondition(BREAKPOINT_IOP, pc);
-		if (cond && !cond->Evaluate())
-			return;
-	}
-
-	CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_IOP);
-	VMManager::SetPaused(true);
-	Cpu->ExitExecution();
-}
-
-void psxMemcheck(u32 op, u32 bits, bool store)
-{
-	// compute accessed address
-	u32 start = psxRegs.GPR.r[(op >> 21) & 0x1F];
-	if ((s16)op != 0)
-		start += (s16)op;
-
-	u32 end = start + bits / 8;
-
-	auto checks = CBreakPoints::GetMemChecks(BREAKPOINT_IOP);
-	for (size_t i = 0; i < checks.size(); i++)
-	{
-		auto& check = checks[i];
-
-		if (check.result == 0)
+		const u32 target = pc + offset;
+		if (!CBreakPoints::IsAddressBreakPoint(BREAKPOINT_IOP, target))
 			continue;
-		if ((check.memCond & MEMCHECK_WRITE) == 0 && store)
+		const auto* condition = CBreakPoints::GetBreakPointCondition(BREAKPOINT_IOP, target);
+		if (condition && !condition->pine && !condition->Evaluate())
 			continue;
-		if ((check.memCond & MEMCHECK_READ) == 0 && !store)
-			continue;
-
-		if (check.hasCond)
+		if (CBreakPoints::HandleBreakpointHit(BREAKPOINT_IOP, target))
 		{
-			if (!check.cond.Evaluate())
-				continue;
+			CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_IOP,
+				CBreakPoints::IsPineBreakpoint(BREAKPOINT_IOP, target));
+			return true;
 		}
-
-		if (start < check.end && check.start < end)
-			psxBreakpoint(true);
 	}
+	return slot ? CheckIOPDataAccess(op, iopMemRead32(pc + 4), skip, !s_changeWatch) :
+	              CheckIOPDataAccess(0, op, skip, !s_changeWatch);
 }
-
-void psxCheckMemcheck()
-{
-	u32 pc = psxRegs.pc;
-	int needed = psxIsMemcheckNeeded(pc);
-	if (needed == 0)
-		return;
-
-	u32 op = iopMemRead32(needed == 2 ? pc + 4 : pc);
-	// Yeah, we use the R5900 opcode table for the R3000
-	const R5900::OPCODE& opcode = R5900::GetInstruction(op);
-
-	bool store = (opcode.flags & IS_STORE) != 0;
-	switch (opcode.flags & MEMTYPE_MASK)
-	{
-	case MEMTYPE_BYTE:
-		psxMemcheck(op, 8, store);
-		break;
-	case MEMTYPE_HALF:
-		psxMemcheck(op, 16, store);
-		break;
-	case MEMTYPE_WORD:
-		psxMemcheck(op, 32, store);
-		break;
-	case MEMTYPE_DWORD:
-		psxMemcheck(op, 64, store);
-		break;
-	}
-}
-
-///////////////////////////////////////////
-// These macros are used to assemble the repassembler functions
+#endif
 
 static __fi void execI()
 {
-	// This function is called for every instruction.
-	// Enabling the define below will probably, no, will cause the interpretor to be slower.
-//#define EXTRA_DEBUG
-#if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
-	if (psxIsBreakpointNeeded(psxRegs.pc))
-		psxBreakpoint(false);
-
-	psxCheckMemcheck();
-	
-	CBreakPoints::CommitClearSkipFirst(BREAKPOINT_IOP);
-#endif
-
 	// Inject IRX hack
 	if (psxRegs.pc == 0x1630 && EmuConfig.CurrentIRX.length() > 3) {
 		if (iopMemRead32(0x20018) == 0x1F) {
@@ -257,12 +258,36 @@ static __fi void execI()
 
 	psxRegs.code = iopMemRead32(psxRegs.pc);
 
-		PSXCPU_LOG("%s", disR3000AF(psxRegs.code, psxRegs.pc));
+#ifdef ENABLE_PINE_DEBUGGER
+	// Snapshot after any interpreter overrides and the actual link write.
+	// In particular, an untaken branch executes its slot on the next pass.
+	if (s_changeWatch)
+		CheckIOPDataAccess(0, psxRegs.code, true, true);
+#endif
+
+	PSXCPU_LOG("%s", disR3000AF(psxRegs.code, psxRegs.pc));
 
 	psxRegs.pc+= 4;
-	psxRegs.cycle += g_iopCycleMultiplier;
+	psxRegs.cycle++;
 
 	psxBSC[psxRegs.code >> 26]();
+}
+
+static __fi void executeBranchSlot(u32 target, bool stepping)
+{
+	branch2 = iopIsDelaySlot = true;
+	branchPC = target;
+	execI();
+	PSXCPU_LOG("\n");
+	iopIsDelaySlot = false;
+#ifdef ENABLE_PINE_DEBUGGER
+	if (stepping && PineStep::Get().exception)
+		return;
+#endif
+	psxRegs.pc = branchPC;
+
+	if (!stepping && !s_changeWatch)
+		iopEventTest();
 }
 
 static void doBranch(s32 tar) {
@@ -279,82 +304,36 @@ static void doBranch(s32 tar) {
 	}
 
 	// Override the memory size argument to IOPBOOT
-	if(tar == 0xbfc4a000) {
+	if(static_cast<u32>(tar) == 0xbfc4a000) {
 		psxRegs.GPR.n.a0 = Ps2MemSize::ExposedIopRam >> 20;
 	}
 
-	branch2 = iopIsDelaySlot = true;
-	branchPC = tar;
-	execI();
-	PSXCPU_LOG( "\n" );
-	iopIsDelaySlot = false;
-	psxRegs.pc = branchPC;
-
-	if (!iopShadowSuppressEventTest)
-		iopEventTest();
+	const bool stepping = PinePoint::Serialized() && PineStep::Active(BREAKPOINT_IOP);
+#ifdef ENABLE_PINE_DEBUGGER
+	if (stepping)
+	{
+		if (psxCpu == &psxInt && PineStep::Splitting(BREAKPOINT_IOP))
+		{
+			// intRunBlock accounts for the branch and returns its remaining budget.
+			PineStep::Suspend(BREAKPOINT_IOP, static_cast<u32>(tar));
+			return;
+		}
+		PineStep::Internal::slot = 1;
+	}
+#endif
+	executeBranchSlot(static_cast<u32>(tar), stepping);
 }
 
-// Per-instruction interp step used by the per-instruction IOP shadow
-// harness. Runs exactly one `execI()` from current state. iopEventTest
-// is suppressed inside doBranch — for branch instructions, doBranch
-// also calls execI for the delay slot internally, but the per-instruction
-// shadow doesn't fire on branch ops (their JIT codegen exits to dispatcher
-// before reaching the post-emit BL), so this only ever runs straight-line
-// non-branch ops in practice.
-void psxInterpExecuteOne()
-{
-	iopShadowSuppressEventTest = true;
-	branch2 = 0;
-	execI();
-	iopShadowSuppressEventTest = false;
-}
-
-// Single-step entry for the macOS-port IOP recompiler's fallback path.
+// Interpret exactly one IOP instruction at psxRegs.pc, then return. This is the
+// ARM64 IOP recompiler's per-instruction fallback for opcodes it cannot yet compile.
+// It mirrors the interpreter's inner step: execI() reads the op, advances pc, charges
+// one cycle and dispatches; for a branch opcode the interpreter's doBranch runs the
+// delay slot, redirects pc and runs the IOP event test, exactly as in intExecuteBlock.
+// It must NOT end the IOP timeslice (that is driven by the rec's recExecuteBlock loop
+// via iopCycleEE).
 void iopExecuteOneInst()
 {
 	execI();
-}
-
-// Block-level interp replay used by the IOP shadow-verify harness. Runs
-// `execI()` until either the inner branch path fires (branch2 == true), pc
-// reaches `endpc` (fall-through block boundary), or the instruction count
-// safety cap is hit. Mirrors `intExecuteBlock`'s inner loop without the
-// outer cycle-accounting / event-handling shell. iopEventTest is suppressed
-// inside doBranch (see iopShadowSuppressEventTest) so the replay's only
-// effect is psxRegs / iopMem / iopHw mutation from the block's actual ops.
-//
-// Caller (iop_shadow_verify) is responsible for snapshot/restore around
-// this; here we just do the work.
-void psxInterpReplayBlock(u32 endpc, u32 maxInstructions)
-{
-	branch2 = 0;
-	iopShadowSuppressEventTest = true;
-	u32 i = 0;
-	// do-while so we always execute at least one instruction. If we
-	// checked `pc != endpc` at loop entry, self-loop blocks (where the
-	// branch target equals startpc, e.g. wait loops detected by nBlockFF)
-	// would bail out immediately without running anything — entry pc
-	// already equals endpc on those.
-	//
-	// Mask kseg0/kseg1 mirror bits when comparing pc vs endpc — the JIT
-	// can emit a Str pc with kseg0 bit set (psxpc inherits it from a
-	// kseg0 startpc) while the interp's per-instruction pc advance keeps
-	// the block-entry mirror form. Both refer to the same physical
-	// instruction; mask to compare logically.
-	const u32 endpc_masked = endpc & 0x1FFFFFFFu;
-	do
-	{
-		execI();
-		i++;
-	} while (!branch2 &&
-	         (psxRegs.pc & 0x1FFFFFFFu) != endpc_masked &&
-	         i < maxInstructions);
-	if (branch2)
-	{
-		psxRegs.pc = branchPC;
-		iopIsDelaySlot = false;
-	}
-	iopShadowSuppressEventTest = false;
 }
 
 static void intReserve() {
@@ -367,28 +346,79 @@ static void intReset() {
 	intAlloc();
 }
 
-static s32 intExecuteBlock( s32 eeCycles )
+template <bool guarded>
+static s32 intRunBlock(s32 eeCycles)
 {
 	psxRegs.iopBreak = 0;
 	psxRegs.iopCycleEE = eeCycles;
 	u64 lastIOPCycle = 0;
 
-	while (psxRegs.iopCycleEE > 0)
+#ifdef ENABLE_PINE_DEBUGGER
+	// Resume inside the original slice, even if issuing the branch
+	// consumed the entire budget. Finish stops before the next event.
+	const bool continuing = guarded && PineStep::Continuing(BREAKPOINT_IOP);
+#else
+	constexpr bool continuing = false;
+#endif
+#if (defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)) && (defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER))
+	const bool probe = PinePoint::Serialized() && CBreakPoints::HasAnyPoints();
+#endif
+	while (psxRegs.iopCycleEE > 0 || continuing)
 	{
 		lastIOPCycle = psxRegs.cycle;
-		if ((psxHu32(HW_ICFG) & 8) && ((psxRegs.pc & 0x1fffffffU) == 0xa0 || (psxRegs.pc & 0x1fffffffU) == 0xb0 || (psxRegs.pc & 0x1fffffffU) == 0xc0))
+		if (!continuing && (psxHu32(HW_ICFG) & 8) && ((psxRegs.pc & 0x1fffffffU) == 0xa0 || (psxRegs.pc & 0x1fffffffU) == 0xb0 || (psxRegs.pc & 0x1fffffffU) == 0xc0))
 			psxBiosCall();
 
 		branch2 = 0;
+#if (defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)) && (defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER))
+		bool checked_slot = false;
+#endif
+		bool stopped = false;
 		while (!branch2)
 		{
-#ifdef TRACE_BLOCKS
-			iopTraceBlock(psxRegs.pc);
+#if (defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)) && (defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER))
+			if (!checked_slot && probe && CheckIOPDebugStop())
+			{
+				stopped = true;
+				break;
+			}
+			// A taken branch executes its slot inside doBranch. Fallthrough
+			// returns here for the same slot, which was already checked.
+			checked_slot = !checked_slot && probe && IOPHasDelaySlot(iopMemRead32(psxRegs.pc));
 #endif
-			execI();
+#ifdef ENABLE_PINE_DEBUGGER
+			const bool stepping = guarded && PineStep::Active(BREAKPOINT_IOP);
+			if (stepping)
+			{
+				if (PineStep::Enter(psxRegs.pc))
+				{
+					stopped = true;
+					break;
+				}
+				iopIsDelaySlot = PineStep::FallthroughSlot();
+			}
+			if (continuing && !iopIsDelaySlot)
+				executeBranchSlot(PineStep::Successor(), true);
+			else
+#endif
+				execI();
+			// The next pass runs the delay slot of a branch that was not taken. A J that was not
+			// taken is an import call, which has returned.
+			iopIsDelaySlot = !branch2 && IOPHasDelaySlot(psxRegs.code) && (psxRegs.code >> 26) != 2;
+#ifdef ENABLE_PINE_DEBUGGER
+			if constexpr (guarded)
+			{
+				if ((s_changeWatch && CBreakPoints::CommitPineChanges(BREAKPOINT_IOP)) || (stepping && PineStep::Finish()))
+				{
+					stopped = true;
+					break;
+				}
+				if (branch2)
+					iopEventTest();
+			}
+#endif
 		}
 
-		
 		if ((psxHu32(HW_ICFG) & (1 << 3)))
 		{
 			// F = gcd(PS2CLK, PSXCLK) = 230400
@@ -405,9 +435,37 @@ static s32 intExecuteBlock( s32 eeCycles )
 			//default ps2 mode value
 			psxRegs.iopCycleEE -= (psxRegs.cycle - lastIOPCycle) * 8;
 		}
+		if (stopped)
+		{
+			iopIsDelaySlot = false;
+			if (!PineStep::Stopped())
+				psxRegs.code = iopMemRead32(psxRegs.pc);
+			if (VMManager::HasValidVM())
+				EeBridge::RequestPause();
+			break;
+		}
 	}
 
 	return psxRegs.iopBreak + psxRegs.iopCycleEE;
+}
+
+static s32 intExecuteBlock(s32 eeCycles)
+{
+#ifdef ENABLE_PINE_DEBUGGER
+#if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
+	if (PinePoint::Serialized() && CBreakPoints::GetNumMemchecks() &&
+		CBreakPoints::HasPineChanges(BREAKPOINT_IOP))
+	{
+		s_changeWatch = true;
+		const s32 result = intRunBlock<true>(eeCycles);
+		s_changeWatch = false;
+		return result;
+	}
+#endif
+	return PinePoint::Serialized() && PineStep::Active(BREAKPOINT_IOP) ? intRunBlock<true>(eeCycles) : intRunBlock<false>(eeCycles);
+#else
+	return intRunBlock<false>(eeCycles);
+#endif
 }
 
 static void intClear(u32 Addr, u32 Size) {

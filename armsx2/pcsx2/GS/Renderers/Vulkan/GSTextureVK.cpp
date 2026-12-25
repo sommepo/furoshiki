@@ -8,10 +8,11 @@
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 
 #include "common/Assertions.h"
+#include "common/HostSys.h"
 #include "common/Console.h"
 #include "common/BitUtils.h"
 
-VkFramebuffer GSTextureVK::CreateNullFramebuffer()
+VkFramebuffer GSTextureVK::CreateNullFramebuffer(u32 w, u32 h)
 {
 	const VkRenderPass rp = GSDeviceVK::GetInstance()->GetRenderPass(
 		VK_FORMAT_UNDEFINED,
@@ -23,7 +24,7 @@ VkFramebuffer GSTextureVK::CreateNullFramebuffer()
 		return VK_NULL_HANDLE;
 	
 	Vulkan::FramebufferBuilder fbb;
-	fbb.SetSize(16384, 16384, 1);
+	fbb.SetSize(w, h, 1);
 	fbb.SetRenderPass(rp);
 
 	return fbb.Create(GSDeviceVK::GetInstance()->GetDevice());
@@ -36,7 +37,6 @@ static VkImageLayout GetVkImageLayout(GSTextureVK::Layout layout)
 {
 	static constexpr std::array<VkImageLayout, static_cast<u32>(GSTextureVK::Layout::Count)> s_vk_layout_mapping = {{
 		VK_IMAGE_LAYOUT_UNDEFINED, // Undefined
-		VK_IMAGE_LAYOUT_PREINITIALIZED, // Preinitialized
 		VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, // ColorAttachment
 		VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, // DepthStencilAttachment
 		VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, // ShaderReadOnly
@@ -48,6 +48,7 @@ static VkImageLayout GetVkImageLayout(GSTextureVK::Layout layout)
 		VK_IMAGE_LAYOUT_GENERAL, // FeedbackLoop
 		VK_IMAGE_LAYOUT_GENERAL, // ReadWriteImage
 		VK_IMAGE_LAYOUT_GENERAL, // ComputeReadWriteImage
+		VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, // ComputeReadOnly
 		VK_IMAGE_LAYOUT_GENERAL, // General
 	}};
 	return (layout == GSTextureVK::Layout::FeedbackLoop && GSDeviceVK::GetInstance()->UseFeedbackLoopLayout()) ?
@@ -61,7 +62,7 @@ static VkAccessFlagBits GetFeedbackLoopInputAccessBits()
 	                                                            VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
 }
 
-GSTextureVK::GSTextureVK(Type type, Format format, int width, int height, int levels, VkImage image,
+GSTextureVK::GSTextureVK(Usage usage, Format format, int width, int height, int levels, VkImage image,
 	VmaAllocation allocation, VkImageView view, VkFormat vk_format)
 	: GSTexture()
 	, m_image(image)
@@ -69,7 +70,7 @@ GSTextureVK::GSTextureVK(Type type, Format format, int width, int height, int le
 	, m_view(view)
 	, m_vk_format(vk_format)
 {
-	m_type = type;
+	m_usage = usage;
 	m_format = format;
 	m_size.x = width;
 	m_size.y = height;
@@ -81,13 +82,34 @@ GSTextureVK::~GSTextureVK()
 	Destroy(true);
 }
 
-std::unique_ptr<GSTextureVK> GSTextureVK::Create(Type type, Format format, int width, int height, int levels)
+std::unique_ptr<GSTextureVK> GSTextureVK::Create(Usage usage, Format format, int width, int height, int levels)
 {
-	const VkFormat vk_format = GSDeviceVK::GetInstance()->LookupNativeFormat(format);
+	pxAssert(ValidateUsageAndFormat(usage, format));
 
+	const VkFormat vk_format = (usage & Usage::Stencil) ? VK_FORMAT_D32_SFLOAT_S8_UINT :
+	                                                       GSDeviceVK::GetInstance()->LookupNativeFormat(format);
+	VkImage image;
+	VmaAllocation allocation;
+	VkImageView view;
+	if (!AllocateImage(usage, format, vk_format, width, height, levels, false, &image, &allocation, &view))
+		return {};
+
+	return std::unique_ptr<GSTextureVK>(
+		new GSTextureVK(usage, format, width, height, levels, image, allocation, view, vk_format));
+}
+
+bool GSTextureVK::AllocateImage(Usage usage, Format format, VkFormat vk_format, int width, int height, int levels,
+	bool uncompressed, VkImage* out_image, VmaAllocation* out_allocation, VkImageView* out_view)
+{
 	VkImageCreateInfo ici = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, nullptr, 0, VK_IMAGE_TYPE_2D, vk_format,
 		{static_cast<u32>(width), static_cast<u32>(height), 1}, static_cast<u32>(levels), 1, VK_SAMPLE_COUNT_1_BIT,
 		VK_IMAGE_TILING_OPTIMAL};
+
+	// VK_EXT_image_compression_control: the driver lays the image out without framebuffer compression.
+	VkImageCompressionControlEXT compression = {VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT, nullptr,
+		VK_IMAGE_COMPRESSION_DISABLED_EXT, 0, nullptr};
+	if (uncompressed)
+		ici.pNext = &compression;
 
 	VmaAllocationCreateInfo aci = {};
 	aci.usage = VMA_MEMORY_USAGE_GPU_ONLY;
@@ -98,59 +120,42 @@ std::unique_ptr<GSTextureVK> GSTextureVK::Create(Type type, Format format, int w
 		VK_IMAGE_VIEW_TYPE_2D, vk_format, s_identity_swizzle,
 		{VK_IMAGE_ASPECT_COLOR_BIT, 0, static_cast<u32>(levels), 0, 1}};
 
-	switch (type)
+	ici.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+
+	if (format == Format::UNorm8)
 	{
-		case Type::Texture:
-		{
-			ici.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+		// UNorm8 wants value in alpha, not red.
+		static constexpr const VkComponentMapping r8_swizzle = {
+			VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_R };
+		vci.components = r8_swizzle;
+	}
 
-			if (format == Format::UNorm8)
-			{
-				// for r8 textures, swizzle it across all 4 components. the shaders depend on it being in alpha.. why?
-				static constexpr const VkComponentMapping r8_swizzle = {
-					VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R};
-				vci.components = r8_swizzle;
-			}
-		}
-		break;
+	if (IsRenderTarget(usage))
+	{
+		pxAssert(levels == 1);
+		ici.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+	}
 
-		case Type::RenderTarget:
-		{
-			pxAssert(levels == 1);
-			ici.usage =
-				VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-				VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
-				(GSDeviceVK::GetInstance()->UseFeedbackLoopLayout() ? VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT
-				                                                    : VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT);
-		}
-		break;
+	if (IsFeedback(usage))
+	{
+		ici.usage |= GSDeviceVK::GetInstance()->UseFeedbackLoopLayout() ?
+			VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT :
+			VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+	}
 
-		case Type::DepthStencil:
-		{
-			pxAssert(levels == 1);
-			ici.usage =
-				VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-				VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-				(GSDeviceVK::GetInstance()->UseFeedbackLoopLayout() ? VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT
-				                                                    : VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT);
-			vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-		}
-		break;
+	if (IsDepthStencil(usage))
+	{
+		ici.usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+		vci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+	}
 
-		case Type::RWTexture:
-		{
-			pxAssert(levels == 1);
-			ici.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
-			            VK_IMAGE_USAGE_SAMPLED_BIT;
-		}
-		break;
-
-		default:
-			return {};
+	if (IsShaderWrite(usage))
+	{
+		ici.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
 	}
 
 	// Use dedicated allocations for typical RT size
-	if ((type == Type::RenderTarget || type == Type::DepthStencil) && width >= 512 && height >= 448)
+	if (IsRenderTargetOrDepthStencil(usage) && width >= 512 && height >= 448)
 		aci.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
 
 	VkImage image = VK_NULL_HANDLE;
@@ -165,12 +170,12 @@ std::unique_ptr<GSTextureVK> GSTextureVK::Create(Type type, Format format, int w
 	if (res == VK_ERROR_OUT_OF_DEVICE_MEMORY)
 	{
 		DevCon.WriteLn("Failed to allocate device memory for %ux%u texture", width, height);
-		return {};
+		return false;
 	}
 	else if (res != VK_SUCCESS)
 	{
 		LOG_VULKAN_ERROR(res, "vmaCreateImage failed: ");
-		return {};
+		return false;
 	}
 
 	VkImageView view = VK_NULL_HANDLE;
@@ -180,21 +185,125 @@ std::unique_ptr<GSTextureVK> GSTextureVK::Create(Type type, Format format, int w
 	{
 		LOG_VULKAN_ERROR(res, "vkCreateImageView failed: ");
 		vmaDestroyImage(GSDeviceVK::GetInstance()->GetAllocator(), image, allocation);
-		return {};
+		return false;
 	}
 
-	return std::unique_ptr<GSTextureVK>(
-		new GSTextureVK(type, format, width, height, levels, image, allocation, view, vk_format));
+	*out_image = image;
+	*out_allocation = allocation;
+	*out_view = view;
+	return true;
+}
+
+bool GSTextureVK::MakeUncompressed()
+{
+	if (m_uncompressed)
+		return true;
+	pxAssert(IsRenderTarget() && m_mipmap_levels == 1);
+
+	GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+	VkImage image;
+	VmaAllocation allocation;
+	VkImageView view;
+	if (m_allocation == VK_NULL_HANDLE ||
+		!AllocateImage(m_usage, m_format, m_vk_format, m_size.x, m_size.y, m_mipmap_levels, true, &image, &allocation, &view))
+	{
+		return false;
+	}
+
+	// Drops every binding and the open pass if they use this texture; the descriptors and the
+	// framebuffer are rebuilt from the new image on the next draw.
+	dev->UnbindTexture(this);
+	dev->EndRenderPass();
+	const VkCommandBuffer cmdbuf = dev->GetCurrentCommandBuffer();
+
+	// A pending clear stays pending and lands on the new image through the next pass's load op.
+	// Anything else is copied, invalidated contents included, so a read of them sees what it saw before.
+	const bool copy = (m_state != State::Cleared);
+	if (copy)
+		TransitionToLayout(cmdbuf, Layout::TransferSrc);
+
+	const VkImage old_image = m_image;
+	const VmaAllocation old_allocation = m_allocation;
+	const VkImageView old_view = m_view;
+	DestroyFramebuffers(true);
+	m_image = image;
+	m_allocation = allocation;
+	m_view = view;
+	m_layout = Layout::Undefined;
+	m_uncompressed = true;
+
+	if (copy)
+	{
+		TransitionToLayout(cmdbuf, Layout::TransferDst);
+		const VkImageCopy ic = {{VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u}, {0, 0, 0},
+			{VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u}, {0, 0, 0},
+			{static_cast<u32>(m_size.x), static_cast<u32>(m_size.y), 1u}};
+		vkCmdCopyImage(cmdbuf, old_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_image,
+			VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &ic);
+	}
+	SetUseFenceCounter(dev->GetCurrentFenceCounter());
+
+	dev->DeferImageViewDestruction(old_view);
+	dev->DeferImageDestruction(old_image, old_allocation);
+
+#ifdef PCSX2_DEVBUILD
+	const std::string name = std::move(m_debug_name);
+	SetDebugName(name);
+#endif
+	return true;
+}
+
+bool GSTextureVK::SwapStencilImage(GSTextureVK* o)
+{
+	if (!o || o == this || !IsDepthStencil() || (o->m_usage ^ m_usage) != Usage::Stencil ||
+		o->m_format != m_format || o->m_size.x != m_size.x || o->m_size.y != m_size.y ||
+		o->m_mipmap_levels != m_mipmap_levels || m_allocation == VK_NULL_HANDLE || o->m_allocation == VK_NULL_HANDLE)
+	{
+		return false;
+	}
+
+	SwapImages(o);
+	std::swap(m_usage, o->m_usage);
+	std::swap(m_vk_format, o->m_vk_format);
+	// The request is answered, and the spare going back to the pool asked for nothing.
+	ForgetStencilRequest();
+	o->ForgetStencilRequest();
+	return true;
+}
+
+void GSTextureVK::SwapImages(GSTextureVK* o)
+{
+	// Drops every binding of either texture, and the open pass if either is attached to it. Draws
+	// already recorded keep the views they were recorded with; those stay alive, under the other object.
+	GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+	dev->UnbindTexture(this);
+	dev->UnbindTexture(o);
+
+	// Framebuffers are keyed by object, and linked into other objects' lists; rebuilt on next use.
+	DestroyFramebuffers(true);
+	o->DestroyFramebuffers(true);
+
+	std::swap(m_image, o->m_image);
+	std::swap(m_allocation, o->m_allocation);
+	std::swap(m_view, o->m_view);
+	std::swap(m_stencil_view, o->m_stencil_view);
+	std::swap(m_layout, o->m_layout);
+	std::swap(m_uncompressed, o->m_uncompressed);
+	std::swap(m_use_fence_counter, o->m_use_fence_counter);
+	std::swap(m_state, o->m_state);
+	std::swap(m_clear_value, o->m_clear_value);
+	std::swap(m_needs_mipmaps_generated, o->m_needs_mipmaps_generated);
 }
 
 std::unique_ptr<GSTextureVK> GSTextureVK::Adopt(
-	VkImage image, Type type, Format format, int width, int height, int levels, VkFormat vk_format)
+	VkImage image, Usage usage, Format format, int width, int height, int levels, VkFormat vk_format)
 {
 	// Only need to create the image view, this is mainly for swap chains.
 	const VkImageViewCreateInfo view_info = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, nullptr, 0, image,
 		VK_IMAGE_VIEW_TYPE_2D, vk_format, s_identity_swizzle,
-		{(type == Type::DepthStencil) ? static_cast<VkImageAspectFlags>(VK_IMAGE_ASPECT_DEPTH_BIT) :
-										static_cast<VkImageAspectFlags>(VK_IMAGE_ASPECT_COLOR_BIT),
+		{IsDepthStencil(usage) ?
+				static_cast<VkImageAspectFlags>(VK_IMAGE_ASPECT_DEPTH_BIT) :
+				static_cast<VkImageAspectFlags>(VK_IMAGE_ASPECT_COLOR_BIT),
 			0u, static_cast<u32>(levels), 0u, 1u}};
 
 	// Memory is managed by the owner of the image.
@@ -207,36 +316,55 @@ std::unique_ptr<GSTextureVK> GSTextureVK::Adopt(
 	}
 
 	return std::unique_ptr<GSTextureVK>(
-		new GSTextureVK(type, format, width, height, levels, image, VK_NULL_HANDLE, view, vk_format));
+		new GSTextureVK(usage, format, width, height, levels, image, VK_NULL_HANDLE, view, vk_format));
+}
+
+void GSTextureVK::DestroyFramebuffers(bool defer)
+{
+	for (const auto& [other_tex, fb, feedback_color, feedback_depth] : m_framebuffers)
+	{
+		if (other_tex)
+		{
+			for (auto other_it = other_tex->m_framebuffers.begin(); other_it != other_tex->m_framebuffers.end(); ++other_it)
+			{
+				if (std::get<0>(*other_it) == this)
+				{
+					other_tex->m_framebuffers.erase(other_it);
+					break;
+				}
+			}
+		}
+
+		if (defer)
+			GSDeviceVK::GetInstance()->DeferFramebufferDestruction(fb);
+		else
+			vkDestroyFramebuffer(GSDeviceVK::GetInstance()->GetDevice(), fb, nullptr);
+	}
+	m_framebuffers.clear();
+}
+
+VkImageView GSTextureVK::GetStencilView()
+{
+	if (m_stencil_view != VK_NULL_HANDLE || m_vk_format != VK_FORMAT_D32_SFLOAT_S8_UINT)
+		return m_stencil_view;
+
+	const VkImageViewCreateInfo vci = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, nullptr, 0, m_image,
+		VK_IMAGE_VIEW_TYPE_2D, m_vk_format, s_identity_swizzle, {VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0, 1}};
+	const VkResult res = vkCreateImageView(GSDeviceVK::GetInstance()->GetDevice(), &vci, nullptr, &m_stencil_view);
+	if (res != VK_SUCCESS)
+	{
+		LOG_VULKAN_ERROR(res, "vkCreateImageView (stencil) failed: ");
+		m_stencil_view = VK_NULL_HANDLE;
+	}
+	return m_stencil_view;
 }
 
 void GSTextureVK::Destroy(bool defer)
 {
 	GSDeviceVK::GetInstance()->UnbindTexture(this);
 
-	if (m_type == Type::RenderTarget || m_type == Type::DepthStencil)
-	{
-		for (const auto& [other_tex, fb, feedback_color, feedback_depth] : m_framebuffers)
-		{
-			if (other_tex)
-			{
-				for (auto other_it = other_tex->m_framebuffers.begin(); other_it != other_tex->m_framebuffers.end(); ++other_it)
-				{
-					if (std::get<0>(*other_it) == this)
-					{
-						other_tex->m_framebuffers.erase(other_it);
-						break;
-					}
-				}
-			}
-
-			if (defer)
-				GSDeviceVK::GetInstance()->DeferFramebufferDestruction(fb);
-			else
-				vkDestroyFramebuffer(GSDeviceVK::GetInstance()->GetDevice(), fb, nullptr);
-		}
-		m_framebuffers.clear();
-	}
+	if (IsRenderTargetOrDepthStencil())
+		DestroyFramebuffers(defer);
 
 	if (m_view != VK_NULL_HANDLE)
 	{
@@ -245,6 +373,15 @@ void GSTextureVK::Destroy(bool defer)
 		else
 			vkDestroyImageView(GSDeviceVK::GetInstance()->GetDevice(), m_view, nullptr);
 		m_view = VK_NULL_HANDLE;
+	}
+
+	if (m_stencil_view != VK_NULL_HANDLE)
+	{
+		if (defer)
+			GSDeviceVK::GetInstance()->DeferImageViewDestruction(m_stencil_view);
+		else
+			vkDestroyImageView(GSDeviceVK::GetInstance()->GetDevice(), m_stencil_view, nullptr);
+		m_stencil_view = VK_NULL_HANDLE;
 	}
 
 	// If we don't have device memory allocated, the image is not owned by us (e.g. swapchain)
@@ -275,7 +412,7 @@ void* GSTextureVK::GetNativeHandle() const
 
 VkCommandBuffer GSTextureVK::GetCommandBufferForUpdate()
 {
-	if (m_type != Type::Texture || m_use_fence_counter == GSDeviceVK::GetInstance()->GetCurrentFenceCounter())
+	if (!IsTexture() || m_use_fence_counter == GSDeviceVK::GetInstance()->GetCurrentFenceCounter())
 	{
 		// Console.WriteLn("Texture update within frame, can't use do beforehand");
 		GSDeviceVK::GetInstance()->EndRenderPass();
@@ -287,14 +424,14 @@ VkCommandBuffer GSTextureVK::GetCommandBufferForUpdate()
 
 void GSTextureVK::CopyTextureDataForUpload(void* dst, const void* src, u32 pitch, u32 upload_pitch, u32 height) const
 {
-	const u32 block_size = GetCompressedBlockSize();
-	const u32 count = (height + (block_size - 1)) / block_size;
+	const GSTexture::BlockInfo bi = GetBlockInfo(m_format);
+	const u32 count = (height + bi.height - 1) / bi.height;
 	StringUtil::StrideMemCpy(dst, upload_pitch, src, pitch, std::min(upload_pitch, pitch), count);
 }
 
 VkBuffer GSTextureVK::AllocateUploadStagingBuffer(const void* data, u32 pitch, u32 upload_pitch, u32 height) const
 {
-	const u32 size = upload_pitch * height;
+	const u32 size = CalcUploadSize(height, upload_pitch);
 	const VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, nullptr, 0, static_cast<VkDeviceSize>(size),
 		VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_SHARING_MODE_EXCLUSIVE, 0, nullptr};
 
@@ -343,14 +480,59 @@ void GSTextureVK::UpdateFromBuffer(VkCommandBuffer cmdbuf, int level, u32 x, u32
 		TransitionSubresourcesToLayout(cmdbuf, level, 1, Layout::TransferDst, old_layout);
 }
 
-bool GSTextureVK::Update(const GSVector4i& r, const void* data, int pitch, int layer)
+void GSTextureVK::FinishUpload(const GSVector4i& r, int level, u32 upload_pitch, VkBuffer buffer, u32 buffer_offset)
+{
+	const VkCommandBuffer cmdbuf = GetCommandBufferForUpdate();
+	GL_PUSH("Texture upload {%d,%d} %dx%d Lvl:%d", r.x, r.y, r.width(), r.height(), level);
+
+	// first time the texture is used? don't leave it undefined
+	if (m_layout == Layout::Undefined)
+		TransitionToLayout(cmdbuf, Layout::TransferDst);
+
+	// if we're an rt and have been cleared, and the full rect isn't being uploaded, do the clear
+	if (IsRenderTarget())
+	{
+		if (!r.eq(GSVector4i(0, 0, m_size.x, m_size.y)))
+			CommitClear(cmdbuf);
+		else
+			m_state = State::Dirty;
+	}
+
+	const u32 width = r.width();
+	const u32 height = r.height();
+	const GSTexture::BlockInfo bi = GetBlockInfo(m_format);
+	const u32 buffer_height = ((height + bi.height - 1) / bi.height) * bi.height;
+	UpdateFromBuffer(cmdbuf, level, r.x, r.y, width, height, buffer_height,
+		CalcUploadRowLengthFromPitch(upload_pitch), buffer, buffer_offset);
+	TransitionToLayout(cmdbuf, Layout::ShaderReadOnly);
+
+	if (IsTexture())
+		m_needs_mipmaps_generated |= (level == 0);
+}
+
+/// Reserves `size` bytes in the upload ring. Where it has no room, the open command buffer is submitted first.
+static bool ReserveUploadMemory(u32 size)
+{
+	GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+	VKStreamBuffer& sbuffer = dev->GetTextureUploadBuffer();
+	if (sbuffer.ReserveMemory(size, dev->GetBufferCopyOffsetAlignment()))
+		return true;
+
+	if (!dev->IsPresenting())
+		dev->ExecuteCommandBuffer(false, "While waiting for %u bytes in texture upload buffer", size);
+	else
+		dev->ExecuteCommandBufferAndRestartPresent(false, "While waiting for %u bytes in texture upload buffer", size);
+
+	return sbuffer.ReserveMemory(size, dev->GetBufferCopyOffsetAlignment());
+}
+
+bool GSTextureVK::DoUpdate(const GSVector4i& r, const void* data, int pitch, int layer)
 {
 	if (layer >= m_mipmap_levels)
 		return false;
 
 	g_perfmon.Put(GSPerfMon::TextureUploads, 1);
 
-	const u32 width = r.width();
 	const u32 height = r.height();
 	const u32 upload_pitch = Common::AlignUpPow2(pitch, GSDeviceVK::GetInstance()->GetBufferCopyRowPitchAlignment());
 	const u32 required_size = CalcUploadSize(height, upload_pitch);
@@ -368,61 +550,24 @@ bool GSTextureVK::Update(const GSVector4i& r, const void* data, int pitch, int l
 	}
 	else
 	{
-		VKStreamBuffer& sbuffer = GSDeviceVK::GetInstance()->GetTextureUploadBuffer();
-		if (!sbuffer.ReserveMemory(required_size, GSDeviceVK::GetInstance()->GetBufferCopyOffsetAlignment()))
+		if (!ReserveUploadMemory(required_size))
 		{
-			GSDeviceVK* dev = GSDeviceVK::GetInstance();
-			if (!dev->IsPresenting())
-			{
-				dev->ExecuteCommandBuffer(
-					false, "While waiting for %u bytes in texture upload buffer", required_size);
-			}
-			else
-			{
-				dev->ExecuteCommandBufferAndRestartPresent(
-					false, "While waiting for %u bytes in texture upload buffer", required_size);
-			}
-
-			if (!sbuffer.ReserveMemory(required_size, GSDeviceVK::GetInstance()->GetBufferCopyOffsetAlignment()))
-			{
-				Console.Error("Failed to reserve texture upload memory (%u bytes).", required_size);
-				return false;
-			}
+			Console.Error("Failed to reserve texture upload memory (%u bytes).", required_size);
+			return false;
 		}
 
+		VKStreamBuffer& sbuffer = GSDeviceVK::GetInstance()->GetTextureUploadBuffer();
 		buffer = sbuffer.GetBuffer();
 		buffer_offset = sbuffer.GetCurrentOffset();
 		CopyTextureDataForUpload(sbuffer.GetCurrentHostPointer(), data, pitch, upload_pitch, height);
 		sbuffer.CommitMemory(required_size);
 	}
 
-	const VkCommandBuffer cmdbuf = GetCommandBufferForUpdate();
-	GL_PUSH("GSTextureVK::Update({%d,%d} %dx%d Lvl:%u", r.x, r.y, r.width(), r.height(), layer);
-
-	// first time the texture is used? don't leave it undefined
-	if (m_layout == Layout::Undefined)
-		TransitionToLayout(cmdbuf, Layout::TransferDst);
-
-	// if we're an rt and have been cleared, and the full rect isn't being uploaded, do the clear
-	if (m_type == Type::RenderTarget)
-	{
-		if (!r.eq(GSVector4i(0, 0, m_size.x, m_size.y)))
-			CommitClear(cmdbuf);
-		else
-			m_state = State::Dirty;
-	}
-
-	UpdateFromBuffer(cmdbuf, layer, r.x, r.y, width, height, Common::AlignUpPow2(height, GetCompressedBlockSize()),
-		CalcUploadRowLengthFromPitch(upload_pitch), buffer, buffer_offset);
-	TransitionToLayout(cmdbuf, Layout::ShaderReadOnly);
-
-	if (m_type == Type::Texture)
-		m_needs_mipmaps_generated |= (layer == 0);
-
+	FinishUpload(r, layer, upload_pitch, buffer, buffer_offset);
 	return true;
 }
 
-bool GSTextureVK::Map(GSMap& m, const GSVector4i* r, int layer)
+bool GSTextureVK::DoMap(GSMap& m, const GSVector4i* r, int layer)
 {
 	if (layer >= m_mipmap_levels || IsCompressedFormat())
 		return false;
@@ -434,29 +579,14 @@ bool GSTextureVK::Map(GSMap& m, const GSVector4i* r, int layer)
 	m.pitch = Common::AlignUpPow2(
 		CalcUploadPitch(m_map_area.width()), GSDeviceVK::GetInstance()->GetBufferCopyRowPitchAlignment());
 
-	// see note in Update() for the reason why.
+	// see note in DoUpdate() for the reason why.
 	const u32 required_size = CalcUploadSize(m_map_area.height(), m.pitch);
 	VKStreamBuffer& buffer = GSDeviceVK::GetInstance()->GetTextureUploadBuffer();
 	if (required_size >= (buffer.GetCurrentSize() / 2))
 		return false;
 
-	if (!buffer.ReserveMemory(required_size, GSDeviceVK::GetInstance()->GetBufferCopyOffsetAlignment()))
-	{
-		GSDeviceVK* dev = GSDeviceVK::GetInstance();
-		if (!dev->IsPresenting())
-		{
-			dev->ExecuteCommandBuffer(
-				false, "While waiting for %u bytes in texture upload buffer", required_size);
-		}
-		else
-		{
-			dev->ExecuteCommandBufferAndRestartPresent(
-				false, "While waiting for %u bytes in texture upload buffer", required_size);
-		}
-
-		if (!buffer.ReserveMemory(required_size, GSDeviceVK::GetInstance()->GetBufferCopyOffsetAlignment()))
-			pxFailRel("Failed to reserve texture upload memory");
-	}
+	if (!ReserveUploadMemory(required_size))
+		pxFailRel("Failed to reserve texture upload memory");
 
 	m.bits = static_cast<u8*>(buffer.GetCurrentHostPointer());
 	return true;
@@ -468,39 +598,14 @@ void GSTextureVK::Unmap()
 	pxAssert(m_map_level < m_mipmap_levels && !IsCompressedFormat());
 	g_perfmon.Put(GSPerfMon::TextureUploads, 1);
 
-	const u32 width = m_map_area.width();
-	const u32 height = m_map_area.height();
-	const u32 pitch =
-		Common::AlignUpPow2(CalcUploadPitch(width), GSDeviceVK::GetInstance()->GetBufferCopyRowPitchAlignment());
-	const u32 required_size = CalcUploadSize(height, pitch);
+	const u32 pitch = Common::AlignUpPow2(
+		CalcUploadPitch(m_map_area.width()), GSDeviceVK::GetInstance()->GetBufferCopyRowPitchAlignment());
+	const u32 required_size = CalcUploadSize(m_map_area.height(), pitch);
 	VKStreamBuffer& buffer = GSDeviceVK::GetInstance()->GetTextureUploadBuffer();
 	const u32 buffer_offset = buffer.GetCurrentOffset();
 	buffer.CommitMemory(required_size);
 
-	const VkCommandBuffer cmdbuf = GetCommandBufferForUpdate();
-	GL_PUSH("GSTextureVK::Update({%d,%d} %dx%d Lvl:%u", m_map_area.x, m_map_area.y, m_map_area.width(),
-		m_map_area.height(), m_map_level);
-
-	// first time the texture is used? don't leave it undefined
-	if (m_layout == Layout::Undefined)
-		TransitionToLayout(cmdbuf, Layout::TransferDst);
-
-	// if we're an rt and have been cleared, and the full rect isn't being uploaded, do the clear
-	if (m_type == Type::RenderTarget)
-	{
-		if (!m_map_area.eq(GSVector4i(0, 0, m_size.x, m_size.y)))
-			CommitClear(cmdbuf);
-		else
-			m_state = State::Dirty;
-	}
-
-	UpdateFromBuffer(cmdbuf, m_map_level, m_map_area.x, m_map_area.y, width, height,
-		Common::AlignUpPow2(height, GetCompressedBlockSize()), CalcUploadRowLengthFromPitch(pitch), buffer.GetBuffer(),
-		buffer_offset);
-	TransitionToLayout(cmdbuf, Layout::ShaderReadOnly);
-
-	if (m_type == Type::Texture)
-		m_needs_mipmaps_generated |= (m_map_level == 0);
+	FinishUpload(m_map_area, m_map_level, pitch, buffer.GetBuffer(), buffer_offset);
 }
 
 void GSTextureVK::GenerateMipmap()
@@ -601,6 +706,14 @@ void GSTextureVK::TransitionToLayout(VkCommandBuffer command_buffer, Layout new_
 	if (m_layout == new_layout)
 		return;
 
+	// GPU-side half of the scheduler tripwire - see GSTexture::AssertNoQueuedObserver for
+	// the CPU-side one, which is where the bugs have actually been. A layout change is the
+	// backend's universal "something is about to use this image differently" point, so it
+	// sees every GPU path to the image including ones we have not enumerated; reaching one
+	// for a texture a queued draw references means a caller got here without flushing.
+	pxAssertMsg(!g_gs_device->DeferredDrawsWouldObserve(this),
+		"Image layout change on a texture with deferred draws queued against it");
+
 	TransitionSubresourcesToLayout(command_buffer, 0, m_mipmap_levels, m_layout, new_layout);
 
 	m_layout = new_layout;
@@ -626,7 +739,7 @@ void GSTextureVK::TransitionSubresourcesToLayout(
 	VkImageAspectFlags aspect;
 	if (IsDepthStencil())
 	{
-		aspect = g_gs_device->Features().stencil_buffer ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) :
+		aspect = HasStencilAspect() ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) :
 		                                                  VK_IMAGE_ASPECT_DEPTH_BIT;
 	}
 	else
@@ -647,12 +760,6 @@ void GSTextureVK::TransitionSubresourcesToLayout(
 			// Layout undefined therefore contents undefined, and we don't care what happens to it.
 			barrier.srcAccessMask = 0;
 			srcStageMask = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
-			break;
-
-		case Layout::Preinitialized:
-			// Image has been pre-initialized by the host, so ensure all writes have completed.
-			barrier.srcAccessMask = VK_ACCESS_HOST_WRITE_BIT;
-			srcStageMask = VK_PIPELINE_STAGE_HOST_BIT;
 			break;
 
 		case Layout::ColorAttachment:
@@ -714,6 +821,14 @@ void GSTextureVK::TransitionSubresourcesToLayout(
 
 		case Layout::ComputeReadWriteImage:
 			barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+			srcStageMask = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+			break;
+
+		case Layout::ComputeReadOnly:
+			// The read has to be ordered before whatever writes the image next, and a read in the
+			// compute stage is not in the fragment stage's scope. Getting this wrong is a WAR that
+			// hands the dispatch pixels from after the point it was supposed to sample.
+			barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
 			srcStageMask = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 			break;
 
@@ -790,6 +905,11 @@ void GSTextureVK::TransitionSubresourcesToLayout(
 			dstStageMask = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 			break;
 
+		case Layout::ComputeReadOnly:
+			barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+			dstStageMask = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+			break;
+
 		case Layout::General:
 		default:
 			dstStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
@@ -813,7 +933,7 @@ VkFramebuffer GSTextureVK::GetFramebuffer(bool feedback_loop)
 
 VkFramebuffer GSTextureVK::GetLinkedFramebuffer(GSTextureVK* depth_texture, bool feedback_loop_color, bool feedback_loop_depth)
 {
-	pxAssertRel(m_type != Type::Texture, "Texture is a render target");
+	pxAssertRel(!IsTexture(), "Texture is a render target");
 
 	for (const auto& [other_tex, fb, other_feedback_loop_color, other_feedback_loop_depth] : m_framebuffers)
 	{
@@ -822,19 +942,38 @@ VkFramebuffer GSTextureVK::GetLinkedFramebuffer(GSTextureVK* depth_texture, bool
 	}
 
 	const VkRenderPass rp = GSDeviceVK::GetInstance()->GetRenderPass(
-		(m_type != GSTexture::Type::DepthStencil) ? m_vk_format : VK_FORMAT_UNDEFINED,
-		(m_type != GSTexture::Type::DepthStencil) ? (depth_texture ? depth_texture->m_vk_format : VK_FORMAT_UNDEFINED) :
-													m_vk_format,
+		!IsDepthStencil() ? m_vk_format : VK_FORMAT_UNDEFINED,
+		!IsDepthStencil() ? (depth_texture ? depth_texture->m_vk_format : VK_FORMAT_UNDEFINED) : m_vk_format,
 		VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_STORE_OP_STORE, VK_ATTACHMENT_LOAD_OP_LOAD,
 		VK_ATTACHMENT_STORE_OP_STORE, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_STORE_OP_DONT_CARE, feedback_loop_color, feedback_loop_depth);
 	if (!rp)
 		return VK_NULL_HANDLE;
 
+	// A framebuffer may not be larger than any attachment it carries, so it takes the smaller of the
+	// two sizes. A depth target smaller than its colour target is not expected, hence the warning.
+	// Turnip stores these dimensions verbatim, never compares them to an attachment, scissors the
+	// hardware to the framebuffer, and hands the depth buffer only a base address and a pitch -- so
+	// nothing would bound the writes and they would leave the image. That hangs an Adreno 650 two to
+	// five passes later, on whatever the stray write reaches first.
+	u32 fb_width = static_cast<u32>(m_size.x);
+	u32 fb_height = static_cast<u32>(m_size.y);
+	if (depth_texture)
+	{
+		fb_width = std::min(fb_width, static_cast<u32>(depth_texture->m_size.x));
+		fb_height = std::min(fb_height, static_cast<u32>(depth_texture->m_size.y));
+		if (fb_width != static_cast<u32>(m_size.x) || fb_height != static_cast<u32>(m_size.y))
+		{
+			Console.Warning("VK: framebuffer %dx%d clamped to %ux%u by a smaller depth attachment; "
+							"output outside the clamp is dropped.",
+				m_size.x, m_size.y, fb_width, fb_height);
+		}
+	}
+
 	Vulkan::FramebufferBuilder fbb;
 	fbb.AddAttachment(m_view);
 	if (depth_texture)
 		fbb.AddAttachment(depth_texture->m_view);
-	fbb.SetSize(m_size.x, m_size.y, 1);
+	fbb.SetSize(fb_width, fb_height, 1);
 	fbb.SetRenderPass(rp);
 
 	VkFramebuffer fb = fbb.Create(GSDeviceVK::GetInstance()->GetDevice());
@@ -870,7 +1009,23 @@ std::unique_ptr<GSDownloadTextureVK> GSDownloadTextureVK::Create(u32 width, u32 
 	VmaAllocationCreateInfo aci = {};
 	aci.usage = VMA_MEMORY_USAGE_GPU_TO_CPU;
 	aci.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
-	aci.preferredFlags = VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+	// Cached host memory is normally the fastest to read back from on the CPU. On the ARM Mali
+	// Vulkan driver, cached readbacks were reported much slower than coherent memory (the kernel
+	// cache-invalidation routine pegging a core — Dolphin's BUG_SLOW_CACHED_READBACK_MEMORY),
+	// so Mali preferred coherent. Measured backwards on r44p1 / Mali-G615 2026-08-17: the CPU's
+	// sequential pass over a coherent (uncached) map runs at ~244 MB/s and is ~75% of every
+	// readback crossing, while the cached type — explicit invalidate included — wins ~12×. The
+	// preference is therefore version-gated through the driver profile
+	// (vk-arm-slow-cached-readback-*, GSGPUDriverProfile.cpp): exactly the measured revision
+	// takes cached, every other Mali keeps coherent, and non-Mali vendors are untouched here
+	// even where their profile declares the workaround (the Qualcomm PROPRIETARY blob declares
+	// it and this site never consulted it; consuming it there is a behavior change on hardware
+	// nobody here runs, deliberately not taken in the same commit as a Mali fix).
+	const bool prefer_coherent = GSDeviceVK::GetInstance()->IsDeviceMali() &&
+								 GSDeviceVK::GetInstance()->GetMobileDriverProfile().UsesWorkaround(
+									 DriverWorkaround::PreferCoherentReadback);
+	aci.preferredFlags = prefer_coherent ? VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+										 : VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
 
 	VmaAllocationInfo ai = {};
 	VmaAllocation allocation;
@@ -891,7 +1046,7 @@ std::unique_ptr<GSDownloadTextureVK> GSDownloadTextureVK::Create(u32 width, u32 
 	return tex;
 }
 
-void GSDownloadTextureVK::CopyFromTexture(
+void GSDownloadTextureVK::DoCopyFromTexture(
 	const GSVector4i& drc, GSTexture* stex, const GSVector4i& src, u32 src_level, bool use_transfer_pitch)
 {
 	GSTextureVK* const vkTex = static_cast<GSTextureVK*>(stex);
@@ -903,17 +1058,18 @@ void GSDownloadTextureVK::CopyFromTexture(
 	pxAssert(src_level < static_cast<u32>(vkTex->GetMipmapLevels()));
 	pxAssert((drc.left == 0 && drc.top == 0) || !use_transfer_pitch);
 
-	u32 copy_offset, copy_size, copy_rows;
+	u32 copy_offset, copy_row_bytes, copy_rows;
 	m_current_pitch = GetTransferPitch(use_transfer_pitch ? static_cast<u32>(drc.width()) : m_width,
 		GSDeviceVK::GetInstance()->GetBufferCopyRowPitchAlignment());
-	GetTransferSize(drc, &copy_offset, &copy_size, &copy_rows);
+	GetTransferSize(drc, &copy_offset, &copy_row_bytes, &copy_rows);
+	const u32 copy_region_size = GetTransferRegionSize(m_current_pitch, copy_row_bytes, copy_rows);
 
 	g_perfmon.Put(GSPerfMon::Readbacks, 1);
 	GSDeviceVK::GetInstance()->EndRenderPass();
 	vkTex->CommitClear();
 
 	const VkCommandBuffer cmdbuf = GSDeviceVK::GetInstance()->GetCurrentCommandBuffer();
-	GL_INS("GSDownloadTextureVK::CopyFromTexture: {%d,%d} %ux%u", src.left, src.top, src.width(), src.height());
+	GL_INS("GSDownloadTextureVK::DoCopyFromTexture: {%d,%d} %ux%u", src.left, src.top, src.width(), src.height());
 
 	GSTextureVK::Layout old_layout = vkTex->GetLayout();
 	if (old_layout == GSTextureVK::Layout::Undefined)
@@ -933,7 +1089,9 @@ void GSDownloadTextureVK::CopyFromTexture(
 	// do the copy
 	vkCmdCopyImageToBuffer(cmdbuf, vkTex->GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_buffer, 1, &image_copy);
 
-	// flush gpu cache
+	// Flush the GPU cache over the region the copy above actually wrote -- every row of it. A
+	// barrier sized at one row leaves the rest of the transfer available to the host by no barrier
+	// at all.
 	const VkBufferMemoryBarrier buffer_info = {
 		VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER, // VkStructureType    sType
 		nullptr, // const void*        pNext
@@ -942,11 +1100,11 @@ void GSDownloadTextureVK::CopyFromTexture(
 		VK_QUEUE_FAMILY_IGNORED, // uint32_t           srcQueueFamilyIndex
 		VK_QUEUE_FAMILY_IGNORED, // uint32_t           dstQueueFamilyIndex
 		m_buffer, // VkBuffer           buffer
-		0, // VkDeviceSize       offset
-		copy_size // VkDeviceSize       size
+		copy_offset, // VkDeviceSize       offset
+		copy_region_size // VkDeviceSize       size
 	};
 	vkCmdPipelineBarrier(
-		cmdbuf, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &buffer_info, 0, nullptr);
+		cmdbuf, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &buffer_info, 0, nullptr);
 
 	if (old_layout != GSTextureVK::Layout::TransferSrc && old_layout != GSTextureVK::Layout::Undefined)
 		vkTex->TransitionSubresourcesToLayout(cmdbuf, src_level, 1, GSTextureVK::Layout::TransferSrc, old_layout);
@@ -961,9 +1119,12 @@ bool GSDownloadTextureVK::Map(const GSVector4i& read_rc)
 	// Always mapped, but we might need to invalidate the cache.
 	if (m_needs_cache_invalidate)
 	{
-		u32 copy_offset, copy_size, copy_rows;
-		GetTransferSize(read_rc, &copy_offset, &copy_size, &copy_rows);
-		vmaInvalidateAllocation(GSDeviceVK::GetInstance()->GetAllocator(), m_allocation, copy_offset, copy_size);
+		u32 copy_offset, copy_row_bytes, copy_rows;
+		GetTransferSize(read_rc, &copy_offset, &copy_row_bytes, &copy_rows);
+		// Every row the caller is about to read, not just the first: this is the invalidate the
+		// non-coherent readback profile is built on, and one row of it is 1/height of the map.
+		vmaInvalidateAllocation(GSDeviceVK::GetInstance()->GetAllocator(), m_allocation, copy_offset,
+			GetTransferRegionSize(m_current_pitch, copy_row_bytes, copy_rows));
 		m_needs_cache_invalidate = false;
 	}
 
@@ -995,8 +1156,27 @@ void GSDownloadTextureVK::Flush()
 	}
 	else
 	{
-		GSDeviceVK::GetInstance()->WaitForFenceCounter(m_copy_fence_counter);
+		GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+		const u32 unfinished_draws = dev->DrawsUnfinished(m_copy_fence_counter);
+		const u64 wait_start = GetCPUTicks();
+		dev->WaitForFenceCounter(m_copy_fence_counter);
+		dev->NoteReadbackWait(unfinished_draws, GetCPUTicks() - wait_start);
 	}
+}
+
+bool GSDownloadTextureVK::Poll()
+{
+	if (!m_needs_flush)
+		return true;
+
+	// Purely a fence-counter test — no submit, no wait. If the copy is still sitting in the
+	// current (unsubmitted) command buffer this just stays pending until the frame is
+	// submitted, which is exactly the intended behaviour.
+	if (GSDeviceVK::GetInstance()->GetCompletedFenceCounter() < m_copy_fence_counter)
+		return false;
+
+	m_needs_flush = false;
+	return true;
 }
 
 #ifdef PCSX2_DEVBUILD

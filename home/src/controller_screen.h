@@ -71,6 +71,10 @@ private:
     [[nodiscard]] const ControllerMap::Action& ActionAt(int row) const;
     [[nodiscard]] int Rows() const;
     void Learn(int row);
+    /// A controller is in the hand: one that was named, a Steam Controller, or one heard from.
+    [[nodiscard]] bool Connected() const { return !hand_name.isEmpty() || hand_steam || hand_grips || heard; }
+    /// The row has a button of this tab's own, which can be taken off again.
+    [[nodiscard]] bool Clearable(const QString& console, int row) const;
     void Stop();
     /// A shortcut's combo: the next of the presets (controllers.json "combos"), none after the last.
     /// The combo list over the map for a shortcut's row: none, then each preset with what is on it now.
@@ -121,11 +125,12 @@ private:
     QString hand_name;
     PadNames::Names hand_names = PadNames::OfFamily(PadNames::Xbox);
     bool hand_steam{};
+    bool heard{}; ///< A press came from a controller that has no name here
     bool hand_grips{}; ///< Back grips heard beside the controller (reader_pad.h), drawn as the Steam Controller's are
     int tab{0};
     int row{0};
     int hover{-1};
-    int hover_kind{-1}; ///< What under the pointer on the `hover` row: 1 the row, 2 its Learn, 7 its Combo
+    int hover_kind{-1}; ///< What under the pointer on the `hover` row: 1 the row, 2 its button, 7 its Combo, 9 the × that clears it
     int combos_for{-1};  ///< The row whose combo list is open; -1 none
     int combos_at{0};    ///< The list's entry in hand
     int combos_hover{-1};
@@ -142,7 +147,7 @@ private:
     qint64 left_at{0};
     struct Hit {
         QRectF area;
-        int kind; ///< 0 a tab, 1 a row, 2 a row's Learn, 3 Same as all consoles, 7 a row's Combo, 8 a combo list's entry
+        int kind; ///< 0 a tab, 1 a row, 2 a row's button, 3 Same as all consoles, 7 a row's Combo, 8 a combo list's entry, 9 a row's ×
         int index;
     };
     QList<Hit> hits;

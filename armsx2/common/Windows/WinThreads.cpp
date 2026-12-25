@@ -147,6 +147,16 @@ bool Threading::ThreadHandle::SetNicePriority(int nice) const
 	return SetThreadPriority(static_cast<HANDLE>(m_native_handle), win_priority) != 0;
 }
 
+u64 Threading::ThreadHandle::GetAffinity() const
+{
+	return 0;
+}
+
+int Threading::ThreadHandle::GetCurrentCpu() const
+{
+	return static_cast<int>(GetCurrentProcessorNumber());
+}
+
 Threading::Thread::Thread() = default;
 
 Threading::Thread::Thread(Thread&& thread)

@@ -166,20 +166,30 @@ extern cdvdStruct cdvd;
 
 extern void cdvdReadLanguageParams(u8* config);
 
+// Takes the drive's last sector from the mounted disc. Keeps the current value when there is no disc.
+extern void cdvdUpdateMaxSector();
+
 extern void cdvdLoadNVRAM();
 extern void cdvdSaveNVRAM();
 extern void cdvdReset();
 extern void cdvdVsync();
+// Recomputes cdvd.RotSpeed for the current disc type; used when restoring
+// state that predates the field (legacy savestates).
+extern void cdvdRecalculateRotSpeed();
 extern void cdvdActionInterrupt();
 extern void cdvdSectorReady();
 extern void cdvdReadInterrupt();
+
+/// Makes a sector the host has not read yet stop the emulation until it has, instead of coming late from the drive.
+/// Then the guest's timing does not depend on the host's storage. For runs that must repeat exactly.
+extern void cdvdSetWaitForHostReads(bool wait);
 
 // We really should not have a function with the exact same name as a callback except for case!
 extern void cdvdNewDiskCB();
 extern u8 cdvdRead(u8 key);
 extern void cdvdWrite(u8 key, u8 rt);
 
-extern void cdvdGetDiscInfo(std::string* out_serial, std::string* out_elf_path, std::string* out_version, u32* out_crc,
+extern void cdvdGetDiscInfo(std::string* out_serial, std::string* out_elf_path, std::string* out_version, std::string* out_region, u32* out_crc,
 	CDVDDiscType* out_disc_type);
 extern u32 cdvdGetElfCRC(const std::string& path);
 extern bool cdvdLoadElf(ElfObject* elfo, const std::string_view elfpath, bool isPSXElf, Error* error);

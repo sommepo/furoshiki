@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: Furoshiki contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-# Furoshiki's dictionary engine (shared/dict) and zstd, which it
-# compresses definitions with. A fork's list includes this file after its zlib is known (QuaZip
+# Furoshiki's dictionary engine (shared/dict), zstd, which it compresses definitions with, and
+# libdeflate, which it reads deflated zip entries with. A fork's list includes this file after its zlib is known (QuaZip
 # finds one) and links `reader_dict`. Plain C and C++: no Qt.
 
 include(FetchContent)
@@ -34,6 +34,26 @@ if(NOT MSVC)
     target_compile_options(reader_zstd PRIVATE $<$<CONFIG:Debug>:-O2>)
 endif()
 
+# Only the raw deflate decoder and the processor checks it chooses its fastest form by.
+FetchContent_Declare(reader_libdeflate_src
+    URL https://github.com/ebiggers/libdeflate/releases/download/v1.24/libdeflate-1.24.tar.gz
+    URL_HASH SHA256=a0dda1c4b804742066db07b9510876edd09cc0ca06cdc32c5dfe1b2016a26463
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    # Its own CMake list would build the whole library: a folder without one is only fetched.
+    SOURCE_SUBDIR lib)
+FetchContent_MakeAvailable(reader_libdeflate_src)
+set(READER_LIBDEFLATE "${reader_libdeflate_src_SOURCE_DIR}")
+add_library(reader_libdeflate STATIC EXCLUDE_FROM_ALL
+    "${READER_LIBDEFLATE}/lib/utils.c"
+    "${READER_LIBDEFLATE}/lib/deflate_decompress.c"
+    "${READER_LIBDEFLATE}/lib/arm/cpu_features.c"
+    "${READER_LIBDEFLATE}/lib/x86/cpu_features.c")
+target_include_directories(reader_libdeflate SYSTEM PUBLIC "${READER_LIBDEFLATE}")
+target_compile_definitions(reader_libdeflate INTERFACE READER_LIBDEFLATE)
+if(NOT MSVC)
+    target_compile_options(reader_libdeflate PRIVATE -w $<$<CONFIG:Debug>:-O2>)
+endif()
+
 add_library(reader_dict STATIC EXCLUDE_FROM_ALL
     ${READER_SHARED}/dict/format.h
     ${READER_SHARED}/dict/importer.cpp
@@ -53,6 +73,7 @@ if(NOT MSVC)
 endif()
 find_package(Threads REQUIRED)
 target_link_libraries(reader_dict PUBLIC reader_zstd Threads::Threads)
+target_link_libraries(reader_dict PRIVATE reader_libdeflate)
 if(TARGET ZLIB::ZLIB)
     target_link_libraries(reader_dict PRIVATE ZLIB::ZLIB)
 elseif(TARGET zlibstatic)

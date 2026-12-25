@@ -15,9 +15,12 @@ import org.readers.app.reader.dict.DictionaryLookup
 import org.readers.app.reader.dict.NamesDictionaries
 import org.readers.app.reader.dict.Frequency
 import org.readers.app.reader.dict.GlossaryRenderer
+import org.readers.app.reader.dict.ScanText
+import org.readers.app.reader.model.TextLine
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -495,6 +498,101 @@ class DictionaryTest {
         assertTrue(ran >= 7)
     }
 
+    /** The cases both apps' tests run: shared/testdata/word_split.json. */
+    @Test
+    fun aLineIsDividedIntoItsLikeliestWords() {
+        val cases = TestData.read("word_split").getJSONArray("cases")
+        assertTrue(cases.length() > 0)
+        for (c in 0 until cases.length()) {
+            val case = cases.getJSONObject(c)
+            val text = case.getString("text")
+            val terms = case.getJSONArray("terms")
+            val numbers = ArrayList<Long>()
+            val names = StringBuilder()
+            for (i in 0 until terms.length()) {
+                val term = terms.getJSONArray(i)
+                for (shown in setOf(term.getString(0), term.getString(1))) {
+                    var at = text.indexOf(shown)
+                    while (at >= 0) {
+                        numbers += listOf(at.toLong(), shown.length.toLong(), term.getLong(3), term.getLong(4), term.optLong(5), if (term.getInt(2) > 0) 1L else 0L)
+                        names.append(term.getString(0)).append('\u001F').append(term.getString(1)).append('\u001F')
+                        at = text.indexOf(shown, at + 1)
+                    }
+                }
+            }
+            val readable = BooleanArray(text.length) { text[it].isLetterOrDigit() || text[it].isSurrogate() }
+            val spans = NativeLogic.splitWords(text, readable, 0, numbers.toLongArray(), names.toString(), case.optBoolean("grammar"))
+            val want = case.getJSONArray("words").let { list -> List(list.length()) { list.getString(it) } }
+            assertEquals(case.getString("what"), want, List(spans.size / 2) { text.substring(spans[2 * it], spans[2 * it + 1] + 1) })
+        }
+    }
+
+    /** The cases both apps' tests run: `popups` in shared/testdata/word_split.json. */
+    @Test
+    fun aPopupListsTheWordsThatFitTheLineFirst() {
+        val cases = TestData.read("word_split").getJSONArray("popups")
+        assertTrue(cases.length() > 0)
+        for (c in 0 until cases.length()) {
+            val case = cases.getJSONObject(c)
+            val text = case.getString("text")
+            val at = case.getInt("at")
+            val terms = case.getJSONArray("terms")
+            val scoped = case.optJSONArray("scoped")?.let { list -> List(list.length()) { list.getString(it) } }.orEmpty()
+            val numbers = ArrayList<Long>()
+            val names = StringBuilder()
+            for (i in 0 until terms.length()) {
+                val term = terms.getJSONArray(i)
+                val (expression, reading) = term.getString(0) to term.getString(1)
+                val length = if (text.startsWith(expression, at)) expression.length else reading.length
+                val flags = (if (term.getInt(2) > 0) 1L else 0L) or (if (expression in scoped) 2L else 0L)
+                numbers += listOf(at.toLong(), length.toLong(), term.getLong(3), term.getLong(4), term.optLong(5), flags)
+                names.append(expression).append('\u001F').append(reading).append('\u001F')
+            }
+            val order = NativeLogic.orderMatches(text, numbers.toLongArray(), names.toString())
+            val want = case.getJSONArray("words").let { list -> List(list.length()) { list.getString(it) } }
+            assertEquals(case.getString("what"), want, order.map { terms.getJSONArray(it).getString(0) })
+        }
+    }
+
+    @Test
+    fun theWordsOfALineComeWithTheirEntries() {
+        fun term(expression: String, reading: String, rules: String = "") =
+            JSONArray(listOf(expression, reading, "", rules, 1, JSONArray(listOf(expression)), 1, ""))
+        val bank = JSONArray(
+            listOf(
+                term("異花", "ことはな"), term("事", "こと"), term("は", "は"), term("なかなか", "なかなか"), term("かな", "かな"),
+                term("に", "に"), term("難しい", "むずかしい", "adj-i"), term("住宅", "じゅうたく"),
+                term("受ける", "うける", "v1"), term("など", "など"), term("土", "ど")
+            )
+        )
+        importer.import(
+            archive("line.zip", mapOf("index.json" to """{"title":"Line","revision":"1","format":3}""", "term_bank_1.json" to bank.toString()))
+        )
+        val line = TextLine(1, 0, 0, "", "", "「ことはなかなかに難しかった住\n宅」", emptyList(), "", emptyMap(), 0)
+        fun words(from: Int) = lookup.lineWords(line, from).map { word ->
+            val head = word.head!!
+            assertTrue(head.expression in head.entries.first().glossaryJson)
+            line.text.substring(word.first, word.last + 1) + "=" + head.expression
+        }
+        val all = listOf("こと=事", "は=は", "なかなか=なかなか", "に=に", "難しかった=難しい", "住\n宅=住宅")
+        assertEquals(all, words(0))
+        // From a place in the line on, as after a word made shorter by hand.
+        assertEquals(all.drop(2), words(line.text.indexOf("なかなか")))
+        // A lookup finds 受ける here as 受けるな only; the line has it as 受ける too.
+        val shorter = TextLine(1, 0, 0, "", "", "受けるなど", emptyList(), "", emptyMap(), 0)
+        assertEquals(listOf("0=受ける", "3=など"), lookup.lineWords(shorter).map { "${it.first}=${it.head?.expression}" })
+        // The same for a popup, whose definitions are read; a length chosen by hand comes first.
+        fun popup(longest: Int = Int.MAX_VALUE) =
+            lookup.lookupInLine(shorter, 0, ScanText.forLookup(shorter, 0, emptyList(), longest), longest).map { result ->
+                assertTrue(result.expression in result.entries.first().glossaryJson)
+                result.matchedText + "=" + result.expression
+            }
+        assertEquals(listOf("受ける=受ける", "受けるな=受ける"), popup())
+        assertEquals("受けるな=受ける", popup(4).first())
+        // A line no longer wanted is left.
+        assertEquals(emptyList<Any>(), lookup.lineWords(line) { false })
+    }
+
     @Test
     fun aReadingOfNothingButMarksFindsNoWord() {
         importer.import(
@@ -611,5 +709,29 @@ class DictionaryTest {
             assertEquals(json, DictionaryDatabase.unpack(DictionaryDatabase.pack(json)))
         }
         assertTrue(DictionaryDatabase.pack(long).size < long.toByteArray().size / 4)
+    }
+
+    @Test
+    fun `the usual forms of a frequency are read as the general parser reads them`() {
+        fun all(d: org.readers.app.reader.dict.FrequencyData?) = d?.let { Triple(it.reading, it.number, it.display) }
+        val usual = listOf(
+            "1", "0", "12.5", "\"7\"", "\"一㋕\"", """{"value":1,"displayValue":"1㋕"}""", """{"value": 477}""",
+            """{"displayValue":"rare"}""", """{"reading":"の","frequency":1}""", """{"reading": "の", "frequency": "12"}""",
+            """{"reading":"なかなか","frequency":{"value":477,"displayValue":"477㋕"}}""",
+            """{"frequency":{"displayValue":"二","value":2},"reading":"ニ"}"""
+        )
+        for (data in usual) {
+            val quick = org.readers.app.reader.dict.FrequencyData.quick(data)
+            assertNotNull(data, quick)
+            assertEquals(data, all(org.readers.app.reader.dict.FrequencyData.general(data)), all(quick))
+        }
+        val others = listOf(
+            "", "null", "true", "[1]", "{}", "{", "1 2", """{"value":"3"}""", """{"value":1,"other":2}""", """{"reading":"の"}""",
+            """{"value":1,"displayValue":"a\"b"}""", """{"reading":"の","frequency":null}""", """{"value":1e3}"""
+        )
+        for (data in others) {
+            assertEquals(data, all(org.readers.app.reader.dict.FrequencyData.general(data))?.takeIf { it.third.isNotEmpty() },
+                all(org.readers.app.reader.dict.FrequencyData.of(data)))
+        }
     }
 }

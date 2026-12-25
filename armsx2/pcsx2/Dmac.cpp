@@ -2,12 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PineTrace.h"
+#include "GSPace.h"
 #include "Hardware.h"
 #include "MTVU.h"
+#include "IopThread/IopThreadVm.h"
+#include "Sif.h"
 
 #include "IPU/IPUdma.h"
 #include "ps2/HwInternal.h"
-#include "arm64/aDMAC.h"
+
+#include <tuple>
 
 bool DMACh::transfer(const char *s, tDMA_TAG* ptag)
 {
@@ -186,6 +191,9 @@ static bool QuickDmaExec( void (*func)(), u32 mem)
 
 	if (reg.chcr.STR && dmacRegs.ctrl.DMAE && !psHu8(DMAC_ENABLER+2))
 	{
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
+		PineTrace::Probe(TraceLogging.EE.DMAC, "resume channel=%d", ChannelNumber(mem));
+#endif
 		func();
 		ret = true;
 	}
@@ -199,27 +207,127 @@ static u32 oldvalue = 0;
 
 static void StartQueuedDMA()
 {
-	if (QueuedDMA.VIF0) { DMA_LOG("Resuming DMA for VIF0"); QueuedDMA.VIF0 = !QuickDmaExec(recDMAC_VIF0, D0_CHCR); }
-	if (QueuedDMA.VIF1) { DMA_LOG("Resuming DMA for VIF1"); QueuedDMA.VIF1 = !QuickDmaExec(recDMAC_VIF1, D1_CHCR); }
-	if (QueuedDMA.GIF ) { DMA_LOG("Resuming DMA for GIF" ); QueuedDMA.GIF  = !QuickDmaExec(recDMAC_GIF , D2_CHCR); }
-	if (QueuedDMA.IPU0) { DMA_LOG("Resuming DMA for IPU0"); QueuedDMA.IPU0 = !QuickDmaExec(recDMAC_IPU0, D3_CHCR); }
-	if (QueuedDMA.IPU1) { DMA_LOG("Resuming DMA for IPU1"); QueuedDMA.IPU1 = !QuickDmaExec(recDMAC_IPU1, D4_CHCR); }
-	if (QueuedDMA.SIF0) { DMA_LOG("Resuming DMA for SIF0"); QueuedDMA.SIF0 = !QuickDmaExec(recDMAC_SIF0, D5_CHCR); }
-	if (QueuedDMA.SIF1) { DMA_LOG("Resuming DMA for SIF1"); QueuedDMA.SIF1 = !QuickDmaExec(recDMAC_SIF1, D6_CHCR); }
-	if (QueuedDMA.SIF2) { DMA_LOG("Resuming DMA for SIF2"); QueuedDMA.SIF2 = !QuickDmaExec(recDMAC_SIF2, D7_CHCR); }
-	if (QueuedDMA.SPR0) { DMA_LOG("Resuming DMA for SPR0"); QueuedDMA.SPR0 = !QuickDmaExec(recDMAC_SPR0, D8_CHCR); }
-	if (QueuedDMA.SPR1) { DMA_LOG("Resuming DMA for SPR1"); QueuedDMA.SPR1 = !QuickDmaExec(recDMAC_SPR1, D9_CHCR); }
+	if (QueuedDMA.VIF0) { DMA_LOG("Resuming DMA for VIF0"); QueuedDMA.VIF0 = !QuickDmaExec(dmaVIF0, D0_CHCR); }
+	if (QueuedDMA.VIF1) { DMA_LOG("Resuming DMA for VIF1"); QueuedDMA.VIF1 = !QuickDmaExec(dmaVIF1, D1_CHCR); }
+	if (QueuedDMA.GIF ) { DMA_LOG("Resuming DMA for GIF" ); QueuedDMA.GIF  = !QuickDmaExec(dmaGIF , D2_CHCR); }
+	if (QueuedDMA.IPU0) { DMA_LOG("Resuming DMA for IPU0"); QueuedDMA.IPU0 = !QuickDmaExec(dmaIPU0, D3_CHCR); }
+	if (QueuedDMA.IPU1) { DMA_LOG("Resuming DMA for IPU1"); QueuedDMA.IPU1 = !QuickDmaExec(dmaIPU1, D4_CHCR); }
+	if (QueuedDMA.SIF0) { DMA_LOG("Resuming DMA for SIF0"); QueuedDMA.SIF0 = !QuickDmaExec(dmaSIF0, D5_CHCR); }
+	if (QueuedDMA.SIF1) { DMA_LOG("Resuming DMA for SIF1"); QueuedDMA.SIF1 = !QuickDmaExec(dmaSIF1, D6_CHCR); }
+	if (QueuedDMA.SIF2) { DMA_LOG("Resuming DMA for SIF2"); QueuedDMA.SIF2 = !QuickDmaExec(dmaSIF2, D7_CHCR); }
+	if (QueuedDMA.SPR0) { DMA_LOG("Resuming DMA for SPR0"); QueuedDMA.SPR0 = !QuickDmaExec(dmaSPR0, D8_CHCR); }
+	if (QueuedDMA.SPR1) { DMA_LOG("Resuming DMA for SPR1"); QueuedDMA.SPR1 = !QuickDmaExec(dmaSPR1, D9_CHCR); }
 }
+
+void dmacReset()
+{
+	QueuedDMA.reset();
+}
+
+// Whether the transfer of a channel with STR set has begun, told from what a save state holds. From its start to its end a
+// transfer has an event to come, or its dmastall bit set, or its SIF busy, or its VIF stopped, stalled or waiting. One that
+// was queued while the VIF was in such a state looks the same and is taken as begun: it then does not start after the load,
+// but a transfer that has begun must never start again.
+static bool DmaHasBegun(uint channel)
+{
+	u32 events = 1u << channel;
+	switch (channel)
+	{
+		case DMAC_VIF0:
+			if (vif0.waitforvu || vif0Regs.stat.test(VIF0_STAT_VSS | VIF0_STAT_VIS | VIF0_STAT_VFS))
+				return true;
+			break;
+		case DMAC_VIF1:
+			if (vif1.waitforvu || vif1Regs.stat.VGW || vif1Regs.stat.test(VIF1_STAT_VSS | VIF1_STAT_VIS | VIF1_STAT_VFS))
+				return true;
+			events |= 1u << DMAC_MFIFO_VIF;
+			break;
+		case DMAC_GIF:
+			events |= 1u << DMAC_MFIFO_GIF;
+			break;
+		case DMAC_SIF0:
+			if (sif0.ee.busy)
+				return true;
+			break;
+		case DMAC_SIF1:
+			if (sif1.ee.busy)
+				return true;
+			break;
+		default:
+			break;
+	}
+	return ((cpuRegs.interrupt | cpuRegs.dmastall) & events) != 0;
+}
+
+void dmacStateLoaded()
+{
+	QueuedDMA.reset();
+	if (dmacRegs.ctrl.DMAE && !psHu8(DMAC_ENABLER + 2))
+		return; // nothing waits for a DMAC that runs
+
+	// SIF2 is left out: a state does not hold whether it is busy.
+	static constexpr std::pair<uint, u32> channels[] = {{DMAC_VIF0, D0_CHCR}, {DMAC_VIF1, D1_CHCR}, {DMAC_GIF, D2_CHCR},
+		{DMAC_FROM_IPU, D3_CHCR}, {DMAC_TO_IPU, D4_CHCR}, {DMAC_SIF0, D5_CHCR}, {DMAC_SIF1, D6_CHCR}, {DMAC_FROM_SPR, D8_CHCR},
+		{DMAC_TO_SPR, D9_CHCR}};
+	for (const auto& [channel, chcr] : channels)
+	{
+		if (((DMACh&)psHu32(chcr)).chcr.STR && !DmaHasBegun(channel))
+			QueuedDMA._u16 |= 1 << channel;
+	}
+}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+u32 dmacQueuedForTest()
+{
+	return QueuedDMA._u16;
+}
+#endif
 
 static __ri void DmaExec( void (*func)(), u32 mem, u32 value )
 {
 	DMACh& reg = (DMACh&)psHu32(mem);
     tDMA_CHCR chcr(value);
 
+	// Finish a held transfer before a restart writes the new channel state.
+	// A force stop cancels the hold and takes the normal stop path below.
+	if (reg.chcr.STR && GSPace::PacingOn()) [[unlikely]]
+	{
+		const uint channel = ChannelNumber(mem);
+		if ((channel == DMAC_VIF1 || channel == DMAC_GIF) && GSPace::OnHeldChannelWrite(channel, chcr.STR))
+		{
+			cpuClearInt(channel);
+			if (channel == DMAC_VIF1)
+				vif1Interrupt();
+			else
+				gifInterrupt();
+		}
+	}
+
 	//It's invalid for the hardware to write a DMA while it is active, not without Suspending the DMAC
 	if (reg.chcr.STR)
 	{
 		const uint channel = ChannelNumber(mem);
+
+		// A stop of a SIF channel is the BIOS's sceSifSetDma making room for its next transfer: see SyncIopForSifChannelStop.
+		if (chcr.STR == 0 && (channel == DMAC_SIF0 || channel == DMAC_SIF1) &&
+			IopThread::SyncIopForSifChannelStop(channel == DMAC_SIF0 ? 0 : 1))
+		{
+			// A transfer the IOP finished on the way has its completion scheduled, a few cycles ahead: deliver it now, the stop would cancel it.
+			if (cpuRegs.interrupt & (1u << channel))
+			{
+				cpuClearInt(channel);
+				if (channel == DMAC_SIF0)
+					EEsif0Interrupt();
+				else
+					EEsif1Interrupt();
+			}
+			if (!reg.chcr.STR)
+			{
+				// Nothing is running any more, so the write lands on an idle channel.
+				reg.chcr.set(chcr._u32);
+				return;
+			}
+		}
 
 		//As the manual states "Fields other than STR can only be written to when the DMA is stopped"
 		//Also "The DMA may not stop properly just by writing 0 to STR"
@@ -242,8 +350,19 @@ static __ri void DmaExec( void (*func)(), u32 mem, u32 value )
 				cpuClearInt( 11 );
 				QueuedDMA._u16 &= ~(1 << 11); //Clear any queued DMA requests for this channel
 			}
+			else if (channel == DMAC_SIF0 || channel == DMAC_SIF1)
+			{
+				// The stop ends the EE side of the transfer, as a pump that finds STR clear would. Left busy, a pump the IOP
+				// starts after the restart, before the EE's own pump, would carry the restarted chain to its end, and the EE's
+				// pump would then open it again and read past it.
+				_sif& sif = (channel == DMAC_SIF0) ? sif0 : sif1;
+				sif.ee.busy = false;
+				sif.ee.end = false;
+			}
 
 			cpuClearInt( channel );
+			if (channel == DMAC_SIF1)
+				sif1UpdateStall();
 			QueuedDMA._u16 &= ~(1 << channel); //Clear any queued DMA requests for this channel
 		}
 		//else DevCon.Warning(L"32bit Attempted to change %s CHCR (Currently %x) with %x while DMA active, ignoring QWC = %x", ChcrName(mem), reg.chcr._u32, chcr._u32, reg.qwc);
@@ -273,10 +392,16 @@ static __ri void DmaExec( void (*func)(), u32 mem, u32 value )
 
 	if (reg.chcr.STR && dmacRegs.ctrl.DMAE && !psHu8(DMAC_ENABLER+2))
 	{
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
+		PineTrace::Probe(TraceLogging.EE.DMAC, "start channel=%d", ChannelNumber(mem));
+#endif
 		func();
 	}
 	else if (reg.chcr.STR)
 	{
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
+		PineTrace::Probe(TraceLogging.EE.DMAC, "queue channel=%d", ChannelNumber(mem));
+#endif
 		//DevCon.Warning(L"32bit %s DMA Start while DMAC Disabled\n", ChcrName(mem));
 		QueuedDMA._u16 |= (1 << ChannelNumber(mem)); //Queue the DMA up to be started then the DMA's are Enabled and or the Suspend is lifted
 	} //else QueuedDMA._u16 &~= (1 << ChannelNumber(mem)); //
@@ -285,17 +410,52 @@ static __ri void DmaExec( void (*func)(), u32 mem, u32 value )
 template< uint page >
 __fi u32 dmacRead32( u32 mem )
 {
-	// Fixme: OPH hack. Toggle the flag on GIF_STAT access. (rama)
-	if ((CHECK_OPHFLAGHACK) && (page << 12) == (mem & (0xf << 12)) && (mem == GIF_STAT))
+	if ((page << 12) == (mem & (0xf << 12)) && (mem == GIF_STAT))
 	{
-		static unsigned counter = 1;
-		if (++counter == 8)
-			counter = 2;
-		// Set OPH and APATH from counter, cycling paths and alternating OPH
-		return (gifRegs.stat._u32 & ~(7 << 9)) | ((counter & 1) ? (counter << 9) : 0);
+		// P2Q and P3Q are the GIF unit's own record of a refused path 2 or 3 transfer. The
+		// register never shows them: on an SCPH-30001 a path 2 or path 3 transfer that waits
+		// leaves both clear (its data shows in FQC). P1Q does show for a waiting path 1.
+		const u32 stat = gifRegs.stat._u32 & ~((1u << 6) | (1u << 7));
+
+		if (GSPace::PacingOn())
+		{
+			u32 busy;
+			if (GSPace::GifStatRead(stat, &busy))
+				return busy;
+		}
+
+		if (CHECK_OPHFLAGHACK)
+		{
+			// Alternate idle reads with busy reads on paths 1, 2 and 3.
+			if (++gif.ophReadPhase == 8)
+				gif.ophReadPhase = 2;
+			return (stat & ~(7u << 9)) | ((gif.ophReadPhase & 1) ? (gif.ophReadPhase << 9) : 0);
+		}
+		return stat;
 	}
 
 	return psHu32(mem);
+}
+
+// Where a VIF and its DMA channel stand. Whatever takes them on changes some of it.
+static auto vifDmaState(const int idx)
+{
+	const vifStruct& vifX = GetVifX;
+	return std::make_tuple(vifFifoWords(idx), vifX.irq, vifX.irqoffset.value, vifX.inprogress, vifX.done, vifX.waitforvu,
+		vifXch.chcr._u32, vifXch.qwc, vifXch.tadr, vifXRegs.stat._u32);
+}
+
+// The same for the GIF.
+static auto gifDmaState()
+{
+	return std::make_tuple(gif_fifo.fifoSize, gif.gifstate, gif.gspath3done, gifch.chcr._u32, gifch.qwc, gifch.madr, gifch.tadr,
+		gifRegs.stat._u32);
+}
+
+// The same for a DMA channel of the scratchpad.
+static auto sprDmaState(const DMACh& ch)
+{
+	return std::make_tuple(ch.chcr._u32, ch.qwc, ch.madr, ch.tadr, ch.sadr);
 }
 
 // Returns TRUE if the caller should do writeback of the register to eeHw; false if the
@@ -315,28 +475,52 @@ __fi bool dmacWrite32( u32 mem, mem32_t& value )
 		if ((psHu32(mem & ~0xff) & 0x100) && dmacRegs.ctrl.DMAE && !psHu8(DMAC_ENABLER + 2))
 		{
 			//DevCon.Warning("Gamefix: Write to DMA addr %x while STR is busy!", mem);
+			// If a turn does not take the DMA on, it waits for an event or for the EE, and both come after this write. The
+			// write is dropped, and the DMA goes on by the event that the turn, or the end of the wait, schedules.
 			while (psHu32(mem & ~0xff) & 0x100)
 			{
 				switch ((mem >> 8) & 0xFF)
 				{
 					case 0x80: // VIF0
-						recDMACInterrupt_VIF0();
+					{
+						const auto before = vifDmaState(0);
+						vif0Interrupt();
+						if (vifDmaState(0) == before)
+							return false;
 						cpuRegs.interrupt &= ~(1 << DMAC_VIF0);
 						break;
+					}
 					case 0x90: // VIF1
+					{
+						const auto before = vifDmaState(1);
 						if (vif1Regs.stat.VEW)
 						{
-							vu1Finish(false);
+							// The VU1 thread is waited for, and VU1 is busy for the EE until this event, which comes now.
+							vu1Finish(THREAD_VU1);
+							if (cpuRegs.interrupt & (1 << VU_MTVU_BUSY))
+							{
+								cpuClearInt(VU_MTVU_BUSY);
+								MTVUInterrupt();
+							}
 							vif1VUFinish();
 						}
 						else
-							recDMACInterrupt_VIF1();
-						cpuRegs.interrupt &= ~(1 << DMAC_VIF1);
+							vif1Interrupt();
+						// A DMA that is over and only has its end held back for the GS ends now.
+						if (vifDmaState(1) == before && !(GSPace::PacingOn() && GSPace::OnHeldChannelWrite(DMAC_VIF1, true)))
+							return false;
+						cpuRegs.interrupt &= ~((1 << DMAC_VIF1) | (1 << DMAC_MFIFO_VIF));
 						break;
+					}
 					case 0xA0: // GIF
-						recDMACInterrupt_GIF();
+					{
+						const auto before = gifDmaState();
+						gifInterrupt();
+						if (gifDmaState() == before && !(GSPace::PacingOn() && GSPace::OnHeldChannelWrite(DMAC_GIF, true)))
+							return false;
 						cpuRegs.interrupt &= ~(1 << DMAC_GIF);
 						break;
+					}
 					case 0xB0: // IPUFROM
 						[[fallthrough]];
 					case 0xB4: // IPUTO
@@ -346,13 +530,23 @@ __fi bool dmacWrite32( u32 mem, mem32_t& value )
 							return false;
 						break;
 					case 0xD0: // SPRFROM
-						recDMACInterrupt_SPR0();
+					{
+						const auto before = sprDmaState(spr0ch);
+						SPRFROMinterrupt();
+						if (sprDmaState(spr0ch) == before)
+							return false;
 						cpuRegs.interrupt &= ~(1 << DMAC_FROM_SPR);
 						break;
+					}
 					case 0xD4: // SPRTO
-						recDMACInterrupt_SPR1();
+					{
+						const auto before = sprDmaState(spr1ch);
+						SPRTOinterrupt();
+						if (sprDmaState(spr1ch) == before)
+							return false;
 						cpuRegs.interrupt &= ~(1 << DMAC_TO_SPR);
 						break;
+					}
 					default:
 						return false;
 				}
@@ -381,70 +575,70 @@ __fi bool dmacWrite32( u32 mem, mem32_t& value )
 		case (D0_CHCR): // dma0 - vif0
 		{
 			DMA_LOG("VIF0dma EXECUTE, value=0x%x", value);
-			DmaExec(recDMAC_VIF0, mem, value);
+			DmaExec(dmaVIF0, mem, value);
 			return false;
 		}
 
 		case (D1_CHCR): // dma1 - vif1 - chcr
 		{
 			DMA_LOG("VIF1dma EXECUTE, value=0x%x", value);
-			DmaExec(recDMAC_VIF1, mem, value);
+			DmaExec(dmaVIF1, mem, value);
 			return false;
 		}
 
 		case (D2_CHCR): // dma2 - gif
 		{
 			DMA_LOG("GIFdma EXECUTE, value=0x%x", value);
-			DmaExec(recDMAC_GIF, mem, value);
+			DmaExec(dmaGIF, mem, value);
 			return false;
 		}
 
 		case (D3_CHCR): // dma3 - fromIPU
 		{
 			DMA_LOG("IPU0dma EXECUTE, value=0x%x\n", value);
-			DmaExec(recDMAC_IPU0, mem, value);
+			DmaExec(dmaIPU0, mem, value);
 			return false;
 		}
 
 		case (D4_CHCR): // dma4 - toIPU
 		{
 			DMA_LOG("IPU1dma EXECUTE, value=0x%x\n", value);
-			DmaExec(recDMAC_IPU1, mem, value);
+			DmaExec(dmaIPU1, mem, value);
 			return false;
 		}
 
 		case (D5_CHCR): // dma5 - sif0
 		{
 			DMA_LOG("SIF0dma EXECUTE, value=0x%x", value);
-			DmaExec(recDMAC_SIF0, mem, value);
+			DmaExec(dmaSIF0, mem, value);
 			return false;
 		}
 
 		case (D6_CHCR): // dma6 - sif1
 		{
 			DMA_LOG("SIF1dma EXECUTE, value=0x%x", value);
-			DmaExec(recDMAC_SIF1, mem, value);
+			DmaExec(dmaSIF1, mem, value);
 			return false;
 		}
 
 		case (D7_CHCR): // dma7 - sif2
 		{
 			DMA_LOG("SIF2dma EXECUTE, value=0x%x", value);
-			DmaExec(recDMAC_SIF2, mem, value);
+			DmaExec(dmaSIF2, mem, value);
 			return false;
 		}
 
 		case (D8_CHCR): // dma8 - fromSPR
 		{
 			DMA_LOG("SPR0dma EXECUTE (fromSPR), value=0x%x", value);
-			DmaExec(recDMAC_SPR0, mem, value);
+			DmaExec(dmaSPR0, mem, value);
 			return false;
 		}
 
 		case (D9_CHCR): // dma9 - toSPR
 		{
 			DMA_LOG("SPR1dma EXECUTE (toSPR), value=0x%x", value);
-			DmaExec(recDMAC_SPR1, mem, value);
+			DmaExec(dmaSPR1, mem, value);
 			return false;
 		}
 

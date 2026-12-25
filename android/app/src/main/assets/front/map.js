@@ -350,52 +350,24 @@ function drawMap() {
     rows.append(item);
     return item;
   };
-  /** One row: a name, where it comes from, the button on it, its combo (a shortcut's), Clear and Learn. */
-  const row = (index, {cls, name, where, chip, combo, clearable, learning}) => {
+  /** One row: a name, where it comes from, its combo (a shortcut's) and the button on it. A tap asks for a button. */
+  const row = (index, {cls, name, where, chip, combo}) => {
     const item = document.createElement('li');
-    item.className = 'map-row' + (index === map.at ? ' on' : '') + cls + (learning ? ' learning' : '');
-    const dot = document.createElement('i');
-    dot.className = 'dot';
+    item.className = 'map-row' + (index === map.at ? ' on' : '') + cls;
+    item.setAttribute('role', 'button');
     const label = document.createElement('span');
     label.className = 'name';
     label.textContent = name;
     const from = document.createElement('span');
     from.className = 'where';
-    from.textContent = learning ? (map.learning.note || 'Press a controller button') : where;
+    from.textContent = where;
     const on = document.createElement('span');
     on.className = 'chip';
-    on.textContent = learning ? '…' : chip;
-    const clear = document.createElement('button');
-    clear.type = 'button';
-    clear.className = 'clear';
-    clear.textContent = 'Clear';
-    clear.hidden = !clearable || learning;
-    clear.onclick = event => { event.stopPropagation(); map.at = index; clearRow(); };
-    const learn = document.createElement('button');
-    learn.type = 'button';
-    learn.className = 'learn';
-    learn.textContent = learning ? 'Cancel' : 'Set';
-    learn.onclick = event => {
-      event.stopPropagation();
-      map.at = index;
-      if (learning) stopLearning(); else startLearning();
-      drawMap();
-    };
-    // A shortcut's combo, two buttons held together beside its one button: a tap lists them.
-    const pair = document.createElement('button');
-    pair.type = 'button';
-    pair.className = 'combo' + (combo ? ' set' : '');
-    pair.textContent = combo || 'Combo';
-    pair.hidden = combo === undefined || learning;
-    pair.onclick = event => { event.stopPropagation(); map.at = index; drawMap(); chooseCombo(); };
-    item.append(dot, label, from, on, pair, clear, learn);
-    if (learning) {
-      const left = document.createElement('b');
-      left.className = 'wait';
-      left.style.animationDuration = LEARN_MS + 'ms';
-      item.append(left);
-    }
-    item.onclick = () => chooseRow(index);
+    on.textContent = chip;
+    item.append(label, from);
+    if (combo) item.append(Object.assign(document.createElement('span'), {className: 'chip combo', textContent: combo}));
+    if (!combo || chip !== 'None') item.append(on);
+    item.onclick = () => { map.at = index; startLearning(); drawMap(); };
     rows.append(item);
   };
   all.forEach((one, index) => {
@@ -408,8 +380,6 @@ function drawMap() {
         name: gameButtonName(one.pad, pad),
         where: !shown.own && console && map.own && shown.changed ? 'All consoles' : '',
         chip: shown.source === 'none' ? 'None' : PAD_WORDS[shown.source] || ANDROID_NAMES[shown.source] || shown.source,
-        clearable: shown.changed,
-        learning: map.learning?.pad === one.pad,
       });
     } else if (one.action) {
       if (!index || !all[index - 1].action) head('Shortcuts');
@@ -422,21 +392,14 @@ function drawMap() {
         where: !shown.own && console && map.own ? 'All consoles' : '',
         chip: bound ? buttonName(shown.button, pad) : 'None',
         combo: shown.combo ? comboName(shown.combo, pad) : '',
-        clearable: bound || !!shown.combo,
-        learning: map.learning?.action === one.action.id,
       });
     } else {
       // The settings of the controller that are no button's: the pointer's speed, touch play...
       const more = document.createElement('li');
       more.className = 'map-row more' + (map.at === index ? ' on' : '');
-      more.innerHTML = '<i class="dot"></i><span class="name">More controller settings</span><span class="where"></span><span class="chip"></span><span></span><span></span>';
-      const open = document.createElement('button');
-      open.type = 'button';
-      open.className = 'learn';
-      open.textContent = 'Open';
-      open.onclick = event => { event.stopPropagation(); host.open('settings:CONTROLLER'); };
-      more.append(open);
-      more.onclick = () => chooseRow(index);
+      more.setAttribute('role', 'button');
+      more.innerHTML = '<span class="name">More controller settings</span>' + SIGNS.open;
+      more.onclick = () => host.open('settings:CONTROLLER');
       rows.append(more);
     }
   });
@@ -462,7 +425,7 @@ function drawFootLine() {
     return;
   }
   if (map.learning) {
-    foot.textContent = pad ? 'Press a button · B twice to cancel' : 'Press a controller button, or tap Cancel';
+    foot.textContent = pad ? 'Press a button · B twice to cancel' : '';
     return;
   }
   const shortcut = !!mapRows()[map.at]?.action;
@@ -489,9 +452,50 @@ function startLearning() {
   armLearning();
 }
 
-/** The wait starts (again): nothing pressed in time, nothing learnt. */
+/**
+ * "Press a button", over the page: what the row is on now, with Clear and its combo inside. The
+ * controller's buttons go to learnPress meanwhile, so these are a finger's.
+ */
+function drawLearning() {
+  const row = mapRows()[map.at], pad = padOf(consoleKey());
+  const shown = row.pad ? padShown(row.pad) : map.shown[row.action.id] || {button: -1};
+  const name = row.pad ? gameButtonName(row.pad, pad) : row.action.label;
+  const now = row.pad ? (shown.source === 'none' ? 'None' : PAD_WORDS[shown.source] || ANDROID_NAMES[shown.source] || shown.source)
+    : shown.button >= 0 ? buttonName(shown.button, pad) : 'None';
+  $('pick').classList.remove('acts');
+  $('pick-title').textContent = name;
+  $('pick-rows').textContent = '';
+  const note = $('pick-note'), ask = document.createElement('b'), said = document.createElement('span');
+  ask.className = 'learn-ask';
+  ask.textContent = 'Press a button';
+  said.textContent = map.learning.note || 'Current: ' + (shown.combo ? comboName(shown.combo, pad) + (shown.button >= 0 ? ' or ' + now : '') : now);
+  note.textContent = '';
+  note.append(ask, said);
+  if (map.learning.timed) {
+    const left = document.createElement('i');
+    left.className = 'wait';
+    left.style.animationDuration = LEARN_MS + 'ms';
+    note.append(left);
+  }
+  const keys = $('pick-keys');
+  keys.textContent = '';
+  const key = (text, act) => {
+    const button = Object.assign(document.createElement('button'), {type: 'button', textContent: text});
+    button.onclick = () => { stopLearning(); act(); drawMap(); };
+    keys.append(button);
+  };
+  key('Cancel', () => {});
+  if (row.action) key('Combo', () => setTimeout(chooseCombo));
+  if (row.pad ? shown.changed : shown.button >= 0 || shown.combo) key('Clear', clearRow);
+  $('pick').hidden = false;
+}
+
+/** The wait starts (again): nothing pressed in time, nothing learnt. Asked for by a finger, it waits until it is shut. */
 function armLearning() {
   clearTimeout(map.learning.timer);
+  map.learning.timed = document.body.classList.contains('pad');
+  drawLearning();
+  if (!map.learning.timed) return;
   map.learning.timer = setTimeout(() => {
     stopLearning();
     drawMap();
@@ -503,6 +507,7 @@ function stopLearning() {
   clearTimeout(map.learning.timer);
   clearTimeout(map.learning.b);
   map.learning = null;
+  $('pick').hidden = true;
 }
 
 /** A button pressed while one is wanted. B is learnt only when it is not pressed again at once. */
@@ -768,6 +773,8 @@ const NAMED = {
 
 window.MapScreen = {
   get open() { return map.open; },
+  /** The panel over the page was left by a tap beside it. */
+  leave() { if (!map.learning) return false; stopLearning(); drawMap(); return true; },
   key(name) {
     const code = NAMED[name];
     if (code === undefined) return;

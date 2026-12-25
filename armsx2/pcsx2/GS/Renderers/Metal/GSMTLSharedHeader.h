@@ -41,12 +41,12 @@ struct GSMTLPresentPSUniform
 	vector_float2 rcp_target_resolution; ///< 1 / target_resolution
 	vector_float2 source_resolution;
 	vector_float2 rcp_source_resolution; ///< 1 / source_resolution
-	float time;
 };
 
 struct GSMTLInterlacePSUniform
 {
 	vector_float4 ZrH;
+	vector_float4 field_pad; ///< see InterlaceConstantBuffer: (first undrawn device row, first drawn row below it, comb pass: device rows per native line, row of native line 0)
 };
 
 struct GSMTLCASPSUniform
@@ -98,7 +98,7 @@ struct GSMTLMainVSUniform
 	vector_float2 texture_offset;
 	vector_float2 point_size;
 	uint max_depth;
-	uint _pad0;
+	float line_aa1_width;
 };
 
 struct GSMTLMainPSUniform
@@ -140,6 +140,13 @@ struct GSMTLMainPSUniform
 	matrix_float4x4 dither_matrix;
 
 	vector_float4 scale_factor;
+
+	float line_cov_scale;
+	unsigned int substitute_alpha_keep;
+	unsigned int substitute_alpha_value;
+	unsigned int dither_phase;
+
+	vector_float4 native_texel_grid;
 };
 
 enum GSMTLAttributes
@@ -160,6 +167,8 @@ enum GSMTLFnConstants
 	GSMTLConstantIndex_CAS_SHARPEN_ONLY,
 	GSMTLConstantIndex_FRAMEBUFFER_FETCH,
 	GSMTLConstantIndex_DEPTH_FEEDBACK,
+	GSMTLConstantIndex_ROV_NEEDS_R32,
+	GSMTLConstantIndex_BROKEN_SHADER_DEPTH,
 	GSMTLConstantIndex_FST,
 	GSMTLConstantIndex_IIP,
 	GSMTLConstantIndex_VS_POINT_SIZE,
@@ -168,6 +177,7 @@ enum GSMTLFnConstants
 	GSMTLConstantIndex_PS_PAL_FMT,
 	GSMTLConstantIndex_PS_DST_FMT,
 	GSMTLConstantIndex_PS_DEPTH_FMT,
+	GSMTLConstantIndex_PS_DEPTH_AT_PIXEL,
 	GSMTLConstantIndex_PS_AEM,
 	GSMTLConstantIndex_PS_FBA,
 	GSMTLConstantIndex_PS_FOG,
@@ -190,6 +200,8 @@ enum GSMTLFnConstants
 	GSMTLConstantIndex_PS_READ16_SRC,
 	GSMTLConstantIndex_PS_WRITE_RG,
 	GSMTLConstantIndex_PS_FBMASK,
+	GSMTLConstantIndex_PS_QUANTIZE_COLOR,
+	GSMTLConstantIndex_PS_SUBSTITUTE_ALPHA,
 	GSMTLConstantIndex_PS_BLEND_A,
 	GSMTLConstantIndex_PS_BLEND_B,
 	GSMTLConstantIndex_PS_BLEND_C,
@@ -199,6 +211,7 @@ enum GSMTLFnConstants
 	GSMTLConstantIndex_PS_COLCLIP_HW,
 	GSMTLConstantIndex_PS_RTA_CORRECTION,
 	GSMTLConstantIndex_PS_RTA_SRC_CORRECTION,
+	GSMTLConstantIndex_PS_REPLACEMENT_ALPHA_SNAP,
 	GSMTLConstantIndex_PS_COLCLIP,
 	GSMTLConstantIndex_PS_BLEND_MIX,
 	GSMTLConstantIndex_PS_ROUND_INV,
@@ -218,8 +231,11 @@ enum GSMTLFnConstants
 	GSMTLConstantIndex_PS_AUTOMATIC_LOD,
 	GSMTLConstantIndex_PS_MANUAL_LOD,
 	GSMTLConstantIndex_PS_REGION_RECT,
+	GSMTLConstantIndex_PS_NATIVE_TEXEL_GRID,
 	GSMTLConstantIndex_PS_SCANMSK,
 	GSMTLConstantIndex_PS_AA1,
 	GSMTLConstantIndex_PS_ABE,
 	GSMTLConstantIndex_PS_SW_ANISO,
+	GSMTLConstantIndex_PS_ROV_COLOR,
+	GSMTLConstantIndex_PS_ROV_DEPTH,
 };

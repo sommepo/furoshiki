@@ -397,6 +397,14 @@ class DictionaryDatabase(
         }
     }
 
+    /** Puts the dictionary [id] in [oldId]'s place, on or off as that was, and removes [oldId]. */
+    fun takePlace(id: Long, oldId: Long): Boolean {
+        if (!useEngine()) return false
+        val done = DictionaryNative.takePlace(engine, id, oldId)
+        changed()
+        return done
+    }
+
     fun delete(id: Long) = delete(listOf(id))
 
     /** Many at once: one change of the library, then each one's files. */

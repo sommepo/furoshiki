@@ -11,6 +11,7 @@
 #include <mutex>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -42,7 +43,12 @@ namespace Achievements
 	bool ConfirmSystemReset();
 
 	/// Called when the system is being shut down. If Shutdown() returns false, the shutdown should be aborted.
+	/// Does not wait for the server: an unlock or a score that is on its way is finished on a thread of its own.
 	bool Shutdown(bool allow_cancel);
+
+	/// Gives the unlocks and scores that Shutdown() left on their way up to `timeout_seconds` to be answered, and drops the
+	/// rest. Call before the program ends. An app that can still go on calls FlushPendingRequests(), which drops nothing.
+	void WaitForSubmissions(float timeout_seconds);
 
 	/// Called when the system is being paused and resumed.
 	void OnVMPaused(bool paused);
@@ -58,7 +64,8 @@ namespace Achievements
 	void SaveState(SaveStateBase& writer);
 
 	/// Attempts to log in to RetroAchievements using the specified credentials.
-	/// If the login is successful, the token returned by the server will be saved.
+	/// If the login is successful, the token returned by the server will be saved, and the running client, if any,
+	/// starts to log in with it. Blocks the calling thread until the server answers; never call it from the CPU thread.
 	bool Login(const char* username, const char* password, Error* error);
 
 	/// Logs out of RetroAchievements, clearing any credentials.
@@ -66,6 +73,17 @@ namespace Achievements
 
 	/// Called when the system changes game, or is booting.
 	void GameChanged(u32 disc_crc, u32 crc);
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	/// Tests only: makes `hash` the running game's, as if its disc had been read. Its set loads now, or with the next login.
+	void SetGameHashForTests(std::string hash);
+
+	/// Tests only: evaluates the game's achievements once, as FrameUpdate() does when the game's program runs.
+	void RunAchievementsForTests();
+#endif
+
+	/// Play achievement related sounds effects
+	void PlayAchievementSound(bool is_specific_sound_enabled, const std::string& custom_sound_name, const std::string& default_sound_name);
 
 	/// Re-enables hardcode mode if it is enabled in the settings.
 	bool ResetHardcoreMode(bool is_booting);
@@ -96,6 +114,36 @@ namespace Achievements
 	/// Returns the RetroAchievements ID for the current game.
 	u32 GetGameID();
 
+	/// Computes the RetroAchievements hash for a disc image WITHOUT booting it, so a frontend can
+	/// identify a whole library against RA's game list. Returns an empty string if the image cannot
+	/// be read or carries no PS2 boot ELF.
+	///
+	/// Repoints the global CDVD at `image_path`, so it refuses to run while a VM is valid — doing it
+	/// anyway would pull the disc out from under the running game. Call from a background thread with
+	/// no VM active, as the game list scanner does.
+	std::string GetGameHashForImage(const std::string& image_path);
+
+	/// The achievement sets RetroAchievements loads for the signed-in player with the disc of `hash`
+	/// (GetGameHashForImage): the game's own set first, then any bonus set the player has not opted
+	/// out of on the site, each with the game id its achievements are listed under there. JSON:
+	///   {"sets":[{"id":int,"gameId":int,"type":int,"title":"..."}]}
+	/// type is RC_ACHIEVEMENT_SET_TYPE_* (0 core, 1 bonus, 2 specialty, 3 exclusive). Asked by hash,
+	/// as a game asks as it loads: asked by game id, the server leaves the bonus sets out. The request
+	/// only reads; no session starts. Empty when signed out or on any failure. Blocks on the network.
+	std::string GetGameSetsJSONForHash(const std::string& hash);
+
+	/// The signed-in player's progress on every PS2 game they have played, by game id, and RA's
+	/// disc hash to game id table, so a frontend can show progress for games that are not running.
+	/// Both use the saved login and block on the network. False when signed out or on any failure.
+	struct UserProgress
+	{
+		u32 total;
+		u32 unlocked;
+		u32 unlocked_hardcore;
+	};
+	bool FetchHashLibrary(std::unordered_map<std::string, u32>* game_ids);
+	bool FetchAllUserProgress(std::unordered_map<u32, UserProgress>* progress);
+
 	/// Returns true if the current game has any achievements or leaderboards.
 	bool HasAchievementsOrLeaderboards();
 
@@ -105,18 +153,32 @@ namespace Achievements
 	/// Snapshot the current game's achievements as JSON for the in-game
 	/// overlay's right-side panel. Walks rc_client buckets in display
 	/// order (active challenge → recently unlocked → unlocked → almost
-	/// there → locked → unofficial → unsupported). Empty array when no
+	/// there → locked → unofficial → unsupported). Empty arrays when no
 	/// active game / not logged in. Format:
 	///   {
 	///     "active": bool,           // game has any achievements
 	///     "loggedIn": bool,         // a user is logged in to RA
+	///     "hardcore": bool,
 	///     "userName": "string",     // display name when loggedIn
+	///     "score": int, "softcoreScore": int,   // -1: unknown
+	///     "avatarUrl": "string",
+	///     // the [Achievements] settings:
+	///     "notifications", "leaderboardNotifications", "overlays",
+	///     "lbOverlays", "soundEffects", "encoreMode", "spectatorMode",
+	///     "unofficialTestMode": bool,
+	///     "notificationsDuration", "leaderboardsDuration",
+	///     "notificationPosition", "overlayPosition": int,
 	///     "items": [
 	///       { "id": int, "title": "...", "description": "...",
-	///         "points": int, "unlocked": bool, "bucket": int,
-	///         "rarity": float, "measuredProgress": "..." }
-	///     ]
+	///         "points": int, "unlocked": bool, "primed": bool,
+	///         "bucket": int, "subsetId": int, "rarity": float,
+	///         "measuredProgress": "...", "measuredPercent": float,
+	///         "type": int, "unlockedMask": int, "unlockTime": int,
+	///         "iconUrl": "..." }
+	///     ],
+	///     "subsets": [ { "id": int, "title": "...", "numAchievements": int } ]
 	///   }
+	/// Reports no game while the client is busy. Callable from a UI thread.
 	/// Self-contained — no rcheevos headers needed by the caller.
 	std::string GetAchievementsAsJSON();
 
@@ -127,8 +189,7 @@ namespace Achievements
 	bool HasRichPresence();
 
 	/// Returns the current rich presence string.
-	/// Should be called with the lock held.
-	const std::string& GetRichPresenceString();
+	std::string GetRichPresenceString();
 
 	/// Returns the current game icon url.
 	/// Should be called with the lock held.
@@ -179,6 +240,117 @@ namespace Achievements
 		void ActivateMenuItem(int item);
 	} // namespace RAIntegration
 #endif
+
+	struct UserStats
+	{
+		std::string username;
+		std::string display_name;
+		std::string avatar_path;
+		u32 points = 0;
+		u32 softcore_points = 0;
+		u32 unread_messages = 0;
+	};
+
+	struct GameStats
+	{
+		std::string title;
+		std::string rich_presence;
+		std::string icon_path;
+		std::string icon_url;
+		u32 game_id = 0;
+		u32 unlocked_achievements = 0;
+		u32 total_achievements = 0;
+		u32 unlocked_points = 0;
+		u32 total_points = 0;
+		bool has_achievements = false;
+		bool has_leaderboards = false;
+		bool has_rich_presence = false;
+	};
+
+	struct AchievementInfo
+	{
+		std::string title;
+		std::string description;
+		std::string badge_path;
+		std::string measured_progress;
+		u32 id = 0;
+		u32 points = 0;
+		u32 unlock_time = 0;
+		u32 state = 0;
+		u32 category = 0;
+		u32 bucket = 0;
+		u32 unlocked = 0;
+		u32 subset_id = 0;
+		u32 type = 0;
+		float measured_percent = 0.0f;
+		float rarity = 0.0f;
+		float rarity_hardcore = 0.0f;
+	};
+
+	bool GetCurrentUserStats(UserStats* stats);
+	bool GetCurrentGameStats(GameStats* stats);
+	bool GetCurrentAchievementList(std::vector<AchievementInfo>* achievements);
+
+	/// The main set first, then each bonus set; counts cover core achievements only.
+	struct SubsetInfo
+	{
+		std::string title;
+		u32 id = 0;
+		u32 unlocked_achievements = 0;
+		u32 total_achievements = 0;
+		u32 unlocked_points = 0;
+		u32 total_points = 0;
+	};
+
+	bool GetCurrentSubsets(std::vector<SubsetInfo>* subsets);
+
+	struct OverlayIndicator
+	{
+		u32 id = 0;
+		std::string title;
+		std::string text;
+		std::string badge_path;
+	};
+
+	/// Live challenge icons, the progress popup and leaderboard trackers, filtered by the overlay settings.
+	struct OverlayIndicators
+	{
+		std::vector<OverlayIndicator> challenges;
+		std::vector<OverlayIndicator> progress;
+		std::vector<OverlayIndicator> trackers;
+	};
+
+	bool GetOverlayIndicators(OverlayIndicators* indicators);
+
+	struct LeaderboardInfo
+	{
+		std::string title;
+		std::string description;
+		u32 id = 0;
+		u32 subset_id = 0;
+		bool lower_is_better = false;
+	};
+
+	struct LeaderboardEntry
+	{
+		std::string user;
+		std::string score;
+		u32 rank = 0;
+		s64 submitted = 0;
+		bool is_self = false;
+	};
+
+	bool GetCurrentLeaderboards(std::vector<LeaderboardInfo>* leaderboards);
+
+	/// Downloads `count` entries starting at rank `first`, or around the player when `first` is 0.
+	/// Blocks the calling thread until the server answers; never call it from the CPU thread.
+	bool FetchLeaderboardEntries(u32 leaderboard_id, u32 first, u32 count, std::vector<LeaderboardEntry>* entries,
+		u32* total_entries, Error* error);
+
+	/// Keeps sending unlocks and scores still in flight or waiting to retry, for up to `timeout_seconds`. Also waits for
+	/// those that Shutdown() left on their way.
+	/// Returns true once nothing is left. Blocks; never call it from the CPU thread.
+	bool FlushPendingRequests(float timeout_seconds);
 } // namespace Achievements
 
 /// Functions implemented in the frontend.
@@ -196,4 +368,26 @@ namespace Host
 
 	/// Called whenever hardcore mode is toggled.
 	void OnAchievementsHardcoreModeChanged(bool enabled);
+
+	/// Returns true when the platform renders RetroAchievements notifications through its
+	/// own native UI (for example the iOS SwiftUI toast). When this returns true the shared
+	/// core routes achievement notifications through OnAchievementNotification instead of
+	/// the ImGui FullscreenUI overlay. That also keeps the (invisible on such platforms)
+	/// FullscreenUI from being initialized, which would otherwise add per-frame render cost
+	/// for nothing.
+	bool HasNativeAchievementNotifications();
+
+	/// Presents a RetroAchievements notification natively. Only invoked when
+	/// HasNativeAchievementNotifications() returns true; desktop/Android frontends keep
+	/// using the ImGui overlay and never call this. `key` deduplicates against an in-flight
+	/// notification of the same kind, `duration` is in seconds, and `badge_path` may be
+	/// empty. May be called from any thread; implementations must copy the strings before
+	/// returning.
+	void OnAchievementNotification(const char* key, float duration, const char* title,
+		const char* message, const char* badge_path);
+
+	/// Called after a challenge, progress or tracker indicator changes, only when
+	/// HasNativeAchievementNotifications() returns true. Runs on the CPU thread with the
+	/// achievements lock held, so read the indicators later with GetOverlayIndicators().
+	void OnAchievementIndicatorsChanged();
 } // namespace Host

@@ -25,7 +25,33 @@ void GSVertexTrace::Update(const void* vertex, const u16* index, int v_count, in
 	const u32 fst = m_state->PRIM->FST;
 	const u32 color = !(m_state->PRIM->TME && m_state->m_context->TEX0.TFX == TFX_DECAL && m_state->m_context->TEX0.TCC);
 
-	m_fmm[color][fst][tme][iip][primclass](*this, vertex, index, i_count);
+	bool fused = false;
+#ifdef ARCH_ARM64
+	// Fused vertex-trace bounds (see GSVertexKick.h): triangle-class draws
+	// (except fans) accumulate their min/max at index-emission time; consume
+	// the accumulator instead of re-walking the index list.
+	if (primclass == GS_TRIANGLE_CLASS && m_state->m_vertex->fmm_valid)
+	{
+		GSVertexKernels::FmmResult r;
+		GSVertexKernels::FmmFinish(m_state->m_vertex->fmm_acc, tme != 0, fst != 0, color != 0,
+			m_state->m_context->XYOFFSET, m_state->m_context->TEX0.TW, m_state->m_context->TEX0.TH, r);
+
+		m_min.p = r.min_p;
+		m_max.p = r.max_p;
+		m_min.t = r.min_t;
+		m_max.t = r.max_t;
+		m_min.c = r.min_c;
+		m_max.c = r.max_c;
+		if (r.write_nan)
+			nan.value = r.nan_value;
+		fused = true;
+	}
+#endif
+
+	if (!fused)
+	{
+		m_fmm[color][fst][tme][iip][primclass](*this, vertex, index, i_count);
+	}
 
 	// Potential float overflow detected. Better uses the slower division instead
 	// Note: If Q is too big, 1/Q will end up as 0. 1e30 is a random number
@@ -59,6 +85,7 @@ void GSVertexTrace::Update(const void* vertex, const u16* index, int v_count, in
 
 		m_filter.mmag = TEX1.IsMagLinear();
 		m_filter.mmin = TEX1.IsMinLinear();
+		m_filter.xover = 0;
 
 		if (TEX1.MXL == 0) // MXL == 0 => MMIN ignored, tested it on ps2
 		{
@@ -97,9 +124,23 @@ void GSVertexTrace::Update(const void* vertex, const u16* index, int v_count, in
 			}
 			else
 			{
+				// The primitive straddles the crossing. Silicon picks the filter per
+				// pixel from that pixel's own level, so when the two filters differ
+				// there is no single right answer for the whole primitive -- measured
+				// on an SCPH-30001, a band switches filter mid-primitive at the column
+				// where the level crosses zero. The OR below keeps the bilinear path
+				// compiled, which is what a per-pixel choice needs; the renderer is
+				// told about the straddle so it can force the weight to zero on the
+				// nearest side rather than filtering the whole band.
 				m_filter.linear = m_filter.mmag | m_filter.mmin;
+				m_filter.xover = (m_filter.mmag != m_filter.mmin);
 			}
 		}
+
+		// A user filtering override replaces the console's choice outright, so the
+		// per-pixel crossing stops being meaningful -- only the PS2 mode keeps it.
+		if (GSConfig.TextureFiltering != BiFiltering::PS2)
+			m_filter.xover = 0;
 
 		switch (GSConfig.TextureFiltering)
 		{

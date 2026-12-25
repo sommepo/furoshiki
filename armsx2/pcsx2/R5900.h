@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include "EeFpuFormat.h"
+#include "IopThread/IopThreadMode.h"
+
 #include "common/Pcsx2Defs.h"
 
 #include <array>
@@ -149,18 +152,36 @@ union GPR_reg64 {
 	s8  SC[8];
 };
 
+/*	One EE FPR. The architectural register is 32 bits and the slot is 64: read
+	the word through Word(), write it through SetWord(). From eeClampMode 3 up a
+	slot holds the relocation of EeFpuFormat.h, below that the word in its low
+	half.
+*/
 union FPRreg {
-	float f;
-	u32 UL;
-	s32 SL;				// signed 32bit used for sign extension in interpreters.
+	double d;
+	u64 UD;
+
+	u32 Word() const { return g_eeFprSlotsRelocated ? eeFprNarrowBits(UD) : static_cast<u32>(UD); }
+	void SetWord(u32 word) { UD = g_eeFprSlotsRelocated ? eeFprWidenBits(word) : word; }
 };
 
 struct fpuRegisters {
-	FPRreg fpr[32];		// 32bit floating point registers
+	FPRreg fpr[32];		// 32 floating point registers
 	u32 fprc[32];		// 32bit floating point control registers
-	FPRreg ACC;			// 32 bit accumulator
+	FPRreg ACC;			// accumulator
 	u32 ACCflag;        // an internal accumulator overflow flag
 };
+
+/*	The FPU block as savestates carry it. The format is shared with upstream
+	and does not move.
+*/
+struct fpuRegistersWire {
+	u32 fpr[32];
+	u32 fprc[32];
+	u32 ACC;
+	u32 ACCflag;
+};
+static_assert(sizeof(fpuRegistersWire) == 264, "the savestate FPU block is 264 bytes");
 
 union PageMask_t
 {
@@ -255,10 +276,52 @@ struct tlbs
 
 #endif
 
+// COP2 macro-mode rec constants + scratch (arm64 EE recompiler; emitters in
+// iCOP2-arm64.cpp). Rec-private, NOT savestate-serialized; the constant
+// entries are (re)written by cop2RecWritePackConstants() at every
+// recResetRaw. denormStatusFlag is the divide-unit ops' per-op scratch:
+// re-seeded from VU0.VI[REG_STATUS_FLAG] by each of them before it is read.
+struct EeCop2RecState
+{
+	alignas(16) u32 maxFloat[4];      // +FLT_MAX per lane (clamp upper bound)
+	alignas(16) u32 minFloat[4];      // -FLT_MAX per lane (pre-negated lower bound)
+	alignas(16) u32 destMasks[16][4]; // per-XYZW lane-select masks (lane = ~0 if written)
+	alignas(16) u16 clipWeights[8];   // VCLIP per-comparison clip-bit weights
+	alignas(16) u32 deficitPark[4];   // multiply-deficit scratch (block-transient)
+	alignas(16) u32 bandFs[4];        // short-tail band operands and product
+	alignas(16) u32 bandFt[4];        // (block-transient)
+	alignas(16) u32 bandProduct[4];
+	alignas(16) u16 flagNibbleMask[8];    // MAC nibbles, twice (COP2 flag run close)
+	alignas(16) u16 flagNibbleWeights[8]; // their STATUS bits: current, then sticky
+	u32 denormStatusFlag;             // denormalized status-flag scratch
+};
+
 struct cpuRegistersPack
 {
 	alignas(16) cpuRegisters cpuRegs;
 	alignas(16) fpuRegisters fpuRegs;
+
+	// The arm64 EE recompiler's call pairs live on the host stack of the thread
+	// running it (see the call-pair notes in iR5900-arm64.cpp). These two
+	// fields bound that stack: eeHostStackBase is the address of the sentinel
+	// pair at its base, eeHostStackLimit the lowest stack pointer the event
+	// stub accepts before it empties the stack. Both are written on every
+	// entry into recompiled code. Not savestate state. x86 builds carry the
+	// bytes and never touch them.
+	alignas(16) u64 eeHostStackBase;
+	u64 eeHostStackLimit;
+
+	// COP2 macro-mode constants/scratch — in the pack for the same reason as
+	// the host stack fields: one [RSTATE, #imm] instruction per access from
+	// emitted code, instead of a 3-insn absolute-address materialization per
+	// use (the JIT cache is too far from the data segment for adrp to reach).
+	// x86 builds carry the bytes and never touch them.
+	alignas(16) EeCop2RecState cop2Rec;
+
+	// {0,1,...,15}. QFSRV's TBL index is this ramp plus a broadcast sa, and
+	// it is here rather than in a literal for the same reason as the block
+	// above: one load against RSTATE instead of a per-site literal.
+	alignas(16) u8 byteRamp[16];
 };
 
 alignas(16) extern cpuRegistersPack _cpuRegistersPack;
@@ -280,16 +343,55 @@ extern cachedTlbs_t cachedTlbs;
 static cpuRegisters& cpuRegs = _cpuRegistersPack.cpuRegs;
 static fpuRegisters& fpuRegs = _cpuRegistersPack.fpuRegs;
 
+static __fi void fpuRegsToWire(fpuRegistersWire& wire)
+{
+	for (int i = 0; i < 32; i++)
+	{
+		wire.fpr[i] = fpuRegs.fpr[i].Word();
+		wire.fprc[i] = fpuRegs.fprc[i];
+	}
+	wire.ACC = fpuRegs.ACC.Word();
+	wire.ACCflag = fpuRegs.ACCflag;
+}
+
+static __fi void fpuRegsFromWire(const fpuRegistersWire& wire)
+{
+	for (int i = 0; i < 32; i++)
+	{
+		// Whole slot, so no upper half survives from the previous state.
+		fpuRegs.fpr[i].SetWord(wire.fpr[i]);
+		fpuRegs.fprc[i] = wire.fprc[i];
+	}
+	fpuRegs.ACC.SetWord(wire.ACC);
+	fpuRegs.ACCflag = wire.ACCflag;
+}
+
 extern bool eeEventTestIsActive;
+
+// Set when the EE's clock was jumped to its next event because the guest was waiting: the recompiler's wait loop and timeout
+// loop skips (SetBranchImm, recSkipTimeoutLoop) and the interpreter's wait loop skip. The bits are IopThread::FastForward
+// (IopThreadMode.h). The skip writes it and the next event test, which is the one the jump ends in, takes it (reads and clears
+// it). The IOP thread's late-reply statistics use it to know the EE was idle (IopThread::Thread::NoteEventTest).
+extern u8 eeFastForwardKind;
 
 void intUpdateCPUCycles();
 void intEventTest();
+bool intPrepareWord(u32 addr);
+void intCompleteWord(u32 loaded);
 void intSetBranch();
-void intExecuteOneInst();
 
 // This is a special form of the interpreter's doBranch that is run from various
 // parts of the Recs (namely COP0's branch codes and stuff).
 void intDoBranch(u32 target);
+
+// The interpreter's issue-model path (R5900IssueModel.h) ends: charge its exit
+// and start a new one. A branch-likely not taken leaves before its delay slot;
+// an exception or ERET leaves without a branch.
+void intIssueLikelyNotTaken();
+void intIssuePathBreak();
+
+// Interpret a single instruction at cpuRegs.pc (recompiler per-opcode fallback).
+// See the implementation in Interpreter.cpp for the contract.
 
 // modules loaded at hardcoded addresses by the kernel
 const u32 EEKERNEL_START	= 0;
@@ -393,6 +495,7 @@ enum EE_EventType
 };
 
 extern void CPU_INT( EE_EventType n, s32 ecycle );
+extern void cpuSchedulePacingEvent(EE_EventType n, s32 delay);
 extern void CPU_SET_DMASTALL(EE_EventType n, bool set);
 extern uint intcInterrupt();
 extern uint dmacInterrupt();
@@ -412,15 +515,42 @@ extern int  cpuTestCycle( u64 startCycle, s32 delta );
 extern void cpuSetEvent();
 extern int cpuGetCycles(int interrupt);
 
-extern void _cpuEventTest_Shared();		// for internal use by the Dynarecs and Ints inside R5900:
+// The shared event test, compiled once per IOP thread mode; the mode only changes how the IOP's
+// slice is run. The instance in effect is g_eventTestShared, set with the mode, which the JIT's
+// dispatcher and the interpreter both call through, so the Off instance has no test of the mode
+// in it.
+template <IopThreadMode M>
+extern void _cpuEventTest_Shared();
+
+// The Off instance under the original name, for the Dynarecs and Ints inside R5900. The x86
+// recompilers call it (x86 resolves every IOP thread mode to Off); the ARM64 JIT and interpreter
+// call the instance for the mode in effect. Inline, so no second copy of the event test is built
+// where nothing calls it.
+inline void _cpuEventTest_Shared()
+{
+	_cpuEventTest_Shared<IopThreadMode::Off>();
+}
+
+using CpuEventTestFn = void (*)();
+CpuEventTestFn cpuEventTestFor(IopThreadMode mode);
+
+/// The interpreter's and the ARM64 recompiler's event tests call this. It is the instance for the mode
+/// in effect; the IOP thread code sets it together with the mode.
+extern CpuEventTestFn g_eventTestShared;
+
+/// What the IOP does with a slice once the EE has settled its books: its CPU runs the budget if it
+/// has work, then its event test. In Lockstep the IOP thread runs this while the EE waits.
+void iopRunSliceOnIopThread();
 
 extern void cpuTestINTCInts();
 extern void cpuTestDMACInts();
 extern void cpuTestTIMRInts();
+extern void cpuTestIntsAfterStatusChange();
 
 // breakpoint code shared between interpreter and recompiler
 int isMemcheckNeeded(u32 pc);
 int isBreakpointNeeded(u32 addr);
+bool CheckEEDebugStop(u32 pc);
 
 ////////////////////////////////////////////////////////////////////
 // Exception Codes

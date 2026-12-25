@@ -72,7 +72,8 @@ class OcrScreenTest {
             set("ULJM05887", OcrGame(on = false, areas = listOf(OcrArea(.05f, .7f, .9f, .25f), OcrArea(.7f, .05f, .25f, .1f, ask = true))))
             set("SLPM-65001", OcrGame(on = true, areas = listOf(OcrArea(.05f, .7f, .9f, .25f))))
         }
-        val activity = Robolectric.buildActivity(OcrActivity::class.java).setup().get()
+        val activity = Robolectric.buildActivity(OcrActivity::class.java,
+            Intent(context, OcrActivity::class.java).putExtra(OcrActivity.EXTRA_TAB, OcrActivity.GAMES)).setup().get()
         TestSupport.await("games") { text(activity).contains("STEINS;GATE") }
         val all = text(activity)
         assertTrue(all, all.contains("ファイナルファンタジーX"))
@@ -88,7 +89,7 @@ class OcrScreenTest {
         assertTrue(inSheet, inSheet.contains("Turn OCR on"))
         assertTrue(inSheet, inSheet.contains("Clear text areas…"))
         TestSupport.snapshot(sheet.window!!.decorView, width, height, "ocr-game-sheet")
-        TestSupport.find(sheet.window!!.decorView, TextView::class.java) { it.text.toString().equals("Turn OCR on", ignoreCase = true) }!!.performClick()
+        TestSupport.press("Turn OCR on")
         TestSupport.await("turned on") { OcrAreas(File(context.filesDir, "ocr-areas.json")).of("ULJM05887").on }
     }
 

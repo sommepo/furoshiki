@@ -8,9 +8,8 @@ import kotlin.math.abs
 /**
  * Word-by-word controller navigation over on-screen text (d-pad reading mode).
  *
- * A word is the longest dictionary match starting at its first character, so the highlight matches
- * what the lookup popup defines. This object is pure geometry and string indexing, independent of
- * dictionaries and views.
+ * Which words a line has is DictionaryLookup.lineWords' to say. This object is pure geometry and
+ * string indexing, independent of dictionaries and views.
  */
 object WordWalk {
     /** A slice of a line's text by inclusive UTF-16 start and end offsets. */
@@ -34,60 +33,7 @@ object WordWalk {
     private fun unitsAt(text: String, offset: Int): Int =
         if (offset + 1 < text.length && Character.isHighSurrogate(text[offset]) && Character.isLowSurrogate(text[offset + 1])) 2 else 1
 
-    private fun readable(text: String, offset: Int): Boolean {
-        val cp = Character.codePointAt(text, offset)
-        return Character.isLetterOrDigit(cp)
-    }
-
-    private const val PARTICLES = "がはをにでともへの"
-    private val TOGETHER = setOf(
-        "には", "にも", "にて", "では", "でも", "です", "とは", "とも", "とか", "との",
-        "のは", "のが", "のを", "のに", "ので", "のも", "への", "もの", "がち", "のみ",
-    )
-
-    private fun hiragana(character: Char): Boolean = character in '\u3041'..'\u309F'
-
-    /**
-     * Whether the two kana matched at [offset] are a particle and the start of the next word:
-     * 命がかかっている is が and かかっている, though がか is a word too. Only after a noun's last
-     * character (a letter that is no hiragana), only where the word after the particle ends at
-     * least two characters further than the pair, and never for the pairs that are commonly read
-     * together there. The desktop's `ParticleAlone` is the same.
-     */
-    private fun particleAlone(text: String, offset: Int, length: Int, match: (Int, Int) -> Int): Boolean {
-        if (length != 2 || offset < 1 || offset + 2 >= text.length) return false
-        val before = text[offset - 1]
-        if (text[offset] !in PARTICLES || !hiragana(text[offset + 1]) || hiragana(before)) return false
-        if (!before.isLetter() && !before.isLowSurrogate()) return false
-        if (text.substring(offset, offset + 2) in TOGETHER) return false
-        return match(offset + 1, 0) >= 3
-    }
-
     private fun drawn(word: Word): Boolean = word.place != null && !word.place.isEmpty
-
-    /**
-     * Splits [text] from [from] into readable words using [match] (longest match length in UTF-16
-     * units starting at an offset, or 0 for none, looking at no more than the second number of
-     * units; 0 for as many as a lookup takes). A particle after a noun is a word of its own where
-     * the longest match would take the start of the next word with it ([particleAlone]). Unmatched readable characters become single-char
-     * spans; punctuation, whitespace, and symbols are skipped.
-     */
-    fun words(text: String, match: (Int, Int) -> Int, from: Int = 0): List<Span> {
-        val out = ArrayList<Span>()
-        var offset = from.coerceAtLeast(0)
-        while (offset < text.length) {
-            if (!readable(text, offset)) {
-                offset += unitsAt(text, offset)
-                continue
-            }
-            var length = match(offset, 0).coerceIn(0, text.length - offset)
-            if (particleAlone(text, offset, length, match)) length = match(offset, 1).coerceIn(0, 1)
-            if (length <= 0) length = unitsAt(text, offset)
-            out.add(Span(offset, offset + length - 1))
-            offset += length
-        }
-        return out
-    }
 
     /**
      * True for a word the shoulder buttons stop at: one that is not in Anki ([notInAnki]) and is

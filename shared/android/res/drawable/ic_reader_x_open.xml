@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- At a row that opens another screen: the way back's arrow turned round, wide and flat as the titles' letters. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp" android:height="10dp" android:viewportWidth="28" android:viewportHeight="10">
+    <path android:pathData="M0,8.8 H26.3 L18,1" android:strokeColor="?attr/colorOnSurface" android:strokeWidth="1.6" />
+</vector>

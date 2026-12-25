@@ -3,7 +3,7 @@
 - **Title:** スーパーロボット大戦OG ORIGINAL GENERATIONS (Banpresto, PS2, 2007)
 - **Serial:** `SLPS-25733`, disc version 1.04
 - **Build ID:** `81BF0DFE`
-- **Profile:** `pcsx2/reader/profiles/SLPS-25733.lua` (copy in `armsx2/ARMSX2/app/src/main/assets/reader/profiles/SLPS-25733.lua`)
+- **Profile:** `pcsx2/reader/profiles/SLPS-25733.lua` (copy in `armsx2/reader/profiles/SLPS-25733.lua`)
 
 ## What is read
 

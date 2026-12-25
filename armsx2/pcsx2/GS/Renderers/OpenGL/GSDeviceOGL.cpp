@@ -4,9 +4,14 @@
 #include "GS/Renderers/OpenGL/GLContext.h"
 #include "reader/render/crt_present.h" // Reader fork
 #include "GS/Renderers/OpenGL/GSDeviceOGL.h"
+#include "GS/Renderers/OpenGL/GLLibretro.h"
 #include "GS/Renderers/OpenGL/GLState.h"
+#include "GS/Renderers/Common/GSFramebufferFetchPolicy.h"
 #include "GS/Renderers/Common/GSGPUProfile.h"
+#include "GS/Renderers/Common/GSHeadlessPresent.h"
+#include "GS/DriverReport/GSDriverReport.h"
 #include "GS/GSState.h"
+#include "GS/Renderers/Common/GSRenderer.h"
 #include "GS/GSGL.h"
 #include "GS/GSPerfMon.h"
 #include "GS/GSUtil.h"
@@ -20,9 +25,25 @@
 #include "imgui.h"
 #include "IconsFontAwesome.h"
 
+#ifdef ARMSX2_HAS_LIBRASHADER
+// librashader only declares its OpenGL entry points when the consumer opts in. Defined by
+// CMake only when the Rust toolchain actually produced the library.
+#define LIBRA_RUNTIME_OPENGL
+#include "librashader.h"
+#endif
+
 #include <cinttypes>
 #include <fstream>
 #include <sstream>
+
+#ifdef __ANDROID__
+#include "glad/egl.h"
+#include <android/hardware_buffer.h>
+#include <chrono>
+#include <cstring>
+#include <poll.h>
+#include <unistd.h>
+#endif
 
 static constexpr u32 g_vs_pc_index        = 4;
 static constexpr u32 g_vs_ib_index        = 3;
@@ -61,6 +82,80 @@ namespace ReplaceGL
 
 } // namespace ReplaceGL
 
+namespace Emulate_DSA_EXT
+{
+	// Texture entry point
+	static void GLAPIENTRY BindTextureUnit(GLuint unit, GLuint texture)
+	{
+		glBindMultiTextureEXT(GL_TEXTURE0 + unit, GL_TEXTURE_2D, texture);
+	}
+
+	static void GLAPIENTRY CreateTexture(GLenum target, GLsizei n, GLuint* textures)
+	{
+		glGenTextures(n, textures);
+	}
+
+	static void GLAPIENTRY TextureStorage(
+		GLuint texture, GLsizei levels, GLenum internalformat, GLsizei width, GLsizei height)
+	{
+		glTextureStorage2DEXT(texture, GL_TEXTURE_2D, levels, internalformat, width, height);
+	}
+
+	static void GLAPIENTRY TextureSubImage(GLuint texture, GLint level, GLint xoffset, GLint yoffset, GLsizei width,
+		GLsizei height, GLenum format, GLenum type, const void* pixels)
+	{
+		glTextureSubImage2DEXT(texture, GL_TEXTURE_2D, level, xoffset, yoffset, width, height, format, type, pixels);
+	}
+
+	static void GLAPIENTRY CopyTextureSubImage(GLuint texture, GLint level, GLint xoffset, GLint yoffset, GLint x, GLint y, GLsizei width, GLsizei height)
+	{
+		glCopyTextureSubImage2DEXT(texture, GL_TEXTURE_2D, level, xoffset, yoffset, x, y, width, height);
+	}
+
+	static void GLAPIENTRY CompressedTextureSubImage(GLuint texture, GLint level, GLint xoffset, GLint yoffset,
+		GLsizei width, GLsizei height, GLenum format, GLsizei imageSize, const void* data)
+	{
+		glCompressedTextureSubImage2DEXT(texture, GL_TEXTURE_2D, level, xoffset, yoffset, width, height, format, imageSize, data);
+	}
+
+	static void GLAPIENTRY GetTexureImage(
+		GLuint texture, GLint level, GLenum format, GLenum type, GLsizei bufSize, void* pixels)
+	{
+		glGetTextureImageEXT(texture, GL_TEXTURE_2D, level, format, type, pixels);
+	}
+
+	static void GLAPIENTRY TextureParameteri(GLuint texture, GLenum pname, GLint param)
+	{
+		glTextureParameteriEXT(texture, GL_TEXTURE_2D, pname, param);
+	}
+
+	static void GLAPIENTRY GenerateTextureMipmap(GLuint texture)
+	{
+		glGenerateTextureMipmapEXT(texture, GL_TEXTURE_2D);
+	}
+
+	// Misc entry point
+	static void GLAPIENTRY CreateSamplers(GLsizei n, GLuint* samplers)
+	{
+		glGenSamplers(n, samplers);
+	}
+
+	// Replace function pointer to emulate DSA EXT behavior
+	static void Init()
+	{
+		glBindTextureUnit = BindTextureUnit;
+		glCreateTextures = CreateTexture;
+		glTextureStorage2D = TextureStorage;
+		glTextureSubImage2D = TextureSubImage;
+		glCopyTextureSubImage2D = CopyTextureSubImage;
+		glCompressedTextureSubImage2D = CompressedTextureSubImage;
+		glGetTextureImage = GetTexureImage;
+		glTextureParameteri = TextureParameteri;
+		glGenerateTextureMipmap = GenerateTextureMipmap;
+		glCreateSamplers = CreateSamplers;
+	}
+} // namespace Emulate_DSA_EXT
+
 namespace Emulate_DSA
 {
 	// Texture entry point
@@ -72,7 +167,7 @@ namespace Emulate_DSA
 
 	static void GLAPIENTRY CreateTexture(GLenum target, GLsizei n, GLuint* textures)
 	{
-		glGenTextures(1, textures);
+		glGenTextures(n, textures);
 	}
 
 	static void GLAPIENTRY TextureStorage(
@@ -215,10 +310,11 @@ std::vector<GSAdapterInfo> GSDeviceOGL::GetAdapterInfo()
 	return ret;
 }
 
-GSTexture* GSDeviceOGL::CreateSurface(GSTexture::Type type, int width, int height, int levels, GSTexture::Format format)
+GSTexture* GSDeviceOGL::CreateSurface(GSTexture::Usage usage, int width, int height, int levels, GSTexture::Format format)
 {
 	GL_PUSH("Create surface");
-	return new GSTextureOGL(type, width, height, levels, format);
+	pxAssert(GLAD_GL_ARB_shader_image_load_store || !GSTexture::IsShaderWrite(usage));
+	return new GSTextureOGL(usage, width, height, levels, format);
 }
 
 RenderAPI GSDeviceOGL::GetRenderAPI() const
@@ -256,6 +352,7 @@ bool GSDeviceOGL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 	if (!m_gl_context)
 	{
 		Console.ErrorFmt("GL: Failed to create any context: {}", error.GetDescription());
+		m_create_error = error.GetDescription();
 		return false;
 	}
 
@@ -289,6 +386,10 @@ bool GSDeviceOGL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 		Console.WriteLn("GL: Not using shader cache.");
 	}
 
+	// GL-ES init bisect markers (Adreno 650/740 boot crash). The crash is a
+	// silent driver fault with no bad-shader dump, so the LAST stage printed in
+	// the emulog before it cuts off pinpoints the faulting phase.
+	Console.WriteLn("@@ANDROID_GL_INIT@@ stage=objects");
 	// because of fbo bindings below...
 	GLState::Clear();
 
@@ -448,6 +549,8 @@ bool GSDeviceOGL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 			const char* name = shader.EntryPoint();
 
 			std::string macro;
+			macro += fmt::format("#define PRIMID_MAX {}\n", GSShader::PRIMID_MAX);
+			macro += fmt::format("#define PRIMID_MIN {}\n", GSShader::PRIMID_MIN);
 			macro += fmt::format("#define HAS_BILN {}\n", static_cast<int>(shader.Biln()));
 			macro += fmt::format("#define HAS_STENCIL_OUTPUT {}\n", static_cast<int>(shader.StencilOutput()));
 			macro += fmt::format("#define HAS_INTEGER_OUTPUT {}\n", static_cast<int>(shader.IntegerOutputBpp() != 0));
@@ -538,10 +641,7 @@ bool GSDeviceOGL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 			m_present[i].RegisterUniform("u_rcp_target_resolution");
 			m_present[i].RegisterUniform("u_source_resolution");
 			m_present[i].RegisterUniform("u_rcp_source_resolution");
-			m_present[i].RegisterUniform("u_time");
 			// Reader fork: the rest of DisplayConstantBuffer, read by ps_reader_crt alone
-			m_present[i].RegisterUniform("u_reader0");
-			m_present[i].RegisterUniform("u_reader1");
 			m_present[i].RegisterUniform("u_reader2");
 			m_present[i].RegisterUniform("u_reader3");
 			m_present[i].RegisterUniform("u_reader4");
@@ -591,9 +691,11 @@ bool GSDeviceOGL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 				return false;
 			m_interlace.ps[i].SetFormattedName("Merge pipe %zu", i);
 			m_interlace.ps[i].RegisterUniform("ZrH");
+			m_interlace.ps[i].RegisterUniform("FieldPad");
 		}
 	}
 
+	Console.WriteLn("@@ANDROID_GL_INIT@@ stage=convert_present_merge_interlace_done");
 	// ****************************************************************
 	// Post processing
 	// ****************************************************************
@@ -601,7 +703,16 @@ bool GSDeviceOGL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 		return false;
 
 	// Image load store and GLSL 420pack is core in GL4.2, no need to check.
-	m_features.cas_sharpening = ((GLAD_GL_VERSION_4_2 && GLAD_GL_ARB_compute_shader) || GLAD_GL_ES_VERSION_3_2) && CreateCASPrograms();
+	// NOTE: CAS uses a desktop-GL compute shader (cas.glsl is "#version 420" +
+	// "#extension GL_ARB_compute_shader") — that source is invalid GLSL ES. On
+	// devices whose driver only gives a GL ES 3.2 context (e.g. Adreno 650 on the
+	// Retroid Pocket Mini, where the desktop 4.2 context request fails and we fall
+	// back to ES), feeding the ES compiler that shader hard-crashes the driver
+	// during GS init. So gate CAS to a real desktop-GL 4.2 context only; ES devices
+	// just go without the sharpening filter (TV/CRT present shaders are unaffected —
+	// they use the ES-aware "#version 320 es" header and compile fine).
+	m_features.cas_sharpening = (GLAD_GL_VERSION_4_2 && GLAD_GL_ARB_compute_shader) && CreateCASPrograms();
+	Console.WriteLn("@@ANDROID_GL_INIT@@ stage=postproc_done");
 
 	// ****************************************************************
 	// rasterization configuration
@@ -635,9 +746,13 @@ bool GSDeviceOGL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 
 		for (size_t i = 0; i < std::size(m_date.primid_ps); i++)
 		{
+			std::string macro;
+			macro += fmt::format("#define PRIMID_MAX {}\n", GSShader::PRIMID_MAX);
+			macro += fmt::format("#define PRIMID_MIN {}\n", GSShader::PRIMID_MIN);
+
 			const std::string ps(GetShaderSource(
 				fmt::format("ps_primid_image_init_{}", i),
-				GL_FRAGMENT_SHADER, *convert_glsl));
+				GL_FRAGMENT_SHADER, *convert_glsl, macro));
 			m_shader_cache.GetProgram(&m_date.primid_ps[i], m_convert.vs, ps);
 			m_date.primid_ps[i].SetFormattedName("PrimID Destination Alpha Init %d", i);
 		}
@@ -653,14 +768,24 @@ bool GSDeviceOGL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 	// This extension allow FS depth to range from -1 to 1. So
 	// gl_position.z could range from [0, 1]
 	// Change depth convention
-	if (GLAD_GL_ARB_clip_control)
+	if (GLAD_GL_VERSION_4_5 || GLAD_GL_ARB_clip_control)
 		glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
+	else if (m_is_gles && GLAD_GL_EXT_clip_control)
+		// GLES has no ARB_clip_control; GL_EXT_clip_control (advertised by Adreno, and
+		// some Mali) is the same API/enums. Without it, GLES uses the legacy z-remap that
+		// CLAMPS PS2 Z >= 2^24 to the far plane (tfx_vgs.glsl), collapsing far depth so
+		// large-Z world geometry z-fights/vanishes — e.g. God of War II's transparent
+		// walls. Pairs with HAS_CLIP_CONTROL below (same condition) so the shader matches.
+		glClipControlEXT(GL_LOWER_LEFT_EXT, GL_ZERO_TO_ONE_EXT);
 
+	Console.WriteLn("@@ANDROID_GL_INIT@@ stage=date_raster_done");
 	// ****************************************************************
 	// HW renderer shader
 	// ****************************************************************
+	Console.WriteLn("@@ANDROID_GL_INIT@@ stage=texturefx_begin");
 	if (!CreateTextureFX())
 		return false;
+	Console.WriteLn("@@ANDROID_GL_INIT@@ stage=texturefx_done");
 
 	// ****************************************************************
 	// Pbo Pool allocation
@@ -683,23 +808,42 @@ bool GSDeviceOGL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 	if (!CreateImGuiProgram())
 		return false;
 
+	// GLES has no pipeline-statistics queries; this extension is desktop-GL only,
+	// so on Android this stays false and the OSD line shows 0 / degrades gracefully.
+	m_gpu_pipeline_statistics_supported = (GLAD_GL_ARB_pipeline_statistics_query != 0);
+
 	// Basic to ensure structures are correctly packed
-	static_assert(sizeof(VSSelector) == 1, "Wrong VSSelector size");
+	static_assert(sizeof(VSSelector) == 2, "Wrong VSSelector size");
 	static_assert(sizeof(PSSelector) == 16, "Wrong PSSelector size");
 	static_assert(sizeof(PSSamplerSelector) == 1, "Wrong PSSamplerSelector size");
 	static_assert(sizeof(OMDepthStencilSelector) == 1, "Wrong OMDepthStencilSelector size");
 	static_assert(sizeof(OMColorMaskSelector) == 1, "Wrong OMColorMaskSelector size");
 
+	Console.WriteLn("@@ANDROID_GL_INIT@@ stage=create_done");
+#ifdef __ANDROID__
+	GSRemotePlay::g_renderer_captures.store(true, std::memory_order_release);
+#endif
 	return true;
 }
 
 void GSDeviceOGL::Destroy()
 {
+#ifdef __ANDROID__
+	GSRemotePlay::g_renderer_captures.store(false, std::memory_order_release);
+	// With the context still there to delete through, as everything below.
+	if (m_gl_context)
+		RemotePlayRelease();
+#endif
+
+	// Frees GL objects, so it has to run before the context is dropped below.
+	DestroyShaderChain();
+
 	GSDevice::Destroy();
 
 	if (m_gl_context)
 	{
 		DestroyTimestampQueries();
+		DestroyPipelineStatisticsQueries();
 		DestroyResources();
 
 		m_gl_context->DoneCurrent();
@@ -741,36 +885,41 @@ bool GSDeviceOGL::CreateTextureFX()
 
 bool GSDeviceOGL::CheckFeatures()
 {
-	//bool vendor_id_amd = false;
-	//bool vendor_id_nvidia = false;
-	//bool vendor_id_intel = false;
+	bool vendor_id_amd = false;
+	bool vendor_id_nvidia = false;
+	bool vendor_id_intel = false;
 
 	memset(&m_bugs, 0, sizeof(m_bugs));
 
 	bool vendor_id_mali = false;
 	bool vendor_id_adreno = false;
+	bool vendor_id_apple = false;
 
 	const char* vendor_raw = (const char*)glGetString(GL_VENDOR);
 	const char* renderer_raw = (const char*)glGetString(GL_RENDERER);
+	const char* gl_version_raw = (const char*)glGetString(GL_VERSION);
 	const char* vendor_str = vendor_raw ? vendor_raw : "";
 	const char* renderer_str = renderer_raw ? renderer_raw : "";
+	// GL_VERSION is the only place the GLES stack names its own build ("OpenGL ES 3.2 v1.r44p1-...",
+	// "... V@0502", "... build 1.9@4850625"), so it is what the driver-profile resolver parses.
+	const char* gl_version_str = gl_version_raw ? gl_version_raw : "";
 
 	if (std::strstr(vendor_str, "Advanced Micro Devices") || std::strstr(vendor_str, "ATI Technologies Inc.") ||
 		std::strstr(vendor_str, "ATI"))
 	{
 		Console.WriteLn(Color_StrongRed, "GL: AMD GPU detected.");
-		//vendor_id_amd = true;
+		vendor_id_amd = true;
 	}
 	else if (std::strstr(vendor_str, "NVIDIA Corporation"))
 	{
 		Console.WriteLn(Color_StrongGreen, "GL: NVIDIA GPU detected.");
-		//vendor_id_nvidia = true;
+		vendor_id_nvidia = true;
 		m_bugs.broken_blend_coherency = true;
 	}
 	else if (std::strstr(vendor_str, "Intel"))
 	{
 		Console.WriteLn(Color_StrongBlue, "GL: Intel GPU detected.");
-		//vendor_id_intel = true;
+		vendor_id_intel = true;
 	}
 	else if (std::strstr(vendor_str, "ARM") || std::strstr(renderer_str, "Mali"))
 	{
@@ -782,20 +931,75 @@ bool GSDeviceOGL::CheckFeatures()
 		Console.WriteLn(Color_Cyan, "GL: Qualcomm Adreno GPU detected.");
 		vendor_id_adreno = true;
 	}
+	// Matched on the renderer, not the vendor: Apple silicon reports the vendor of whoever
+	// wrote the driver ("Mesa" under Asahi, "Apple Inc." on macOS), while an Intel Mac reports
+	// vendor "Apple Inc." with an AMD or Intel GPU. The renderer names the actual GPU.
+	//
+	// Apple silicon is a TBDR, but it is not a mobile-vendor part and must not inherit their
+	// workarounds — detected explicitly so it resolves to its own profile instead of falling
+	// through to the old not-Mali-therefore-Adreno guess.
+	else if (std::strstr(renderer_str, "Apple"))
+	{
+		Console.WriteLn(Color_StrongCyan, "GL: Apple GPU detected.");
+		vendor_id_apple = true;
+	}
 
 #if defined(__ANDROID__)
-	const GpuProfileSelection profile_selection =
-		GpuProfileDetector::Resolve(GSConfig.AndroidGpuProfileOverride, vendor_str, renderer_str);
+	// ANGLE (GLES-on-Vulkan) reports the underlying GPU in GL_RENDERER, e.g.
+	// "ANGLE (ARM, Vulkan 1.1.177 (Mali-G77 MC9 ...))", so the native Mali profile and its vendor
+	// extensions (GL_ARM_shader_framebuffer_fetch, tile optimisations) engage through ANGLE too —
+	// and that is desirable: they are a large performance win on Mali (dropping them measurably
+	// regressed FPS on Mali-G615). The Mali-G77 crash under ANGLE was NOT these hacks but stale
+	// program binaries from the native driver being fed to ANGLE's glProgramBinary(); that is
+	// fixed at the source in GLShaderCache (driver-keyed cache), so no per-GPU profile gating here.
+	//
+	// The driver context below feeds the driver-bug database (ported from EmuCoreX/sashkinbro with
+	// his approval). GL has no equivalent of VkPhysicalDeviceDriverProperties, so the renderer and
+	// version strings are all the identity there is; the resolver parses the vendor-specific build
+	// tag out of them. Nothing here changes behaviour on its own — every workaround it can turn on
+	// is off unless a rule matches this exact driver.
+	MobileDriverContext driver_context;
+	driver_context.api = MobileGpuApi::OpenGL;
+	driver_context.driver_name = renderer_str;
+	driver_context.api_version_string = gl_version_str;
+	const GpuProfileSelection profile_selection = GpuProfileDetector::Resolve(
+		GSConfig.AndroidGpuProfileOverride, vendor_str, renderer_str, driver_context);
 	SetRuntimeGPUProfile(profile_selection.runtime_profile);
-	Console.WriteLn("GL: GPU profile override='%s' resolved='%s'.",
+	SetMobileGPUIdentity(profile_selection.gpu);
+	SetMobileGSTuning(profile_selection.gs_tuning);
+	SetMobileDriverProfile(profile_selection.driver);
+	Console.WriteLn("GL: GPU profile override='%s' resolved='%s' driver='%s' version=%u.%u.%u.%u "
+					"rules=%u bugs=%016llx workarounds=%016llx.",
 		GpuProfileDetector::OverrideToConfigString(profile_selection.override_mode),
-		GpuProfileDetector::RuntimeProfileToString(profile_selection.runtime_profile));
+		GpuProfileDetector::RuntimeProfileToString(profile_selection.runtime_profile),
+		GpuProfileDetector::DriverToString(profile_selection.driver.driver),
+		static_cast<unsigned>(profile_selection.driver.version.major),
+		static_cast<unsigned>(profile_selection.driver.version.minor),
+		static_cast<unsigned>(profile_selection.driver.version.patch),
+		static_cast<unsigned>(profile_selection.driver.version.build),
+		static_cast<unsigned>(profile_selection.driver.matched_rule_count),
+		static_cast<unsigned long long>(profile_selection.driver.bugs),
+		static_cast<unsigned long long>(profile_selection.driver.workarounds));
+	Console.WriteLn("GL: GPU profile rules matched: %s",
+		GpuProfileDetector::DescribeMatchedRules(profile_selection.driver).c_str());
+	Console.WriteLn("GL: GPU profile bugs: %s", GpuProfileDetector::DescribeBugs(profile_selection.driver.bugs).c_str());
+	Console.WriteLn("GL: GPU profile workarounds: %s",
+		GpuProfileDetector::DescribeWorkarounds(profile_selection.driver.workarounds).c_str());
 	DevCon.WriteLn("GL: GPU profile hints: %s", profile_selection.hints.c_str());
 	bool use_mali_profile = IsMaliGPUProfile();
 	bool use_adreno_profile = IsAdrenoGPUProfile();
 	bool use_powervr_profile = IsPowerVRGPUProfile();
 #else
-	SetRuntimeGPUProfile(vendor_id_mali ? RuntimeGpuProfile::Mali : RuntimeGpuProfile::Adreno);
+	// ★ Was `vendor_id_mali ? Mali : Adreno`, which claimed ADRENO for every non-Mali desktop GPU —
+	// NVIDIA, AMD, Intel and Apple Silicon all identified as Adreno. The locals below were already
+	// correct (real per-vendor detection), so only the member misfired, which is why it hid: it
+	// surfaced as Adreno-only workarounds engaging on an M2 (reported by bmd: "GL: Adreno - routing
+	// depth feedback through the depth sampler"). Mirror the locals instead of guessing, and fall
+	// back to Unknown — desktop GPUs are not tilers and want none of the mobile vendor paths.
+	SetRuntimeGPUProfile(vendor_id_mali    ? RuntimeGpuProfile::Mali :
+						 vendor_id_adreno  ? RuntimeGpuProfile::Adreno :
+						 vendor_id_apple   ? RuntimeGpuProfile::Apple :
+											 RuntimeGpuProfile::Unknown);
 	bool use_mali_profile = vendor_id_mali;
 	bool use_adreno_profile = vendor_id_adreno;
 	bool use_powervr_profile = false;
@@ -814,7 +1018,7 @@ bool GSDeviceOGL::CheckFeatures()
 
 	// Log extension string for debugging purposes.
 	Console.WriteLn(fmt::format("GL_VENDOR: {}", reinterpret_cast<const char*>(glGetString(GL_VENDOR))));
-	Console.WriteLn(fmt::format("GL_VERSION: {}", reinterpret_cast<const char*>(glGetString(GL_VERSION))));
+	Console.WriteLn(fmt::format("GL_VERSION: {}", gl_version_str));
 	Console.WriteLn(fmt::format("GL_RENDERER: {}", reinterpret_cast<const char*>(glGetString(GL_RENDERER))));
 	Console.WriteLn(fmt::format(
 		"GL_SHADING_LANGUAGE_VERSION: {}", reinterpret_cast<const char*>(glGetString(GL_SHADING_LANGUAGE_VERSION))));
@@ -830,7 +1034,7 @@ bool GSDeviceOGL::CheckFeatures()
 			extensions.append(ext);
 		}
 	}
-	DevCon.WriteLn(std::move(extensions));
+	DbgConWriter.WriteLn(std::move(extensions));
 
 	if (!m_is_gles) {
 		if (!GLAD_GL_ARB_shading_language_420pack)
@@ -840,16 +1044,18 @@ bool GSDeviceOGL::CheckFeatures()
 			return false;
 		}
 
-	if (!GLAD_GL_VERSION_4_3 && !GLAD_GL_ARB_copy_image && !GLAD_GL_EXT_copy_image && !GLAD_GL_NV_copy_image)
-	{
-		Host::AddOSDMessage(
-			"GL_ARB_copy_image is not supported, copies will be slower.", Host::OSD_ERROR_DURATION);
-	}
+		if (!GLAD_GL_VERSION_4_3 && !GLAD_GL_ARB_copy_image && !GLAD_GL_EXT_copy_image && !GLAD_GL_NV_copy_image)
+		{
+			Host::AddOSDMessage(
+				"GL_ARB_copy_image is not supported, copies will be slower.", Host::OSD_ERROR_DURATION);
+		}
 
-	if (!GLAD_GL_VERSION_4_5 && !GLAD_GL_ARB_clip_control)
-	{
-		Host::AddOSDMessage(
-			"GL_ARB_clip_control is not supported, depth will be less accurate.", Host::OSD_ERROR_DURATION);
+		if (!GLAD_GL_VERSION_4_5 && !GLAD_GL_ARB_clip_control &&
+			!(m_is_gles && GLAD_GL_EXT_clip_control))
+		{
+			Host::AddOSDMessage(
+				"GL_ARB_clip_control is not supported, depth will be less accurate.", Host::OSD_ERROR_DURATION);
+		}
 	}
 
 
@@ -857,7 +1063,6 @@ bool GSDeviceOGL::CheckFeatures()
 	{
 		glScissorIndexed = ReplaceGL::ScissorIndexed;
 		glViewportIndexedf = ReplaceGL::ViewportIndexedf;
-		Console.Warning("GL_ARB_viewport_array is not supported! Function pointer will be replaced.");
 	}
 
 	if (!GLAD_GL_ARB_texture_barrier)
@@ -875,10 +1080,58 @@ bool GSDeviceOGL::CheckFeatures()
 		}
 	}
 
-	if (!GLAD_GL_ARB_direct_state_access)
+	if (!GLAD_GL_VERSION_4_5 && !GLAD_GL_ARB_direct_state_access)
 	{
-		Console.Warning("GL_ARB_direct_state_access is not supported, this will reduce performance.");
-		Emulate_DSA::Init();
+		if (GLAD_GL_EXT_direct_state_access)
+			Emulate_DSA_EXT::Init();
+		else
+			Emulate_DSA::Init();
+	}
+
+	// glDrawElementsBaseVertex entered core in GL ES 3.2. ANGLE-over-Vulkan caps its context at
+	// ES 3.1, so GLAD leaves the UNSUFFIXED core pointer NULL even though ANGLE advertises
+	// GL_OES/EXT_draw_elements_base_vertex (whose suffixed entry points ARE loaded). Every draw
+	// path calls the unsuffixed glDrawElementsBaseVertex directly (RenderImGui + DrawIndexedPrimitive),
+	// so on ANGLE the first overlay draw jumped to a null pointer and aborted via the fastmem SIGSEGV
+	// handler (Mali-G77 / Retroid Pocket 4 Pro). Native Mali/Adreno report ES 3.2 so the core pointer
+	// is non-null there — which is why this only bit ANGLE. Alias it to the OES/EXT variant, matching
+	// the glTextureBarrier = glTextureBarrierNV replacement above. Fixes all call sites at once.
+	if (!glDrawElementsBaseVertex)
+	{
+		if (GLAD_GL_OES_draw_elements_base_vertex && glDrawElementsBaseVertexOES)
+			glDrawElementsBaseVertex = glDrawElementsBaseVertexOES;
+		else if (GLAD_GL_EXT_draw_elements_base_vertex && glDrawElementsBaseVertexEXT)
+			glDrawElementsBaseVertex = glDrawElementsBaseVertexEXT;
+		else
+			Console.Error("GL: glDrawElementsBaseVertex is unavailable (no core/OES/EXT) — draws will fail.");
+	}
+
+	// Same ES 3.2-vs-3.1 gap for the ranged variant. Draws over the index stream buffer pass the
+	// index range so the driver doesn't have to scan for it: without a range, Mali scans the indices
+	// and caches the result per (buffer, offset, count) in CPU memory. The stream buffer is never
+	// respecified and every draw lands at a new offset, so that cache grows for the whole session.
+	// If no variant is available, DrawElementsInRange() falls back to the unranged call.
+	if (!glDrawRangeElementsBaseVertex)
+	{
+		if (GLAD_GL_OES_draw_elements_base_vertex && glDrawRangeElementsBaseVertexOES)
+			glDrawRangeElementsBaseVertex = glDrawRangeElementsBaseVertexOES;
+		else if (GLAD_GL_EXT_draw_elements_base_vertex && glDrawRangeElementsBaseVertexEXT)
+			glDrawRangeElementsBaseVertex = glDrawRangeElementsBaseVertexEXT;
+	}
+
+	// glColorMaski (indexed color mask) is core in GLSL ES 3.2 but only extension-provided on
+	// an ES 3.1 context; GLAD leaves the unsuffixed pointer null on ANGLE (which caps at ES 3.1),
+	// so GSDeviceOGL::OMSetColorMaskState calls a null pointer → SIGSEGV mid-render (VSync→Merge→
+	// GetOutput→StretchRect). ANGLE exposes the suffixed variant via GL_OES/EXT_draw_buffers_indexed,
+	// so alias to it. Same class of fix as glDrawElementsBaseVertex above.
+	if (!glColorMaski)
+	{
+		if (GLAD_GL_OES_draw_buffers_indexed && glColorMaskiOES)
+			glColorMaski = glColorMaskiOES;
+		else if (GLAD_GL_EXT_draw_buffers_indexed && glColorMaskiEXT)
+			glColorMaski = glColorMaskiEXT;
+		else
+			Console.Error("GL: glColorMaski is unavailable (no core/OES/EXT) — draws will fail.");
 	}
 
 	// Don't use PBOs when we don't have ARB_buffer_storage, orphaning buffers probably ends up worse than just
@@ -909,12 +1162,54 @@ bool GSDeviceOGL::CheckFeatures()
 	m_features.broken_point_sampler = false;
 	m_features.primitive_id = true;
 
-	m_features.framebuffer_fetch = (GLAD_GL_ARM_shader_framebuffer_fetch || GLAD_GL_EXT_shader_framebuffer_fetch);
-	if (m_features.framebuffer_fetch && GSConfig.DisableFramebufferFetch)
+	// Apple GPUs miscompare depth written from the shader (the PS2 32-bit Z floor) against the
+	// fixed-function interpolation a later read-only pass tests with, so a GEQUAL retest of the
+	// same geometry drops out along shared triangle edges and the layer underneath shows through
+	// as pinpoints -- God of War II's Athena statue, and dark walls in Black. Reproduces here
+	// identically under GL and Vulkan (748 stray pixels either way), so it is the GPU, not the
+	// API. See the matching gate in GSDeviceVK::CheckFeatures for the measurements. Mali is
+	// deliberately not included: the Vulkan path opts it out for early-ZS, but that has not been
+	// tested on a Mali GL driver.
+	m_features.no_ps2_z_quantization = vendor_id_apple;
+
+	// GLES may omit dual-source blending (GL_EXT/ARB_blend_func_extended); desktop GL always has it.
+	// When absent, GSRendererHW emulates SRC1 blend equations in-shader per-draw rather than forcing
+	// a global high blending-accuracy level (Mali no longer needs Blending=Max). From sashkinbro/EmuCoreX.
+	m_features.dual_source_blend =
+		!m_is_gles || GLAD_GL_EXT_blend_func_extended || GLAD_GL_ARB_blend_func_extended;
+
+	// The framebuffer-fetch decision is made ONCE, here, by DecideGLFramebufferFetch (see
+	// GSFramebufferFetchPolicy.h for why it is a separate pure function). Nothing below may write
+	// m_features.framebuffer_fetch -- read `fbfetch` instead if you need to know what was decided.
+	//
+	// Which drivers cannot survive the in-tile read is a fact about the driver, so it lives in the
+	// driver-bug database. UseRenderTargetCopyForFeedback is the bit the Vulkan backend keys its
+	// render-target copy on: fetch and the texture barrier are two spellings of one in-tile read,
+	// so one bit answers for both APIs. No GL rule sets it today; GSGPUDriverProfile.cpp says why
+	// r44p1 has a Vulkan rule and no GL one.
+	const bool fbfetch_driver_blocklisted =
+		GetMobileDriverProfile().UsesWorkaround(DriverWorkaround::UseRenderTargetCopyForFeedback);
+	const GSFramebufferFetchDecision fbfetch = DecideGLFramebufferFetch(GLAD_GL_ARM_shader_framebuffer_fetch,
+		GLAD_GL_EXT_shader_framebuffer_fetch, GLAD_GL_EXT_shader_pixel_local_storage, fbfetch_driver_blocklisted,
+		GSConfig.DisableFramebufferFetch, use_mali_profile, use_powervr_profile);
+	m_features.framebuffer_fetch = fbfetch.enabled;
+	// Whether fetch also orders overlapping primitives within one draw is a property of the
+	// extension, not of the API: ARM's guarantees it by spec and EXT's does not (see
+	// FbFetchOrdersOverlappingPrims). Blanket-false here is what put every Mali device on a
+	// per-primitive split draw for overlapping blends in 2.6.6.5.
+	m_features.framebuffer_fetch_orders_overlap = FbFetchOrdersOverlappingPrims(fbfetch.backend);
+
+	switch (fbfetch.veto)
 	{
-		Host::AddOSDMessage(
-			"Framebuffer fetch was found but is disabled. This will reduce performance.", Host::OSD_ERROR_DURATION);
-		m_features.framebuffer_fetch = false;
+		case GSFramebufferFetchVeto::DriverBlocklist:
+			Console.WriteLn("GL: framebuffer fetch disabled for this driver build by the driver-bug database.");
+			break;
+		case GSFramebufferFetchVeto::UserSetting:
+			Host::AddOSDMessage(
+				"Framebuffer fetch was found but is disabled. This will reduce performance.", Host::OSD_ERROR_DURATION);
+			break;
+		default:
+			break;
 	}
 
 	if (GSConfig.OverrideTextureBarriers == 0)
@@ -922,7 +1217,7 @@ bool GSDeviceOGL::CheckFeatures()
 		m_features.texture_barrier = m_features.framebuffer_fetch; // Force Disabled
 		m_features.multidraw_fb_copy = false;
 		Host::AddOSDMessage(
-			"Texture Barrier is disabled, blending will not be accurate.", Host::OSD_ERROR_DURATION);
+			"Texture Barriers are disabled, blending will not be accurate.", Host::OSD_ERROR_DURATION);
 	}
 	else if (GSConfig.OverrideTextureBarriers == 1)
 	{
@@ -935,12 +1230,41 @@ bool GSDeviceOGL::CheckFeatures()
 		m_features.multidraw_fb_copy = false;
 	}
 	else
+	{
 		m_features.texture_barrier = m_features.framebuffer_fetch || GLAD_GL_ARB_texture_barrier || GLAD_GL_NV_texture_barrier;
+
+		// Pick the blend fallback's shape now that we know whether there is a barrier. GLES always
+		// arrives here with multidraw_fb_copy set (there is no ARB/NV texture barrier), and on a
+		// device where fetch is also off -- a driver-bug database veto, the user's setting, or no
+		// fetch extension -- that leaves the per-primitive render-target copy as the blend path,
+		// which on a tiler means a tile flush and resolve per primitive group. See
+		// GLUsesPerPrimitiveFbCopy for the measurement; the short version is 0.33 fps.
+		//
+		// Only the auto path decides this. Both OverrideTextureBarriers branches above already
+		// clear the flag themselves, and Force Disabled in particular must keep clearing it on
+		// desktop too -- the user asked for no barriers, not for a different kind of copy.
+		m_features.multidraw_fb_copy = GLUsesPerPrimitiveFbCopy(m_features.texture_barrier, m_is_gles);
+		if (!m_features.texture_barrier && !m_features.multidraw_fb_copy)
+		{
+			Console.WriteLn("GL: no texture barrier and no framebuffer fetch — accurate blending reads the "
+							"render target from a per-draw copy (the per-primitive copy costs a tile flush "
+							"per primitive on a tiler).");
+		}
+	}
 
 	m_features.provoking_vertex_last = true;
 	m_features.dxt_textures = GLAD_GL_EXT_texture_compression_s3tc;
 	m_features.bptc_textures =
 		GLAD_GL_VERSION_4_2 || GLAD_GL_ARB_texture_compression_bptc || GLAD_GL_EXT_texture_compression_bptc;
+	// ASTC LDR from the live context. GL_KHR_texture_compression_astc_hdr is a superset of
+	// the LDR profiles, so accepting its 2D-LDR portion here is correct; the desktop-GL
+	// extensions are accepted too but no shipping desktop driver needs them.
+	m_features.astc_textures = m_is_gles
+		? (GLAD_GL_ES_VERSION_3_2 || GLAD_GL_OES_texture_compression_astc ||
+			  GLAD_GL_KHR_texture_compression_astc_ldr || GLAD_GL_KHR_texture_compression_astc_hdr)
+		: (GLAD_GL_KHR_texture_compression_astc_ldr || GLAD_GL_KHR_texture_compression_astc_hdr);
+	DevCon.WriteLn("GL: ASTC LDR texture replacements %s.",
+		m_features.astc_textures ? "active" : "not supported by this context");
 	m_features.prefer_new_textures = false;
 	m_features.stencil_buffer = true;
 	m_features.test_and_sample_depth = true;
@@ -964,6 +1288,16 @@ bool GSDeviceOGL::CheckFeatures()
 	if (use_mali_profile || use_adreno_profile || use_powervr_profile)
 		m_features.prefer_new_textures = true;
 
+#if defined(__ANDROID__)
+	// Narrows the profile-driven choice above with the per-model tuning; deliberately an
+	// AND rather than an assignment, so a part whose table entry says "reuse" cannot turn
+	// preference back on for a profile that did not want it. sashkinbro/EmuCoreX.
+	m_features.prefer_new_textures &= GetMobileGSTuning().prefer_new_textures;
+	// See the matching note in GSDeviceVK::CheckFeatures: the forced downgrade of Texture
+	// Preloading to Partial is gone. It overrode an explicit user setting, applied to every
+	// unrecognised GPU via the conservative fallback, and depended on device-recreation ordering.
+#endif
+
 	if (use_mali_profile)
 	{
 		// Mali path prefers ARM_shader_framebuffer_fetch (gl_LastFragColorARM) because
@@ -971,15 +1305,23 @@ bool GSDeviceOGL::CheckFeatures()
 		// device was force-overridden to Mali but lacks ARM fbfetch (rare but
 		// possible), demote to PowerVR profile which uses the same EXT/PLS path the
 		// catch-all default uses.
-		if (GLAD_GL_ARM_shader_framebuffer_fetch)
+		//
+		// ⚠️ This block must NOT re-enable framebuffer fetch, and nothing here may write
+		// m_features.framebuffer_fetch. It used to set it unconditionally true off the raw
+		// GLAD_GL_ARM_shader_framebuffer_fetch extension rather than the decision made ~100 lines
+		// above, which resurrected fetch after both the driver-bug database veto and the user's
+		// DisableFramebufferFetch setting -- so on Mali GL there was no way to turn fetch off at
+		// all. Demotion stays keyed on the extension because that is what it has always meant (a
+		// Mali profile that cannot reach the ARM shader path is on the wrong profile), but fetch
+		// being switched off is a blend-path choice, not a reason to change profile.
+		if (!fbfetch.demote_mali_to_powervr)
 		{
 			Console.WriteLn(Color_Yellow, "GL: Applying Mali-specific optimizations for tile-based rendering.");
-			m_features.framebuffer_fetch = true;
-			if (GSConfig.OverrideTextureBarriers == -1)
-			{
-				m_features.texture_barrier = m_features.framebuffer_fetch;
+			// texture_barrier already reflects the fetch decision: on GLES the ARB/NV barrier
+			// extensions are absent, so the Auto branch above resolves to exactly
+			// framebuffer_fetch. Nothing left to override here -- only to report.
+			if (m_features.framebuffer_fetch && GSConfig.OverrideTextureBarriers == -1)
 				Console.WriteLn("GL: Mali optimization - using ARM framebuffer fetch over texture barriers.");
-			}
 		}
 		else
 		{
@@ -995,49 +1337,62 @@ bool GSDeviceOGL::CheckFeatures()
 		// PowerVR (Imagination) is tile-based like Mali but ships EXT/PLS fbfetch
 		// (PLS originated on PowerVR). framebuffer_fetch + texture_barrier values
 		// from line ~882/908 already reflect the EXT path, so no override needed —
-		// just confirm the path is wired up.
-		Console.WriteLn(Color_Yellow, "GL: PowerVR profile active (EXT/PLS framebuffer fetch).");
+		// just confirm the path is wired up. Under ANGLE the read is the ARM builtin instead
+		// (DecideGLFramebufferFetch), so name the backend that was actually chosen.
+		Console.WriteLn(Color_Yellow, "GL: PowerVR profile active (%s framebuffer fetch).",
+			(fbfetch.backend == GSFramebufferFetchBackend::ARM) ? "ARM" : "EXT/PLS");
 	}
 	else if (use_adreno_profile)
 	{
 		Console.WriteLn(Color_Cyan, "GL: Adreno profile active (EXT/PLS framebuffer fetch).");
+
+		// Adreno's GLES driver will not link a fragment shader with two framebuffer-fetch outputs.
+		// The depth-as-colour path (DEPTH_FEEDBACK_SUPPORT 2) emits two whenever a draw needs the
+		// colour fetch and a software depth write at once, as accurate alpha test does. Depth
+		// feedback goes through the depth attachment instead (DEPTH_FEEDBACK_SUPPORT 1), leaving
+		// colour the only fetch output. An explicit DepthFeedbackMode is honoured.
+		if (m_features.framebuffer_fetch && GSConfig.DepthFeedbackMode == GSDepthFeedbackMode::Auto)
+		{
+			m_features.depth_feedback = true;
+			// The depth sampler read is not coherent on GLES. The ARM depth-stencil fetch is, so
+			// prior depth comes from gl_LastFragDepthARM where the extension exists.
+			m_arm_depth_fetch = GLAD_GL_ARM_shader_framebuffer_fetch_depth_stencil;
+			Console.WriteLn(m_arm_depth_fetch
+				? "GL: Adreno - depth feedback via coherent ARM depth-stencil fetch (gl_LastFragDepthARM)."
+				: "GL: Adreno - routing depth feedback through the depth sampler "
+				  "(avoids the dual framebuffer-fetch output link failure).");
+		}
 	}
 
 	{
-		const bool has_arm_fetch = GLAD_GL_ARM_shader_framebuffer_fetch;
-		const bool has_ext_fetch = GLAD_GL_EXT_shader_framebuffer_fetch;
-		const bool has_pls_fetch = GLAD_GL_EXT_shader_pixel_local_storage;
 		Console.WriteLn("GL: Framebuffer fetch extension caps: arm=%d ext=%d pls=%d.",
-			has_arm_fetch ? 1 : 0, has_ext_fetch ? 1 : 0, has_pls_fetch ? 1 : 0);
+			GLAD_GL_ARM_shader_framebuffer_fetch ? 1 : 0, GLAD_GL_EXT_shader_framebuffer_fetch ? 1 : 0,
+			GLAD_GL_EXT_shader_pixel_local_storage ? 1 : 0);
 
 		const char* active_profile_name = use_mali_profile ? "Mali" :
 			(use_powervr_profile ? "PowerVR" :
 			(use_adreno_profile ? "Adreno" : "Generic"));
-		const char* active_fetch_backend = "None";
-		if (m_features.framebuffer_fetch)
-		{
-			if (use_mali_profile)
-				active_fetch_backend = "ARM";
-			else if (has_ext_fetch || has_pls_fetch)
-				active_fetch_backend = "EXT/PLS";
-			else if (has_arm_fetch)
-				active_fetch_backend = "ARM";
-		}
-		Console.WriteLn("GL: Active framebuffer fetch backend (%s profile): %s.", active_profile_name, active_fetch_backend);
-
-		if (use_mali_profile && !has_arm_fetch)
-			Console.Warning("GL: Mali profile selected but ARM framebuffer fetch is unavailable; using non-fetch fallback.");
+		const char* active_fetch_backend =
+			(fbfetch.backend == GSFramebufferFetchBackend::ARM) ? "ARM" :
+			((fbfetch.backend == GSFramebufferFetchBackend::EXT) ? "EXT/PLS" : "None");
+		// The reason rides on the same line as the verdict, deliberately: the resurrection bug
+		// this policy replaced printed "disabling framebuffer fetch" and "backend: ARM" a tenth of
+		// a millisecond apart, and neither line said what had decided it.
+		const char* fetch_veto_reason =
+			(fbfetch.veto == GSFramebufferFetchVeto::NoExtension) ? " (no fetch extension)" :
+			((fbfetch.veto == GSFramebufferFetchVeto::DriverBlocklist) ? " (blocked for this driver build)" :
+			((fbfetch.veto == GSFramebufferFetchVeto::UserSetting) ? " (disabled in settings)" : ""));
+		Console.WriteLn("GL: Active framebuffer fetch backend (%s profile): %s%s.", active_profile_name,
+			active_fetch_backend, fetch_veto_reason);
 	}
 
-	if (GLAD_GL_ARB_shader_storage_buffer_object)
+	if (GLAD_GL_VERSION_4_3 || GLAD_GL_ARB_shader_storage_buffer_object)
 	{
 		GLint max_vertex_ssbos = 0;
 		glGetIntegerv(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS, &max_vertex_ssbos);
 		DevCon.WriteLn("GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS: %d", max_vertex_ssbos);
-		m_features.vs_expand = (!GSConfig.DisableVertexShaderExpand && max_vertex_ssbos > 0 && GLAD_GL_ARB_gpu_shader5);
+		m_features.vs_expand = (!GSConfig.DisableVertexShaderExpand && max_vertex_ssbos > 0);
 	}
-	if (!m_features.vs_expand)
-		Console.Warning("GL: Vertex expansion is not supported. This will reduce performance.");
 
 	GLint point_range[2] = {};
 	glGetIntegerv(GL_ALIASED_POINT_SIZE_RANGE, point_range);
@@ -1049,23 +1404,118 @@ bool GSDeviceOGL::CheckFeatures()
 	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size);
 	m_max_texture_size = std::max(1024u, static_cast<u32>(max_texture_size));
 
-	Console.WriteLn("GL: Using %s for point expansion, %s for line expansion and %s for sprite expansion.",
-		m_features.point_expand ? "hardware" : (m_features.vs_expand ? "vertex expanding" : "UNSUPPORTED"),
-		m_features.line_expand ? "hardware" : (m_features.vs_expand ? "vertex expanding" : "UNSUPPORTED"),
-		m_features.vs_expand ? "vertex expanding" : "CPU");
+	// Unlikely to be supported on Windows if device is stuck on GL 3.3 which is usually equivalent to feature level 10.0.
+	// This should also target any proprietary drivers on linux.
+	// Open source drivers shouldn't be hit since they have different vendor names.
+	if ((vendor_id_amd || vendor_id_nvidia || vendor_id_intel) && GLAD_GL_VERSION_3_3 && !GLAD_GL_VERSION_4_0)
+		m_rgba16_unorm_hw_blend = false;
+	else
+		m_rgba16_unorm_hw_blend = true;
 
-	if (!GLAD_GL_ARB_conservative_depth)
-	{
-		Console.Warning("GLAD_GL_ARB_conservative_depth is not supported. This will reduce performance.");
-	}
-	
 	m_features.aa1 = GSConfig.HWAA1 && m_features.vs_expand && m_features.feedback_loops();
 
-	if (GSConfig.HWROV)
-	{
-		Console.Warning("GL: ROV is not implemented for GL and will be disabled.");
-	}
-	
+	// Log the extension support.
+
+	constexpr int LABEL_WIDTH = 26;
+	constexpr int STATUS_WIDTH = 15;
+
+	Console.WriteLnFmt(
+		"GL: {1:<{0}} {3:<{2}} => Using: {4}",
+		LABEL_WIDTH, "Viewport Array:",
+		STATUS_WIDTH, GLAD_GL_ARB_viewport_array ? "Supported" : "Fallback",
+		GLAD_GL_ARB_viewport_array ? "GL_ARB_viewport_array" : "Emulation");
+
+	Console.WriteLnFmt(
+		"GL: {1:<{0}} {3:<{2}} => Using: {4}",
+		LABEL_WIDTH, "Direct State Access:",
+		STATUS_WIDTH, GLAD_GL_VERSION_4_5 || GLAD_GL_ARB_direct_state_access || GLAD_GL_EXT_direct_state_access ? "Supported" : "Fallback",
+		GLAD_GL_VERSION_4_5             ? "OpenGL 4.5 Core" :
+		GLAD_GL_ARB_direct_state_access ? "GL_ARB_direct_state_access" :
+		GLAD_GL_EXT_direct_state_access ? "GL_EXT_direct_state_access" :
+										  "Emulation");
+
+	Console.WriteLnFmt(
+		"GL: {1:<{0}} {3:<{2}} => Using: {4}",
+		LABEL_WIDTH, "Copy Image:",
+		STATUS_WIDTH, GLAD_GL_VERSION_4_3 || GLAD_GL_ARB_copy_image || GLAD_GL_EXT_copy_image || GLAD_GL_NV_copy_image ? "Supported" : "Fallback",
+		GLAD_GL_VERSION_4_3    ? "OpenGL 4.3 Core" :
+		GLAD_GL_ARB_copy_image ? "GL_ARB_copy_image" :
+		GLAD_GL_EXT_copy_image ? "GL_EXT_copy_image" :
+								 "Framebuffer Copy");
+
+	Console.WriteLnFmt(
+		"GL: {1:<{0}} {3:<{2}} => Using: {4}",
+		LABEL_WIDTH, "Clip Control:",
+		STATUS_WIDTH, GLAD_GL_VERSION_4_5 || GLAD_GL_ARB_clip_control ? "Supported" : "Fallback",
+		GLAD_GL_VERSION_4_5      ? "OpenGL 4.5 Core" :
+		GLAD_GL_ARB_clip_control ? "GL_ARB_clip_control" :
+								   "Shader Fallback");
+	Console.WriteLnFmt(
+		"GL: {1:<{0}} {3:<{2}} => Using: {4}",
+		LABEL_WIDTH, "Conservative Depth:",
+		STATUS_WIDTH, GLAD_GL_VERSION_4_2 || GLAD_GL_ARB_conservative_depth || GLAD_GL_AMD_conservative_depth ? "Supported" : "Not Supported",
+		GLAD_GL_VERSION_4_2            ? "OpenGL 4.2 Core" :
+		GLAD_GL_ARB_conservative_depth ? "GL_ARB_conservative_depth" :
+		GLAD_GL_AMD_conservative_depth ? "GL_AMD_conservative_depth" :
+										 "None");
+
+	Console.WriteLnFmt(
+		"GL: {1:<{0}} {3:<{2}} => Using: {4}",
+		LABEL_WIDTH, "Texture Barriers:",
+		STATUS_WIDTH, GSConfig.OverrideTextureBarriers == 0 ? "Forced Disabled" : GSConfig.OverrideTextureBarriers == 1 ? "Forced Enabled" :
+																														  "Auto",
+		GSConfig.OverrideTextureBarriers == 0 ? "Disabled" :
+		GSConfig.OverrideTextureBarriers == 1 ?
+												(!GLAD_GL_ARB_texture_barrier && !GLAD_GL_NV_texture_barrier &&
+															GLAD_GL_ARB_shader_image_load_store ?
+														"Memory Barrier (GL_ARB_shader_image_load_store)" :
+													GLAD_GL_ARB_texture_barrier ? "GL_ARB_texture_barrier" :
+													GLAD_GL_NV_texture_barrier  ? "GL_NV_texture_barrier" :
+																				  "No Barriers") :
+		m_features.framebuffer_fetch ? "Framebuffer Fetch" :
+		GLAD_GL_ARB_texture_barrier  ? "GL_ARB_texture_barrier" :
+		GLAD_GL_NV_texture_barrier   ? "GL_NV_texture_barrier" :
+									   "Framebuffer Copy");
+
+	Console.WriteLnFmt(
+		"GL: {1:<{0}} {3:<{2}} => Using: {4}",
+		LABEL_WIDTH, "RGBA16 HW Blending:",
+		STATUS_WIDTH, m_rgba16_unorm_hw_blend ? "Supported" : "Fallback",
+		m_rgba16_unorm_hw_blend ? "RGBA16 UNORM" : "RGBA16F Fallback");
+
+	Console.WriteLnFmt(
+		"GL: {1:<{0}} {3:<{2}} => Using: {4}",
+		LABEL_WIDTH, "Point Expansion:",
+		STATUS_WIDTH, m_features.point_expand ? "Supported" : (m_features.vs_expand ? "Fallback" : "Not Supported"),
+		m_features.point_expand ? "Hardware" : (m_features.vs_expand ? "Vertex Expansion" : "None"));
+
+	Console.WriteLnFmt(
+		"GL: {1:<{0}} {3:<{2}} => Using: {4}",
+		LABEL_WIDTH, "Line Expansion:",
+		STATUS_WIDTH, m_features.line_expand ? "Supported" : (m_features.vs_expand ? "Fallback" : "Not Supported"),
+		m_features.line_expand ? "Hardware" : (m_features.vs_expand ? "Vertex Expansion" : "None"));
+
+	Console.WriteLnFmt(
+		"GL: {1:<{0}} {3:<{2}} => Using: {4}",
+		LABEL_WIDTH, "Sprite Expansion:",
+		STATUS_WIDTH, m_features.vs_expand ? "Supported" : "Fallback",
+		m_features.vs_expand ? "Vertex Expansion" : "CPU");
+
+	Console.WriteLnFmt(
+		"GL: {1:<{0}} {3:<{2}} => Using: {4}",
+		LABEL_WIDTH, "DXTn Texture Compression:",
+		STATUS_WIDTH, m_features.dxt_textures ? "Supported" : "Not Supported",
+		GLAD_GL_EXT_texture_compression_s3tc ? "GL_EXT_texture_compression_s3tc" : "None");
+
+	Console.WriteLnFmt(
+		"GL: {1:<{0}} {3:<{2}} => Using: {4}",
+		LABEL_WIDTH, "BC6/7 Texture Compression:",
+		STATUS_WIDTH, m_features.bptc_textures ? "Supported" : "Not Supported",
+		GLAD_GL_VERSION_4_2                  ? "OpenGL 4.2 Core" :
+		GLAD_GL_ARB_texture_compression_bptc ? "GL_ARB_texture_compression_bptc" :
+		GLAD_GL_EXT_texture_compression_bptc ? "GL_EXT_texture_compression_bptc" :
+											   "None");
+
 	return true;
 }
 
@@ -1079,7 +1529,16 @@ void GSDeviceOGL::SetSwapInterval()
 	m_vsync_mode = (m_vsync_mode == GSVSyncMode::Mailbox) ? GSVSyncMode::FIFO : m_vsync_mode;
 
 	// Window framebuffer has to be bound to call SetSwapInterval.
-	const s32 interval = static_cast<s32>(m_vsync_mode == GSVSyncMode::FIFO);
+	s32 interval = static_cast<s32>(m_vsync_mode == GSVSyncMode::FIFO);
+	// ARM Mali GLES breaks with eglSwapInterval(0): after a handful of swaps the surface
+	// stops presenting entirely (frozen screen). Never pass 0 on Mali — force interval 1.
+	// A forced-on vsync beats a frozen display, and the FIFO present pacer still lets
+	// fast-forward exceed the panel rate via dropped presents. (cf. Dolphin BUG_BROKEN_VSYNC)
+	if (interval == 0 && IsMaliGPUProfile())
+	{
+		m_vsync_mode = GSVSyncMode::FIFO;
+		interval = 1;
+	}
 	GLint current_fbo = 0;
 	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &current_fbo);
 	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
@@ -1093,6 +1552,13 @@ void GSDeviceOGL::SetSwapInterval()
 void GSDeviceOGL::DestroyResources()
 {
 	m_shader_cache.Close();
+
+	// Before anything else: the frontend may still be holding the last
+	// published texture, so stop handing it new ones first.
+	GLLibretro::AbortPacing();
+	for (std::unique_ptr<GSTextureOGL>& bb : m_libretro_bb)
+		bb.reset();
+	m_libretro_bb_idx = 0;
 
 	if (m_palette_ss != 0)
 		glDeleteSamplers(1, &m_palette_ss);
@@ -1140,8 +1606,11 @@ void GSDeviceOGL::DestroyResources()
 	m_vertex_push_constants_stream_buffer.reset();
 
 	glBindVertexArray(0);
-	if (m_expand_ibo != 0)
-		glDeleteVertexArrays(1, &m_expand_ibo);
+	// Delete the expand VAO here (not m_expand_ibo, which is a buffer object and is
+	// correctly freed with glDeleteBuffers below). The old code deleted m_expand_ibo
+	// as a VAO — a no-op — so m_expand_vao leaked on every device teardown/recreate.
+	if (m_expand_vao != 0)
+		glDeleteVertexArrays(1, &m_expand_vao);
 	if (m_vao != 0)
 		glDeleteVertexArrays(1, &m_vao);
 	if (m_dummy_vao != 0)
@@ -1202,6 +1671,17 @@ bool GSDeviceOGL::UpdateWindow()
 
 void GSDeviceOGL::ResizeWindow(u32 new_window_width, u32 new_window_height, float new_window_scale)
 {
+	if (GLLibretro::Active)
+	{
+		// The "window" is the backbuffer texture rendered for the frontend, so
+		// just adopt the new size - DoBeginPresent builds one to match on the
+		// next frame.
+		m_window_info.surface_width = new_window_width;
+		m_window_info.surface_height = new_window_height;
+		m_window_info.surface_scale = new_window_scale;
+		return;
+	}
+
 	m_window_info.surface_scale = new_window_scale;
 	if (m_window_info.type == WindowInfo::Type::Surfaceless ||
 		(m_window_info.surface_width == new_window_width &&
@@ -1236,20 +1716,99 @@ std::string GSDeviceOGL::GetDriverInfo() const
 		"OpenGL Context:\n{}\n{} {}\nGLSL: {}", gl_version, gl_vendor, gl_renderer, gl_shading_language_version);
 }
 
-GSDevice::PresentResult GSDeviceOGL::BeginPresent(bool frame_skip)
+void GSDeviceOGL::CollectDriverReport(GSDriverReport::BackendReport& out) const
 {
-	if (frame_skip || m_window_info.type == WindowInfo::Type::Surfaceless)
+	using namespace GSDriverReport;
+	GSDevice::CollectDriverReport(out);
+
+	// GL has no driver identity beyond its strings; they and the extension list are the evidence.
+	out.steps.Run("gl.strings", [&](std::string&) {
+		const auto str = [](GLenum name) {
+			const char* s = reinterpret_cast<const char*>(glGetString(name));
+			return std::string(s ? s : "");
+		};
+		JsonWriter w;
+		w.BeginObject();
+		w.KeyString("vendor", str(GL_VENDOR));
+		w.KeyString("renderer", str(GL_RENDERER));
+		w.KeyString("version", str(GL_VERSION));
+		w.KeyString("shading_language_version", str(GL_SHADING_LANGUAGE_VERSION));
+		GLint count = 0;
+		glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+		w.Key("extensions");
+		w.BeginArray();
+		for (GLint i = 0; i < count; i++)
+		{
+			const char* e = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
+			if (e)
+				w.String(e);
+		}
+		w.EndArray();
+		w.EndObject();
+		out.gl_json = w.TakeString();
+		return true;
+	});
+}
+
+GSDevice::PresentResult GSDeviceOGL::DoBeginPresent(bool frame_skip)
+{
+	if (frame_skip)
+	{
+		GLLibretro::SkipFrame();
+		return PresentResult::FrameSkipped;
+	}
+
+	// Libretro: a real present, aimed at a backbuffer texture instead of a
+	// window, so the whole normal path - the aspect-correct PresentRect, the TV
+	// shaders, the ImGui overlay in EndPresent - works unchanged. The frontend's
+	// own FBO is not an option: FBOs are not shared between contexts, and this
+	// thread's context is a share of the frontend's rather than the same one.
+	// EndPresent publishes the finished texture, and retro_run blits it.
+	// Headless (GSHeadless) is the same present with no frontend to publish to; the host reads it back.
+	const bool libretro = GLLibretro::Active ||
+		(GSHeadless::IsEnabled() && m_window_info.type == WindowInfo::Type::Surfaceless);
+	if (!libretro && m_window_info.type == WindowInfo::Type::Surfaceless)
 		return PresentResult::FrameSkipped;
 
-	OMSetFBO(0);
+	// Get the pipeline statistics for this frame before postprocessing.
+	if (m_gpu_pipeline_statistics_enabled)
+		PopPipelineStatisticsQuery();
+
+	const GSVector2i present_size = GetWindowSize();
+
+	if (libretro)
+	{
+		std::unique_ptr<GSTextureOGL>& bb = m_libretro_bb[m_libretro_bb_idx];
+		if (!bb || bb->GetWidth() != present_size.x || bb->GetHeight() != present_size.y)
+		{
+			bb = std::make_unique<GSTextureOGL>(
+				GSTexture::RenderTarget, present_size.x, present_size.y, 1, GSTexture::Format::Color);
+			if (!bb->GetID())
+			{
+				bb.reset();
+				return PresentResult::FrameSkipped;
+			}
+		}
+
+		OMSetRenderTargets(bb.get(), nullptr, nullptr);
+	}
+	else
+	{
+		OMSetFBO(m_gl_context->GetDefaultFramebuffer());
+	}
+
 	OMSetColorMaskState();
 
 	// On TBDR, hint that the default framebuffer's prior content is throwaway
 	// before the tile is loaded for the present quad. The color attachment is
 	// fully overwritten by the clear+blit below, and depth/stencil are never
 	// used at all on the system framebuffer. Default-FBO uses GL_COLOR / DEPTH
-	// / STENCIL (not GL_*_ATTACHMENT). Same gate as CommitClear.
-	if (GLAD_GL_VERSION_4_3 || m_is_gles)
+	// / STENCIL (not GL_*_ATTACHMENT). Pure TBDR tile-bandwidth win and inert on
+	// desktop immediate renderers, so gated to GLES to keep the desktop path canonical.
+	// GL_COLOR and friends name the default framebuffer's attachments, so this
+	// is only right when that is what is bound - a backbuffer texture wants the
+	// GL_COLOR_ATTACHMENT0 spelling, and nothing here would gain from it.
+	if (m_is_gles && !libretro)
 	{
 		const GLenum attachments[] = {GL_COLOR, GL_DEPTH, GL_STENCIL};
 		glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, std::size(attachments), attachments);
@@ -1260,9 +1819,8 @@ GSDevice::PresentResult GSDeviceOGL::BeginPresent(bool frame_skip)
 	glClear(GL_COLOR_BUFFER_BIT);
 	glEnable(GL_SCISSOR_TEST);
 
-	const GSVector2i size = GetWindowSize();
-	SetViewport(size);
-	SetScissor(GSVector4i::loadh(size));
+	SetViewport(present_size);
+	SetScissor(GSVector4i::loadh(present_size));
 
 	return PresentResult::OK;
 }
@@ -1274,20 +1832,47 @@ void GSDeviceOGL::EndPresent()
 	if (m_gpu_timing_enabled)
 		PopTimestampQuery();
 
-	// Discard the default framebuffer's depth/stencil before the swap. We
-	// never wrote anything meaningful to them, so on TBDR drivers writing
-	// the tile back to system memory at SwapBuffers is wasted bandwidth.
-	// Color is preserved (it's what gets presented).
-	if (GLAD_GL_VERSION_4_3 || m_is_gles)
+	if (GLLibretro::Active)
 	{
-		const GLenum attachments[] = {GL_DEPTH, GL_STENCIL};
-		glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, std::size(attachments), attachments);
-	}
+		// The frontend reads this texture from its own context, on its own
+		// thread, so the ordering has to be spelled out: a fence it can wait
+		// on, and a flush, without which the fence may never be submitted and
+		// the wait never completes.
+		GSTextureOGL* bb = m_libretro_bb[m_libretro_bb_idx].get();
+		GLLibretro::Frame frame;
+		frame.texture = bb->GetID();
+		frame.width = static_cast<u32>(bb->GetWidth());
+		frame.height = static_cast<u32>(bb->GetHeight());
+		frame.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+		glFlush();
 
-	m_gl_context->SwapBuffers();
+		m_libretro_bb_idx = (m_libretro_bb_idx + 1) % kLibretroBackbuffers;
+		GLLibretro::PublishFrame(frame);
+	}
+	else if (GSHeadless::IsEnabled() && m_window_info.type == WindowInfo::Type::Surfaceless)
+	{
+		GSHeadless::NotePresented(m_libretro_bb[m_libretro_bb_idx].get());
+	}
+	else
+	{
+		// Discard the default framebuffer's depth/stencil before the swap. We
+		// never wrote anything meaningful to them, so on TBDR drivers writing
+		// the tile back to system memory at SwapBuffers is wasted bandwidth.
+		// Color is preserved (it's what gets presented). GLES/TBDR-only (inert on desktop).
+		if (m_is_gles)
+		{
+			const GLenum attachments[] = {GL_DEPTH, GL_STENCIL};
+			glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, std::size(attachments), attachments);
+		}
+
+		m_gl_context->SwapBuffers();
+	}
 
 	if (m_gpu_timing_enabled)
 		KickTimestampQuery();
+
+	if (m_gpu_pipeline_statistics_enabled)
+		KickPipelineStatisticsQuery();
 }
 
 void GSDeviceOGL::CreateTimestampQueries()
@@ -1316,37 +1901,42 @@ void GSDeviceOGL::PopTimestampQuery()
 {
 	while (m_waiting_timestamp_queries > 0)
 	{
-#if defined(__ANDROID__)
-		// GLES doesn't expose glGetQueryObjectiv / glGetQueryObjectui64v; both
-		// availability and result use the u32 form. Caps at ~4.29s of
-		// nanoseconds — fine for per-frame timing. Provided by the
-		// EXT_disjoint_timer_query extension (GL_TIME_ELAPSED_EXT === 0x88BF
-		// === GL_TIME_ELAPSED here).
+		// Which reader exists is a property of the context, not of the platform
+		// this was compiled for. GLES has no glGetQueryObjectiv and no
+		// glGetQueryObjectui64v - both availability and result come back
+		// through the u32 form - and asking GLAD for the missing ones returns
+		// null, which is a call through address zero on the GS thread. That
+		// used to be gated on __ANDROID__, which held only while Android was
+		// the one GLES host; a GLES build on any other system took the desktop
+		// branch and crashed in EndPresent the first time a frame ended.
 		//
-		// Prior version of this branch was broken: it called glBeginQuery on
-		// the read slot then immediately tried to read its result (always 0,
-		// query never ended) and incremented m_waiting_timestamp_queries
-		// instead of decrementing — accumulator stayed stuck at 0 in HW
-		// renderer OSD ("GPU: 0%" symptom).
-		GLuint available = 0;
-		glGetQueryObjectuiv(m_timestamp_queries[m_read_timestamp_query], GL_QUERY_RESULT_AVAILABLE, &available);
-		if (!available)
-			break;
+		// The u32 result caps at ~4.29s of nanoseconds, which is fine for
+		// per-frame timing, and comes from EXT_disjoint_timer_query
+		// (GL_TIME_ELAPSED_EXT is GL_TIME_ELAPSED here).
+		if (m_is_gles)
+		{
+			GLuint available = 0;
+			glGetQueryObjectuiv(m_timestamp_queries[m_read_timestamp_query], GL_QUERY_RESULT_AVAILABLE, &available);
+			if (!available)
+				break;
 
-		GLuint result = 0;
-		glGetQueryObjectuiv(m_timestamp_queries[m_read_timestamp_query], GL_QUERY_RESULT, &result);
-		m_accumulated_gpu_time += static_cast<float>(static_cast<double>(result) / 1000000.0);
-#else
-		GLint available = 0;
-		glGetQueryObjectiv(m_timestamp_queries[m_read_timestamp_query], GL_QUERY_RESULT_AVAILABLE, &available);
+			GLuint result = 0;
+			glGetQueryObjectuiv(m_timestamp_queries[m_read_timestamp_query], GL_QUERY_RESULT, &result);
+			m_accumulated_gpu_time += static_cast<float>(static_cast<double>(result) / 1000000.0);
+		}
+		else
+		{
+			GLint available = 0;
+			glGetQueryObjectiv(m_timestamp_queries[m_read_timestamp_query], GL_QUERY_RESULT_AVAILABLE, &available);
 
-		if (!available)
-			break;
+			if (!available)
+				break;
 
-		u64 result = 0;
-		glGetQueryObjectui64v(m_timestamp_queries[m_read_timestamp_query], GL_QUERY_RESULT, &result);
-		m_accumulated_gpu_time += static_cast<float>(static_cast<double>(result) / 1000000.0);
-#endif
+			u64 result = 0;
+			glGetQueryObjectui64v(m_timestamp_queries[m_read_timestamp_query], GL_QUERY_RESULT, &result);
+			m_accumulated_gpu_time += static_cast<float>(static_cast<double>(result) / 1000000.0);
+		}
+
 		m_read_timestamp_query = (m_read_timestamp_query + 1) % NUM_TIMESTAMP_QUERIES;
 		m_waiting_timestamp_queries--;
 	}
@@ -1369,8 +1959,20 @@ void GSDeviceOGL::KickTimestampQuery()
 	m_timestamp_query_started = true;
 }
 
+void GSDeviceOGL::SetGameIdentity(const std::string& serial, u32 crc)
+{
+	m_shader_cache.SetGame(serial, crc);
+}
+
 bool GSDeviceOGL::SetGPUTimingEnabled(bool enabled)
 {
+	// Timed queries on GLES are EXT_disjoint_timer_query and nothing else, so
+	// a context without it has no GL_TIME_ELAPSED to begin and no result to
+	// read. Refusing here is what stops the frame path from starting queries
+	// that can only fail.
+	if (enabled && m_is_gles && !GLAD_GL_EXT_disjoint_timer_query)
+		return false;
+
 	if (m_gpu_timing_enabled == enabled)
 		return true;
 
@@ -1390,6 +1992,114 @@ float GSDeviceOGL::GetAndResetAccumulatedGPUTime()
 	return value;
 }
 
+// NOTE: These GL pipeline-statistics queries are desktop-GL only. GLES (Android)
+// has neither GL_ARB_pipeline_statistics_query nor the glGetQueryObjectiv /
+// glGetQueryObjectui64v result readers (see PopTimestampQuery for the same
+// GLES gap), so the whole path is compiled out under __ANDROID__. On Android
+// m_gpu_pipeline_statistics_supported stays false and these are never invoked;
+// the OSD line just shows 0 / degrades to n/a. Real stats come from Vulkan.
+void GSDeviceOGL::PopPipelineStatisticsQuery()
+{
+#if !defined(__ANDROID__)
+	while (m_waiting_pipeline_statistics_queries > 0)
+	{
+		GLint available[2] = {};
+		glGetQueryObjectiv(m_pipeline_statistics_queries[m_read_pipeline_statistics_query][0], GL_QUERY_RESULT_AVAILABLE, &available[0]);
+		glGetQueryObjectiv(m_pipeline_statistics_queries[m_read_pipeline_statistics_query][1], GL_QUERY_RESULT_AVAILABLE, &available[1]);
+
+		if (!(available[0] && available[1]))
+			break;
+
+		GPUPipelineStatistics stats = {};
+		glGetQueryObjectui64v(m_pipeline_statistics_queries[m_read_pipeline_statistics_query][0], GL_QUERY_RESULT, &stats.vs_invocations);
+		glGetQueryObjectui64v(m_pipeline_statistics_queries[m_read_pipeline_statistics_query][1], GL_QUERY_RESULT, &stats.ps_invocations);
+		m_accumulated_gpu_pipeline_statistics.vs_invocations += stats.vs_invocations;
+		m_accumulated_gpu_pipeline_statistics.ps_invocations += stats.ps_invocations;
+		m_read_pipeline_statistics_query = (m_read_pipeline_statistics_query + 1) % NUM_PIPELINE_STATISTICS_QUERIES;
+		m_waiting_pipeline_statistics_queries--;
+	}
+
+	if (m_pipeline_statistics_query_started)
+	{
+		glEndQuery(GL_VERTEX_SHADER_INVOCATIONS_ARB);
+		glEndQuery(GL_FRAGMENT_SHADER_INVOCATIONS_ARB);
+
+		m_write_pipeline_statistics_query = (m_write_pipeline_statistics_query + 1) % NUM_PIPELINE_STATISTICS_QUERIES;
+		m_pipeline_statistics_query_started = false;
+		m_waiting_pipeline_statistics_queries++;
+	}
+#endif
+}
+
+void GSDeviceOGL::KickPipelineStatisticsQuery()
+{
+#if !defined(__ANDROID__)
+	if (m_pipeline_statistics_query_started || m_waiting_pipeline_statistics_queries == NUM_PIPELINE_STATISTICS_QUERIES)
+		return;
+
+	glBeginQuery(GL_VERTEX_SHADER_INVOCATIONS_ARB, m_pipeline_statistics_queries[m_write_pipeline_statistics_query][0]);
+	glBeginQuery(GL_FRAGMENT_SHADER_INVOCATIONS_ARB, m_pipeline_statistics_queries[m_write_pipeline_statistics_query][1]);
+	m_pipeline_statistics_query_started = true;
+#endif
+}
+
+void GSDeviceOGL::CreatePipelineStatisticsQueries()
+{
+#if !defined(__ANDROID__)
+	for (int i = 0; i < NUM_PIPELINE_STATISTICS_QUERIES; i++)
+	{
+		glGenQueries(2, m_pipeline_statistics_queries[i].data());
+	}
+	KickPipelineStatisticsQuery();
+#endif
+}
+
+void GSDeviceOGL::DestroyPipelineStatisticsQueries()
+{
+#if !defined(__ANDROID__)
+	if (m_pipeline_statistics_queries[0][0] == 0)
+		return;
+
+	if (m_pipeline_statistics_query_started)
+	{
+		glEndQuery(GL_VERTEX_SHADER_INVOCATIONS_ARB);
+		glEndQuery(GL_FRAGMENT_SHADER_INVOCATIONS_ARB);
+	}
+
+	for (size_t i = 0; i < m_pipeline_statistics_queries.size(); i++)
+	{
+		glDeleteQueries(2, m_pipeline_statistics_queries[i].data());
+		m_pipeline_statistics_queries[i].fill(0);
+	}
+	m_read_pipeline_statistics_query = 0;
+	m_write_pipeline_statistics_query = 0;
+	m_waiting_pipeline_statistics_queries = 0;
+	m_pipeline_statistics_query_started = false;
+#endif
+}
+
+GPUPipelineStatistics GSDeviceOGL::GetAndResetAccumulatedGPUPipelineStatistics()
+{
+	GPUPipelineStatistics stats = m_accumulated_gpu_pipeline_statistics;
+	m_accumulated_gpu_pipeline_statistics = {};
+	return stats;
+}
+
+bool GSDeviceOGL::SetGPUPipelineStatisticsEnabled(bool enabled)
+{
+	if (m_gpu_pipeline_statistics_enabled == enabled)
+		return true;
+
+	m_gpu_pipeline_statistics_enabled = enabled && m_gpu_pipeline_statistics_supported;
+
+	if (m_gpu_pipeline_statistics_enabled)
+		CreatePipelineStatisticsQueries();
+	else
+		DestroyPipelineStatisticsQueries();
+
+	return (enabled == m_gpu_pipeline_statistics_enabled);
+}
+
 void GSDeviceOGL::DrawPrimitive()
 {
 	g_perfmon.Put(GSPerfMon::DrawCalls, 1);
@@ -1401,10 +2111,20 @@ void GSDeviceOGL::DrawIndexedPrimitive()
 	DrawIndexedPrimitive(0, m_index.count);
 }
 
+// Every index of the draw is in [0, vertex_count), relative to base_vertex. Passing that range keeps
+// the driver from scanning the indices and caching the result (see the note in CheckFeatures()).
+static void DrawElementsInRange(GLenum mode, u32 vertex_count, GLsizei count, const void* indices, GLint base_vertex)
+{
+	if (glDrawRangeElementsBaseVertex && vertex_count > 0)
+		glDrawRangeElementsBaseVertex(mode, 0, vertex_count - 1, count, GL_UNSIGNED_SHORT, indices, base_vertex);
+	else
+		glDrawElementsBaseVertex(mode, count, GL_UNSIGNED_SHORT, indices, base_vertex);
+}
+
 void GSDeviceOGL::DrawIndexedPrimitive(int offset, int count)
 {
 	g_perfmon.Put(GSPerfMon::DrawCalls, 1);
-	glDrawElementsBaseVertex(m_draw_topology, count, GL_UNSIGNED_SHORT,
+	DrawElementsInRange(m_draw_topology, m_vertex.count, count,
 		reinterpret_cast<void*>((static_cast<u32>(m_index.start) + static_cast<u32>(offset)) * sizeof(u16)),
 		static_cast<GLint>(m_vertex.start));
 }
@@ -1454,14 +2174,14 @@ void GSDeviceOGL::CommitClear(GSTexture* t, bool use_write_fbo)
 	{
 		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_fbo_write);
 		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-			(t->GetType() == GSTexture::Type::RenderTarget) ? static_cast<GSTextureOGL*>(t)->GetID() : 0, 0);
+			t->IsRenderTarget() ? static_cast<GSTextureOGL*>(t)->GetID() : 0, 0);
 		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, m_features.framebuffer_fetch ? GL_DEPTH_ATTACHMENT : GL_DEPTH_STENCIL_ATTACHMENT,
-			GL_TEXTURE_2D, (t->GetType() == GSTexture::Type::DepthStencil) ? static_cast<GSTextureOGL*>(t)->GetID() : 0, 0);
+			GL_TEXTURE_2D, t->IsDepthStencil() ? static_cast<GSTextureOGL*>(t)->GetID() : 0, 0);
 	}
 	else
 	{
 		OMSetFBO(m_fbo);
-		if (T->GetType() == GSTexture::Type::DepthStencil)
+		if (T->IsDepthStencil())
 		{
 			if (GLState::rt && GLState::rt->GetSize() != T->GetSize())
 				OMAttachRt(nullptr);
@@ -1483,7 +2203,7 @@ void GSDeviceOGL::CommitClear(GSTexture* t, bool use_write_fbo)
 		// written back to system memory anyway. On TBDR that's pure waste.
 		if (GLAD_GL_VERSION_4_3 || m_is_gles)
 		{
-			if (T->GetType() == GSTexture::Type::DepthStencil)
+			if (T->IsDepthStencil())
 			{
 				const GLenum attachments[] = {GL_DEPTH_STENCIL_ATTACHMENT};
 				glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, std::size(attachments), attachments);
@@ -1543,7 +2263,7 @@ void GSDeviceOGL::CommitClear(GSTexture* t, bool use_write_fbo)
 	if (use_write_fbo)
 	{
 		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER,
-			(t->GetType() == GSTexture::Type::RenderTarget) ?
+			t->IsRenderTarget() ?
 				GL_COLOR_ATTACHMENT0 :
 				(m_features.framebuffer_fetch ? GL_DEPTH_ATTACHMENT : GL_DEPTH_STENCIL_ATTACHMENT),
 			GL_TEXTURE_2D, 0, 0);
@@ -1657,10 +2377,77 @@ std::string GSDeviceOGL::GenGlslHeader(const std::string_view entry, GLenum type
         else if (GLAD_GL_ES_VERSION_3_1)
             header = "#version 310 es\n";
 
-	if (m_features.vs_expand && GLAD_GL_VERSION_4_3)
-	{
+        // Vertex↔fragment interface blocks (out/in SHADER {}) are core only in GLSL ES
+        // 3.20. On an ES 3.1 context — notably ANGLE, which reports ES 3.1 and validates
+        // shaders strictly — they must be enabled explicitly or every TFX shader fails with
+        // "'out' : invalid qualifier: shader IO blocks need shader io block extension",
+        // leaving no valid programs (black screen, and downstream crashes when a null
+        // program is later bound). Native Mali is lenient and compiled these fine without
+        // it; ANGLE does not. Harmless where already core.
+        if (!GLAD_GL_ES_VERSION_3_2)
+        {
+            if (GLAD_GL_EXT_shader_io_blocks)
+                header += "#extension GL_EXT_shader_io_blocks : enable\n";
+            else if (GLAD_GL_OES_shader_io_blocks)
+                header += "#extension GL_OES_shader_io_blocks : enable\n";
+        }
+
+        if (GLAD_GL_EXT_blend_func_extended)
+            header += "#extension GL_EXT_blend_func_extended : require\n";
+        if (GLAD_GL_ARB_blend_func_extended)
+            header += "#extension GL_ARB_blend_func_extended : require\n";
+
+        if (m_features.framebuffer_fetch)
+        {
+            if (GLAD_GL_ARM_shader_framebuffer_fetch)
+                header += "#extension GL_ARM_shader_framebuffer_fetch : require\n";
+            // tfx_fs.glsl declares an EXT `inout` output wherever HAS_EXT_SHADER_FRAMEBUFFER_FETCH is
+            // set on a profile other than Mali: the colour read on Adreno / Generic, and the
+            // depth-as-colour output (DEPTH_FEEDBACK_SUPPORT 2) on PowerVR, whose colour read is ARM.
+            // A strict compiler (ANGLE) rejects `inout` unless this directive is enabled, so a driver
+            // that advertises both gets both. Mali keeps the ARM directive only, as before.
+            if (GLAD_GL_EXT_shader_framebuffer_fetch &&
+                (!GLAD_GL_ARM_shader_framebuffer_fetch || !IsMaliGPUProfile()))
+                header += "#extension GL_EXT_shader_framebuffer_fetch : require\n";
+        }
+
+        // Coherent prior-depth read for SW-Z feedback (gl_LastFragDepthARM).
+        if (m_arm_depth_fetch)
+            header += "#extension GL_ARM_shader_framebuffer_fetch_depth_stencil : require\n";
+
+        header += "precision highp float;\n";
+        header += "precision highp int;\n";
+        header += "precision highp sampler2D;\n";
+        if (GLAD_GL_ES_VERSION_3_1)
+            header += "precision highp sampler2DMS;\n";
+        if (GLAD_GL_ES_VERSION_3_2)
+            header += "precision highp usamplerBuffer;\n";
+
+        if (!GLAD_GL_EXT_blend_func_extended && !GLAD_GL_ARB_blend_func_extended)
+        {
+            if (!GLAD_GL_ARM_shader_framebuffer_fetch)
+                fprintf(stderr, "Dual source blending is not supported\n");
+
+            header += "#define DISABLE_DUAL_SOURCE\n";
+        }
+    }
+    else {
 		// Intel's GL driver doesn't like the readonly qualifier with 3.3 GLSL.
-		header = "#version 430 core\n";
+		if (m_features.vs_expand && GLAD_GL_VERSION_4_3)
+		{
+			header = "#version 430 core\n";
+		}
+		else
+		{
+			header = "#version 330 core\n";
+			header += "#extension GL_ARB_shading_language_420pack : require\n";
+			if (m_features.vs_expand)
+				header += "#extension GL_ARB_shader_storage_buffer_object: require\n";
+		}
+
+		if (m_features.framebuffer_fetch && GLAD_GL_EXT_shader_framebuffer_fetch)
+			header += "#extension GL_EXT_shader_framebuffer_fetch : require\n";
+
 	}
 
 	if (m_features.framebuffer_fetch)
@@ -1670,14 +2457,39 @@ std::string GSDeviceOGL::GenGlslHeader(const std::string_view entry, GLenum type
 
 	header += fmt::format("#define HAS_EXT_SHADER_FRAMEBUFFER_FETCH {}\n", GLAD_GL_EXT_shader_framebuffer_fetch ? 1 : 0);
 	header += fmt::format("#define HAS_ARM_SHADER_FRAMEBUFFER_FETCH {}\n", GLAD_GL_ARM_shader_framebuffer_fetch ? 1 : 0);
+	header += fmt::format("#define HAS_ARM_DEPTH_FETCH {}\n", m_arm_depth_fetch ? 1 : 0);
 	header += fmt::format("#define HAS_EXT_SHADER_PIXEL_LOCAL_STORAGE {}\n", GLAD_GL_EXT_shader_pixel_local_storage ? 1 : 0);
 	header += fmt::format("#define GPU_PROFILE_MALI {}\n", IsMaliGPUProfile() ? 1 : 0);
 	header += fmt::format("#define GPU_PROFILE_ADRENO {}\n", IsAdrenoGPUProfile() ? 1 : 0);
 	header += fmt::format("#define GPU_PROFILE_POWERVR {}\n", IsPowerVRGPUProfile() ? 1 : 0);
+	header += fmt::format("#define HAS_ARM_DEPTH_FETCH {}\n", m_arm_depth_fetch ? 1 : 0);
 
-	if (GLAD_GL_ARB_conservative_depth)
+	// Shader-compiler workarounds from the driver-bug database (ported from EmuCoreX/sashkinbro
+	// with his approval). Each one is off unless a rule matched this exact driver, so the emitted
+	// GLSL is byte-identical to before on anything the database does not know about.
+	//
+	// ScalarizeVectorBitwiseAnd additionally keeps the pre-existing IsMaliGPUProfile() gate: this
+	// tree has scalarized vector ANDs on every Mali GL profile since the original fix, including
+	// Mali reached through ANGLE or Panfrost where the database resolves a non-ARM driver and would
+	// otherwise match nothing. Widening only, never narrowing — nobody loses a fix they had.
+	header += fmt::format("#define DRIVER_SCALARIZE_VECTOR_BITWISE_AND {}\n",
+		(UsesMobileDriverWorkaround(DriverWorkaround::ScalarizeVectorBitwiseAnd) || IsMaliGPUProfile()) ? 1 : 0);
+	header += fmt::format("#define DRIVER_REWRITE_BOOLEAN_NEGATION {}\n",
+		UsesMobileDriverWorkaround(DriverWorkaround::RewriteBooleanNegation) ? 1 : 0);
+	header += fmt::format("#define DRIVER_STORE_BITWISE_NEGATION_IN_TEMPORARY {}\n",
+		UsesMobileDriverWorkaround(DriverWorkaround::StoreBitwiseNegationInTemporary) ? 1 : 0);
+
+	if (GLAD_GL_VERSION_4_2 || GLAD_GL_ARB_conservative_depth || GLAD_GL_AMD_conservative_depth)
 	{
-		header += "#extension GL_ARB_conservative_depth : enable\n";
+		if (!GLAD_GL_VERSION_4_2 && GLAD_GL_ARB_conservative_depth)
+		{
+			header += "#extension GL_ARB_conservative_depth : enable\n";
+		}
+		else if (!GLAD_GL_VERSION_4_2 && GLAD_GL_AMD_conservative_depth)
+		{
+			header += "#extension GL_AMD_conservative_depth : enable\n";
+		}
+
 		header += "#define PS_HAS_CONSERVATIVE_DEPTH 1\n";
 	}
 	else
@@ -1698,7 +2510,8 @@ std::string GSDeviceOGL::GenGlslHeader(const std::string_view entry, GLenum type
 		header += "#define DEPTH_FEEDBACK_SUPPORT 2\n"; // Depth as RT
 	}
 
-	if (GLAD_GL_ARB_clip_control)
+	// Must match the glClipControl(EXT) enable above: desktop ARB, or GLES with EXT.
+	if (GLAD_GL_VERSION_4_5 || GLAD_GL_ARB_clip_control || (m_is_gles && GLAD_GL_EXT_clip_control))
 		header += "#define HAS_CLIP_CONTROL 1\n";
 	else
 		header += "#define HAS_CLIP_CONTROL 0\n";
@@ -1730,6 +2543,66 @@ std::string GSDeviceOGL::GenGlslHeader(const std::string_view entry, GLenum type
 
 	header += macro;
 
+	// Emitted last, after every #extension directive above: GLSL requires those to precede any
+	// non-preprocessor token, and these are real function definitions. The bodies come straight
+	// from EmuCoreX so the .glsl call sites stay identical between the two trees.
+	header += R"(
+bool gpu_boolean_not(bool value)
+{
+#if DRIVER_REWRITE_BOOLEAN_NEGATION
+	return value == false;
+#else
+	return !value;
+#endif
+}
+
+uvec2 gpu_bitwise_and(uvec2 a, uvec2 b)
+{
+#if DRIVER_SCALARIZE_VECTOR_BITWISE_AND
+	return uvec2(a.x & b.x, a.y & b.y);
+#else
+	return a & b;
+#endif
+}
+
+uvec3 gpu_bitwise_and(uvec3 a, uvec3 b)
+{
+#if DRIVER_SCALARIZE_VECTOR_BITWISE_AND
+	return uvec3(a.x & b.x, a.y & b.y, a.z & b.z);
+#else
+	return a & b;
+#endif
+}
+
+uvec4 gpu_bitwise_and(uvec4 a, uvec4 b)
+{
+#if DRIVER_SCALARIZE_VECTOR_BITWISE_AND
+	return uvec4(a.x & b.x, a.y & b.y, a.z & b.z, a.w & b.w);
+#else
+	return a & b;
+#endif
+}
+
+ivec3 gpu_bitwise_and(ivec3 a, ivec3 b)
+{
+#if DRIVER_SCALARIZE_VECTOR_BITWISE_AND
+	return ivec3(a.x & b.x, a.y & b.y, a.z & b.z);
+#else
+	return a & b;
+#endif
+}
+
+uvec4 gpu_bitwise_not(uvec4 value)
+{
+#if DRIVER_STORE_BITWISE_NEGATION_IN_TEMPORARY
+	uvec4 result = ~value;
+	return result;
+#else
+	return ~value;
+#endif
+}
+)";
+
 	return header;
 }
 
@@ -1749,6 +2622,15 @@ std::string GSDeviceOGL::GetVSSource(VSSelector sel)
 
 std::string GSDeviceOGL::GetPSSource(const PSSelector& sel)
 {
+	// af_in_src1 reroutes a fixed (AFIX) blend factor through the second fragment output, for a
+	// driver whose blend constant is broken. Only the Vulkan shader implements it, and only
+	// GSDeviceVK raises features.broken_blend_constant, so nothing reaches this today. If a
+	// driver-database entry ever does, the blend state moves to SRC1 factors while this shader
+	// keeps writing As, which is wrong colour and nothing else would say so.
+	if (sel.af_in_src1)
+		Console.Error("PS_AF_IN_SRC1 is not implemented in this backend's shader.");
+	pxAssert(!sel.af_in_src1);
+
 	DevCon.WriteLn("GL: Compiling new pixel shader with selector 0x%016" PRIX64 "_%016" PRIX64, sel.key_hi, sel.key_lo);
 
 	std::string macro = fmt::format("#define PS_FST {}\n", sel.fst)
@@ -1760,6 +2642,7 @@ std::string GSDeviceOGL::GetPSSource(const PSSelector& sel)
 		+ fmt::format("#define PS_PAL_FMT {}\n", sel.pal_fmt)
 		+ fmt::format("#define PS_DST_FMT {}\n", sel.dst_fmt)
 		+ fmt::format("#define PS_DEPTH_FMT {}\n", sel.depth_fmt)
+		+ fmt::format("#define PS_DEPTH_AT_PIXEL {}\n", sel.depth_at_pixel)
 		+ fmt::format("#define PS_CHANNEL_FETCH {}\n", sel.channel)
 		+ fmt::format("#define PS_URBAN_CHAOS_HLE {}\n", sel.urban_chaos_hle)
 		+ fmt::format("#define PS_TALES_OF_ABYSS_HLE {}\n", sel.tales_of_abyss_hle)
@@ -1780,6 +2663,7 @@ std::string GSDeviceOGL::GetPSSource(const PSSelector& sel)
 		+ fmt::format("#define PS_DATE {}\n", sel.date)
 		+ fmt::format("#define PS_TCOFFSETHACK {}\n", sel.tcoffsethack)
 		+ fmt::format("#define PS_REGION_RECT {}\n", sel.region_rect)
+		+ fmt::format("#define PS_NATIVE_TEXEL_GRID {}\n", sel.native_texel_grid)
 		+ fmt::format("#define PS_BLEND_A {}\n", sel.blend_a)
 		+ fmt::format("#define PS_BLEND_B {}\n", sel.blend_b)
 		+ fmt::format("#define PS_BLEND_C {}\n", sel.blend_c)
@@ -1793,9 +2677,12 @@ std::string GSDeviceOGL::GetPSSource(const PSSelector& sel)
 		+ fmt::format("#define PS_READ16_SRC {}\n", sel.real16src)
 		+ fmt::format("#define PS_WRITE_RG {}\n", sel.write_rg)
 		+ fmt::format("#define PS_FBMASK {}\n", sel.fbmask)
+		+ fmt::format("#define PS_QUANTIZE_COLOR {}\n", sel.quantize_color)
+		+ fmt::format("#define PS_SUBSTITUTE_ALPHA {}\n", sel.substitute_alpha)
 		+ fmt::format("#define PS_COLCLIP_HW {}\n", sel.colclip_hw)
 		+ fmt::format("#define PS_RTA_CORRECTION {}\n", sel.rta_correction)
 		+ fmt::format("#define PS_RTA_SRC_CORRECTION {}\n", sel.rta_source_correction)
+		+ fmt::format("#define PS_REPLACEMENT_ALPHA_SNAP {}\n", sel.replacement_alpha_snap)
 		+ fmt::format("#define PS_DITHER {}\n", sel.dither)
 		+ fmt::format("#define PS_DITHER_ADJUST {}\n", sel.dither_adjust)
 		+ fmt::format("#define PS_ZCLAMP {}\n", sel.zclamp)
@@ -1807,6 +2694,7 @@ std::string GSDeviceOGL::GetPSSource(const PSSelector& sel)
 		+ fmt::format("#define PS_SCANMSK {}\n", sel.scanmsk)
 		+ fmt::format("#define PS_NO_COLOR {}\n", sel.no_color)
 		+ fmt::format("#define PS_NO_COLOR1 {}\n", sel.no_color1)
+		+ fmt::format("#define PS_BLEND_FACTOR_IN_ALPHA {}\n", sel.blend_factor_in_alpha)
 		+ fmt::format("#define PS_ZTST {}\n", sel.ztst)
 		+ fmt::format("#define PS_AA1 {}\n", static_cast<u32>(sel.aa1))
 		+ fmt::format("#define PS_ABE {}\n", sel.abe)
@@ -1847,12 +2735,12 @@ void GSDeviceOGL::BlitRect(GSTexture* sTex, const GSVector4i& r, const GSVector2
 }
 
 // Copy a sub part of a texture into another
-void GSDeviceOGL::CopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY)
+void GSDeviceOGL::DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY)
 {
 	// Empty rect, abort copy.
 	if (r.rempty())
 	{
-		GL_INS("GL: CopyRect rect empty.");
+		GL_INS("GL: DoCopyRect rect empty.");
 		return;
 	}
 
@@ -1872,7 +2760,7 @@ void GSDeviceOGL::CopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r
 	}
 
 	g_perfmon.Put(GSPerfMon::TextureCopies, 1);
-	GL_PUSH("CopyRect from %d to %d", sid, did);
+	GL_PUSH("DoCopyRect from %d to %d", sid, did);
 
 	// Commit destination clear if partially overwritten (color only).
 	if (dTex->GetState() == GSTexture::State::Cleared && !full_draw_copy)
@@ -1975,15 +2863,14 @@ void GSDeviceOGL::DoStretchRect(GSTexture* sTex, const GSVector4& sRect, GSTextu
 	DrawStretchRect(sRect, dRect, dTex->GetSize());
 }
 
-void GSDeviceOGL::PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, PresentShader shader, float shaderTime, Filter filter)
+void GSDeviceOGL::PresentRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect, PresentShader shader, Filter filter)
 {
 	CommitClear(sTex, true);
 
-	const GSVector2i ds(dTex ? dTex->GetSize() : GSVector2i(GetWindowWidth(), GetWindowHeight()));
+	const GSVector2i ds(GetWindowSize());
 	DisplayConstantBuffer cb;
 	cb.SetSource(sRect, sTex->GetSize());
 	cb.SetTarget(dRect, ds);
-	cb.SetTime(shaderTime);
 	if (shader == PresentShader::READER_CRT) // Reader fork
 		cb.SetReaderCrt(sRect, sTex->GetSize(), dRect);
 
@@ -1997,14 +2884,11 @@ void GSDeviceOGL::PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture
 	prog.Uniform2fv(5, &cb.RcpTargetResolution.x);
 	prog.Uniform2fv(6, &cb.SourceResolution.x);
 	prog.Uniform2fv(7, &cb.RcpSourceResolution.x);
-	prog.Uniform1f(8, cb.TimeAndPad.x);
 	if (shader == PresentShader::READER_CRT) // Reader fork
 	{
-		prog.Uniform1f(9, cb.TimeAndPad.y);
-		prog.Uniform1f(10, cb.TimeAndPad.z);
-		prog.Uniform1f(11, cb.TimeAndPad.w);
-		prog.Uniform4fv(12, cb.Reader3.F32);
-		prog.Uniform4fv(13, cb.Reader4.F32);
+		prog.Uniform4fv(8, cb.Reader2.F32);
+		prog.Uniform4fv(9, cb.Reader3.F32);
+		prog.Uniform4fv(10, cb.Reader4.F32);
 	}
 
 	OMSetDepthStencilState(m_convert.dss);
@@ -2023,7 +2907,7 @@ void GSDeviceOGL::PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture
 	DrawStretchRect(flip_sr, dRect, ds);
 }
 
-void GSDeviceOGL::UpdateCLUTTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, GSTexture* dTex, u32 dOffset, u32 dSize)
+void GSDeviceOGL::DoUpdateCLUTTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, GSTexture* dTex, u32 dOffset, u32 dSize)
 {
 	CommitClear(sTex, false);
 
@@ -2045,7 +2929,7 @@ void GSDeviceOGL::UpdateCLUTTexture(GSTexture* sTex, float sScale, u32 offsetX, 
 	DrawStretchRect(GSVector4::zero(), dRect, dTex->GetSize());
 }
 
-void GSDeviceOGL::ConvertToIndexedTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, u32 SBW, u32 SPSM, GSTexture* dTex, u32 DBW, u32 DPSM)
+void GSDeviceOGL::DoConvertToIndexedTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, u32 SBW, u32 SPSM, GSTexture* dTex, u32 DBW, u32 DPSM)
 {
 	CommitClear(sTex, false);
 
@@ -2069,7 +2953,7 @@ void GSDeviceOGL::ConvertToIndexedTexture(GSTexture* sTex, float sScale, u32 off
 	DrawStretchRect(GSVector4::zero(), dRect, dTex->GetSize());
 }
 
-void GSDeviceOGL::FilteredDownsampleTexture(GSTexture* sTex, GSTexture* dTex, u32 downsample_factor, const GSVector2i& clamp_min, const GSVector4& dRect)
+void GSDeviceOGL::DoFilteredDownsampleTexture(GSTexture* sTex, GSTexture* dTex, u32 downsample_factor, const GSVector2i& clamp_min, const GSVector4& dRect)
 {
 	CommitClear(sTex, false);
 
@@ -2119,7 +3003,7 @@ void GSDeviceOGL::DrawStretchRect(const GSVector4& sRect, const GSVector4& dRect
 	DrawPrimitive();
 }
 
-void GSDeviceOGL::DrawMultiStretchRects(
+void GSDeviceOGL::DoDrawMultiStretchRects(
 	const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader)
 {
 	shader = shader.SetMask(); // Mask is handled separately from program.
@@ -2218,7 +3102,7 @@ void GSDeviceOGL::DoMultiStretchRects(const MultiStretchRect* rects, u32 num_rec
 	DrawIndexedPrimitive();
 }
 
-void GSDeviceOGL::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, GSVector4* dRect, const GSRegPMODE& PMODE, const GSRegEXTBUF& EXTBUF, u32 c, const Filter filter)
+void GSDeviceOGL::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, GSVector4* dRect, const MergeTopBand* top_band, const GSRegPMODE& PMODE, const GSRegEXTBUF& EXTBUF, u32 c, const Filter filter)
 {
 	GL_PUSH("DoMerge");
 
@@ -2238,6 +3122,8 @@ void GSDeviceOGL::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex,
 		// 2nd output is enabled and selected. Copy it to destination so we can blend it with 1st output
 		// Note: value outside of dRect must contains the background color (c)
 		StretchRect(sTex[1], sRect[1], dTex, PMODE.SLBG ? dRect[2] : dRect[1], ShaderConvert::COPY, filter);
+		if (top_band[1].enabled)
+			StretchRect(sTex[1], top_band[1].src, dTex, top_band[1].dst, ShaderConvert::COPY, filter);
 	}
 
 	// Upload constant to select YUV algo
@@ -2268,11 +3154,15 @@ void GSDeviceOGL::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex,
 			m_merge_obj.ps[1].Bind();
 			m_merge_obj.ps[1].Uniform4fv(0, GSVector4::unorm8(c).v);
 			DoStretchRect(sTex[0], sRect[0], dTex, dRect[0], m_merge_obj.ps[1], true, OMColorMaskSelector(), filter);
+			if (top_band[0].enabled)
+				DoStretchRect(sTex[0], top_band[0].src, dTex, top_band[0].dst, m_merge_obj.ps[1], true, OMColorMaskSelector(), filter);
 		}
 		else
 		{
 			// Blend with 2 * input alpha
 			DoStretchRect(sTex[0], sRect[0], dTex, dRect[0], m_merge_obj.ps[0], true, OMColorMaskSelector(), filter);
+			if (top_band[0].enabled)
+				DoStretchRect(sTex[0], top_band[0].src, dTex, top_band[0].dst, m_merge_obj.ps[0], true, OMColorMaskSelector(), filter);
 		}
 	}
 
@@ -2286,6 +3176,7 @@ void GSDeviceOGL::DoInterlace(GSTexture* sTex, const GSVector4& sRect, GSTexture
 
 	m_interlace.ps[static_cast<int>(shader)].Bind();
 	m_interlace.ps[static_cast<int>(shader)].Uniform4fv(0, cb.ZrH.F32);
+	m_interlace.ps[static_cast<int>(shader)].Uniform4fv(1, cb.FieldPad.F32);
 
 	DoStretchRect(sTex, sRect, dTex, dRect, m_interlace.ps[static_cast<int>(shader)], filter);
 }
@@ -2327,6 +3218,222 @@ void GSDeviceOGL::DoFXAA(GSTexture* sTex, GSTexture* dTex)
 	const GSVector4 dRect(0, 0, s.x, s.y);
 
 	DoStretchRect(sTex, sRect, dTex, dRect, m_fxaa.ps, Biln);
+}
+
+#ifdef ARMSX2_HAS_LIBRASHADER
+
+static void ReportShaderChainError(const char* what, libra_error_t err)
+{
+	char* msg = nullptr;
+	if (libra_error_write(err, &msg) == 0 && msg)
+	{
+		Console.Error("(GS) librashader GL: %s failed: %s", what, msg);
+		libra_error_free_string(&msg);
+	}
+	else
+	{
+		Console.Error("(GS) librashader GL: %s failed (errno %d)", what, static_cast<int>(libra_error_errno(err)));
+	}
+	libra_error_free(&err);
+}
+
+// libra_gl_loader_t is a bare C function pointer with no userdata argument, so the context
+// has to be reachable without one. Only ever one GL device exists at a time (g_gs_device),
+// and the chain is created and run on the GS thread, so a file-static set at create time is
+// enough — no need to thread the device through.
+static GLContext* s_shader_chain_gl_context = nullptr;
+
+static const void* ShaderChainGLLoader(const char* name)
+{
+	return s_shader_chain_gl_context ? s_shader_chain_gl_context->GetProcAddress(name) : nullptr;
+}
+
+#endif
+
+void GSDeviceOGL::DestroyShaderChain()
+{
+#ifdef ARMSX2_HAS_LIBRASHADER
+	if (m_shader_chain)
+	{
+		libra_gl_filter_chain_t chain = static_cast<libra_gl_filter_chain_t>(m_shader_chain);
+		libra_gl_filter_chain_free(&chain);
+		m_shader_chain = nullptr;
+	}
+#endif
+	m_shader_chain_preset.clear();
+	m_shader_chain_failed = false;
+	m_shader_frame_count = 0;
+	m_shader_param_generation = 0;
+}
+
+void GSDeviceOGL::ApplyShaderChainParams()
+{
+#ifdef ARMSX2_HAS_LIBRASHADER
+	// Per-frame fast path: one atomic load. The lock and the copy only happen on the
+	// frames where the user actually moved something.
+	const u64 generation = GetShaderChainParamGeneration();
+	if (generation == m_shader_param_generation)
+		return;
+
+	std::vector<std::pair<std::string, float>> params;
+	if (GetShaderChainParams(m_shader_chain_preset, &params))
+	{
+		libra_gl_filter_chain_t chain = static_cast<libra_gl_filter_chain_t>(m_shader_chain);
+		for (const auto& [name, value] : params)
+		{
+			// A preset can be swapped under a stale override set, so an unknown parameter
+			// name is a routine miss, not a fault: report nothing and keep going, since
+			// the remaining names are still valid.
+			if (libra_error_t err = libra_gl_filter_chain_set_param(&chain, name.c_str(), value))
+				libra_error_free(&err);
+		}
+	}
+
+	// Set even when the store held another preset's values or none at all — otherwise this
+	// re-runs the lookup on every frame for as long as the generation stays ahead.
+	m_shader_param_generation = generation;
+#endif
+}
+
+void GSDeviceOGL::RestoreGLStateAfterShaderChain()
+{
+	// librashader backs up and restores the fixed-function *enables* itself (BLEND,
+	// CULL_FACE, DEPTH_TEST, STENCIL_TEST, SCISSOR_TEST, and PRIMITIVE_RESTART /
+	// FRAMEBUFFER_SRGB where supported) via an RAII guard, and it never touches the blend
+	// func/equation, depth func/mask, stencil func/op, or the scissor box — so all of those
+	// stay in sync with GLState on their own. What it does clobber and leave behind is the
+	// bound FBO (documented as "GL_FRAMEBUFFER is bound to 0" on return), VAO, program,
+	// texture units, sampler bindings, the viewport and the colour mask.
+	//
+	// GLState's setters are all early-return-if-unchanged, so a stale cache means the state
+	// would never be re-pushed and the next draw would silently render wrong. Rather than
+	// invalidate the cache (it has no "unknown" sentinel — GLState::Clear() asserts defaults,
+	// which is only true on a fresh context), push the cached values back into the driver so
+	// reality matches the cache again. Same shape as the end of RenderImGui().
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLState::fbo);
+	glBindVertexArray(GLState::vao);
+	glViewport(0, 0, GLState::viewport.x, GLState::viewport.y);
+
+	const OMColorMaskSelector cms(GLState::wrgba);
+	glColorMaski(0, cms.wr, cms.wg, cms.wb, cms.wa);
+
+	// The chain binds a texture and a sampler per pass, starting at unit 0. Only the units
+	// GLState tracks matter; anything above them is never sampled by the TFX/utility draws.
+	for (u32 i = 0; i < std::size(GLState::tex_unit); i++)
+		glBindTextureUnit(i, GLState::tex_unit[i]);
+
+	// Sampler unit 0 is the tracked one. Unit 1 is special: m_palette_ss is bound there once
+	// at device creation and is expected to stay put for the device's lifetime (a sampler
+	// object can't be shared across image units, hence the dedicated one), so it has to be
+	// put back explicitly or every paletted texture silently samples wrong from here on.
+	// GSDeviceOGL never binds a sampler to the remaining units and expects them to fall back
+	// to the texture's own parameters, so any the chain left behind have to come back off.
+	glBindSampler(0, GLState::ps_ss);
+	glBindSampler(1, m_palette_ss);
+	for (u32 i = 2; i < std::size(GLState::tex_unit); i++)
+		glBindSampler(i, 0);
+
+	// The program cache is a file-static in GLProgram rather than part of GLState, and it
+	// has a purpose-built invalidator; the next Bind() re-pushes.
+	GLProgram::ResetLastProgram();
+}
+
+bool GSDeviceOGL::DoApplyShaderChain(GSTexture* sTex, GSTexture* dTex)
+{
+#ifndef ARMSX2_HAS_LIBRASHADER
+	return false;
+#else
+	// A preset that fails to compile must not be retried every frame — that would run a
+	// full slang compile 60x/sec. Latch the failure until the user picks another preset.
+	if (m_shader_chain_failed && m_shader_chain_preset == GSConfig.ShaderChainPreset)
+		return false;
+
+	if (!m_shader_chain || m_shader_chain_preset != GSConfig.ShaderChainPreset)
+	{
+		DestroyShaderChain();
+		m_shader_chain_preset = GSConfig.ShaderChainPreset;
+
+		libra_shader_preset_t preset = nullptr;
+		if (libra_error_t err = libra_preset_create(m_shader_chain_preset.c_str(), &preset))
+		{
+			ReportShaderChainError("preset load", err);
+			m_shader_chain_failed = true;
+			return false;
+		}
+
+		filter_chain_gl_opt_t opt = {};
+		opt.version = LIBRASHADER_CURRENT_VERSION;
+		// 0 means "detect from the context": librashader asks glow for the version and picks
+		// GLSL 300/310/320 ES on an ES context. Hardcoding 330 would emit desktop GLSL and
+		// break every GLES device.
+		opt.glsl_version = 0;
+		// DSA is GL 4.5+ and simply does not exist on GLES. This implicitly disables
+		// librashader's own shader cache, which is the documented trade-off.
+		opt.use_dsa = false;
+		opt.force_no_mipmaps = false;
+		opt.disable_cache = false;
+
+		// librashader resolves GL through this loader rather than linking it, the same way
+		// the Vulkan chain rides the user's ICD.
+		s_shader_chain_gl_context = m_gl_context.get();
+
+		// create() invalidates `preset` unconditionally ("the shader preset is
+		// immediately invalidated"), so it must NOT be freed afterwards on either path.
+		libra_gl_filter_chain_t chain = nullptr;
+		if (libra_error_t err = libra_gl_filter_chain_create(&preset, ShaderChainGLLoader, &opt, &chain))
+		{
+			ReportShaderChainError("chain create", err);
+			m_shader_chain_failed = true;
+			return false;
+		}
+
+		m_shader_chain = chain;
+		m_shader_frame_count = 0;
+		// The new chain sits at the preset's initial values, so whatever we last pushed is
+		// gone with the old one — force ApplyShaderChainParams to feed it again.
+		m_shader_param_generation = 0;
+		Console.WriteLn("(GS) librashader GL: loaded preset '%s'", m_shader_chain_preset.c_str());
+	}
+
+	// GS thread, chain alive, before the frame call — the only place a set_param is safe.
+	// Touches no GL state of its own (it writes librashader's own parameter map), so it is
+	// fine ahead of the GL_PUSH and needs no state restore.
+	ApplyShaderChainParams();
+
+	GL_PUSH("ApplyShaderChain");
+
+	GSTextureOGL* const src = static_cast<GSTextureOGL*>(sTex);
+	GSTextureOGL* const dst = static_cast<GSTextureOGL*>(dTex);
+
+	// librashader wants the sized internal format the texture was allocated with — that's
+	// m_gl_format (GL_RGBA8), the one handed to glTextureStorage2D, NOT m_int_format, which
+	// despite the name is the pixel-transfer format (GL_RGBA).
+	const libra_image_gl_t in = {src->GetID(), src->GetGLFormat(),
+		static_cast<uint32_t>(src->GetWidth()), static_cast<uint32_t>(src->GetHeight())};
+	const libra_image_gl_t out = {dst->GetID(), dst->GetGLFormat(),
+		static_cast<uint32_t>(dst->GetWidth()), static_cast<uint32_t>(dst->GetHeight())};
+	const libra_viewport_t vp = {0.0f, 0.0f,
+		static_cast<uint32_t>(dst->GetWidth()), static_cast<uint32_t>(dst->GetHeight())};
+
+	// Every librashader entry point takes the chain handle by address, not by value.
+	// Unlike Vulkan there's no command buffer — the chain issues its draws immediately.
+	libra_gl_filter_chain_t chain = static_cast<libra_gl_filter_chain_t>(m_shader_chain);
+	const libra_error_t err = libra_gl_filter_chain_frame(&chain, m_shader_frame_count, in, out, &vp, nullptr, nullptr);
+
+	// Unconditional: the chain can fail part-way through, having already clobbered state.
+	RestoreGLStateAfterShaderChain();
+
+	if (err)
+	{
+		ReportShaderChainError("frame", err);
+		m_shader_chain_failed = true;
+		return false;
+	}
+	m_shader_frame_count++;
+
+	dst->SetState(GSTexture::State::Dirty);
+	return true;
+#endif
 }
 
 bool GSDeviceOGL::CompileShadeBoostProgram()
@@ -2508,16 +3615,6 @@ void GSDeviceOGL::PSSetSamplerState(GLuint ss)
 	}
 }
 
-void GSDeviceOGL::ClearSamplerCache()
-{
-	glDeleteSamplers(std::size(m_ps_ss), m_ps_ss);
-
-	for (u32 key = 0; key < std::size(m_ps_ss); key++)
-	{
-		m_ps_ss[key] = CreateSampler(PSSamplerSelector(key));
-	}
-}
-
 bool GSDeviceOGL::CreateCASPrograms()
 {
 	std::optional<std::string> cas_source = ReadShaderSource("shaders/opengl/cas.glsl");
@@ -2570,6 +3667,11 @@ bool GSDeviceOGL::DoCAS(GSTexture* sTex, GSTexture* dTex, bool sharpen_only, con
 	const int dispatchY = (dTex->GetHeight() + (threadGroupWorkRegionDim - 1)) / threadGroupWorkRegionDim;
 	glDispatchCompute(dispatchX, dispatchY, 1);
 
+	// dTex is written through an image binding, but the caller turns straight around and
+	// samples it for the present blit. Image stores are incoherent without an explicit
+	// barrier, so the fetch is otherwise free to observe the pre-dispatch contents.
+	glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
 	return true;
 }
 
@@ -2616,7 +3718,7 @@ void GSDeviceOGL::RenderImGui()
 {
 	ImGui::Render();
 	const ImDrawData* draw_data = ImGui::GetDrawData();
-	if (draw_data->CmdListsCount == 0)
+	if (draw_data->CmdLists.Size == 0)
 		return;
 
 	UpdateImGuiTextures();
@@ -2647,7 +3749,7 @@ void GSDeviceOGL::RenderImGui()
 	GSVector4i last_scissor = GSVector4i::xffffffff();
 
 	// Render command lists
-	for (int n = 0; n < draw_data->CmdListsCount; n++)
+	for (int n = 0; n < draw_data->CmdLists.Size; n++)
 	{
 		const ImDrawList* cmd_list = draw_data->CmdLists[n];
 
@@ -2688,8 +3790,10 @@ void GSDeviceOGL::RenderImGui()
 				glBindTextureUnit(0, texture_id);
 			}
 
-			glDrawElementsBaseVertex(GL_TRIANGLES, (GLsizei)pcmd->ElemCount, GL_UNSIGNED_SHORT,
-				(void*)(intptr_t)((pcmd->IdxOffset + m_index.start) * sizeof(ImDrawIdx)), pcmd->VtxOffset + vertex_start);
+			// VtxOffset is folded into the base vertex, so the indices reach at most the end of VtxBuffer.
+			DrawElementsInRange(GL_TRIANGLES, static_cast<u32>(cmd_list->VtxBuffer.Size) - pcmd->VtxOffset,
+				(GLsizei)pcmd->ElemCount, (void*)(intptr_t)((pcmd->IdxOffset + m_index.start) * sizeof(ImDrawIdx)),
+				pcmd->VtxOffset + vertex_start);
 		}
 
 		g_perfmon.Put(GSPerfMon::DrawCalls, cmd_list->CmdBuffer.Size);
@@ -2701,9 +3805,9 @@ void GSDeviceOGL::RenderImGui()
 
 void GSDeviceOGL::RenderBlankFrame()
 {
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_gl_context->GetDefaultFramebuffer());
 	glDisable(GL_SCISSOR_TEST);
-	if (GLAD_GL_VERSION_4_3 || m_is_gles)
+	if (m_is_gles) // GLES/TBDR-only tile-bandwidth hint; inert on desktop, gated to keep it canonical
 	{
 		const GLenum pre[] = {GL_COLOR, GL_DEPTH, GL_STENCIL};
 		glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, std::size(pre), pre);
@@ -2955,7 +4059,7 @@ static constexpr std::array<GLenum, 3> s_gl_blend_ops = { {
 } };
 // clang-format on
 
-void GSDeviceOGL::RenderHW(GSHWDrawConfig& config)
+void GSDeviceOGL::DoRenderHW(GSHWDrawConfig& config)
 {
 	if (!GLState::scissor.eq(config.scissor))
 	{
@@ -3012,7 +4116,7 @@ void GSDeviceOGL::RenderHW(GSHWDrawConfig& config)
 		{
 			config.colclip_update_area = config.drawarea;
 
-			colclip_rt = CreateRenderTarget(rtsize.x, rtsize.y, GSTexture::Format::ColorClip, false);
+			colclip_rt = CreateFeedbackTarget(rtsize.x, rtsize.y, m_rgba16_unorm_hw_blend ? GSTexture::Format::ColorClip : GSTexture::Format::ColorHDR, false);
 
 			if (!colclip_rt)
 			{
@@ -3020,8 +4124,6 @@ void GSDeviceOGL::RenderHW(GSHWDrawConfig& config)
 
 				return;
 			}
-
-			OMSetRenderTargets(colclip_rt, nullptr, config.ds, nullptr);
 
 			g_gs_device->SetColorClipTexture(colclip_rt);
 
@@ -3095,7 +4197,10 @@ void GSDeviceOGL::RenderHW(GSHWDrawConfig& config)
 	if (m_features.texture_barrier && (config.require_one_barrier || config.require_full_barrier))
 		PSSetShaderResource(TEXTURE_RT, colclip_rt ? colclip_rt : config.rt);
 	if (m_features.texture_barrier && (config.require_one_barrier || config.require_full_barrier) && config.ps.IsFeedbackLoopDepth())
-		PSSetShaderResource(TEXTURE_DEPTH, m_features.depth_feedback ? config.ds : m_ds_as_rt);
+		// With ARM depth-stencil fetch the shader reads gl_LastFragDepthARM, not a
+		// sampler, so don't bind the live depth attachment as a texture (avoids a
+		// feedback-loop bind the driver may flag).
+		PSSetShaderResource(TEXTURE_DEPTH, (m_features.depth_feedback && !m_arm_depth_fetch) ? config.ds : m_ds_as_rt);
 
 	SetupSampler(config.sampler);
 
@@ -3265,9 +4370,7 @@ void GSDeviceOGL::RenderHW(GSHWDrawConfig& config)
 		{
 			OMSetBlendState();
 		}
-		psel.ps.no_color1 = config.blend_multi_pass.no_color1;
-		psel.ps.blend_hw = config.blend_multi_pass.blend_hw;
-		psel.ps.dither = config.blend_multi_pass.dither;
+		config.blend_multi_pass.ApplyTo(psel.ps);
 		SetupPipeline(psel);
 		Draw(config);
 	}
@@ -3295,6 +4398,7 @@ void GSDeviceOGL::RenderHW(GSHWDrawConfig& config)
 		{
 			OMSetBlendState();
 		}
+		const bool one_barrier = config.alpha_second_pass.require_one_barrier && m_features.feedback_loops();
 		SetupOM(config.alpha_second_pass.depth);
 		SendHWDraw(config, rt_feedbackloop_pass2 ? draw_rt_clone : nullptr, draw_rt, ds_feedbackloop_pass2 ? draw_ds_clone : nullptr, draw_ds,
 			one_barrier, config.alpha_second_pass.require_full_barrier);
@@ -3322,14 +4426,14 @@ void GSDeviceOGL::FeedbackCopyAndBind(const GSHWDrawConfig& config,
 {
 	if (rt_clone)
 	{
-		CopyRect(rt, rt_clone, copyarea, copyarea.left, copyarea.top);
+		DoCopyRect(rt, rt_clone, copyarea, copyarea.left, copyarea.top);
 		PSSetShaderResource(2, rt_clone);
 		if (config.tex_hazard == GSHWDrawConfig::TEX_HAZARD_RT)
 			PSSetShaderResource(0, rt_clone);
 	}
 	if (ds_clone)
 	{
-		CopyRect(ds, ds_clone, copyarea, copyarea.left, copyarea.top);
+		DoCopyRect(ds, ds_clone, copyarea, copyarea.left, copyarea.top);
 		PSSetShaderResource(4, ds_clone);
 		if (config.tex_hazard == GSHWDrawConfig::TEX_HAZARD_DEPTH)
 			PSSetShaderResource(0, ds_clone);
@@ -3389,6 +4493,9 @@ void GSDeviceOGL::SendHWDraw(const GSHWDrawConfig& config,
 		else
 			pxAssert(config.drawlist_bbox && static_cast<u32>(config.drawlist_bbox->size()) == draw_list_size);
 
+		if (!m_features.texture_barrier && config.tex_hazard != config.TEX_HAZARD_NONE)
+			FeedbackCopyAndBind(config, draw_rt, draw_rt_clone, draw_ds, draw_ds_clone, config.samplearea);
+
 		for (u32 n = 0, p = 0; n < draw_list_size; n++)
 		{
 			const u32 count = config.drawlist->at(n) * indices_per_prim;
@@ -3400,9 +4507,7 @@ void GSDeviceOGL::SendHWDraw(const GSHWDrawConfig& config,
 			else
 			{
 				const GSVector4i bbox = config.drawlist_bbox->at(n).rintersect(config.drawarea);
-				const GSVector4i bbox_tex = config.drawlist_bbox_tex ?
-					config.drawlist_bbox_tex->at(n).rintersect(config.samplearea) : GSVector4i::zero();
-				FeedbackCopyAndBind(config, draw_rt, draw_rt_clone, draw_ds, draw_ds_clone, bbox, bbox_tex);
+				FeedbackCopyAndBind(config, draw_rt, draw_rt_clone, draw_ds, draw_ds_clone, bbox);
 			}
 
 			Draw(config, p, count);
@@ -3474,7 +4579,7 @@ void GSDeviceOGL::DebugMessageCallback(GLenum gl_source, GLenum gl_type, GLuint 
 	// Don't spam noisy information on the terminal
 	if (gl_severity != GL_DEBUG_SEVERITY_NOTIFICATION && gl_source != GL_DEBUG_SOURCE_APPLICATION)
 	{
-		Console.Error("T:%s\tID:%d\tS:%s\t=> %s", type.c_str(), GSState::s_n, severity.c_str(), message.c_str());
+		Console.Error("T:%s\tID:%d\tS:%s\t=> %s", type.c_str(), g_gs_renderer ? g_gs_renderer->s_n : 0, severity.c_str(), message.c_str());
 	}
 }
 
@@ -3559,3 +4664,370 @@ void GSDeviceOGL::InsertDebugMessage(DebugMessageCategory category, const char* 
 		glDebugMessageInsert(GL_DEBUG_SOURCE_APPLICATION, type, id, severity, buf.size(), buf.c_str());
 #endif
 }
+
+#ifdef __ANDROID__
+
+// Remote play: the stream's frames (GS/GSRemotePlay.h), as GSDeviceVK makes them, on OpenGL ES: every presented
+// frame drawn at the stream's size, then copied into a free slot. Where the driver can share buffers
+// the copy goes into the slot's AHardwareBuffer, bound to a texture through an EGLImage, and a native
+// fence says when it is in: the app's thread waits on the fence's file descriptor, with no GL of its
+// own. Otherwise the frame is read into a pixel buffer, and copied out for the app at a later frame
+// once the GPU has finished, since only this thread's context can map the buffer.
+
+void GSDeviceOGL::RemotePlayVSync(GSTexture* src, const GSVector4& src_uv, const GSVector4& area)
+{
+	const u32 max_size = GSRemotePlay::g_max_size.load(std::memory_order_acquire);
+	if (max_size == 0)
+	{
+		if (m_rp_published || m_rp_frame || m_rp_read_fbo != 0)
+			RemotePlayRelease();
+		return;
+	}
+
+	// Readbacks the GPU has finished go to the app first, so their slots can be counted as taken.
+	RemotePlayFinishReadbacks();
+
+	GSRemotePlay::g_frames.fetch_add(1, std::memory_order_relaxed);
+
+	GSRemotePlay::Ring& ring = m_rp_ring;
+	u32 index = 0;
+	while (index < ring.slots.size() &&
+		   ring.slots[index].state.load(std::memory_order_acquire) != GSRemotePlay::SlotFree)
+	{
+		index++;
+	}
+	if (index == ring.slots.size())
+	{
+		GSRemotePlay::g_skipped.fetch_add(1, std::memory_order_relaxed);
+		return;
+	}
+	GSRemotePlay::Slot& slot = ring.slots[index];
+
+	// The stream's full size whatever the game's is, as GSDeviceVK explains.
+	const u32 width = std::max(4u, (max_size >> 16) & ~3u);
+	const u32 height = std::max(2u, (max_size & 0xffffu) & ~1u);
+
+	if (!m_rp_frame || static_cast<u32>(m_rp_frame->GetWidth()) != width ||
+		static_cast<u32>(m_rp_frame->GetHeight()) != height)
+	{
+		m_rp_frame.reset(CreateSurface(GSTexture::Usage::RenderTarget, width, height, 1, GSTexture::Format::Color));
+		if (!m_rp_frame)
+		{
+			GSRemotePlay::g_skipped.fetch_add(1, std::memory_order_relaxed);
+			return;
+		}
+	}
+
+	if (m_rp_read_fbo == 0)
+	{
+		glGenFramebuffers(1, &m_rp_read_fbo);
+		glGenFramebuffers(1, &m_rp_draw_fbo);
+	}
+
+	RemotePlayHardware& hardware = m_rp_hardware[index];
+	RemotePlayReadback& readback = m_rp_readback[index];
+	bool use_hardware = GSRemotePlay::g_hardware.load(std::memory_order_acquire) && !m_rp_hardware_failed &&
+						GLAD_EGL_ANDROID_get_native_client_buffer && GLAD_EGL_ANDROID_image_native_buffer &&
+						GLAD_EGL_KHR_image_base && GLAD_EGL_ANDROID_native_fence_sync && GLAD_GL_OES_EGL_image;
+
+	if (use_hardware && (!hardware.buffer || hardware.width != width || hardware.height != height))
+	{
+		RemotePlayHardware created;
+		const bool ok = RemotePlayCreateHardware(created, width, height);
+		{
+			// The app takes its own reference to a slot's buffer under the lock.
+			std::lock_guard lock(GSRemotePlay::g_mutex);
+			RemotePlayDestroyHardware(hardware);
+			if (ok)
+				hardware = created;
+			slot.hardware_buffer = ok ? hardware.buffer : nullptr;
+			slot.generation = ok ? GSRemotePlay::g_generation.fetch_add(1, std::memory_order_relaxed) + 1 : 0;
+		}
+		if (!ok)
+		{
+			m_rp_hardware_failed = true;
+			use_hardware = false;
+			Console.Warning("GL: Remote play: no shared frame buffers on this device, reading frames back instead.");
+		}
+	}
+
+	const u32 rgba_size = width * height * 4;
+	if (!use_hardware && (readback.pbo == 0 || readback.size < rgba_size))
+	{
+		if (readback.pbo != 0)
+			glDeleteBuffers(1, &readback.pbo);
+		glGenBuffers(1, &readback.pbo);
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, readback.pbo);
+		glBufferData(GL_PIXEL_PACK_BUFFER, rgba_size, nullptr, GL_STREAM_READ);
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+		readback.data = std::make_unique<u8[]>(rgba_size);
+		readback.size = rgba_size;
+		slot.data = readback.data.get();
+	}
+
+	if (!m_rp_published)
+	{
+		std::lock_guard lock(GSRemotePlay::g_mutex);
+		ring.markers = nullptr;
+		ring.is_done = &GSDeviceOGL::RemotePlayIsDone;
+		ring.prepare_read = nullptr;
+		ring.context = this;
+		GSRemotePlay::g_ring = &ring;
+		m_rp_published = true;
+	}
+
+	// The picture where it goes, black around it, full alpha from the clear (see GSDeviceVK).
+	ClearRenderTarget(m_rp_frame.get(), 0xFF000000u);
+	if (src)
+	{
+		const float fw = static_cast<float>(width);
+		const float fh = static_cast<float>(height);
+		const GSVector4 dst(area.x * fw, area.y * fh, (area.x + area.z) * fw, (area.y + area.w) * fh);
+		StretchRect(src, src_uv, m_rp_frame.get(), dst, ShaderConvertSelector(ShaderConvert::COPY, 0x7), Biln);
+	}
+	else
+	{
+		CommitClear(m_rp_frame.get(), false);
+	}
+
+	// Out of the frame: a blit into the shared buffer, or a read into the pixel buffer. Rows go across
+	// as they are; the frame's first row is the top of the picture here too (DrawStretchRect).
+	GLint read_fbo = 0;
+	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fbo);
+	glDisable(GL_SCISSOR_TEST);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, m_rp_read_fbo);
+	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+		static_cast<GSTextureOGL*>(m_rp_frame.get())->GetID(), 0);
+
+	int fence_fd = -1;
+	if (use_hardware)
+	{
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_rp_draw_fbo);
+		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, hardware.texture, 0);
+		glBlitFramebuffer(0, 0, static_cast<GLint>(width), static_cast<GLint>(height), 0, 0,
+			static_cast<GLint>(width), static_cast<GLint>(height), GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLState::fbo);
+
+		// Signals once the copy is in. Its file descriptor exists once the commands before it are
+		// flushed, which is also what gets them to the GPU now rather than at the present.
+		const EGLDisplay display = eglGetCurrentDisplay();
+		const EGLint attributes[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, EGL_NO_NATIVE_FENCE_FD_ANDROID, EGL_NONE};
+		const EGLSyncKHR sync = eglCreateSyncKHR(display, EGL_SYNC_NATIVE_FENCE_ANDROID, attributes);
+		glFlush();
+		if (sync != EGL_NO_SYNC_KHR)
+		{
+			fence_fd = eglDupNativeFenceFDANDROID(display, sync);
+			eglDestroySyncKHR(display, sync);
+		}
+		if (fence_fd < 0)
+		{
+			// Nothing to wait on: this frame waits here, and the next ones are read back.
+			glFinish();
+			m_rp_hardware_failed = true;
+			Console.Warning("GL: Remote play: no native fences, reading frames back instead.");
+		}
+	}
+	else
+	{
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, readback.pbo);
+		glPixelStorei(GL_PACK_ALIGNMENT, 4);
+		glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+		glReadPixels(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height), GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+		readback.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+	}
+
+	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(read_fbo));
+	glEnable(GL_SCISSOR_TEST);
+
+	if (++m_rp_seq == 0)
+		++m_rp_seq;
+
+	if (m_rp_fence_fds[index] >= 0)
+		close(m_rp_fence_fds[index]);
+	m_rp_fence_fds[index] = fence_fd;
+
+	slot.seq = m_rp_seq;
+	slot.width = width;
+	slot.height = height;
+	slot.hardware = use_hardware;
+	slot.recorded_ns = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count());
+
+	if (use_hardware)
+	{
+		slot.state.store(GSRemotePlay::SlotRecorded, std::memory_order_release);
+		GSRemotePlay::NotifyRecorded();
+	}
+	else
+	{
+		// This thread's until the pixel buffer is copied out (RemotePlayFinishReadbacks).
+		slot.state.store(GSRemotePlay::SlotPending, std::memory_order_release);
+	}
+}
+
+// Readbacks whose fence has signalled: copied out of the pixel buffer for the app, which can then
+// take them. GS thread, with this context current.
+void GSDeviceOGL::RemotePlayFinishReadbacks()
+{
+	bool any = false;
+	for (u32 i = 0; i < m_rp_ring.slots.size(); i++)
+	{
+		GSRemotePlay::Slot& slot = m_rp_ring.slots[i];
+		RemotePlayReadback& readback = m_rp_readback[i];
+		if (slot.state.load(std::memory_order_acquire) != GSRemotePlay::SlotPending || !readback.fence)
+			continue;
+
+		const GLenum status = glClientWaitSync(readback.fence, 0, 0);
+		if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED)
+			continue;
+
+		glDeleteSync(readback.fence);
+		readback.fence = nullptr;
+
+		const u32 size = slot.width * slot.height * 4;
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, readback.pbo);
+		const void* map = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, size, GL_MAP_READ_BIT);
+		if (map)
+		{
+			std::memcpy(readback.data.get(), map, size);
+			glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+		}
+		glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+
+		slot.state.store(map ? GSRemotePlay::SlotRecorded : GSRemotePlay::SlotFree, std::memory_order_release);
+		any |= (map != nullptr);
+	}
+	if (any)
+		GSRemotePlay::NotifyRecorded();
+}
+
+// An AHardwareBuffer the GPU can render into and the encoder's GL can read, bound to a texture of
+// this context through an EGLImage. False, with nothing left allocated, when any step fails.
+bool GSDeviceOGL::RemotePlayCreateHardware(RemotePlayHardware& hardware, u32 width, u32 height)
+{
+	AHardwareBuffer_Desc desc = {};
+	desc.width = width;
+	desc.height = height;
+	desc.layers = 1;
+	desc.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+	// CPU_READ_RARELY although the CPU never reads it: a plain linear layout, which the encoder's
+	// driver is sure to read the way this one wrote it (see GSDeviceVK).
+	desc.usage = AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+				 AHARDWAREBUFFER_USAGE_CPU_READ_RARELY;
+	if (AHardwareBuffer_allocate(&desc, &hardware.buffer) != 0 || !hardware.buffer)
+	{
+		hardware.buffer = nullptr;
+		return false;
+	}
+
+	const EGLDisplay display = eglGetCurrentDisplay();
+	const EGLClientBuffer client = eglGetNativeClientBufferANDROID(hardware.buffer);
+	const EGLint attributes[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
+	const EGLImageKHR image = client ?
+		eglCreateImageKHR(display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, client, attributes) : EGL_NO_IMAGE_KHR;
+	if (image == EGL_NO_IMAGE_KHR)
+	{
+		RemotePlayDestroyHardware(hardware);
+		return false;
+	}
+	hardware.image = image;
+
+	// Through the scratch unit the emulated DSA calls use, and given back to what it held.
+	while (glGetError() != GL_NO_ERROR)
+	{
+	}
+	glGenTextures(1, &hardware.texture);
+	glActiveTexture(GL_TEXTURE7);
+	glBindTexture(GL_TEXTURE_2D, hardware.texture);
+	glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, static_cast<GLeglImageOES>(image));
+	const bool bound = glGetError() == GL_NO_ERROR;
+	glBindTexture(GL_TEXTURE_2D, GLState::tex_unit[7]);
+	if (!bound)
+	{
+		RemotePlayDestroyHardware(hardware);
+		return false;
+	}
+
+	hardware.width = width;
+	hardware.height = height;
+	return true;
+}
+
+// The buffer itself lives on for as long as the encoder's GL still holds an image of it.
+void GSDeviceOGL::RemotePlayDestroyHardware(RemotePlayHardware& hardware)
+{
+	if (hardware.texture != 0)
+		glDeleteTextures(1, &hardware.texture);
+	if (hardware.image)
+		eglDestroyImageKHR(eglGetCurrentDisplay(), static_cast<EGLImageKHR>(hardware.image));
+	if (hardware.buffer)
+		AHardwareBuffer_release(hardware.buffer);
+	hardware = {};
+}
+
+// The app's video thread, under GSRemotePlay::g_mutex: whether a recorded slot's frame is in. A
+// hardware frame is when its fence has signalled; a readback frame only becomes recorded once it is.
+bool GSDeviceOGL::RemotePlayIsDone(void* context, u32 index)
+{
+	const GSDeviceOGL* const device = static_cast<const GSDeviceOGL*>(context);
+	const int fd = device->m_rp_fence_fds[index];
+	if (fd < 0)
+		return true;
+
+	pollfd pfd = {fd, POLLIN, 0};
+	return poll(&pfd, 1, 0) > 0;
+}
+
+// Everything remote play allocated goes once it stops, or with the device. GS thread, with this
+// context current. GL keeps an object the GPU still uses until it is done with it.
+void GSDeviceOGL::RemotePlayRelease()
+{
+	GSRemotePlay::Ring& ring = m_rp_ring;
+	{
+		// The app's side reads slots under this lock, so once the ring is withdrawn nothing reads it.
+		std::lock_guard lock(GSRemotePlay::g_mutex);
+		if (GSRemotePlay::g_ring == &ring)
+			GSRemotePlay::g_ring = nullptr;
+
+		for (GSRemotePlay::Slot& slot : ring.slots)
+		{
+			slot.state.store(GSRemotePlay::SlotFree, std::memory_order_relaxed);
+			slot.data = nullptr;
+			slot.hardware_buffer = nullptr;
+			slot.generation = 0;
+			slot.hardware = false;
+		}
+	}
+	m_rp_published = false;
+
+	for (u32 i = 0; i < ring.slots.size(); i++)
+	{
+		RemotePlayDestroyHardware(m_rp_hardware[i]);
+
+		RemotePlayReadback& readback = m_rp_readback[i];
+		if (readback.fence)
+			glDeleteSync(readback.fence);
+		if (readback.pbo != 0)
+			glDeleteBuffers(1, &readback.pbo);
+		readback = {};
+
+		if (m_rp_fence_fds[i] >= 0)
+			close(m_rp_fence_fds[i]);
+		m_rp_fence_fds[i] = -1;
+	}
+
+	if (m_rp_read_fbo != 0)
+	{
+		glDeleteFramebuffers(1, &m_rp_read_fbo);
+		glDeleteFramebuffers(1, &m_rp_draw_fbo);
+		m_rp_read_fbo = 0;
+		m_rp_draw_fbo = 0;
+	}
+
+	m_rp_frame.reset();
+}
+
+#endif // __ANDROID__

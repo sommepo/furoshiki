@@ -19,7 +19,6 @@
 
 #else
 
-#undef __inline
 #define __inline inline
 
 #endif
@@ -674,6 +673,7 @@ void FLASHinit();
 s32 DEV9init();
 void DEV9close();
 s32 DEV9open();
+void DEV9reset();
 void DEV9shutdown();
 u32 FLASHread32(u32 addr, int size);
 void FLASHwrite32(u32 addr, u32 value, int size);

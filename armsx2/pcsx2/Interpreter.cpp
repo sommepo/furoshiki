@@ -3,18 +3,24 @@
 
 #include "Common.h"
 #include "R5900OpcodeTables.h"
+#include "R5900IssueModel.h"
 #include "VMManager.h"
 #include "Elfheader.h"
 #include "Cache.h"
+#include "EECycleRate.h"
+#include "ee_divtrace.h"
+#include "no-jit-improvements.h"
 
+#include "DebugTools/PineCode.h"
+#include "DebugTools/PineStep.h"
+#include "DebugTools/PinePoint.h"
+#include "DebugTools/PineRetire.h"
+#include "DebugTools/PineTrace.h"
 #include "DebugTools/Breakpoints.h"
 
 #include "common/FastJmp.h"
 
-#if defined(__aarch64__) || defined(_M_ARM64)
-#include "arm64/TraceBlocks.h"
-#endif
-
+#include <atomic>
 #include <float.h>
 
 using namespace R5900;		// for OPCODE and OpcodeImpl
@@ -23,17 +29,65 @@ extern int vu0branch, vu1branch;
 
 static int branch2 = 0;
 static u32 cpuBlockCycles = 0;		// 3 bit fixed point version of cycle count
+
+// The issue model's state for the path being executed. Every instruction is
+// charged what it adds to the path (R5900::Issue::Step) as it runs; where the
+// path leaves, its exit is charged and the state starts over.
+static R5900::Issue::State s_issue;
+
+// Eighths of a cycle per model cycle: one cycle, two with dual issue off
+// (Config.DIE clear), as every charge has been.
+static __fi u32 intIssueEighths()
+{
+	return 8 * (2 - ((cpuRegs.CP0.n.Config >> 18) & 0x1));
+}
+
+static __fi void intIssueStep(u32 pc, u32 code)
+{
+	cpuBlockCycles += R5900::Issue::Step(s_issue, pc, code) * intIssueEighths();
+}
+
+static void intIssueEndPath(R5900::Issue::Exit exit)
+{
+	cpuBlockCycles += R5900::Issue::EndCost(s_issue, exit) * intIssueEighths();
+	R5900::Issue::Reset(s_issue);
+}
+
+void intIssueLikelyNotTaken()
+{
+	intIssueEndPath(R5900::Issue::Exit::LikelyNotTaken);
+}
+
+void intIssuePathBreak()
+{
+	intIssueEndPath(R5900::Issue::Exit::None);
+}
 static std::string disOut;
-static bool intExitExecution = false;
+// Set by intSafeExitExecution (Cpu->ExitExecution), which hosts call from any
+// thread, and taken on the CPU thread by intEventTest after the next branch.
+static std::atomic<bool> intExitRequested{false};
 static fastjmp_buf intJmpBuf;
 static u32 intLastBranchTo;
 
 void intEventTest();
+[[noreturn]] static void intExitExecution();
+
+// Charge raw block cycles for a syscall handler the interpreter
+// SKIPPED (FlushCache/iFlushCache under g_skip_flushcache_syscall), mirroring the
+// JIT's recSYSCALL `s_nBlockCycles += 5650`. cpuBlockCycles is the same 3-bit
+// fixed-point accumulator as the JIT's s_nBlockCycles with identical scaling
+// (intUpdateCPUCycles == scaleblockcycles_calculation), so adding the same raw
+// constant keeps the cycle-derived hardware (EE timers) in lockstep across the
+// skip. Gated entirely by the caller; no effect in production.
+void intChargeSkippedHandlerCycles(u32 raw_block_cycles)
+{
+	cpuBlockCycles += raw_block_cycles;
+}
 
 void intUpdateCPUCycles()
 {
 	const bool lowcycles = (cpuBlockCycles <= 40);
-	const s8 cyclerate = EmuConfig.Speedhacks.EECycleRate;
+	const s8 cyclerate = EECycleRate::GetEffective();
 	u32 scale_cycles = 0;
 
 	if (cyclerate == 0 || lowcycles || cyclerate < -99 || cyclerate > 3)
@@ -55,6 +109,10 @@ void intUpdateCPUCycles()
 	// Ensure block cycle count is never less than 1.
 	cpuRegs.cycle += (scale_cycles < 1) ? 1 : scale_cycles;
 
+#ifdef PCSX2_RECOMPILER_TESTS
+	const u32 raw_before = cpuBlockCycles;
+#endif
+
 	if (cyclerate > 1)
 	{
 		cpuBlockCycles &= (0x1 << (cyclerate + 2)) - 1;
@@ -63,97 +121,115 @@ void intUpdateCPUCycles()
 	{
 		cpuBlockCycles &= 0x7;
 	}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	// Test hook: every charge scaled by (1024 + extra) / 1024, the fraction
+	// carried from one charge to the next, as the recompiler's hook does.
+	if (const u32 extra = R5900::Issue::g_testExtraPer1024)
+	{
+		static u64 s_acc = 0;
+		s_acc += static_cast<u64>(raw_before - cpuBlockCycles) * extra;
+		cpuRegs.cycle += s_acc >> 13;
+		s_acc &= 0x1FFF;
+	}
+#endif
 }
 
-// These macros are used to assemble the repassembler functions
-
-void intBreakpoint(bool memcheck)
+#ifdef PCSX2_RECOMPILER_TESTS
+// Test-only counterpart of recEeScaleBlockCyclesForTest: the interpreter keeps
+// its own hand-written copy of the same seven formulas, so the characterization
+// table drives both and requires them to agree. Restores cpuBlockCycles and
+// cpuRegs.cycle.
+u32 intScaleBlockCyclesForTest(u32 raw_block_cycles, u32* out_remainder)
 {
-	const u32 pc = cpuRegs.pc;
- 	if (CBreakPoints::CheckSkipFirst(BREAKPOINT_EE, pc) != 0)
+	const u32 saved_block = cpuBlockCycles;
+	const u32 saved_cycle = cpuRegs.cycle;
+	cpuBlockCycles = raw_block_cycles;
+	intUpdateCPUCycles();
+	const u32 charge = cpuRegs.cycle - saved_cycle;
+	if (out_remainder)
+		*out_remainder = cpuBlockCycles;
+	cpuBlockCycles = saved_block;
+	cpuRegs.cycle = saved_cycle;
+	return charge;
+}
+#endif
+
+#ifdef ENABLE_PINE_DEBUGGER
+// The issue model identifies the slot even when an untaken ordinary
+// branch falls through to execI instead of entering doBranch.
+bool intPrepareWord(u32 addr)
+{
+	return Cpu == &intCpu && PineRetire::Prepare(cpuRegs.pc - 4, cpuRegs.code, addr, s_issue.complete);
+}
+
+static bool s_retireSlot = false;
+static u32 s_slotValue;
+
+static void intCommitWord(u32 loaded)
+{
+	if (PineRetire::Commit(cpuRegs.pc, loaded) || CBreakPoints::CommitPineChanges(BREAKPOINT_EE))
 	{
-		CBreakPoints::ClearSkipFirst(BREAKPOINT_EE);
+		VMManager::SetPaused(true);
+		intExitExecution();
+	}
+}
+
+void intCompleteWord(u32 loaded)
+{
+	// A taken branch still has to install its destination. Finish the
+	// access after that, before an interrupt can replace the successor.
+	if (cpuRegs.branch)
+	{
+		s_retireSlot = true;
+		s_slotValue = loaded;
 		return;
 	}
-
-	if (!memcheck)
-	{
-		auto cond = CBreakPoints::GetBreakPointCondition(BREAKPOINT_EE, pc);
-		if (cond && !cond->Evaluate())
-			return;
-	}
-
-	CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_EE);
-	VMManager::SetPaused(true);
-	Cpu->ExitExecution();
+	intUpdateCPUCycles();
+	intCommitWord(loaded);
 }
 
-void intMemcheck(u32 op, u32 bits, bool store)
+// Translation resets clear s_issue between debugger stops. Keep the
+// partially charged path only for a validated interpreter continuation.
+static struct
 {
-	// compute accessed address
-	u32 start = cpuRegs.GPR.r[(op >> 21) & 0x1F].UL[0];
-	if (static_cast<s16>(op) != 0)
-		start += static_cast<s16>(op);
-	if (bits == 128)
-		start &= ~0x0F;
+	R5900::Issue::State issue;
+	u32 block_cycles;
+	u32 last_target;
+} s_slotPath;
 
-	start = standardizeBreakpointAddress(start);
-	const u32 end = start + bits/8;
-
-	auto checks = CBreakPoints::GetMemChecks(BREAKPOINT_EE);
-	for (size_t i = 0; i < checks.size(); i++)
-	{
-		auto& check = checks[i];
-
-		if (check.result == 0)
-			continue;
-		if ((check.memCond & MEMCHECK_WRITE) == 0 && store)
-			continue;
-		if ((check.memCond & MEMCHECK_READ) == 0 && !store)
-			continue;
-
-		if (check.hasCond)
-		{
-			if (!check.cond.Evaluate())
-				continue;
-		}
-
-		if (start < check.end && check.start < end)
-			intBreakpoint(true);
-	}
-}
-
-void intCheckMemcheck()
+static void intFinishStep()
 {
-	const u32 pc = cpuRegs.pc;
-	const int needed = isMemcheckNeeded(pc);
-	if (needed == 0)
-		return;
-
-	const u32 op = memRead32(needed == 2 ? pc + 4 : pc);
-	const OPCODE& opcode = GetInstruction(op);
-
-	const bool store = (opcode.flags & IS_STORE) != 0;
-	switch (opcode.flags & MEMTYPE_MASK)
+	if (PineStep::Finish())
 	{
-		case MEMTYPE_BYTE:
-			intMemcheck(op, 8, store);
-			break;
-		case MEMTYPE_HALF:
-			intMemcheck(op, 16, store);
-			break;
-		case MEMTYPE_WORD:
-			intMemcheck(op, 32, store);
-			break;
-		case MEMTYPE_DWORD:
-			intMemcheck(op, 64, store);
-			break;
-		case MEMTYPE_QWORD:
-			intMemcheck(op, 128, store);
-			break;
+		if (PineStep::Pending(BREAKPOINT_EE))
+			s_slotPath = {s_issue, cpuBlockCycles, intLastBranchTo};
+		VMManager::SetPaused(true);
+		intExitExecution();
 	}
 }
+#endif
 
+static void intFinishBranch(u32 pc, u32 word)
+{
+	intUpdateCPUCycles();
+#ifdef ENABLE_PINE_DEBUGGER
+	if (PineCode::Active()) [[unlikely]]
+		PineCode::Internal::Finish();
+	if (s_retireSlot) [[unlikely]]
+	{
+		s_retireSlot = false;
+		intCommitWord(s_slotValue);
+	}
+	if (PineRetire::Active() && PineRetire::ObservesTransfer(word))
+		PineRetire::Transfer(pc, word);
+	if (PineStep::Active(BREAKPOINT_EE)) [[unlikely]]
+		intFinishStep();
+#endif
+	intEventTest();
+}
+
+template <bool guarded = false>
 static void execI()
 {
 	// execI is called for every instruction so it must remains as light as possible.
@@ -162,24 +238,47 @@ static void execI()
 	// Extra note: due to some cycle count issue PCSX2's internal debugger is
 	// not yet usable with the interpreter
 //#define EXTRA_DEBUG
-#if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
-	// check if any breakpoints or memchecks are triggered by this instruction
-	if (isBreakpointNeeded(cpuRegs.pc))
-		intBreakpoint(false);
-
-	intCheckMemcheck();
-
-	CBreakPoints::CommitClearSkipFirst(BREAKPOINT_EE);
+#if (defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)) && (defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER))
+	// A taken branch executes its slot recursively. A fallthrough may
+	// reach it in the next iteration. Both were already checked.
+	const bool points = CBreakPoints::HasAnyPoints();
+	if (points && !cpuRegs.branch && !(s_issue.branch_pending && s_issue.branch_pc + 4 == cpuRegs.pc) &&
+		!(guarded && PineStep::FallthroughSlot()))
+	{
+		if (CheckEEDebugStop(cpuRegs.pc))
+		{
+			VMManager::SetPaused(true);
+			intExitExecution();
+		}
+	}
 #endif
 
 	const u32 pc = cpuRegs.pc;
-
 	// We need to increase the pc before executing the memRead32. An exception could appears
 	// and it expects the PC counter to be pre-incremented
 	cpuRegs.pc += 4;
 
 	// interprete instruction
 	cpuRegs.code = memRead32( pc );
+
+#ifdef ENABLE_PINE_DEBUGGER
+	if constexpr (guarded)
+	{
+		// Check the branch and its slot together before the link or any
+		// slot effect. An annulled slot may conservatively reject a guard.
+		cpuRegs.pc = pc;
+		const u32 bytes = R5900::Issue::IsBranch(cpuRegs.code) ? 8 : 4;
+		if (!PineRetire::CheckDispatch(pc, bytes) ||
+			(PineStep::Active(BREAKPOINT_EE) && PineStep::Enter(pc)))
+		{
+			VMManager::SetPaused(true);
+			intExitExecution();
+		}
+		if (PineStep::FallthroughSlot())
+			cpuRegs.branch = 1;
+		cpuRegs.pc = pc + 4;
+	}
+#endif
 
 	const OPCODE& opcode = GetCurrentInstruction();
 #if 0
@@ -216,20 +315,121 @@ static void execI()
 #endif
 
 
-	cpuBlockCycles += opcode.cycles * (2 - ((cpuRegs.CP0.n.Config >> 18) & 0x1));
+	intIssueStep(pc, cpuRegs.code);
+#ifdef ENABLE_PINE_DEBUGGER
+	if constexpr (guarded)
+	{
+		if (PineCode::Active() && !PineCode::Internal::Issue(pc, cpuRegs.code, s_issue.complete, 0))
+		{
+			cpuRegs.pc = pc;
+			VMManager::SetPaused(true);
+			intExitExecution();
+		}
+	}
+	const u32 ordinary = guarded && !s_issue.complete ? cpuRegs.code : 0;
+#ifdef PCSX2_DEVBUILD
+	if (PineTrace::EEInstructions()) [[unlikely]]
+		PineTrace::EEIssue(pc, cpuRegs.code);
+#endif
+#if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
+	const bool observe = points && (opcode.flags & IS_MEMORY) &&
+		CBreakPoints::HasPineChanges(BREAKPOINT_EE, 0, 0, (opcode.flags & IS_STORE) ? MEMCHECK_WRITE : MEMCHECK_READ);
+	if (observe)
+	{
+		const u32 va = cpuRegs.GPR.r[(cpuRegs.code >> 21) & 31].UL[0] + static_cast<s16>(cpuRegs.code);
+		PinePoint::PrepareEE(pc, cpuRegs.code, va);
+	}
+#endif
+#endif
 	opcode.interpret();
+#ifdef ENABLE_PINE_DEBUGGER
+#if defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)
+	if (observe && PinePoint::Pending(BREAKPOINT_EE))
+	{
+		if (guarded && PineStep::FallthroughSlot())
+			cpuRegs.branch = 0;
+		intCompleteWord(0);
+	}
+#endif
+	if constexpr (guarded)
+	{
+		// A recursively executed slot gets its successor in intFinishBranch.
+		if (PineCode::Active() && !cpuRegs.branch)
+			PineCode::Internal::Finish();
+		PineRetire::FinishInterpreterInstruction(pc, ordinary);
+		if (PineStep::Active(BREAKPOINT_EE))
+		{
+			if (PineStep::FallthroughSlot())
+				cpuRegs.branch = 0;
+			intUpdateCPUCycles();
+			intFinishStep();
+		}
+	}
+#endif
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	// One sample per retired instruction (including branch delay slots, which also
+	// flow through execI). cpuRegs.pc now points at the next instruction to execute,
+	// so a sample with pc=X is "architectural state just before executing X" — the
+	// same point the JIT block hook captures for block entry X. Off unless
+	// ee_divtrace::g_enabled was set for this frame (single relaxed load otherwise).
+	// Test-hook only — release builds drop the per-instruction probe entirely.
+	if (ee_divtrace::g_enabled.load(std::memory_order_relaxed))
+		ee_divtrace::RecordSample(cpuRegs.pc);
+#endif
+}
+
+static bool execCachedI(u32 pc, u32 code, const OPCODE& opcode)
+{
+	// A previous instruction can redirect execution without using an opcode
+	// marked as a branch (for example, an exception). Stop at that boundary.
+	if (cpuRegs.pc != pc)
+		return false;
+
+	cpuRegs.pc = pc + 4;
+	cpuRegs.code = code;
+	intIssueStep(pc, code);
+	opcode.interpret();
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	if (ee_divtrace::g_enabled.load(std::memory_order_relaxed))
+		ee_divtrace::RecordSample(cpuRegs.pc);
+#endif
+
+	return (opcode.flags & IS_BRANCH) == 0 && cpuRegs.pc == (pc + 4);
 }
 
 static __fi void _doBranch_shared(u32 tar)
 {
+#ifdef ENABLE_PINE_DEBUGGER
+	if (PineStep::Active(BREAKPOINT_EE)) [[unlikely]]
+	{
+		if (Cpu == &intCpu && PineStep::Splitting(BREAKPOINT_EE))
+		{
+			PineStep::Suspend(BREAKPOINT_EE, tar);
+			intFinishStep();
+			return;
+		}
+		PineStep::Internal::slot = 1;
+	}
+#endif
 	branch2 = cpuRegs.branch = 1;
-	execI();
+#ifdef ENABLE_PINE_DEBUGGER
+	if (PineCode::Active()) [[unlikely]]
+		execI<true>();
+	else
+#endif
+		execI();
 
 	// branch being 0 means an exception was thrown, since only the exception
 	// handler should ever clear it.
 
 	if( cpuRegs.branch != 0 )
 	{
+		// The path ends after its delay slot. (An exception in the slot ended
+		// it already, in cpuException.)
+		intIssueEndPath(R5900::Issue::ExitFor(s_issue, tar));
+
 		if (Cpu == &intCpu)
 		{
 			if (intLastBranchTo == tar && EmuConfig.Speedhacks.WaitLoop)
@@ -259,6 +459,7 @@ static __fi void _doBranch_shared(u32 tar)
 						cpuRegs.cycle = cpuRegs.nextEventCycle;
 					else
 						cpuRegs.nextEventCycle = cpuRegs.cycle;
+					eeFastForwardKind |= IopThread::FastForward::Interpreter;
 				}
 			}
 		}
@@ -270,45 +471,26 @@ static __fi void _doBranch_shared(u32 tar)
 
 static void doBranch( u32 target )
 {
+	const u32 pc = cpuRegs.pc - 4;
+	const u32 word = cpuRegs.code;
 	_doBranch_shared( target );
-	intUpdateCPUCycles();
-	intEventTest();
+	intFinishBranch(pc, word);
 }
 
 void intDoBranch(u32 target)
 {
 	//Console.WriteLn("Interpreter Branch ");
+	const u32 pc = cpuRegs.pc - 4;
+	const u32 word = cpuRegs.code;
 	_doBranch_shared( target );
 
 	if( Cpu == &intCpu )
-	{
-		intUpdateCPUCycles();
-		intEventTest();
-	}
+		intFinishBranch(pc, word);
 }
 
 void intSetBranch()
 {
 	branch2 = /*cpuRegs.branch =*/ 1;
-}
-
-// Single-step entry used by the macOS-port arm64 recompiler when it hands an op
-// back to the interpreter. Mirrors execI without the fastjmp exit (rec drives
-// its own exits). Always flush cycles, including for branch ops, because the
-// interpreter branch helpers only flush for intCpu. Without this, branch-only
-// guest wait loops can freeze cpuRegs.cycle and starve pending events.
-void intExecuteOneInst()
-{
-	const u32 thispc = cpuRegs.pc;
-	cpuRegs.pc += 4;
-	cpuRegs.code = memRead32(thispc);
-
-	const OPCODE& opcode = GetCurrentInstruction();
-	cpuBlockCycles += opcode.cycles * (2 - ((cpuRegs.CP0.n.Config >> 18) & 0x1));
-
-	opcode.interpret();
-
-	intUpdateCPUCycles();
 }
 
 ////////////////////////////////////////////////////////////////////
@@ -437,6 +619,7 @@ void BEQL()    // Branch if Rs == Rt
 	else
 	{
 		cpuRegs.pc +=4;
+		intIssueLikelyNotTaken();
 		intEventTest();
 	}
 }
@@ -450,6 +633,7 @@ void BNEL()     // Branch if Rs != Rt
 	else
 	{
 		cpuRegs.pc +=4;
+		intIssueLikelyNotTaken();
 		intEventTest();
 	}
 }
@@ -463,6 +647,7 @@ void BLEZL()    // Branch if Rs <= 0
 	else
 	{
 		cpuRegs.pc +=4;
+		intIssueLikelyNotTaken();
 		intEventTest();
 	}
 }
@@ -476,6 +661,7 @@ void BGTZL()     // Branch if Rs >  0
 	else
 	{
 		cpuRegs.pc +=4;
+		intIssueLikelyNotTaken();
 		intEventTest();
 	}
 }
@@ -489,6 +675,7 @@ void BLTZL()     // Branch if Rs <  0
 	else
 	{
 		cpuRegs.pc +=4;
+		intIssueLikelyNotTaken();
 		intEventTest();
 	}
 }
@@ -502,6 +689,7 @@ void BGEZL()     // Branch if Rs >= 0
 	else
 	{
 		cpuRegs.pc +=4;
+		intIssueLikelyNotTaken();
 		intEventTest();
 	}
 }
@@ -516,6 +704,7 @@ void BLTZALL()   // Branch if Rs <  0 and link
 	else
 	{
 		cpuRegs.pc +=4;
+		intIssueLikelyNotTaken();
 		intEventTest();
 	}
 }
@@ -530,6 +719,7 @@ void BGEZALL()   // Branch if Rs >= 0 and link
 	else
 	{
 		cpuRegs.pc +=4;
+		intIssueLikelyNotTaken();
 		intEventTest();
 	}
 }
@@ -572,55 +762,112 @@ static void intReserve()
 
 static void intReset()
 {
+	R5900::Issue::Reset(s_issue);
 	cpuRegs.branch = 0;
 	branch2 = 0;
+#ifdef ENABLE_PINE_DEBUGGER
+	s_retireSlot = false;
+#endif
+	NoJITImprovements::ResetEEBlockCache();
 }
 
-extern bool s_eeTestMode;
+// The event test instance for the IOP thread mode in effect. The interpreter's and the ARM64
+// recompiler's event tests reach it through this pointer, which the IOP thread code sets with the mode.
+CpuEventTestFn g_eventTestShared = &_cpuEventTest_Shared<IopThreadMode::Off>;
 
 void intEventTest()
 {
-	if (s_eeTestMode)
-		return;
-
 	// Perform counters, ints, and IOP updates:
-	_cpuEventTest_Shared();
+	g_eventTestShared();
 
-	if (intExitExecution)
+	// A relaxed load on every branch, and the acquire as a fence on the taken
+	// path: a relaxed load that reads the release store of `true` in
+	// intSafeExitExecution, followed by an acquire fence, synchronizes with
+	// that store. `false` is stored only by this thread.
+	if (intExitRequested.load(std::memory_order_relaxed)) [[unlikely]]
 	{
-		intExitExecution = false;
-		if (CHECK_EEREC)
-			writebackCache();
-		fastjmp_jmp(&intJmpBuf, 1);
+		std::atomic_thread_fence(std::memory_order_acquire);
+		intExitRequested.store(false, std::memory_order_relaxed);
+#ifdef ENABLE_PINE_DEBUGGER
+		// Untaken branches and counter reads can test events inside
+		// either half. Let Finish service this exit after the guest event.
+		if (PineStep::Splitting(BREAKPOINT_EE) || PineStep::Continuing(BREAKPOINT_EE))
+			return;
+#endif
+		intExitExecution();
 	}
 }
 
+// Leaves intExecute (or intStep) through intJmpBuf. Only the CPU thread may
+// call it, and only from inside one of those two, which arm the buffer.
+[[noreturn]] static void intExitExecution()
+{
+	if (CHECK_EEREC)
+		writebackCache();
+	fastjmp_jmp(&intJmpBuf, 1);
+}
+
+// Cpu->ExitExecution. Callable from any thread, and while the CPU thread is
+// outside intExecute: it only sets the request, which intEventTest takes after
+// the next branch, with the instruction and its delay slot complete. A request
+// made outside intExecute stays set, and the next intExecute leaves at its
+// first event test, as the recompiler does.
 static void intSafeExitExecution()
 {
-	// If we're currently processing events, we can't safely jump out of the interpreter here, because we'll
-	// leave things in an inconsistent state. So instead, we flag it for exiting once cpuEventTest() returns.
-	if (eeEventTestIsActive)
-		intExitExecution = true;
-	else
-	{
-		if (CHECK_EEREC)
-			writebackCache();
-		fastjmp_jmp(&intJmpBuf, 1);
-	}
+	intExitRequested.store(true, std::memory_order_release);
 }
 
 static void intCancelInstruction()
 {
+#ifdef ENABLE_PINE_DEBUGGER
+	if (PineCode::Active())
+		PineCode::Internal::Cancel();
+	PineRetire::Cancel();
+	if (PineStep::Active(BREAKPOINT_EE))
+		intFinishStep();
+#endif
 	// See execute function.
 	fastjmp_jmp(&intJmpBuf, 0);
 }
 
-static void intExecute()
+#ifdef ENABLE_PINE_DEBUGGER
+static void intContinueSlot()
+{
+	s_issue = s_slotPath.issue;
+	cpuBlockCycles = s_slotPath.block_cycles;
+	intLastBranchTo = s_slotPath.last_target;
+	if (PineStep::FallthroughSlot())
+	{
+		// The ordinary untaken path already ran any branch event test.
+		execI<true>();
+		return;
+	}
+	if (PineStep::Enter(cpuRegs.pc))
+	{
+		intFinishStep();
+		return;
+	}
+
+	// The branch has already linked. Rejoin its recursive slot and
+	// epilogue using the target latched before the link write.
+	const auto& branch = PineStep::Get();
+	_doBranch_shared(PineStep::Successor());
+	intFinishBranch(branch.pc, branch.word);
+}
+#endif
+
+template <bool guarded>
+static void intRun()
 {
 	// This will come back as zero the first time it runs, or on instruction cancel.
 	// It will come back as nonzero when we exit execution.
 	if (fastjmp_set(&intJmpBuf) != 0)
 		return;
+
+#ifdef ENABLE_PINE_DEBUGGER
+	if (guarded && PineStep::Continuing(BREAKPOINT_EE))
+		return intContinueSlot();
+#endif
 
 	for (;;)
 	{
@@ -633,10 +880,7 @@ static void intExecute()
 
 			while (true)
 			{
-#ifdef TRACE_BLOCKS
-				eeTraceBlock(cpuRegs.pc);
-#endif
-				execI();
+				execI<guarded>();
 
 				if (cpuRegs.pc == EELOAD_START)
 				{
@@ -684,25 +928,56 @@ static void intExecute()
 		{
 			while (true)
 			{
-#ifdef TRACE_BLOCKS
-				eeTraceBlock(cpuRegs.pc);
-#endif
-				execI();
+				if constexpr (guarded)
+					execI<true>();
+				else if (!NoJITImprovements::ExecuteEEBlock(cpuRegs.pc, execCachedI))
+					execI();
 			}
 		}
 	}
 }
 
+static void intExecute()
+{
+#ifdef ENABLE_PINE_DEBUGGER
+	if (PineRetire::Guarded() || PineRetire::Calls() || PineStep::Active(BREAKPOINT_EE) || PineCode::Active())
+		intRun<true>();
+	else
+#endif
+		intRun<false>();
+}
+
 static void intStep()
 {
-	execI();
+	// Arm the cancel target: intCancelInstruction (TLB miss / vtlb_Miss path)
+	// longjmps to intJmpBuf, which only intExecute used to arm — a cancel
+	// during a single Step (debugger stepping, recompiler_tests interp
+	// oracle) jumped through an unarmed buffer straight to PC=0. A cancelled
+	// instruction has already vectored via cpuException, so returning here
+	// with pc on the exception vector is exactly one completed "step".
+	if (fastjmp_set(&intJmpBuf) != 0)
+		return;
+#ifdef ENABLE_PINE_DEBUGGER
+	if (PineRetire::Guarded() || PineRetire::Calls() || PineStep::Active(BREAKPOINT_EE) || PineCode::Active())
+	{
+		if (PineStep::Continuing(BREAKPOINT_EE))
+			return intContinueSlot();
+		execI<true>();
+		if (PineStep::FallthroughSlot())
+			execI<true>();
+	}
+	else
+#endif
+		execI();
 }
 
 static void intClear(u32 Addr, u32 Size)
 {
+	NoJITImprovements::InvalidateEEBlockCache(Addr, Size);
 }
 
 static void intShutdown() {
+	NoJITImprovements::ResetEEBlockCache();
 }
 
 R5900cpu intCpu =
@@ -719,63 +994,3 @@ R5900cpu intCpu =
 
 	intClear
 };
-
-//------------------------------------------------------------------
-// Test Harness API (used by tests/ee/)
-//------------------------------------------------------------------
-
-#include "Memory.h"
-#include "MemoryTypes.h"
-
-static constexpr u32 EE_TEST_PC = 0x00100000u;
-static bool s_eeTestOwnsMemory = false;
-bool s_eeTestMode = false;
-
-void EE_TestInit()
-{
-	if (!eeMem)
-	{
-		SysMemory::Allocate();
-		SysMemory::Reset();
-		s_eeTestOwnsMemory = true;
-	}
-	Cpu = &intCpu;
-	s_eeTestMode = true;
-}
-
-void EE_TestShutdown()
-{
-	s_eeTestMode = false;
-	if (s_eeTestOwnsMemory)
-	{
-		SysMemory::Release();
-		s_eeTestOwnsMemory = false;
-	}
-}
-
-void EE_TestWriteProg(const u32* words, u32 count)
-{
-	for (u32 i = 0; i < count; i++)
-		memWrite32(EE_TEST_PC + i * 4, words[i]);
-}
-
-void EE_TestExec(u32 maxInstrs)
-{
-	cpuRegs.pc = EE_TEST_PC;
-	cpuRegs.branch = 0;
-	cpuRegs.cycle = 0;
-	cpuRegs.nextEventCycle = UINT64_MAX; // prevent _cpuEventTest_Shared from running IOP/timers
-	cpuBlockCycles = 0;
-
-	for (u32 i = 0; i < maxInstrs; i++)
-	{
-		const u32 pc = cpuRegs.pc;
-		const u32 code = memRead32(pc);
-
-		// Halt: BEQ $0,$0,-1  (0x1000FFFF)
-		if (code == 0x1000FFFFu)
-			break;
-
-		execI();
-	}
-}

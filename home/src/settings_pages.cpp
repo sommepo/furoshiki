@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// The settings window's pages that replace hand-edits of program/settings.json and the like:
-// save sync (with a pairing link, a test of each address and the conflicts), the RetroAchievements
-// login, and recalculating reading time. Plain widgets in the window's own style: no colours or fonts of their own.
+// The settings window's Save sync page: a pairing link, a test of each address and the conflicts.
+// Plain widgets in the window's own style: no colours or fonts of their own.
 
 #include <thread>
 #include <QApplication>
@@ -16,23 +15,18 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLocale>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTimer>
-#include <QUrlQuery>
 #include <QVBoxLayout>
 #include "home_window.h"
 #include "library.h"
@@ -391,179 +385,5 @@ void SettingsWindow::ShowSyncConflicts() {
     }
 }
 #endif
-
-// ---- RetroAchievements ----
-
-QWidget* SettingsWindow::AchievementsTab() {
-    auto* page = new QWidget(this);
-    auto* layout = new QVBoxLayout(page);
-    auto* form = new QFormLayout;
-    ra_user = new QLineEdit(page);
-    form->addRow(QStringLiteral("Username"), ra_user);
-    auto* token_row = new QHBoxLayout;
-    ra_token = new QLineEdit(page);
-    ra_token->setEchoMode(QLineEdit::PasswordEchoOnEdit);
-    token_row->addWidget(ra_token, 1);
-    auto* login = new QPushButton(QStringLiteral("Sign in with password…"), page);
-    token_row->addWidget(login);
-    form->addRow(QStringLiteral("API token"), token_row);
-    ra_hardcore = new QCheckBox(QStringLiteral("Hardcore mode"), page);
-    form->addRow(QString(), ra_hardcore);
-    layout->addLayout(form);
-    auto* buttons = new QHBoxLayout;
-    auto* forget = new QPushButton(QStringLiteral("Sign out"), page);
-    buttons->addWidget(forget);
-    buttons->addStretch(1);
-    layout->addLayout(buttons);
-    ra_note = Note({}, page);
-    layout->addWidget(ra_note);
-    layout->addStretch(1);
-
-    filling = true;
-    ra_user->setText(play.Raw(QStringLiteral(READER_CORE_SETTING_ACHIEVEMENTS_USER)));
-    ra_token->setText(play.Raw(QStringLiteral(READER_CORE_SETTING_ACHIEVEMENTS_TOKEN)));
-    const QString hardcore = play.Raw(QStringLiteral(READER_CORE_SETTING_ACHIEVEMENTS_HARDCORE));
-    ra_hardcore->setChecked(hardcore.isEmpty() ? qEnvironmentVariable("READER_RA_HARDCORE") == QStringLiteral("1")
-                                               : hardcore == QStringLiteral("1"));
-    filling = false;
-    if (ra_user->text().isEmpty() && !qEnvironmentVariable("READER_RA_USER").isEmpty()) {
-        ra_note->setText(QStringLiteral("Signed in as %1 (set by the launcher)")
-                             .arg(qEnvironmentVariable("READER_RA_USER")));
-    }
-    for (QLineEdit* field : {ra_user, ra_token}) {
-        connect(field, &QLineEdit::editingFinished, this, [this] { StoreAchievements(); });
-    }
-    connect(ra_hardcore, &QCheckBox::toggled, this, [this] { StoreAchievements(); });
-    connect(login, &QPushButton::clicked, this, [this] { LogInAchievements(); });
-    connect(forget, &QPushButton::clicked, this, [this] {
-        filling = true;
-        ra_user->clear();
-        ra_token->clear();
-        filling = false;
-        StoreAchievements();
-        ra_note->setText(QStringLiteral("Signed out"));
-    });
-    return page;
-}
-
-void SettingsWindow::StoreAchievements() {
-    if (filling) {
-        return;
-    }
-    // All consoles' layer of program/settings.json, where main_window.cpp reads them for a core.
-    play.Set(QStringLiteral(READER_CORE_SETTING_ACHIEVEMENTS_USER), ra_user->text().trimmed());
-    play.Set(QStringLiteral(READER_CORE_SETTING_ACHIEVEMENTS_TOKEN), ra_token->text().trimmed());
-    play.Set(QStringLiteral(READER_CORE_SETTING_ACHIEVEMENTS_HARDCORE), ra_hardcore->isChecked() ? QStringLiteral("1") : QStringLiteral("0"));
-    play.Save();
-    if (home) {
-        home->SettingsChanged();
-    }
-    ra_note->setText(ra_user->text().trimmed().isEmpty()
-                         ? QStringLiteral("Not signed in")
-                         : QStringLiteral("Saved. Applies from the next game"));
-}
-
-void SettingsWindow::LogInAchievements() {
-    const QString user = ra_user->text().trimmed();
-    if (user.isEmpty()) {
-        ra_note->setText(QStringLiteral("Enter your username first"));
-        return;
-    }
-    bool ok = false;
-    const QString password = QInputDialog::getText(this, QStringLiteral("RetroAchievements"),
-                                                   QStringLiteral("Password for %1:")
-                                                       .arg(user),
-                                                   QLineEdit::Password, {}, &ok);
-    if (!ok || password.isEmpty()) {
-        return;
-    }
-    auto* network = new QNetworkAccessManager(this);
-    QNetworkRequest request(QUrl(QStringLiteral("https://retroachievements.org/dorequest.php")));
-    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Furoshiki/1"));
-    QUrlQuery form;
-    form.addQueryItem(QStringLiteral("r"), QStringLiteral("login2"));
-    form.addQueryItem(QStringLiteral("u"), user);
-    form.addQueryItem(QStringLiteral("p"), password);
-    ra_note->setText(QStringLiteral("Signing in…"));
-    QNetworkReply* reply = network->post(request, form.toString(QUrl::FullyEncoded).toUtf8());
-    connect(reply, &QNetworkReply::finished, this, [this, reply, network] {
-        const QJsonObject answer = QJsonDocument::fromJson(reply->readAll()).object();
-        const QString token = answer.value(QStringLiteral("Token")).toString();
-        if (answer.value(QStringLiteral("Success")).toBool() && !token.isEmpty()) {
-            filling = true;
-            ra_token->setText(token);
-            filling = false;
-            StoreAchievements();
-            ra_note->setText(QStringLiteral("Signed in"));
-        } else {
-            const QString why = answer.value(QStringLiteral("Error")).toString();
-            ra_note->setText(QStringLiteral("Couldn't sign in: %1. Check the username and password").arg(!why.isEmpty() ? why : reply->errorString()));
-        }
-        reply->deleteLater();
-        network->deleteLater();
-    });
-}
-
-// ---- Reading time ----
-
-QWidget* SettingsWindow::ReadingTab() {
-    auto* page = new QWidget(this);
-    auto* layout = new QVBoxLayout(page);
-    auto* buttons = new QHBoxLayout;
-    tidy_button = new QPushButton(QStringLiteral("Recalculate reading time"), page);
-    untidy_button = new QPushButton(QStringLiteral("Restore original times"), page);
-    buttons->addWidget(tidy_button);
-    buttons->addWidget(untidy_button);
-    buttons->addStretch(1);
-    layout->addLayout(buttons);
-    tidy_note = Note({}, page);
-    layout->addWidget(tidy_note);
-    layout->addStretch(1);
-    connect(tidy_button, &QPushButton::clicked, this, [this] { TidyReading(false); });
-    connect(untidy_button, &QPushButton::clicked, this, [this] { TidyReading(true); });
-    return page;
-}
-
-void SettingsWindow::TidyReading(bool undo) {
-    tidy_button->setEnabled(false);
-    untidy_button->setEnabled(false);
-    tidy_note->setText(QStringLiteral("Working…"));
-    QPointer<SettingsWindow> self(this);
-    ReaderUi::ReaderSession::Instance().TidyReadingTime([self, undo](const ReaderApp::TidyReport& report) {
-        if (!self) {
-            return;
-        }
-        self->tidy_button->setEnabled(true);
-        self->untidy_button->setEnabled(true);
-        if (undo) {
-            self->tidy_note->setText(QStringLiteral("Restored %1 sessions").arg(report.sessions));
-        } else {
-            self->tidy_note->setText(Home::TidyReportText(report));
-        }
-        if (self->home) {
-            self->home->SettingsChanged();
-        }
-        if (self->hooks.stats_changed) {
-            self->hooks.stats_changed();
-        }
-    }, undo);
-}
-
-QString TidyReportText(const ReaderApp::TidyReport& report) {
-    const QLocale locale;
-    const auto minutes = [&](qint64 ms) { return locale.toString(static_cast<double>(ms) / 60000.0, 'f', 0) + QStringLiteral(" min"); };
-    const auto speed = [&](qint64 ms) {
-        const std::optional<double> per_hour = ReaderApp::ReadingRules::CharactersPerHour(report.characters, ms);
-        return per_hour ? locale.toString(static_cast<qint64>(*per_hour)) + QStringLiteral("/h") : QStringLiteral("–");
-    };
-    if (report.sessions == 0) {
-        return QStringLiteral("No sessions to recalculate");
-    }
-    return QStringLiteral("%1 sessions checked, %2 shortened: %3 → %4 (%5 → %6 characters an hour)")
-        .arg(report.sessions)
-        .arg(report.changed)
-        .arg(minutes(report.before_ms), minutes(report.after_ms), speed(report.before_ms), speed(report.after_ms));
-}
 
 } // namespace Home

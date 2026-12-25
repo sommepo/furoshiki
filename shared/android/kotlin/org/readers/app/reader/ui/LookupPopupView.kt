@@ -111,6 +111,12 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         if (pad) page?.call("Reader.setPad(true, ${padKeys()})")
     }
 
+    /** The definition in hand to the clipboard, else the word: a controller's R3. */
+    fun copyChosen() {
+        val page = page ?: return
+        if (scroll.visibility == GONE) page.call("Reader.copy()")
+    }
+
     /** The next tab of the page (1) or the one before (-1): a controller's R1 and L1. */
     fun tab(step: Int) {
         val page = page ?: return
@@ -194,6 +200,10 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
 
     /** The page laid the popup out anew: it may be another height now. */
     var onLayoutChanged: (() -> Unit)? = null
+
+    /** Text of the popup to copy, and a dictionary's address on the web to open: without them the page offers neither. */
+    var onCopy: ((String) -> Unit)? = null
+    var onOpenAddress: ((String) -> Unit)? = null
 
     private var page: PopupPage? = null
     private var pageHeight = 0
@@ -403,6 +413,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             .put("back", context.getString(R.string.reader_lookup_back))
             .put("say", context.getString(R.string.reader_lookup_say))
             .put("noAudio", context.getString(R.string.reader_lookup_no_audio))
+            .put("copy", context.getString(android.R.string.copy))
         val model = PopupPage.model(
             JSONArray(), message, cardCorner.name.lowercase(), allowDuplicates, markUnknown, textScale,
             Console.APP_KEY, org.readers.app.reader.ReaderSession.gameKey, labels, look, still = !MarkGlide.animationsOn(context)
@@ -432,6 +443,8 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             }
         // The d-pad goes from entry to entry, as on a computer (Reader.entry).
         model.put("choose", pad)
+        model.put("copy", onCopy != null)
+        model.put("links", onOpenAddress != null)
         if (trail.isNotEmpty()) model.put("trail", JSONArray(trail)).put("here", here)
         val head = model.toString()
         partBefore = false
@@ -519,6 +532,8 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             "back" -> onBack?.invoke(message.optInt("to", -1))
             "keep" -> onKeep?.invoke()
             "drop" -> onDrop?.invoke()
+            "copy" -> message.optString("text").takeIf { it.isNotEmpty() }?.let { onCopy?.invoke(it) }
+            "open" -> message.optString("address").takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { onOpenAddress?.invoke(it) }
         }
     }
 

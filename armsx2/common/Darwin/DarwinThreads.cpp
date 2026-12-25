@@ -133,7 +133,24 @@ void Threading::KernelSemaphore::Post()
 
 void Threading::KernelSemaphore::Wait()
 {
-	MACH_CHECK(semaphore_wait(m_sema));
+	// A signal handler that runs on this thread ends semaphore_wait with KERN_ABORTED, with nothing taken. Wait again.
+	kern_return_t res;
+	while ((res = semaphore_wait(m_sema)) == KERN_ABORTED)
+		;
+	MACH_CHECK(res);
+}
+
+bool Threading::KernelSemaphore::TimedWait(u32 microseconds)
+{
+	mach_timespec_t time;
+	time.tv_sec = microseconds / 1000000;
+	time.tv_nsec = (microseconds % 1000000) * 1000;
+	kern_return_t res = semaphore_timedwait(m_sema, time);
+	// An interrupted wait reads as a timeout; callers re-check their condition.
+	if (res == KERN_OPERATION_TIMED_OUT || res == KERN_ABORTED)
+		return false;
+	MACH_CHECK(res);
+	return true;
 }
 
 bool Threading::KernelSemaphore::TryWait()
@@ -197,6 +214,17 @@ bool Threading::ThreadHandle::SetNicePriority(int nice) const
 	// Darwin uses Mach thread policies; nice values on pthreads are advisory
 	// and not reliably honored. No-op for now.
 	return false;
+}
+
+u64 Threading::ThreadHandle::GetAffinity() const
+{
+	// No per-thread affinity introspection on Darwin.
+	return 0;
+}
+
+int Threading::ThreadHandle::GetCurrentCpu() const
+{
+	return -1;
 }
 
 Threading::Thread::Thread() = default;

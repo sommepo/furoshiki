@@ -97,15 +97,25 @@ namespace HostSys
 	extern void* CreateSharedMemory(const char* name, size_t size);
 	extern void DestroySharedMemory(void* ptr);
 
+	/// Zeroes shared memory by handing its pages back to the host. Returns false if that isn't supported.
+	extern bool DiscardSharedMemory(void* ptr, size_t offset, size_t size);
+
+	/// Zeroes private memory, giving whole pages back to the host where possible.
+	extern void DiscardMemory(void* ptr, size_t size);
+
 	/// JIT write protect for Apple Silicon. Needs to be called prior to writing to any RWX pages.
 #if !defined(__APPLE__) || !defined(ARCH_ARM64)
 	// clang-format -off
 	[[maybe_unused]] __fi static void BeginCodeWrite() {}
 	[[maybe_unused]] __fi static void EndCodeWrite() {}
+	[[maybe_unused]] __fi static void BeginCodeWriteRange(void*, size_t) {}
+	[[maybe_unused]] __fi static void EndCodeWriteRange(void*, size_t) {}
 	// clang-format on
 #else
 	void BeginCodeWrite();
 	void EndCodeWrite();
+	void BeginCodeWriteRange(void* address, size_t size);
+	void EndCodeWriteRange(void* address, size_t size);
 #endif
 
 	/// Flushes the instruction cache on the host for the specified range.
@@ -114,6 +124,12 @@ namespace HostSys
 	[[maybe_unused]] __fi static void FlushInstructionCache(void* address, u32 size) {}
 #else
 	void FlushInstructionCache(void* address, u32 size);
+#endif
+
+#if defined(__linux__) && defined(__aarch64__)
+	/// The first CPU feature this build was compiled to use that the running CPU does not
+	/// have, by the kernel's HWCAPs, or nullptr if it has them all. Safe to call before main.
+	const char* GetMissingBuildCpuFeature();
 #endif
 
 	/// Returns the size of pages for the current host.
@@ -134,12 +150,33 @@ namespace PageFaultHandler
 	HandlerResult HandlePageFault(void* exception_pc, void* fault_address, bool is_write);
 	bool Install(Error* error = nullptr);
 	bool InstallSecondaryThread();
+
+	// Linux and Android only. Called for a SIGSEGV or SIGBUS that
+	// HandlePageFault did not take, and on ARM64 for any SIGILL (there is no
+	// page fault handling for it), before the crash handler, with the
+	// handler's siginfo_t and ucontext_t. It runs inside the signal handler of
+	// a process about to die, so it must be async-signal-safe.
+	using UnhandledFaultReporter = void (*)(int signal, void* siginfo, void* ucontext);
+	void SetUnhandledFaultReporter(UnhandledFaultReporter reporter);
+
+#if defined(__linux__)
+	// On Linux and Android, Install() also takes SIGSYS: a syscall that a seccomp filter traps
+	// (Android 8 and 9 trap every syscall their app filter does not list) returns -ENOSYS to its
+	// caller instead of killing the process. This returns the number of a syscall refused that way
+	// that it has not returned before, or -1 when there is none.
+	int TakeRefusedSyscall();
+#endif
 } // namespace PageFaultHandler
 
 class SharedMemoryMappingArea
 {
 public:
-	static std::unique_ptr<SharedMemoryMappingArea> Create(size_t size, bool jit = false);
+	// fixed_base_hint: when non-zero, the area is placed at that VA (256MB-stride
+	// fallback slots, then kernel placement) so the reserved region — and any JIT
+	// code mapped inside it — lands at the same address every run, which a caller
+	// can rely on for address-stable code caching. Zero = kernel-chosen placement
+	// (the default).
+	static std::unique_ptr<SharedMemoryMappingArea> Create(size_t size, bool jit = false, uptr fixed_base_hint = 0);
 
 	~SharedMemoryMappingArea();
 
@@ -177,6 +214,16 @@ extern u64 GetAvailablePhysicalMemory();
 /// Spin for a short period of time (call while spinning waiting for a lock)
 /// Returns the approximate number of ns that passed
 extern u32 ShortSpin();
+/// ShortSpin() for a wait whose entire predicate is one atomic word that another
+/// thread stores to. Where the host can watch an address, this parks the core
+/// until that store lands; `expected` is the value already seen, and the wait
+/// ends once `word` no longer holds it. Returns the approximate number of ns
+/// that passed.
+///
+/// May return early for no reason: re-check the predicate in a loop, exactly
+/// as around ShortSpin(). Splitting the wait across two locations parks on a
+/// store to neither — `word` must carry it alone.
+extern u32 ShortSpinOn(const std::atomic<s32>& word, s32 expected);
 /// Number of ns to spin for before sleeping a thread
 extern const u32 SPIN_TIME_NS;
 /// Like C abort() but adds the given message to the crashlog

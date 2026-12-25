@@ -3,7 +3,7 @@
 - **Title:** Soul Link EXTENSION (Interchannel / Navel, PS2, 2006)
 - **Serial:** `SLPM-66437`, disc version 1.00
 - **Build ID:** `C35083A5`
-- **Profile:** `pcsx2/reader/profiles/SLPM-66437.lua` (copy in `armsx2/ARMSX2/app/src/main/assets/reader/profiles/SLPM-66437.lua`)
+- **Profile:** `pcsx2/reader/profiles/SLPM-66437.lua` (copy in `armsx2/reader/profiles/SLPM-66437.lua`)
 
 ## What is read
 

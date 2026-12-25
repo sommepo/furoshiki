@@ -62,20 +62,25 @@ class ScanService : Service() {
         return START_NOT_STICKY
     }
 
-    /** The published scripts of [ids] that the device has not got, fetched and installed; quiet without a network. */
+    /**
+     * The published scripts of [ids] that the device has not got, fetched and installed; quiet
+     * without a network, and not on mobile data. A script the user removed is not brought back.
+     */
     private fun installScripts(ids: Set<String>) {
         val index = ScriptStore.DEFAULT_INDEX_URL
         val missing = ids - ReaderCatalog.games(this).map { it.titleId }.toSet()
-        if (index.isEmpty() || missing.isEmpty()) return
+        if (index.isEmpty() || missing.isEmpty() || !UnaskedDownloads.allowed(this)) return
         runCatching {
             val folder = ScriptStore.Folder(File(getExternalFilesDir(null), ReaderNative.PROFILE_USER_DIR))
+            val wanted = missing - folder.removed()
+            if (wanted.isEmpty()) return
             val list = ScriptStore.fetcher(index)
             // The console's engine scripts first: a game with no script of its own is read by its engine's.
             for (name in ScriptStore.installEngines(list, index, folder, ReaderNative::bundledScript)) {
                 Log.i("Furoshiki", "Engine script installed: $name")
             }
             for (entry in ScriptStore.parseIndex(list)) {
-                if (entry.id !in missing || entry.api > ScriptStore.API) continue
+                if (entry.id !in wanted || entry.api > ScriptStore.API) continue
                 runCatching {
                     ScriptStore.install(entry, folder, index)
                     Log.i("Furoshiki", "Script installed for ${entry.id}")
@@ -214,7 +219,8 @@ class ScanService : Service() {
         sendBroadcast(Intent(Places.SCANNED).setPackage(packageName).putExtra(EXTRA_LISTED, true))
         var fetched = false
         val sources = ArtSources.load(this)
-        val looking = sources.vndb || sources.screenScraperReady
+        val online = UnaskedDownloads.allowed(this)
+        val looking = online && (sources.vndb || sources.screenScraperReady)
         val built = runCatching { JSONObject(assets.open("front/titles.json").bufferedReader().use { it.readText() }) }.getOrDefault(JSONObject())
         for (i in 0 until games.length()) {
             val game = games.getJSONObject(i)
@@ -231,7 +237,7 @@ class ScanService : Service() {
                 tried.writeText("")
             }
             val cleanTitle = NativeLogic.withoutDisc(game.optString("title"))
-            Covers.fetch(this, key, id, File(game.getString("path")), cleanTitle, wantCover = !game.has("cover"), wantSpine = wantSpine)?.let {
+            Covers.fetch(this, key, id, File(game.getString("path")), cleanTitle, wantCover = !game.has("cover"), wantSpine = wantSpine, online = online)?.let {
                 game.put("cover", it.path)
                 fetched = true
             }
@@ -252,7 +258,7 @@ class ScanService : Service() {
         const val EXTRA_CONSOLE = "console"
 
         // The shared reader returns "none" for ordinary executables. Only an engine's
-        // own program (Ethornell, Lucifen, KiriKiri, NScripter) is left for that engine's core to identify.
+        // own program (Ethornell, Lucifen, KiriKiri, NScripter, CatSystem2) is left for that engine's core to identify.
         internal fun engineCandidate(key: String, game: File, result: String): Boolean =
             result == "unknown" && Places.isPcEngine(key) && game.extension.lowercase() in NativeLogic.gameTypes(key)
 

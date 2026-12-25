@@ -24,8 +24,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.sommepo.furoshiki.reader.NativeLogic
 import io.github.sommepo.furoshiki.reader.ui.ListParts
 import io.github.sommepo.furoshiki.reader.ui.ReaderScreen
@@ -36,6 +34,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import org.json.JSONArray
+import io.github.sommepo.furoshiki.reader.ui.SheetBuilder
+import io.github.sommepo.furoshiki.reader.ui.ReaderSheet
 
 /**
  * Settings › Saves: every console's savestates (Save states), the games' own saves (Game saves) and,
@@ -51,6 +51,7 @@ class SavesActivity : ReaderScreen() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var tabs: LinearLayout
     private lateinit var recycler: RecyclerView
+    private var empty: View? = null
     private lateinit var status: TextView
     private lateinit var notice: LinearLayout
     private lateinit var search: ListParts.Search
@@ -120,7 +121,8 @@ class SavesActivity : ReaderScreen() {
 
         tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8f), 0, dp(8f), 0)
+            val side = resources.getDimensionPixelSize(R.dimen.shelf_margin) - dp(12f)
+            setPadding(side, 0, side, 0)
         }
         content.addView(tabs, LinearLayout.LayoutParams(MATCH, WRAP))
         content.addView(ListParts.hairline(this), LinearLayout.LayoutParams(MATCH, 1))
@@ -213,7 +215,7 @@ class SavesActivity : ReaderScreen() {
     private fun renderChrome() {
         val menu = toolbar.menu
         menu.clear()
-        fun icon(id: Int) = getDrawable(id)!!.mutate().apply { setTint(ListParts.muted(toolbar)) }
+        fun icon(id: Int) = getDrawable(id)!!.mutate().apply { setTint(ListParts.ink(toolbar)) }
         toolbar.navigationIcon = icon(R.drawable.ic_reader_x_back)
         toolbar.setNavigationContentDescription(R.string.reader_back)
         toolbar.setNavigationOnClickListener { finish() }
@@ -238,36 +240,19 @@ class SavesActivity : ReaderScreen() {
         renderTabs()
     }
 
-    /** The tabs: words in small capitals, the one shown in ink over an accent line. */
     private fun renderTabs() {
-        tabs.removeAllViews()
         val two = synced.count { it.sync == Sync.TWO }
         val names = buildList {
             add(STATES to "Save states")
             add(GAME_SAVES to "Game saves")
             if (hasSync) add(SYNC to if (two > 0) "Sync · $two" else "Sync")
         }
-        for ((which, said) in names) {
-            val on = which == tab
-            tabs.addView(ListParts.caps(this, said, 12f).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(12f), dp(14f), dp(12f), dp(12f))
-                setTextColor(if (on) ListParts.ink(this) else if (which == SYNC && two > 0) ListParts.accent(this) else ListParts.muted(this))
-                if (on) background = android.graphics.drawable.LayerDrawable(arrayOf(
-                    android.graphics.drawable.ColorDrawable(ListParts.accent(this)))).apply {
-                    setLayerInset(0, 0, dp(44f), 0, 0)
-                }
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    if (tab != which) {
-                        tab = which
-                        chosen = null
-                        renderChrome()
-                        show()
-                    }
-                }
-            }, LinearLayout.LayoutParams(WRAP, dp(46f)))
+        ListParts.tabs(tabs, names.map { it.second }, names.indexOfFirst { it.first == tab },
+            if (two > 0) setOf(names.indexOfFirst { it.first == SYNC }) else emptySet()) { at ->
+            tab = names[at].first
+            chosen = null
+            renderChrome()
+            show()
         }
     }
 
@@ -383,10 +368,22 @@ class SavesActivity : ReaderScreen() {
         say(when {
             items.isNotEmpty() -> ""
             narrowed -> "No matching games"
-            tab == STATES -> "No save states yet"
-            tab == GAME_SAVES -> "No game saves yet"
+            tab == STATES || tab == GAME_SAVES -> ""
             else -> syncEmpty()
         })
+        showEmpty(!narrowed && items.isEmpty() && tab != SYNC)
+    }
+
+    /** What stands in the list's place while a tab has nothing: what will be there, and nothing to select. */
+    private fun showEmpty(empty: Boolean) {
+        this.empty?.let { content.removeView(it) }
+        this.empty = null
+        recycler.visibility = if (empty) View.GONE else View.VISIBLE
+        if (!empty) return
+        this.empty = ListParts.Empty(this,
+            getString(if (tab == STATES) R.string.saves_states_empty else R.string.saves_saves_empty),
+            getString(if (tab == STATES) R.string.saves_states_empty_said else R.string.saves_saves_empty_said),
+        ).also { content.addView(it, LinearLayout.LayoutParams(MATCH, 0, 1f)) }
     }
 
     /** For the tests, which have no core's saves to read. */
@@ -537,33 +534,33 @@ class SavesActivity : ReaderScreen() {
 
     /** One game in a sheet: what is kept of it, and what can be done. */
     private fun sheet(game: Game) {
-        val sheet = BottomSheetDialog(this)
-        sheet.setContentView(android.widget.ScrollView(this).apply { addView(gamePanel(game) { sheet.dismiss() }) })
-        showDialog(sheet)
+        val sheet = ReaderSheet(this, game.title, capitals = false)
+        sheet.content(gamePanel(game, titled = false) { sheet.dismiss() })
+        showSheet(sheet)
     }
 
     /**
      * What the sheet holds, as a column: the game's title, console and ID, its facts and its
      * actions. [done] is called before an action runs (the sheet closes; the lower screen stays).
      */
-    private fun gamePanel(game: Game, done: () -> Unit): LinearLayout {
+    private fun gamePanel(game: Game, titled: Boolean = true, done: () -> Unit): LinearLayout {
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20f), dp(18f), dp(20f), dp(22f))
+            if (titled) setPadding(0, dp(18f), 0, dp(22f))
         }
-        column.addView(heading(game.title))
+        if (titled) column.addView(heading(game.title).apply { setPadding(dp(18f), dp(18f), dp(18f), dp(6f)) })
         column.addView(ListParts.caps(this, listOf(if (game.console.isNotEmpty()) Places.shortName(game.console) else "",
-            game.id.ifEmpty { game.game }).filter { it.isNotEmpty() }.joinToString(" · ")).apply { setPadding(0, dp(6f), 0, 0) })
+            game.id.ifEmpty { game.game }).filter { it.isNotEmpty() }.joinToString(" · ")).apply { setPadding(dp(18f), 0, dp(18f), 0) })
         column.addView(spacer(12f))
         fun act(said: String, hot: Boolean = false, action: () -> Unit) {
-            column.addView(ListParts.flat(this, said) {
+            column.addView(ListParts.choice(this, said, "", null) {
                 done()
                 action()
-            }.apply { if (hot) setTextColor(ListParts.accent(this)) }, LinearLayout.LayoutParams(WRAP, dp(44f)))
+            }.apply { if (hot) ListParts.tint(this, ListParts.accent(this)) })
         }
         fun fact(what: String, value: String) = column.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(4f), 0, dp(4f))
+            setPadding(dp(18f), dp(4f), dp(18f), dp(4f))
             addView(ListParts.caps(context, what), LinearLayout.LayoutParams(dp(104f), WRAP))
             addView(body(value, 14f), LinearLayout.LayoutParams(0, WRAP, 1f))
         })
@@ -578,7 +575,7 @@ class SavesActivity : ReaderScreen() {
                 else act("Delete a state…", hot = true) { chooseDelete(game) }
             }
             else -> {
-                if (game.message.isNotEmpty()) column.addView(body(game.message, 14f))
+                if (game.message.isNotEmpty()) column.addView(body(game.message, 14f).apply { setPadding(dp(18f), 0, dp(18f), dp(8f)) })
                 if (game.kind.isNotEmpty()) fact(game.kind, "${game.files} ${if (game.files == 1) "file" else "files"}, ${sizeSaid(game.bytes)}")
                 if (game.saved > 0) fact("Saved", whenSaid(game.saved))
                 if (game.sync != Sync.NONE) fact("Sync", game.sync.said)
@@ -613,7 +610,7 @@ class SavesActivity : ReaderScreen() {
 
     private fun chooseDelete(game: Game) {
         val said = game.slots.map { (if (it.slot == RESUME_SLOT) "Resume" else "Slot ${it.slot}") + " · " + whenSaid(it.saved) } + "All states of this game"
-        showDialog(MaterialAlertDialogBuilder(this).setTitle("Delete a state").setItems(said.toTypedArray()) { _, at ->
+        showDialog(SheetBuilder(this).setTitle("Delete a state").setItems(said.toTypedArray()) { _, at ->
             delete(game, if (at < game.slots.size) listOf(game.slots[at]) else game.slots)
         })
     }
@@ -623,7 +620,7 @@ class SavesActivity : ReaderScreen() {
             val s = slots[0]
             if (s.slot == RESUME_SLOT) "the resume state of ${game.title}" else "the state in slot ${s.slot} of ${game.title}"
         } else "all ${slots.size} states of ${game.title}"
-        showDialog(MaterialAlertDialogBuilder(this).setTitle("Delete $what?")
+        showDialog(SheetBuilder(this).setTitle("Delete $what?")
             .setPositiveButton("Delete") { _, _ ->
                 // A state counts as gone when its file was removed or is no longer there.
                 val left = slots.filter { !File(it.file).delete() && File(it.file).exists() }
@@ -654,7 +651,7 @@ class SavesActivity : ReaderScreen() {
             "${Places.fullName(key)}\n" + if (chosen != null) Bios.shown(chosen) else "Default folder"
         }
         val all = listOf("All consoles\nOne folder")
-        showDialog(MaterialAlertDialogBuilder(this).setTitle("Save folders").setItems((all + said).toTypedArray()) { _, at ->
+        showDialog(SheetBuilder(this).setTitle("Save folders").setItems((all + said).toTypedArray()) { _, at ->
             if (at == 0) offerOneFolder(keys) else chooseFolderOf(keys[at - 1])
         }.setNegativeButton(android.R.string.cancel, null))
     }
@@ -663,7 +660,7 @@ class SavesActivity : ReaderScreen() {
     private fun chooseFolderOf(key: String) {
         if (gameRuns()) return
         if (Places.chosenSaves(this, key) == null) pickFolder(key)
-        else showDialog(MaterialAlertDialogBuilder(this).setTitle("${Places.fullName(key)} saves")
+        else showDialog(SheetBuilder(this).setTitle("${Places.fullName(key)} saves")
             .setItems(arrayOf("Choose another folder", "Use default folder")) { _, which ->
                 if (which == 0) pickFolder(key) else if (!gameRuns()) askCopy(key, null)
             }.setNegativeButton(android.R.string.cancel, null))
@@ -690,7 +687,7 @@ class SavesActivity : ReaderScreen() {
             return
         }
         val to = folderSaid(key, path ?: Places.ownSaves(this, key))
-        showDialog(MaterialAlertDialogBuilder(this).setTitle("Copy the ${Places.shortName(key)} saves?")
+        showDialog(SheetBuilder(this).setTitle("Copy the ${Places.shortName(key)} saves?")
             .setMessage("The saves in ${folderSaid(key, now.path)} stay there as well. A save already in $to is kept, not replaced.")
             .setPositiveButton("Copy saves to new folder") { _, _ -> useFolder(key, path, copy = true) }
             .setNeutralButton("Use folder without copying") { _, _ -> useFolder(key, path, copy = false) }
@@ -784,7 +781,7 @@ class SavesActivity : ReaderScreen() {
     private fun offerOneFolder(keys: List<String>) {
         if (gameRuns()) return
         val offered = SaveFolders.offered()
-        showDialog(MaterialAlertDialogBuilder(this).setTitle("Keep saves in ${Bios.shown(offered.path)}?")
+        showDialog(SheetBuilder(this).setTitle("Keep saves in ${Bios.shown(offered.path)}?")
             .setMessage("Saves there stay when Furoshiki is uninstalled. Your saves are copied, and the old folder keeps its files. " +
                 "A save already in the new folder is kept, not replaced.\n\nSave states are still deleted with the app.")
             .setPositiveButton("Copy saves") { _, _ -> useOneFolder(keys, offered) }
@@ -865,7 +862,7 @@ class SavesActivity : ReaderScreen() {
         followCopy()
     }
 
-    private var copyBox: androidx.appcompat.app.AlertDialog? = null
+    private var copyBox: ReaderSheet? = null
 
     /** The box while a copy runs: also on a screen that Android made again meanwhile. */
     private fun followCopy() {
@@ -885,7 +882,7 @@ class SavesActivity : ReaderScreen() {
             }
             if (copyBox == null) {
                 window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                copyBox = showDialog(MaterialAlertDialogBuilder(this@SavesActivity).setTitle("Copying saves…")
+                copyBox = showDialog(SheetBuilder(this@SavesActivity).setTitle("Copying saves…")
                     .setMessage(SaveFolders.progress).setCancelable(false))
             }
             copyBox?.setMessage(SaveFolders.progress)

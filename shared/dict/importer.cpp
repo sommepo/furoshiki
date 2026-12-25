@@ -15,6 +15,7 @@
 #include <future>
 #include <stdexcept>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 // The fast trainer with given settings is in the part of zdict.h for statically linked zstd,
 // which every build of this has.
@@ -40,9 +41,9 @@ struct Failure {
 struct Definition {
     std::uint64_t hash_a = 0;
     std::uint64_t hash_b = 0;
-    std::string bytes;
-    std::uint32_t size = 0; ///< as JSON
-    bool compressed = false;
+    std::uint64_t at = 0;     ///< its bytes in Prepared::packed
+    std::uint32_t length = 0; ///< how many
+    std::uint32_t size = 0;   ///< as JSON; with the bit Compressed when its bytes are a frame
 };
 
 /// A bank's own short texts, each once, as strings.bin has them: the writer appends the
@@ -104,6 +105,7 @@ struct Prepared {
     LocalStrings strings;
     std::vector<EntryRecord> terms;
     std::vector<Definition> definitions;
+    std::string packed; // the definitions' bytes
     std::vector<KeyRecord> keys; // items: its own terms
     std::vector<MetaRecord> metas;
     std::vector<KeyRecord> meta_keys; // items: its own metas
@@ -156,6 +158,38 @@ std::string Format1Glossary(const std::vector<std::string_view>& f) {
     return glosses;
 }
 
+/// Two hashes of a definition in one pass: whether two definitions are the same is told by both.
+/// They are compared within one import and never written.
+std::pair<std::uint64_t, std::uint64_t> HashPair(std::string_view text) {
+    constexpr std::uint64_t A = 0x9e3779b97f4a7c15ull;
+    constexpr std::uint64_t B = 0xc2b2ae3d27d4eb4full;
+    const auto word = [](const char* p) {
+        std::uint64_t out;
+        std::memcpy(&out, p, 8);
+        return out;
+    };
+    std::uint64_t a0 = text.size() * A, a1 = 0x6a09e667f3bcc908ull, b0 = text.size() * B, b1 = 0xbb67ae8584caa73bull;
+    const auto take = [&](std::uint64_t w0, std::uint64_t w1) {
+        a0 = (a0 ^ w0) * A;
+        a1 = (a1 ^ w1) * A;
+        b0 = (b0 + w0) * B;
+        b1 = (b1 + w1) * B;
+        a0 ^= a0 >> 29;
+        a1 ^= a1 >> 29;
+        b0 ^= b0 >> 32;
+        b1 ^= b1 >> 32;
+    };
+    const char* p = text.data();
+    std::size_t left = text.size();
+    for (; left >= 16; left -= 16, p += 16) {
+        take(word(p), word(p + 8));
+    }
+    char tail[16] = {};
+    std::memcpy(tail, p, left);
+    take(word(tail), word(tail + 8));
+    return {Format::Mix(Format::Mix(a0) + a1), Format::Mix(Format::Mix(b0) + b1)};
+}
+
 class Compressor {
 public:
     explicit Compressor(const ZSTD_CDict* dictionary_) : dictionary{dictionary_}, context{ZSTD_createCCtx()} {}
@@ -165,34 +199,38 @@ public:
     Compressor(const Compressor&) = delete;
     Compressor& operator=(const Compressor&) = delete;
 
-    Definition Make(std::string_view json) {
+    /// The definition `json`, its bytes added to `packed`.
+    Definition Make(std::string_view json, std::pair<std::uint64_t, std::uint64_t> hashes, std::string& packed) {
         if (json.size() >= Compressed) {
             throw Failure{"A dictionary definition is too large to import"};
         }
         Definition out;
-        out.hash_a = Hash(json, 0x6a09e667f3bcc908ull);
-        out.hash_b = Hash(json, 0xbb67ae8584caa73bull);
+        std::tie(out.hash_a, out.hash_b) = hashes;
+        out.at = packed.size();
         out.size = static_cast<std::uint32_t>(json.size());
+        std::string_view bytes = json;
         if (json.size() >= SmallestCompressed) {
-            out.bytes.resize(ZSTD_compressBound(json.size()));
+            if (room.size() < ZSTD_compressBound(json.size())) {
+                room.resize(ZSTD_compressBound(json.size()));
+            }
             const std::size_t made =
                 dictionary != nullptr
-                    ? ZSTD_compress_usingCDict(context, out.bytes.data(), out.bytes.size(), json.data(), json.size(),
-                                               dictionary)
-                    : ZSTD_compressCCtx(context, out.bytes.data(), out.bytes.size(), json.data(), json.size(), Level());
+                    ? ZSTD_compress_usingCDict(context, room.data(), room.size(), json.data(), json.size(), dictionary)
+                    : ZSTD_compressCCtx(context, room.data(), room.size(), json.data(), json.size(), Level());
             if (!ZSTD_isError(made) && made < json.size()) {
-                out.bytes.resize(made);
-                out.compressed = true;
-                return out;
+                bytes = {room.data(), made};
+                out.size |= Compressed;
             }
         }
-        out.bytes.assign(json);
+        out.length = static_cast<std::uint32_t>(bytes.size());
+        packed.append(bytes);
         return out;
     }
 
 private:
     const ZSTD_CDict* dictionary;
     ZSTD_CCtx* context;
+    std::string room;
 };
 
 Prepared PrepareTerms(const char* begin, const char* end, const std::string& name, int format,
@@ -237,15 +275,15 @@ Prepared PrepareTerms(const char* begin, const char* end, const std::string& nam
             if (!reading.empty()) {
                 out.keys.push_back(KeyRecord{Hash(reading), at, 0});
             }
-            const std::uint64_t quick = Hash(json, 0x3c6ef372fe94f82bull);
-            const auto found = known.find(quick);
-            if (found != known.end() && out.definitions[found->second].size == json.size() &&
-                out.definitions[found->second].hash_a == Hash(json, 0x6a09e667f3bcc908ull)) {
+            const auto hashes = HashPair(json);
+            const auto found = known.find(hashes.first);
+            if (found != known.end() && (out.definitions[found->second].size & ~Compressed) == json.size() &&
+                out.definitions[found->second].hash_b == hashes.second) {
                 record.definition = found->second;
             } else {
                 record.definition = static_cast<std::uint32_t>(out.definitions.size());
-                known.emplace(quick, record.definition);
-                out.definitions.push_back(compressor.Make(json));
+                known.emplace(hashes.first, record.definition);
+                out.definitions.push_back(compressor.Make(json, hashes, out.packed));
             }
             out.terms.push_back(record);
         });
@@ -320,6 +358,13 @@ Prepared PrepareKanjiMetas(const char* begin, const char* end, const std::string
     return out;
 }
 
+#ifdef READER_DICT_PAGED
+/// Without threads, a bank is read when the writer asks for it.
+constexpr std::launch Later = std::launch::deferred;
+#else
+constexpr std::launch Later = std::launch::async;
+#endif
+
 /// Rows read in pieces of this size at the same time: a bank can be a million rows.
 constexpr std::size_t Piece = 4 * 1024 * 1024;
 
@@ -335,7 +380,7 @@ std::vector<Prepared> ReadBankInPieces(Source& zip, const std::string& name, Pre
     }
     std::vector<std::future<Prepared>> later;
     for (std::size_t i = 1; i < pieces.size(); ++i) {
-        later.push_back(std::async(std::launch::async, [&prepare, piece = pieces[i]] {
+        later.push_back(std::async(Later, [&prepare, piece = pieces[i]] {
             return prepare(piece.first, piece.second);
         }));
     }
@@ -384,9 +429,11 @@ std::vector<Prepared> ReadMetaBank(Source& zip, const std::string& name) {
 std::vector<Prepared> ReadMedia(Source& zip, const std::vector<std::string>& names) {
     std::vector<Prepared> out(1);
     out.front().media.reserve(names.size());
+    zip.Ahead(names);
     for (const std::string& name : names) {
         out.front().media.emplace_back(name, ReadEntry(zip, name));
     }
+    zip.Ahead({});
     return out;
 }
 
@@ -637,6 +684,9 @@ public:
         }
         return out;
     }
+    void Ahead(const std::vector<std::string>& names) override {
+        zip.Ahead(names);
+    }
     std::string Styles() override {
         return zip.Find(prefix + "styles.css") != nullptr ? Read(prefix + "styles.css") : std::string();
     }
@@ -672,27 +722,33 @@ private:
 
 } // namespace
 
-Written WriteDictionary(const std::string& zip_path, const std::string& out_folder, const ImportOptions& options,
-                        const std::function<bool(const std::string&)>& title_taken) {
-    Written result;
-    std::unique_ptr<ZipSource> source;
-    try {
-        source = std::make_unique<ZipSource>(zip_path, result.not_dictionary);
-    } catch (const Failure& failure) {
-        result.error = failure.message;
-        return result;
-    }
-    return WriteDictionaryFrom(*source, out_folder, options, title_taken);
-}
+namespace {
 
-Written WriteDictionaryFrom(Source& source, const std::string& out_folder, const ImportOptions& options,
-                            const std::function<bool(const std::string&)>& title_taken) {
-    Written result;
-    try {
-        Json::Value index;
+/// What there is to do for a dictionary, found from its source alone: whoever opens the same
+/// source has the same jobs under the same numbers.
+struct Plan {
+    struct Job {
+        enum class Kind { Terms, Metas, Kanji, KanjiMetas, Media } kind;
+        std::string name;
+        std::vector<std::string> media;
+        std::uint64_t bytes;
+    };
+
+    Source* source = nullptr;
+    Json::Value index;
+    std::string styles;
+    int format = 3;
+    std::vector<std::string> term_banks;
+    std::uint64_t term_bytes = 0;
+    int banks = 0;
+    std::vector<Job> jobs; // in the order they are written
+
+    void Read(Source& from, Written& result, const std::function<bool(const std::string&)>& title_taken) {
+        source = &from;
+        std::vector<std::string> meta_banks, kanji_banks, kanji_meta_banks;
         std::string index_text;
         try {
-            index_text = source.Index();
+            index_text = source->Index();
         } catch (const std::runtime_error& error) {
             throw Failure{error.what()};
         }
@@ -711,13 +767,14 @@ Written WriteDictionaryFrom(Source& source, const std::string& out_folder, const
             throw Failure{"This dictionary has no title and can't be imported"};
         }
         result.title = title;
-        const int format = static_cast<int>(index.Number("format", index.Number("version", 3)));
+        format = static_cast<int>(index.Number("format", index.Number("version", 3)));
         if (format != 1 && format != 3) {
             throw Failure{"This dictionary's format (" + std::to_string(format) +
                           ") isn't supported. Choose a Yomitan dictionary"};
         }
         if (title_taken && title_taken(title)) {
             result.already_there = true;
+            result.revision = index.String("revision");
             // Where its updates are, for an installed copy that does not know (Library::Import).
             if (index.Bool("isUpdatable")) {
                 result.index_url = index.String("indexUrl");
@@ -725,59 +782,29 @@ Written WriteDictionaryFrom(Source& source, const std::string& out_folder, const
             }
             throw Failure{"\"" + title + "\" is already installed"};
         }
-        const std::vector<std::string> term_banks = source.TermBanks();
-        const std::vector<std::string> meta_banks = source.MetaBanks();
-        const std::vector<std::string> kanji_banks = source.KanjiBanks();
-        const std::vector<std::string> kanji_meta_banks = source.KanjiMetaBanks();
+        term_banks = source->TermBanks();
+        meta_banks = source->MetaBanks();
+        kanji_banks = source->KanjiBanks();
+        kanji_meta_banks = source->KanjiMetaBanks();
         if (term_banks.empty() && meta_banks.empty() && kanji_banks.empty() && kanji_meta_banks.empty()) {
             throw Failure{"\"" + title + "\" has no entries in it"};
         }
-        std::string styles;
         try {
-            styles = source.Styles();
+            styles = source->Styles();
         } catch (const std::runtime_error& error) {
             throw Failure{error.what()};
         }
         std::unordered_map<std::string, std::uint64_t> sizes;
-        const std::vector<std::string> media = source.Media();
+        std::vector<std::string> media = source->Media();
         for (const auto* list : {&term_banks, &meta_banks, &kanji_banks, &kanji_meta_banks, &media}) {
             for (const std::string& name : *list) {
-                sizes.emplace(name, source.Size(name));
+                sizes.emplace(name, source->Size(name));
             }
         }
-        std::uint64_t term_bytes = 0;
         for (const std::string& name : term_banks) {
             term_bytes += sizes[name];
         }
 
-        const fs::path out = fs::path(std::u8string(out_folder.begin(), out_folder.end()));
-        fs::create_directories(out);
-        const auto keep_going = [&options] {
-            if (options.keep_going && !options.keep_going()) {
-                throw Failure{"Import cancelled"};
-            }
-        };
-
-        const std::string trained = Train(source, term_banks, format, term_bytes, keep_going);
-        ZSTD_CDict* cdict = trained.empty() ? nullptr : ZSTD_createCDict(trained.data(), trained.size(), Level());
-        struct FreeDict {
-            ZSTD_CDict* dict;
-            ~FreeDict() {
-                ZSTD_freeCDict(dict);
-            }
-        } free_dict{cdict};
-        if (cdict != nullptr) {
-            WriteText(out / "zdict.bin", trained);
-        }
-
-        // The work, in the order it is written.
-        struct Job {
-            enum class Kind { Terms, Metas, Kanji, KanjiMetas, Media } kind;
-            std::string name;
-            std::vector<std::string> media;
-            std::uint64_t bytes;
-        };
-        std::vector<Job> jobs;
         for (const std::string& name : term_banks) {
             jobs.push_back({Job::Kind::Terms, name, {}, sizes[name]});
         }
@@ -806,168 +833,125 @@ Written WriteDictionaryFrom(Source& source, const std::string& out_folder, const
                 jobs.push_back({Job::Kind::Media, {}, std::move(run), run_bytes});
             }
         }
-        const int total =
-            static_cast<int>(term_banks.size() + meta_banks.size() + kanji_banks.size() + kanji_meta_banks.size());
-        int done = 0;
-        if (options.progress) {
-            options.progress(done, total);
+        banks = static_cast<int>(term_banks.size() + meta_banks.size() + kanji_banks.size() + kanji_meta_banks.size());
+    }
+
+    std::vector<Prepared> Prepare(std::size_t number, const ZSTD_CDict* cdict) const {
+        const Job& job = jobs.at(number);
+        switch (job.kind) {
+        case Job::Kind::Terms: return ReadTermBank(*source, job.name, format, cdict);
+        case Job::Kind::Metas: return ReadMetaBank(*source, job.name);
+        case Job::Kind::Kanji: return ReadKanjiBank(*source, job.name, format);
+        case Job::Kind::KanjiMetas: return ReadKanjiMetaBank(*source, job.name);
+        case Job::Kind::Media: return ReadMedia(*source, job.media);
         }
+        return {};
+    }
+};
 
-        const int machine = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
-        const int threads = std::max(1, options.threads > 0 ? options.threads : std::min(machine - 1, 15));
-        std::deque<std::pair<std::future<std::vector<Prepared>>, std::uint64_t>> ahead;
-        std::uint64_t ahead_bytes = 0;
-        std::size_t next = 0;
-        const auto fill = [&] {
-            while (next < jobs.size() && static_cast<int>(ahead.size()) < threads + 1 &&
-                   (ahead.empty() ||
-                    ahead_bytes + jobs[next].bytes <= static_cast<std::uint64_t>(options.ahead_bytes))) {
-                const Job& job = jobs[next++];
-                ahead_bytes += job.bytes;
-                switch (job.kind) {
-                case Job::Kind::Terms:
-                    ahead.emplace_back(std::async(std::launch::async, ReadTermBank, std::ref(source), job.name, format,
-                                                  cdict),
-                                       job.bytes);
-                    break;
-                case Job::Kind::Metas:
-                    ahead.emplace_back(std::async(std::launch::async, ReadMetaBank, std::ref(source), job.name),
-                                       job.bytes);
-                    break;
-                case Job::Kind::Kanji:
-                    ahead.emplace_back(std::async(std::launch::async, ReadKanjiBank, std::ref(source), job.name, format),
-                                       job.bytes);
-                    break;
-                case Job::Kind::KanjiMetas:
-                    ahead.emplace_back(std::async(std::launch::async, ReadKanjiMetaBank, std::ref(source), job.name),
-                                       job.bytes);
-                    break;
-                case Job::Kind::Media:
-                    ahead.emplace_back(std::async(std::launch::async, ReadMedia, std::ref(source), job.media),
-                                       job.bytes);
-                    break;
-                }
-            }
-        };
-        // Whatever happens, no thread is left reading the archive after it is gone.
-        struct Drain {
-            std::deque<std::pair<std::future<std::vector<Prepared>>, std::uint64_t>>& ahead;
-            ~Drain() {
-                for (auto& [future, bytes] : ahead) {
-                    if (future.valid()) {
-                        future.wait();
-                    }
-                }
-            }
-        } drain{ahead};
+struct FreeDict {
+    void operator()(ZSTD_CDict* dict) const {
+        ZSTD_freeCDict(dict);
+    }
+};
+using CDict = std::unique_ptr<ZSTD_CDict, FreeDict>;
 
-        StringFile strings;
-        std::vector<EntryRecord> entries;
-        std::vector<DefinitionRecord> definitions;
-        std::unordered_map<Key128, std::uint32_t, Key128Hash> known;
-        std::vector<KeyRecord> keys;
-        std::vector<MetaRecord> metas;
-        std::vector<KeyRecord> meta_keys;
-        std::vector<KanjiRecord> kanji;
-        std::vector<KeyRecord> kanji_keys;
-        std::vector<MetaRecord> kanji_metas;
-        std::vector<KeyRecord> kanji_meta_keys;
-        std::vector<std::pair<std::string, MediaRecord>> pictures;
-        Output defs(out / "defs.bin");
-        std::unique_ptr<Output> pack;
+CDict MakeCDict(const std::string& trained) {
+    return CDict(trained.empty() ? nullptr : ZSTD_createCDict(trained.data(), trained.size(), Level()));
+}
 
-        fill();
-        while (!ahead.empty()) {
-            keep_going();
-            std::vector<Prepared> parts = ahead.front().first.get();
-            ahead_bytes -= ahead.front().second;
-            ahead.pop_front();
-            fill();
-            for (Prepared& bank : parts) {
-                std::vector<std::uint32_t> placed(bank.definitions.size());
-                for (std::size_t i = 0; i < bank.definitions.size(); ++i) {
-                    Definition& definition = bank.definitions[i];
-                    const Key128 key{definition.hash_a, definition.hash_b};
-                    const auto found = known.find(key);
-                    if (found != known.end()) {
-                        placed[i] = found->second;
-                        continue;
-                    }
-                    const auto at = static_cast<std::uint32_t>(definitions.size());
-                    definitions.push_back(DefinitionRecord{defs.Written(), static_cast<std::uint32_t>(definition.bytes.size()),
-                                                           definition.size | (definition.compressed ? Compressed : 0u)});
-                    defs.Write(definition.bytes.data(), definition.bytes.size());
-                    known.emplace(key, at);
-                    placed[i] = at;
+/// The files of a dictionary, written from what was prepared.
+class Writer {
+public:
+    Writer(Source& source_, const fs::path& folder) : source{&source_}, out{folder} {
+        fs::create_directories(out);
+        defs = std::make_unique<Output>(out / "defs.bin");
+    }
+
+    void Add(const std::vector<Prepared>& parts) {
+        for (const Prepared& bank : parts) {
+            std::vector<std::uint32_t> placed(bank.definitions.size());
+            for (std::size_t i = 0; i < bank.definitions.size(); ++i) {
+                const Definition& definition = bank.definitions[i];
+                const Key128 key{definition.hash_a, definition.hash_b};
+                const auto found = known.find(key);
+                if (found != known.end()) {
+                    placed[i] = found->second;
+                    continue;
                 }
-                const std::uint32_t base = strings.Append(bank.strings.data);
-                const auto moved = [base](std::uint32_t offset) { return offset == 0 ? 0 : offset + base; };
-                const auto first_entry = static_cast<std::uint32_t>(entries.size());
-                for (EntryRecord record : bank.terms) {
-                    record.expression = moved(record.expression);
-                    record.reading = moved(record.reading);
-                    record.definition_tags = moved(record.definition_tags);
-                    record.rules = moved(record.rules);
-                    record.term_tags = moved(record.term_tags);
-                    record.definition = placed[record.definition];
-                    entries.push_back(record);
-                }
-                for (KeyRecord key : bank.keys) {
-                    key.item += first_entry;
-                    keys.push_back(key);
-                }
-                const auto first_meta = static_cast<std::uint32_t>(metas.size());
-                for (MetaRecord record : bank.metas) {
-                    record.expression = moved(record.expression);
-                    record.mode = moved(record.mode);
-                    record.data = moved(record.data);
-                    metas.push_back(record);
-                }
-                for (KeyRecord key : bank.meta_keys) {
-                    key.item += first_meta;
-                    meta_keys.push_back(key);
-                }
-                const auto first_kanji = static_cast<std::uint32_t>(kanji.size());
-                for (KanjiRecord record : bank.kanji) {
-                    record.character = moved(record.character);
-                    record.onyomi = moved(record.onyomi);
-                    record.kunyomi = moved(record.kunyomi);
-                    record.tags = moved(record.tags);
-                    record.meanings = moved(record.meanings);
-                    record.stats = moved(record.stats);
-                    kanji.push_back(record);
-                }
-                for (KeyRecord key : bank.kanji_keys) {
-                    key.item += first_kanji;
-                    kanji_keys.push_back(key);
-                }
-                const auto first_kanji_meta = static_cast<std::uint32_t>(kanji_metas.size());
-                for (MetaRecord record : bank.kanji_metas) {
-                    record.expression = moved(record.expression);
-                    record.mode = moved(record.mode);
-                    record.data = moved(record.data);
-                    kanji_metas.push_back(record);
-                }
-                for (KeyRecord key : bank.kanji_meta_keys) {
-                    key.item += first_kanji_meta;
-                    kanji_meta_keys.push_back(key);
-                }
-                for (auto& [name, bytes] : bank.media) {
-                    if (!pack) {
-                        pack = std::make_unique<Output>(out / "media.pack");
-                    }
-                    MediaRecord record{};
-                    record.offset = pack->Written();
-                    record.size = static_cast<std::uint32_t>(bytes.size());
-                    pack->Write(bytes.data(), bytes.size());
-                    pictures.emplace_back(source.MediaPath(name), record);
-                }
+                const auto at = static_cast<std::uint32_t>(definitions.size());
+                definitions.push_back(DefinitionRecord{defs->Written(), definition.length, definition.size});
+                defs->Write(bank.packed.data() + definition.at, definition.length);
+                known.emplace(key, at);
+                placed[i] = at;
             }
-            if (!parts.empty() && parts.front().media.empty() && options.progress) {
-                options.progress(++done, total);
+            const std::uint32_t base = strings.Append(bank.strings.data);
+            const auto moved = [base](std::uint32_t offset) { return offset == 0 ? 0 : offset + base; };
+            const auto first_entry = static_cast<std::uint32_t>(entries.size());
+            for (EntryRecord record : bank.terms) {
+                record.expression = moved(record.expression);
+                record.reading = moved(record.reading);
+                record.definition_tags = moved(record.definition_tags);
+                record.rules = moved(record.rules);
+                record.term_tags = moved(record.term_tags);
+                record.definition = placed[record.definition];
+                entries.push_back(record);
+            }
+            for (KeyRecord key : bank.keys) {
+                key.item += first_entry;
+                keys.push_back(key);
+            }
+            const auto first_meta = static_cast<std::uint32_t>(metas.size());
+            for (MetaRecord record : bank.metas) {
+                record.expression = moved(record.expression);
+                record.mode = moved(record.mode);
+                record.data = moved(record.data);
+                metas.push_back(record);
+            }
+            for (KeyRecord key : bank.meta_keys) {
+                key.item += first_meta;
+                meta_keys.push_back(key);
+            }
+            const auto first_kanji = static_cast<std::uint32_t>(kanji.size());
+            for (KanjiRecord record : bank.kanji) {
+                record.character = moved(record.character);
+                record.onyomi = moved(record.onyomi);
+                record.kunyomi = moved(record.kunyomi);
+                record.tags = moved(record.tags);
+                record.meanings = moved(record.meanings);
+                record.stats = moved(record.stats);
+                kanji.push_back(record);
+            }
+            for (KeyRecord key : bank.kanji_keys) {
+                key.item += first_kanji;
+                kanji_keys.push_back(key);
+            }
+            const auto first_kanji_meta = static_cast<std::uint32_t>(kanji_metas.size());
+            for (MetaRecord record : bank.kanji_metas) {
+                record.expression = moved(record.expression);
+                record.mode = moved(record.mode);
+                record.data = moved(record.data);
+                kanji_metas.push_back(record);
+            }
+            for (KeyRecord key : bank.kanji_meta_keys) {
+                key.item += first_kanji_meta;
+                kanji_meta_keys.push_back(key);
+            }
+            for (const auto& [name, bytes] : bank.media) {
+                if (!pack) {
+                    pack = std::make_unique<Output>(out / "media.pack");
+                }
+                MediaRecord record{};
+                record.offset = pack->Written();
+                record.size = static_cast<std::uint32_t>(bytes.size());
+                pack->Write(bytes.data(), bytes.size());
+                pictures.emplace_back(source->MediaPath(name), record);
             }
         }
-        defs.Close();
+    }
+
+    void Finish(Written& result, const Json::Value& index, const std::string& styles) {
+        defs->Close();
         if (pack) {
             pack->Close();
         }
@@ -1029,7 +1013,36 @@ Written WriteDictionaryFrom(Source& source, const std::string& out_folder, const
         result.metas = static_cast<std::int64_t>(metas.size() + kanji_metas.size());
         result.kanji = static_cast<std::int64_t>(kanji.size());
         result.media = static_cast<std::int64_t>(media_records.size());
-        result.ok = true;
+    }
+
+private:
+    Source* source;
+    fs::path out;
+    StringFile strings;
+    std::vector<EntryRecord> entries;
+    std::vector<DefinitionRecord> definitions;
+    std::unordered_map<Key128, std::uint32_t, Key128Hash> known;
+    std::vector<KeyRecord> keys;
+    std::vector<MetaRecord> metas;
+    std::vector<KeyRecord> meta_keys;
+    std::vector<KanjiRecord> kanji;
+    std::vector<KeyRecord> kanji_keys;
+    std::vector<MetaRecord> kanji_metas;
+    std::vector<KeyRecord> kanji_meta_keys;
+    std::vector<std::pair<std::string, MediaRecord>> pictures;
+    std::unique_ptr<Output> defs;
+    std::unique_ptr<Output> pack;
+};
+
+fs::path PathOf(const std::string& folder) {
+    return fs::path(std::u8string(folder.begin(), folder.end()));
+}
+
+/// Does `work`; what it throws becomes the import's error.
+template <typename Work>
+void Try(Written& result, Work&& work) {
+    try {
+        work();
     } catch (const Failure& failure) {
         result.error = failure.message;
     } catch (const std::filesystem::filesystem_error& error) {
@@ -1039,6 +1052,271 @@ Written WriteDictionaryFrom(Source& source, const std::string& out_folder, const
     } catch (const std::exception& error) {
         result.error = std::string("Couldn't import dictionary: ") + error.what();
     }
+}
+
+// What was prepared as bytes, for a writer in another worker: every list as its length and its records.
+template <typename Record>
+void Put(std::string& out, const std::vector<Record>& records) {
+    const std::uint64_t count = records.size();
+    out.append(reinterpret_cast<const char*>(&count), sizeof count);
+    out.append(reinterpret_cast<const char*>(records.data()), records.size() * sizeof(Record));
+}
+
+void Put(std::string& out, std::string_view text) {
+    const std::uint64_t count = text.size();
+    out.append(reinterpret_cast<const char*>(&count), sizeof count);
+    out.append(text);
+}
+
+class Taker {
+public:
+    explicit Taker(std::string_view bytes) : left{bytes} {}
+
+    template <typename Record>
+    void Take(std::vector<Record>& records) {
+        const std::string_view bytes = Next(sizeof(Record));
+        records.resize(bytes.size() / sizeof(Record));
+        if (!bytes.empty()) {
+            std::memcpy(records.data(), bytes.data(), bytes.size());
+        }
+    }
+    void Take(std::string& text) {
+        text = Next(1);
+    }
+    /// As many empty pictures as follow.
+    void TakeCount(std::vector<std::pair<std::string, std::string>>& pictures) {
+        std::uint64_t count = 0;
+        if (left.size() < sizeof count) {
+            throw Failure{"Couldn't import dictionary: a part of it was cut short"};
+        }
+        std::memcpy(&count, left.data(), sizeof count);
+        left.remove_prefix(sizeof count);
+        if (count > left.size()) { // each takes more than a byte
+            throw Failure{"Couldn't import dictionary: a part of it was cut short"};
+        }
+        pictures.resize(static_cast<std::size_t>(count));
+    }
+    [[nodiscard]] bool Done() const {
+        return left.empty();
+    }
+
+private:
+    std::string_view Next(std::size_t each) {
+        std::uint64_t count = 0;
+        if (left.size() >= sizeof count) {
+            std::memcpy(&count, left.data(), sizeof count);
+            left.remove_prefix(sizeof count);
+            if (count <= left.size() / each) {
+                const std::string_view out = left.substr(0, static_cast<std::size_t>(count) * each);
+                left.remove_prefix(out.size());
+                return out;
+            }
+        }
+        throw Failure{"Couldn't import dictionary: a part of it was cut short"};
+    }
+
+    std::string_view left;
+};
+
+template <typename Do, typename Bank>
+void EachList(Bank& bank, Do&& each) {
+    each(bank.strings.data);
+    each(bank.terms);
+    each(bank.definitions);
+    each(bank.packed);
+    each(bank.keys);
+    each(bank.metas);
+    each(bank.meta_keys);
+    each(bank.kanji);
+    each(bank.kanji_keys);
+    each(bank.kanji_metas);
+    each(bank.kanji_meta_keys);
+}
+
+} // namespace
+
+struct Steps::State {
+    std::unique_ptr<ZipSource> source;
+    Plan plan;
+    std::string trained;
+    bool train_known = false; // "" is an answer too: a small dictionary has none
+    CDict cdict;
+    std::unique_ptr<Writer> writer;
+    Written result;
+};
+
+Steps::Steps() : state{std::make_unique<State>()} {}
+Steps::~Steps() = default;
+
+bool Steps::Open(const std::string& zip_path, const std::function<bool(const std::string&)>& title_taken) {
+    Try(state->result, [&] {
+        state->source = std::make_unique<ZipSource>(zip_path, state->result.not_dictionary);
+        state->plan.Read(*state->source, state->result, title_taken);
+    });
+    return state->result.error.empty();
+}
+
+bool Steps::Train() {
+    Try(state->result, [&] {
+        if (!state->train_known) {
+            SetTrained(Detail::Train(*state->source, state->plan.term_banks, state->plan.format, state->plan.term_bytes, [] {}));
+        }
+    });
+    return state->result.error.empty();
+}
+
+bool Steps::Write(const std::string& out_folder) {
+    Try(state->result, [&] {
+        state->writer = std::make_unique<Writer>(*state->source, PathOf(out_folder));
+        if (!state->trained.empty()) {
+            WriteText(PathOf(out_folder) / "zdict.bin", state->trained);
+        }
+    });
+    return state->result.error.empty();
+}
+
+std::vector<std::uint64_t> Steps::Jobs() const {
+    std::vector<std::uint64_t> out;
+    for (const Plan::Job& job : state->plan.jobs) {
+        out.push_back(job.bytes);
+    }
+    return out;
+}
+
+const std::string& Steps::Trained() const {
+    return state->trained;
+}
+
+void Steps::SetTrained(std::string trained) {
+    state->trained = std::move(trained);
+    state->train_known = true;
+}
+
+std::string Steps::Prepare(std::size_t job) {
+    std::string out;
+    Try(state->result, [&] {
+        if (!state->cdict) {
+            state->cdict = MakeCDict(state->trained);
+        }
+        for (const Prepared& bank : state->plan.Prepare(job, state->cdict.get())) {
+            EachList(bank, [&out](const auto& list) { Put(out, list); });
+            const std::uint64_t pictures = bank.media.size();
+            out.append(reinterpret_cast<const char*>(&pictures), sizeof pictures);
+            for (const auto& [name, bytes] : bank.media) {
+                Put(out, name);
+                Put(out, bytes);
+            }
+        }
+    });
+    return out;
+}
+
+bool Steps::Add(std::string_view prepared) {
+    Try(state->result, [&] {
+        Taker taker(prepared);
+        while (!taker.Done()) {
+            std::vector<Prepared> bank(1);
+            EachList(bank.front(), [&taker](auto& list) { taker.Take(list); });
+            taker.TakeCount(bank.front().media);
+            for (auto& [name, bytes] : bank.front().media) {
+                taker.Take(name);
+                taker.Take(bytes);
+            }
+            state->writer->Add(bank);
+        }
+    });
+    return state->result.error.empty();
+}
+
+Written Steps::Finish() {
+    if (state->result.error.empty()) {
+        Try(state->result, [&] {
+            state->writer->Finish(state->result, state->plan.index, state->plan.styles);
+            state->result.ok = true;
+        });
+    }
+    state->writer.reset();
+    return state->result;
+}
+
+Written WriteDictionary(const std::string& zip_path, const std::string& out_folder, const ImportOptions& options,
+                        const std::function<bool(const std::string&)>& title_taken) {
+    Written result;
+    std::unique_ptr<ZipSource> source;
+    try {
+        source = std::make_unique<ZipSource>(zip_path, result.not_dictionary);
+    } catch (const Failure& failure) {
+        result.error = failure.message;
+        return result;
+    }
+    return WriteDictionaryFrom(*source, out_folder, options, title_taken);
+}
+
+Written WriteDictionaryFrom(Source& source, const std::string& out_folder, const ImportOptions& options,
+                            const std::function<bool(const std::string&)>& title_taken) {
+    Written result;
+    Try(result, [&] {
+        Plan plan;
+        plan.Read(source, result, title_taken);
+        const fs::path out = PathOf(out_folder);
+        Writer writer(source, out);
+        const auto keep_going = [&options] {
+            if (options.keep_going && !options.keep_going()) {
+                throw Failure{"Import cancelled"};
+            }
+        };
+        const std::string trained = Train(source, plan.term_banks, plan.format, plan.term_bytes, keep_going);
+        const CDict cdict = MakeCDict(trained);
+        if (cdict) {
+            WriteText(out / "zdict.bin", trained);
+        }
+        int done = 0;
+        if (options.progress) {
+            options.progress(done, plan.banks);
+        }
+
+        const int machine = static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
+        const int threads = std::max(1, options.threads > 0 ? options.threads : std::min(machine - 1, 15));
+        std::deque<std::pair<std::future<std::vector<Prepared>>, std::uint64_t>> ahead;
+        std::uint64_t ahead_bytes = 0;
+        std::size_t next = 0;
+        const auto fill = [&] {
+            while (next < plan.jobs.size() && static_cast<int>(ahead.size()) < threads + 1 &&
+                   (ahead.empty() ||
+                    ahead_bytes + plan.jobs[next].bytes <= static_cast<std::uint64_t>(options.ahead_bytes))) {
+                const std::uint64_t bytes = plan.jobs[next].bytes;
+                ahead_bytes += bytes;
+                ahead.emplace_back(std::async(Later, [&plan, &cdict, number = next] { return plan.Prepare(number, cdict.get()); }), bytes);
+                ++next;
+            }
+        };
+        // Whatever happens, no thread is left reading the archive after it is gone.
+        struct Drain {
+            std::deque<std::pair<std::future<std::vector<Prepared>>, std::uint64_t>>& ahead;
+            ~Drain() {
+                for (auto& [future, bytes] : ahead) {
+                    if (future.valid()) {
+                        future.wait();
+                    }
+                }
+            }
+        } drain{ahead};
+
+        fill();
+        while (!ahead.empty()) {
+            keep_going();
+            const std::vector<Prepared> parts = ahead.front().first.get();
+            ahead_bytes -= ahead.front().second;
+            ahead.pop_front();
+            fill();
+            writer.Add(parts);
+            if (!parts.empty() && parts.front().media.empty() && options.progress) {
+                options.progress(++done, plan.banks);
+            }
+        }
+        writer.Finish(result, plan.index, plan.styles);
+        result.ok = true;
+    });
     return result;
 }
 

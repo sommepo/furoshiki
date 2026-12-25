@@ -1361,6 +1361,10 @@ class ReaderOverlay(
     }
     @Volatile
     private var readBuildToken = 0 // raised on the main thread; the worker gives up an older one
+    @Volatile
+    private var readSplitToken = 0 // the same for splitAfterResized
+    /** What the frequency dictionaries said about the spellings met since Lookup mode began. */
+    private val readMetas = java.util.concurrent.ConcurrentHashMap<String, org.readers.app.reader.dict.DictionaryLookup.Metas>()
     private var readTexts: List<PlacedText> = emptyList()
     private var readWords: List<WordWalk.Word> = emptyList()
     private var readIndex = -1
@@ -1414,6 +1418,7 @@ class ReaderOverlay(
             // Only a new start lands on the line's first word; into the popup and back keeps the word in hand.
             if (started) {
                 cancelHover()
+                readMetas.clear() // a dictionary may have been switched since
                 rebuildReadWords(resetPosition = true)
             }
         } else {
@@ -1463,6 +1468,7 @@ class ReaderOverlay(
                 if (resized != currentSpan) {
                     readResizedSpan = resized
                     scheduleReadLookup()
+                    splitAfterResized(word.text, resized)
                     invalidate()
                 }
                 return true
@@ -1494,6 +1500,57 @@ class ReaderOverlay(
         post(readLookup) // Coalesce steps in one event loop without a pointer dwell.
     }
 
+    /** The words of [placed], text [index] on screen, from [from] on. On the worker. */
+    private fun readWordsOf(
+        index: Int, placed: PlacedText, from: Int, store: DictionaryStore, game: String,
+        knownNow: (PresentedLine, org.readers.app.reader.dict.LookupResult, IntRange?) -> Miner.Known,
+        ignored: Set<String>, keepGoing: () -> Boolean
+    ): List<WordWalk.Word> = store.lookup.lineWords(placed.presented.line, from, game, readMetas, keepGoing).map { word ->
+        val span = WordWalk.Span(word.first, word.last)
+        val head = word.head
+        // Not in Anki, or with the reviews threshold on, not reviewed that often.
+        val known = head?.let { knownNow(placed.presented, it, span.first..span.last) }
+        val notInAnki = known != null && LookedUpWord(head.expression, head.reading, 0).key !in ignored &&
+            (known.answer == AnkiIndex.Answer.ABSENT || known.answer == AnkiIndex.Answer.PRESENT && known.reviewed == false)
+        val rank = head?.let { org.readers.app.reader.dict.DictionaryLookup.shownRank(it.frequencies) }
+        WordWalk.Word(
+            index, span, placed.marks(span.first..span.last).firstOrNull(),
+            WordWalk.isNew(notInAnki, rank, ReadMode.skipRank), WordWalk.isCommon(rank, ReadMode.stepSkipRank)
+        )
+    }
+
+    /**
+     * After the word at [span] of text [index] was made shorter or longer by hand: the words after it
+     * are found again from its new end. Those before it and in other texts stay.
+     */
+    private fun splitAfterResized(index: Int, span: WordWalk.Span) {
+        val build = readBuildToken
+        val token = ++readSplitToken
+        val placed = readTexts.getOrNull(index) ?: return
+        val words = readWords
+        val store = DictionaryStore.get(context)
+        val game = ReaderSession.gameKey
+        readWorker.execute {
+            val wanted = { build == readBuildToken && token == readSplitToken }
+            if (!wanted()) return@execute
+            val after = readWordsOf(index, placed, span.last + 1, store, game, miner.knownNow(), ReaderSettings(context).ignoredWords, wanted)
+            val resized = WordWalk.Word(index, span, placed.marks(span.first..span.last).firstOrNull())
+            post {
+                if (!wanted() || !ReadMode.active) return@post
+                // The cursor may have gone on to a word that is divided another way now.
+                val held = readWords.getOrNull(readIndex) ?: return@post
+                val shown = readResizedSpan ?: held.span
+                readWords = words.filter { it.text < index || it.text == index && it.span.last < span.first } +
+                    resized + after + words.filter { it.text > index }
+                readIndex = readWords.indexOfFirst { it.text == held.text && held.span.first in it.span.first..it.span.last }
+                    .takeIf { it >= 0 } ?: readWords.indexOf(resized)
+                readResizedSpan = null
+                if (readWords[readIndex].span != shown) scheduleReadLookup()
+                invalidate()
+            }
+        }
+    }
+
     private fun rebuildReadWords(resetPosition: Boolean) {
         // The picture may have moved since the texts were last placed, as before a tap.
         screenText.refresh()
@@ -1513,40 +1570,13 @@ class ReaderOverlay(
         val store = DictionaryStore.get(context)
         val game = ReaderSession.gameKey
         readWorker.execute {
-            val hasDict = store.database.hasEnabledDictionaries()
+            if (readMetas.size > MAX_READ_METAS) readMetas.clear()
             val built = ArrayList<WordWalk.Word>()
             val knownNow = miner.knownNow()
             val ignored = ReaderSettings(context).ignoredWords
             for ((ti, placed) in texts.withIndex()) {
-                val lineText = placed.presented.line.text
-                val resultsByOffset = HashMap<Int, org.readers.app.reader.dict.LookupResult>()
-                val spans = WordWalk.words(lineText, { offset, most ->
-                    if (!hasDict || token != readBuildToken) 0 else {
-                        // Across a line break, but not into another answer (ScanText.forLookup):
-                        // the length is in the line's characters.
-                        val scanned = org.readers.app.reader.dict.ScanText.forLookup(placed.presented.line, offset, emptyList())
-                        val found = store.lookup.lookup(if (most > 0) scanned.text.take(most) else scanned.text, maxResults = 1, game = game, readFirst = 1)
-                        val first = found.firstOrNull()
-                        resultsByOffset.remove(offset)
-                        if (first != null) {
-                            resultsByOffset[offset] = first
-                            scanned.sourceLength(first.matchedText.length)
-                        } else 0
-                    }
-                })
-                for (span in spans) {
-                    if (token != readBuildToken) return@execute
-                    val mark = placed.marks(span.first..span.last).firstOrNull()
-                    val first = resultsByOffset[span.first]
-                    // Not in Anki, or with the reviews threshold on, not reviewed that often.
-                    val known = if (first != null) knownNow(placed.presented, first, span.first..span.last) else null
-                    val notInAnki = known != null && LookedUpWord(first!!.expression, first.reading, 0).key !in ignored &&
-                        (known.answer == AnkiIndex.Answer.ABSENT || known.answer == AnkiIndex.Answer.PRESENT && known.reviewed == false)
-                    val rank = first?.let { org.readers.app.reader.dict.DictionaryLookup.shownRank(it.frequencies) }
-                    val unknown = WordWalk.isNew(notInAnki, rank, ReadMode.skipRank)
-                    val common = WordWalk.isCommon(rank, ReadMode.stepSkipRank)
-                    built.add(WordWalk.Word(ti, span, mark, unknown, common))
-                }
+                built += readWordsOf(ti, placed, 0, store, game, knownNow, ignored) { token == readBuildToken }
+                if (token != readBuildToken) return@execute
             }
             post {
                 if (token != readBuildToken || !ReadMode.active) return@post
@@ -1730,7 +1760,7 @@ class ReaderOverlay(
      */
     private fun showPanelMenu(anchor: View) {
         if (closePanelMenu()) return
-        val mono = runCatching { Typeface.createFromAsset(context.assets, "front/fonts/IBMPlexMono-Medium.ttf") }.getOrDefault(Typeface.MONOSPACE)
+        val mono = ReaderFaces.mono(context) ?: Typeface.MONOSPACE
         val list = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
@@ -1788,18 +1818,21 @@ class ReaderOverlay(
     }
 
     private fun showMenu(anchor: View) {
-        val menu = PopupMenu(context, anchor)
-        menu.menu.add(0, 1, 0, R.string.reader_copy_line)
-        menu.menu.add(0, 2, 1, R.string.reader_panel_hide)
-        menu.menu.add(0, 3, 2, R.string.reader_panel_settings)
-        menu.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> copyLine()
-                2 -> settings.preferences.edit().putBoolean(ReaderSettings.KEY_PANEL_ENABLED, false).apply()
-                3 -> host.openPanelSettings()
-            }
-            true
+        val said = listOf<Pair<Int, () -> Unit>>(
+            R.string.reader_copy_line to { copyLine() },
+            R.string.reader_panel_hide to { settings.preferences.edit().putBoolean(ReaderSettings.KEY_PANEL_ENABLED, false).apply() },
+            R.string.reader_panel_settings to { host.openPanelSettings() },
+        )
+        val activity = runCatching { SheetBuilder.activityOf(context) }.getOrNull()
+        if (activity != null) {
+            val sheet = ReaderSheet(activity, context.getString(R.string.reader_section_text_panel))
+            for ((name, act) in said) sheet.row(context.getString(name)) { act() }
+            sheet.show()
+            return
         }
+        // On a second display the panel's window is no activity's: a menu at the button.
+        val menu = PopupMenu(context, anchor)
+        for ((name, act) in said) menu.menu.add(name).setOnMenuItemClickListener { act(); true }
         menu.show()
     }
 
@@ -1807,6 +1840,9 @@ class ReaderOverlay(
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
 
     private companion object {
+        /** Spellings kept while Lookup mode is on, a few megabytes. */
+        private const val MAX_READ_METAS = 6000
+
         /** How much larger a line read from the picture is drawn on a second display. */
         private const val FROM_PICTURE_SCALE = 1.4f
 

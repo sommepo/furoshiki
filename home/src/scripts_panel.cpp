@@ -13,7 +13,9 @@
 #include <QTimer>
 #include <QWheelEvent>
 #include "scripts_panel.h"
+#include "ask_card.h"
 #include "paint_util.h"
+#include "panel_paint.h"
 
 namespace Home {
 namespace {
@@ -53,7 +55,7 @@ QString ShortConsole(const QString& key, const QString& name) {
         {QStringLiteral("dc"), QStringLiteral("DC")}, {QStringLiteral("psvita"), QStringLiteral("VITA")}, {QStringLiteral("switch"), QStringLiteral("SWITCH")},
         {QStringLiteral("system4"), QStringLiteral("SYSTEM 4")}, {QStringLiteral("bgi"), QStringLiteral("BGI")},
         {QStringLiteral("lucifen"), QStringLiteral("LUCIFEN")}, {QStringLiteral("kirikiri"), QStringLiteral("KIRIKIRI")},
-        {QStringLiteral("nscripter"), QStringLiteral("NSCRIPTER")}};
+        {QStringLiteral("nscripter"), QStringLiteral("NSCRIPTER")}, {QStringLiteral("catsystem2"), QStringLiteral("CATSYSTEM2")}};
     return short_names.value(key, name.isEmpty() ? (key.isEmpty() ? QStringLiteral("OTHER") : key.toUpper()) : name.toUpper());
 }
 
@@ -455,21 +457,38 @@ void ScriptsPanel::AskRemove(const QStringList& ids) {
             own.append(id);
         }
     }
-    if (own.isEmpty() || !ask) {
+    if (own.isEmpty()) {
         Play(3);
         if (say) {
             say(QStringLiteral("Only downloaded or custom scripts can be removed"));
         }
         return;
     }
-    const ScriptGame* one = DiscOf(own.first());
-    ask(own.size() == 1 && one != nullptr ? QStringLiteral("REMOVE SCRIPT FOR %1?").arg(one->title.toUpper())
-                                          : QStringLiteral("REMOVE %1 SCRIPTS?").arg(own.size()),
-        {QStringLiteral("Cancel"), QStringLiteral("Remove")}, 0, [this, own](int index) {
-            if (index == 1) {
-                shelf->Remove(own);
-            }
-        });
+    // A downloaded script can be had again; one of the reader's own is gone with its file.
+    QStringList names;
+    int files = 0;
+    for (const QString& id : own) {
+        if (const ScriptGame* game = DiscOf(id)) {
+            names.append(game->title);
+            files += game->script == Script::Own ? 1 : 0;
+        }
+    }
+    AskCard::Question question;
+    question.careful = true;
+    if (own.size() == 1) {
+        question.title = QStringLiteral("Remove the script for %1?").arg(QuotedName(names.value(0)));
+        question.body = files > 0 ? QStringLiteral("This is your own file and can't be downloaded again.")
+                                  : QStringLiteral("You can reinstall it anytime.");
+    } else {
+        question.title = QStringLiteral("Remove %1 scripts?").arg(own.size());
+        question.body = QuotedNames(names) + QStringLiteral(". ") +
+                        (files == 0   ? QStringLiteral("You can reinstall them anytime.")
+                         : files == 1 ? QStringLiteral("One is your own file and can't be downloaded again.")
+                                      : QStringLiteral("%1 are your own files and can't be downloaded again.").arg(files));
+    }
+    question.accept = QStringLiteral("Remove");
+    question.page = this;
+    AskCard::Open(parentWidget(), question, [this, own](const QString&) { shelf->Remove(own); });
 }
 
 void ScriptsPanel::Actions() {
@@ -661,7 +680,7 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
             p.setBrush(over ? QBrush(Faded(style.ink, 0.08)) : QBrush(Qt::NoBrush));
             p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
         }
-        Put(p, style.mono, box.center().x(), y + 16, text, strong && enabled ? style.ground : enabled ? style.ink : Faded(style.muted, 0.6), 2);
+        Put(p, style.mono, box.center().x(), y + 16, text, strong && enabled ? (over ? style.ground : OnAccent(style)) : enabled ? style.ink : Faded(style.muted, 0.6), 2);
         hits.append({box, enabled ? std::move(act) : std::function<void()>()});
         return box.left();
     };
@@ -718,9 +737,21 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
     // distinct from the status filter chips below.
     {
         double cx = 0;
+        // Where large text makes the row wider than the page: closer together, then without the counts.
+        const QFontMetricsF metrics(style.mono_small);
+        double with_counts = metrics.horizontalAdvance(QStringLiteral("ALL %1").arg(all.size()));
+        int segments = 1;
+        for (const auto& [key, name] : shelf->Consoles()) {
+            if (per_console.value(key) > 0 || console == key) {
+                with_counts += metrics.horizontalAdvance(QStringLiteral("%1 %2").arg(ShortConsole(key, name)).arg(per_console.value(key)));
+                ++segments;
+            }
+        }
+        const bool roomy = with_counts + segments * 15 <= Width();
+        const bool counts = with_counts + segments * 9 <= Width();
         const auto segment = [&](const QString& text, int n, bool on, std::function<void()> act) {
-            const QString said = QStringLiteral("%1 %2").arg(text).arg(n);
-            const double wide = QFontMetricsF(style.mono_small).horizontalAdvance(said) + 16;
+            const QString said = counts || on ? QStringLiteral("%1 %2").arg(text).arg(n) : text;
+            const double wide = metrics.horizontalAdvance(said) + (roomy || !counts ? 16 : 10);
             const QRectF box(cx, ChipsTop, wide, 22);
             const bool over = hover_hit == hits.size();
             if (on) {
@@ -769,9 +800,7 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
     const bool every = !shown.isEmpty() && std::all_of(shown.begin(), shown.end(), [this](int i) { return marked.contains(all[i].id); });
     {
         const QRectF box(7, HeadTop + 3, 11, 11);
-        p.setPen(QPen(every ? style.accent : style.muted, 1.2));
-        p.setBrush(every ? QBrush(style.accent) : QBrush(Qt::NoBrush));
-        p.drawRect(box);
+        PaintMark(p, box, every, style.muted, style);
         hits.append({box.adjusted(-6, -6, 6, 6), [this, every] { MarkAll(!every); Play(1); }});
         Put(p, style.head, TitleLeft, HeadTop + 13, QStringLiteral("GAME"), style.muted);
         Put(p, style.head, id_right, HeadTop + 13, QStringLiteral("ID"), style.muted, 1);
@@ -803,48 +832,40 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
             p.fillRect(QRectF(0, top, right, RowTall - 1), Faded(style.ink, 0.05));
         }
         if (here) {
-            p.fillRect(QRectF(0, top, 3, RowTall - 1), active ? style.accent : Faded(style.accent, 0.35));
+            PaintRowBar(p, top, RowTall - 1, active, style);
         }
         const QRectF check(7, top + 7, 11, 11);
-        p.setPen(QPen(is_marked ? style.accent : Faded(style.muted, 0.8), 1.2));
-        p.setBrush(is_marked ? QBrush(style.accent) : QBrush(Qt::NoBrush));
-        p.drawRect(check);
-        if (is_marked) {
-            QPainterPath tick;
-            tick.moveTo(check.left() + 2.5, check.center().y());
-            tick.lineTo(check.left() + 4.8, check.bottom() - 2.5);
-            tick.lineTo(check.right() - 2, check.top() + 2.5);
-            p.setPen(QPen(style.ground, 1.6));
-            p.setBrush(QBrush(Qt::NoBrush));
-            p.drawPath(tick);
-        }
+        PaintMark(p, check, is_marked, Faded(style.muted, 0.8), style);
         const bool has_script = game.script != Script::None && game.script != Script::NotInstalled && game.script != Script::TooNew;
         // Its ID (with how many more discs), then its title in the room the ID leaves.
         const int more = static_cast<int>(discs.value(game.id).size()) - 1;
         const QString id_said = more > 0 ? QStringLiteral("%1 +%2").arg(game.id).arg(more) : game.id;
         const double id_wide = Put(p, style.mono_small, id_right, base, id_said, style.muted, 1);
-        Put(p, style.row, TitleLeft, base, Fit(game.title, style.row, id_right - id_wide - TitleLeft - 14), has_script || here ? style.ink : Faded(style.ink, 0.62));
+        Put(p, style.row, TitleLeft, base, Fit(game.title, style.row, id_right - id_wide - TitleLeft - 14), has_script || here ? style.ink : SoftInk(style));
         if (group) {
             Put(p, style.mono_small, console_left, base, ShortConsole(game.console, console_names.value(game.console)), style.ink);
         }
-        const QColor script_colour = game.script == Script::Update ? style.accent : has_script ? style.ink : style.muted;
+        // The accent only for what asks something of the reader: an update of the script or of the program.
+        const QColor script_colour = game.script == Script::Update || game.script == Script::TooNew ? SmallAccent(style)
+                                     : game.script == Script::None                                  ? Faded(style.muted, 0.7)
+                                                                                                    : style.muted;
         Put(p, style.mono_small, script_left, base, ScriptSaid(game.script), script_colour);
-        const QColor names_colour = game.names == Names::Installed ? style.ink : NamesWanted(game) ? style.accent : Faded(style.muted, 0.7);
+        const QColor names_colour = game.names == Names::None ? Faded(style.muted, 0.7) : style.muted;
         Put(p, style.mono_small, names_left, base, NamesSaid(game.names), names_colour);
         const auto [cover, spine] = art ? ArtOf(game.id) : std::pair<bool, bool>{false, false};
         const auto dot = [&](double x_right, bool have) {
             // A full dot: it has it; a ring: it has none (only the library's games want it).
             const QPointF at(x_right - 14, top + RowTall / 2);
-            p.setPen(QPen(have ? style.ink : game.in_library ? style.accent : Faded(style.muted, 0.6), 1.2));
-            p.setBrush(have ? QBrush(style.ink) : QBrush(Qt::NoBrush));
+            p.setPen(QPen(have || game.in_library ? style.muted : Faded(style.muted, 0.6), 1.2));
+            p.setBrush(have ? QBrush(style.muted) : QBrush(Qt::NoBrush));
             p.drawEllipse(at, 3.5, 3.5);
         };
         dot(cover_right, cover);
         dot(spine_right, spine);
         if (game.in_library) {
-            // On the shelf: a dot of the accent, else nothing.
+            // On the shelf: a dot, else nothing.
             p.setPen(Qt::NoPen);
-            p.setBrush(QBrush(style.accent));
+            p.setBrush(QBrush(style.muted));
             p.drawEllipse(QPointF(library_right - 18, top + RowTall / 2), 3.5, 3.5);
         }
         p.fillRect(QRectF(0, top + RowTall - 1, right, 1), group && i > first ? style.rule : Faded(style.rule, 0.45));
@@ -923,7 +944,7 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
             }
             const QString said =
                 hidden > 0 ? QStringLiteral("%1 SELECTED · %2 HIDDEN").arg(marked.size()).arg(hidden) : QStringLiteral("%1 SELECTED").arg(marked.size());
-            Put(p, style.mono_small, 0, foot + 16, Fit(said, style.mono_small, bx), style.accent);
+            Put(p, style.mono_small, 0, foot + 16, Fit(said, style.mono_small, bx), style.ink);
         }
         const QString last = shelf->LastAction();
         if (!last.isEmpty()) {
@@ -937,8 +958,8 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
                         12;
             if (!problems.isEmpty()) {
                 const bool over = hover_hit == hits.size();
-                const double wide = Put(p, style.mono_small, lx, foot + 36, details_label, over ? style.ink : style.accent);
-                p.fillRect(QRectF(lx, foot + 39, wide, 1), over ? style.ink : style.accent);
+                const double wide = Put(p, style.mono_small, lx, foot + 36, details_label, over ? style.ink : SmallAccent(style));
+                p.fillRect(QRectF(lx, foot + 39, wide, 1), over ? style.ink : SmallAccent(style));
                 hits.append({QRectF(lx - 4, foot + 24, wide + 8, 16), [this] { Play(1); problems_open = !problems_open; update(); }});
                 lx += wide + 12;
             }

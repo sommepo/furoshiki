@@ -11,6 +11,7 @@
 #include <optional>
 #include <type_traits>
 #include "anki/decks.h"
+#include "anki/refusals.h"
 #include "cores/core_folder.h"
 #include "cores/core_index.h"
 #include "cores/ed25519.h"
@@ -27,6 +28,7 @@
 #include "reader/lookup/dictionary_titles.h"
 #include "reader/lookup/function_words.h"
 #include "reader/lookup/word_forms.h"
+#include "reader/lookup/word_split.h"
 #include "saves/psp_stick.h"
 #include "scripts/script_store.h"
 #include "stats/reading_history.h"
@@ -309,6 +311,14 @@ JNIEXPORT jobjectArray JNICALL LOGIC(otherDecks)(JNIEnv* env, jclass, jstring us
     return ToJava(env, Anki::OtherDecks(FromJava(env, usual), FromJava(env, set)));
 }
 
+// ---- anki/refusals.h ----
+
+/// The kind of the refusal as a number, then the name it is about, if it is about one.
+JNIEXPORT jstring JNICALL LOGIC(ankiRefusal)(JNIEnv* env, jclass, jstring said, jstring deck, jstring note_type) {
+    const Anki::Advice advice = Anki::RefusalAdvice(FromJava(env, said), FromJava(env, deck), FromJava(env, note_type));
+    return ToJava(env, std::to_string(static_cast<int>(advice.kind)) + advice.name);
+}
+
 // ---- reader/lookup/dictionary_titles.h ----
 
 JNIEXPORT jint JNICALL LOGIC(namedDictionary)(JNIEnv* env, jclass, jstring wanted, jobjectArray names) {
@@ -471,6 +481,97 @@ JNIEXPORT jboolean JNICALL LOGIC(isWorthListing)(JNIEnv* env, jclass, jstring ex
                                         rank > 0 ? std::optional<std::int64_t>(rank) : std::nullopt, common_rank)
                ? JNI_TRUE
                : JNI_FALSE;
+}
+
+std::vector<ReaderLookup::Token> TokensOf(const std::u16string& text) {
+    const ReaderLookup::Tokenizer* tokenizer = ReaderLookup::Tokenizer::BuiltIn();
+    return tokenizer != nullptr ? tokenizer->Read(text) : std::vector<ReaderLookup::Token>{};
+}
+
+jintArray Ints(JNIEnv* env, const std::vector<jint>& numbers) {
+    const jintArray out = env->NewIntArray(static_cast<jsize>(numbers.size()));
+    if (out != nullptr) {
+        env->SetIntArrayRegion(out, 0, static_cast<jsize>(numbers.size()), numbers.data());
+    }
+    return out;
+}
+
+// `numbers`: six for each match (offset, length, rank, kana rank, inflections, flags: 1 scored, 2
+// scoped). `names`: the headword and reading of each, every one ended by a separator; the matches
+// refer to it.
+std::vector<ReaderLookup::SplitMatch> MatchesOf(JNIEnv* env, jlongArray numbers, const std::u16string& names) {
+    std::vector<jlong> figures(static_cast<std::size_t>(env->GetArrayLength(numbers)));
+    env->GetLongArrayRegion(numbers, 0, static_cast<jsize>(figures.size()), figures.data());
+    std::size_t at = 0;
+    const auto next = [&]() -> std::u16string_view {
+        const std::size_t end = std::min(names.find(u'\x1F', at), names.size());
+        const std::u16string_view name = std::u16string_view(names).substr(at, end - at);
+        at = std::min(end + 1, names.size());
+        return name;
+    };
+    std::vector<ReaderLookup::SplitMatch> matches;
+    matches.reserve(figures.size() / 6);
+    for (std::size_t i = 0; i + 5 < figures.size(); i += 6) {
+        ReaderLookup::SplitMatch match;
+        match.offset = static_cast<int>(figures[i]);
+        match.length = static_cast<int>(figures[i + 1]);
+        match.rank = figures[i + 2];
+        match.kana_rank = figures[i + 3];
+        match.inflections = static_cast<int>(figures[i + 4]);
+        match.scored = (figures[i + 5] & 1) != 0;
+        match.scoped = (figures[i + 5] & 2) != 0;
+        match.expression = next();
+        match.reading = next();
+        matches.push_back(match);
+    }
+    return matches;
+}
+
+JNIEXPORT jintArray JNICALL LOGIC(placesToLookUp)(JNIEnv* env, jclass, jstring text, jint from) {
+    return Guarded(env, [&]() -> jintArray {
+        const std::u16string line = Jni::Units(env, text);
+        const std::vector<int> places = ReaderLookup::PlacesToLookUp(TokensOf(line), static_cast<int>(line.size()), from);
+        return Ints(env, {places.begin(), places.end()});
+    });
+}
+
+JNIEXPORT jintArray JNICALL LOGIC(placesLeft)(JNIEnv* env, jclass, jstring text, jint from, jlongArray numbers, jstring words) {
+    return Guarded(env, [&]() -> jintArray {
+        const std::u16string names = Jni::Units(env, words);
+        std::vector<jint> out;
+        for (const ReaderLookup::SplitPlace& place :
+             ReaderLookup::PlacesLeft(TokensOf(Jni::Units(env, text)), MatchesOf(env, numbers, names), from)) {
+            out.insert(out.end(), {place.offset, place.length});
+        }
+        return Ints(env, out);
+    });
+}
+
+JNIEXPORT jintArray JNICALL LOGIC(orderMatches)(JNIEnv* env, jclass, jstring text, jlongArray numbers, jstring words) {
+    return Guarded(env, [&]() -> jintArray {
+        const std::u16string line = Jni::Units(env, text);
+        const std::u16string names = Jni::Units(env, words);
+        const std::vector<int> order = ReaderLookup::OrderMatches(line, MatchesOf(env, numbers, names), TokensOf(line));
+        return Ints(env, {order.begin(), order.end()});
+    });
+}
+
+// Gives the first and last unit of each word.
+JNIEXPORT jintArray JNICALL LOGIC(splitWords)(JNIEnv* env, jclass, jstring text, jbooleanArray readable, jint from,
+                                              jlongArray numbers, jstring words, jboolean tokens) {
+    return Guarded(env, [&]() -> jintArray {
+        const std::u16string line = Jni::Units(env, text);
+        const std::u16string names = Jni::Units(env, words);
+        std::vector<jboolean> readable_units(static_cast<std::size_t>(env->GetArrayLength(readable)));
+        env->GetBooleanArrayRegion(readable, 0, static_cast<jsize>(readable_units.size()), readable_units.data());
+        std::vector<jint> out;
+        for (const ReaderLookup::SplitSpan& span : ReaderLookup::SplitWords(
+                 line, MatchesOf(env, numbers, names), std::vector<bool>(readable_units.begin(), readable_units.end()), from,
+                 tokens == JNI_TRUE ? TokensOf(line) : std::vector<ReaderLookup::Token>{})) {
+            out.insert(out.end(), {span.first, span.last});
+        }
+        return Ints(env, out);
+    });
 }
 
 // For each candidate its term, then its conditions as one character with every reason after a

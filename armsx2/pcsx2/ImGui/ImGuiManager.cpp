@@ -5,6 +5,7 @@
 #include "Config.h"
 #include "Counters.h"
 #include "GS/GS.h"
+#include "GS/Renderers/Common/GSHeadlessPresent.h"
 #include "Host.h"
 #include "IconsFontAwesome.h"
 #include "ImGui/FullscreenUI.h"
@@ -22,6 +23,7 @@
 #include "common/Easing.h"
 #include "common/StringUtil.h"
 #include "common/Path.h"
+#include "common/ProgressCallback.h"
 #include "common/Timer.h"
 
 #include "fmt/format.h"
@@ -30,6 +32,7 @@
 #include "imgui_internal.h"
 #include "common/Image.h"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <deque>
@@ -92,6 +95,11 @@ static std::vector<u8> s_icon_pf_font_data;
 
 static float s_window_width;
 static float s_window_height;
+// Written by whichever thread owns the window's layout, read by the GS thread while it draws.
+static std::atomic<float> s_osd_inset_left{0.0f};
+static std::atomic<float> s_osd_inset_top{0.0f};
+static std::atomic<float> s_osd_inset_right{0.0f};
+static std::atomic<float> s_osd_inset_bottom{0.0f};
 static Common::Timer s_last_render_time;
 
 // cached copies of WantCaptureKeyboard/Mouse, used to know when to dispatch events
@@ -100,6 +108,22 @@ static std::atomic_bool s_imgui_wants_mouse{false};
 static std::atomic_bool s_imgui_wants_text{false};
 
 static bool s_gamepad_swap_noth_west = false;
+
+struct ControllerNavState
+{
+	bool dpad_h_held = false;
+	bool dpad_v_held = false;
+
+	struct AxisState
+	{
+		float x = 0.0f, y = 0.0f;
+		bool x_neg_active = false, x_pos_active = false;
+		bool y_neg_active = false, y_pos_active = false;
+	};
+	AxisState left_stick;
+	AxisState right_stick;
+};
+static std::unordered_map<u32, ControllerNavState> s_controller_nav_states;
 
 // mapping of host key -> imgui key
 static std::unordered_map<u32, ImGuiKey> s_imgui_key_map;
@@ -168,8 +192,11 @@ bool ImGuiManager::Initialize()
 	g.ConfigNavWindowingKeyPrev = ImGuiKey_None;
 	g.ConfigNavWindowingWithGamepad = false;
 
-	s_window_width = static_cast<float>(g_gs_device->GetWindowWidth());
-	s_window_height = static_cast<float>(g_gs_device->GetWindowHeight());
+	{
+		const GSVector2i pres = g_gs_device->GetPresentationSize();
+		s_window_width = static_cast<float>(pres.x);
+		s_window_height = static_cast<float>(pres.y);
+	}
 	io.DisplayFramebufferScale = ImVec2(1, 1); // We already scale things ourselves, this would double-apply scaling
 	io.DisplaySize = ImVec2(s_window_width, s_window_height);
 
@@ -210,6 +237,8 @@ bool ImGuiManager::InitializeFullscreenUI()
 
 void ImGuiManager::Shutdown(bool clear_state)
 {
+	GSDrainBackQueue();
+
 	DestroySoftwareCursorTextures();
 
 	FullscreenUI::Shutdown(clear_state);
@@ -243,21 +272,47 @@ float ImGuiManager::GetWindowHeight()
 
 void ImGuiManager::WindowResized()
 {
-	const u32 new_width = g_gs_device ? g_gs_device->GetWindowWidth() : 0;
-	const u32 new_height = g_gs_device ? g_gs_device->GetWindowHeight() : 0;
+	GSVector2i new_size{};
+	if (g_gs_device)
+		new_size = g_gs_device->GetPresentationSize();
 
-	s_window_width = static_cast<float>(new_width);
-	s_window_height = static_cast<float>(new_height);
+	s_window_width = static_cast<float>(new_size.x);
+	s_window_height = static_cast<float>(new_size.y);
 	ImGui::GetIO().DisplaySize = ImVec2(s_window_width, s_window_height);
 
 	// Scale might have changed as a result of window resize.
 	RequestScaleUpdate();
+
+	if (GImGui->NavWindow != nullptr)
+		ImGui::NavInitWindow(GImGui->NavWindow, true);
 }
 
 void ImGuiManager::RequestScaleUpdate()
 {
 	if (s_window_width > 0 && s_window_height > 0)
 		s_scale_changed = true;
+}
+
+void ImGuiManager::SetOSDSafeAreaInsets(float left, float top, float right, float bottom)
+{
+	// Already in physical pixels — the caller multiplies by the content scale — so these add
+	// straight onto margin without a conversion.
+	s_osd_inset_left.store(left, std::memory_order_relaxed);
+	s_osd_inset_top.store(top, std::memory_order_relaxed);
+	s_osd_inset_right.store(right, std::memory_order_relaxed);
+	s_osd_inset_bottom.store(bottom, std::memory_order_relaxed);
+}
+
+void ImGuiManager::GetOSDSafeAreaInsets(float* left, float* top, float* right, float* bottom)
+{
+	if (left)
+		*left = s_osd_inset_left.load(std::memory_order_relaxed);
+	if (top)
+		*top = s_osd_inset_top.load(std::memory_order_relaxed);
+	if (right)
+		*right = s_osd_inset_right.load(std::memory_order_relaxed);
+	if (bottom)
+		*bottom = s_osd_inset_bottom.load(std::memory_order_relaxed);
 }
 
 void ImGuiManager::ReloadFonts()
@@ -303,6 +358,8 @@ void ImGuiManager::NewFrame()
 {
 	ImGuiIO& io = ImGui::GetIO();
 	io.DeltaTime = s_last_render_time.GetTimeSecondsAndReset();
+	if (GSHeadless::IsEnabled())
+		io.DeltaTime = GSHeadless::kFrameTime;
 
 	if (s_scale_changed)
 	{
@@ -310,7 +367,16 @@ void ImGuiManager::NewFrame()
 		UpdateScale();
 	}
 
+	// NavUpdate() hides the nav cursor on every frame a NoNavInputs window holds focus: the on-screen
+	// keyboard while it is open, or the implicit Debug window when nothing else has focus. That is
+	// not a mouse click, so put the cursor back; otherwise the window that gets focus next has a
+	// selected item but no highlight until the first direction press. Only a cursor that was visible
+	// is restored, so a click (which hides it before this point) still keeps it hidden.
+	ImGuiContext& g = *GImGui;
+	const bool nav_cursor_was_visible = g.NavCursorVisible;
 	ImGui::NewFrame();
+	if (nav_cursor_was_visible && g.NavWindow && (g.NavWindow->Flags & ImGuiWindowFlags_NoNavInputs))
+		g.NavCursorVisible = true;
 
 	// Disable nav input on the implicit (Debug##Default) window. Otherwise we end up requesting keyboard
 	// focus when there's nothing there. We use GetCurrentWindowRead() because otherwise it'll make it visible.
@@ -400,6 +466,9 @@ void ImGuiManager::SetStyle()
 	style.ScrollbarRounding = 5.0f;
 
 	style.ScaleAllSizes(s_global_scale);
+	// ScaleAllSizes truncates to pixels. A display below 100% would leave a zero minimum.
+	style.WindowMinSize.x = std::max(style.WindowMinSize.x, 1.0f);
+	style.WindowMinSize.y = std::max(style.WindowMinSize.y, 1.0f);
 }
 
 void ImGuiManager::SetKeyMap()
@@ -447,24 +516,45 @@ void ImGuiManager::SetKeyMap()
 	}
 }
 
+// A font resource that is not on disk is not fatal: the atlas is built from whatever
+// was found, and AddImGuiFonts() falls back to ImGui's built-in font if that leaves it
+// with nothing. Hosts that do not deploy the full resources directory — the libretro
+// core is loaded from RetroArch's cores directory, with no resources next to it — would
+// otherwise abort in Initialize() before the GS device ever comes up.
+static bool LoadOptionalFontResource(std::vector<u8>& dest, const char* filename)
+{
+	if (!dest.empty())
+		return true;
+
+	const std::string path(EmuFolders::GetOverridableResourcePath(
+		fmt::format("fonts" FS_OSPATH_SEPARATOR_STR "{}", filename)));
+	std::optional<std::vector<u8>> font_data = FileSystem::ReadBinaryFile(path.c_str());
+	if (!font_data.has_value())
+	{
+		Console.WarningFmt("Font resource '{}' is missing, continuing without it.", filename);
+		return false;
+	}
+
+	dest = std::move(font_data.value());
+	return true;
+}
+
 bool ImGuiManager::LoadFontData()
 {
-	// Android: SetFonts() is never called, so populate s_font_info from resource fonts.
+	// Android: SetFonts() is never called (no Qt/language layer), so s_font_info stays
+	// empty and AddTextFont() returns null (blank OSD / default-font fallback). Seed it
+	// from the bundled Roboto-Regular.ttf resource, matching the refresh-experimental
+	// Android port.
 	if (s_font_info.empty())
 	{
-		if (s_standard_font_data.empty())
+		if (LoadOptionalFontResource(s_standard_font_data, "Roboto-Regular.ttf"))
 		{
-			std::optional<std::vector<u8>> font_data = FileSystem::ReadBinaryFile(
-				EmuFolders::GetOverridableResourcePath("fonts" FS_OSPATH_SEPARATOR_STR "Roboto-Regular.ttf").c_str());
-			if (!font_data.has_value())
-				return false;
-			s_standard_font_data = std::move(font_data.value());
+			FontInfo info;
+			info.data = std::span<const u8>(s_standard_font_data.data(), s_standard_font_data.size());
+			info.face_name = nullptr;
+			info.is_emoji_font = false;
+			s_font_info.push_back(info);
 		}
-		FontInfo info;
-		info.data = std::span<const u8>(s_standard_font_data.data(), s_standard_font_data.size());
-		info.face_name = nullptr;
-		info.is_emoji_font = false;
-		s_font_info.push_back(info);
 	}
 
 	const std::string custom_font_path(StringUtil::StripWhitespace(GSConfig.OsdFontPath));
@@ -487,35 +577,9 @@ bool ImGuiManager::LoadFontData()
 		}
 	}
 
-	if (s_fixed_font_data.empty())
-	{
-		std::optional<std::vector<u8>> font_data = FileSystem::ReadBinaryFile(
-			EmuFolders::GetOverridableResourcePath("fonts" FS_OSPATH_SEPARATOR_STR "RobotoMono-Medium.ttf").c_str());
-		if (!font_data.has_value())
-			return false;
-
-		s_fixed_font_data = std::move(font_data.value());
-	}
-
-	if (s_icon_fa_font_data.empty())
-	{
-		std::optional<std::vector<u8>> font_data =
-			FileSystem::ReadBinaryFile(EmuFolders::GetOverridableResourcePath("fonts" FS_OSPATH_SEPARATOR_STR "fa-solid-900.ttf").c_str());
-		if (!font_data.has_value())
-			return false;
-
-		s_icon_fa_font_data = std::move(font_data.value());
-	}
-
-	if (s_icon_pf_font_data.empty())
-	{
-		std::optional<std::vector<u8>> font_data =
-			FileSystem::ReadBinaryFile(EmuFolders::GetOverridableResourcePath("fonts" FS_OSPATH_SEPARATOR_STR "promptfont.otf").c_str());
-		if (!font_data.has_value())
-			return false;
-
-		s_icon_pf_font_data = std::move(font_data.value());
-	}
+	LoadOptionalFontResource(s_fixed_font_data, "RobotoMono-Medium.ttf");
+	LoadOptionalFontResource(s_icon_fa_font_data, "fa-solid-900.ttf");
+	LoadOptionalFontResource(s_icon_pf_font_data, "promptfont.otf");
 
 	return true;
 }
@@ -530,22 +594,20 @@ void ImGuiManager::UnloadFontData()
 	std::vector<u8>().swap(s_icon_pf_font_data);
 }
 
-static u16 Load16BE(const u8* data)
-{
-	return (data[0] << 8) | data[1];
-}
-
-static u32 Load32BE(const u8* data)
-{
-	return (data[0] << 24) | (data[1] << 16) | (data[2] << 8) | data[3];
-}
-
 // Attempt to find the font index for the given font in its font file
 static u32 GetFontIndex(const ImGuiManager::FontInfo& font)
 {
 	if (!font.face_name)
 		return 0; // No face name selected
-#define RET_IF_ERR(x) do { if ((x) != FT_Err_Ok) [[unlikely]] { assert(0); return 0; } } while (0)
+#define RET_IF_ERR(x) \
+	do \
+	{ \
+		if ((x) != FT_Err_Ok) [[unlikely]] \
+		{ \
+			assert(0); \
+			return 0; \
+		} \
+	} while (0)
 	if (!s_ft_lib)
 		RET_IF_ERR(FT_Init_FreeType(&s_ft_lib));
 	u32 face_idx = 0;
@@ -628,6 +690,9 @@ ImFont* ImGuiManager::AddTextFont()
 
 ImFont* ImGuiManager::AddFixedFont()
 {
+	if (s_fixed_font_data.empty())
+		return s_standard_font;
+
 	ImFontConfig cfg;
 	cfg.LineHeight = FONT_LINE_HEIGHT;
 	cfg.FontDataOwnedByAtlas = false;
@@ -650,6 +715,9 @@ ImFont* ImGuiManager::AddOsdFont()
 		Console.ErrorFmt("Failed to add custom OSD font to ImGui atlas");
 	}
 
+	if (s_fixed_font_data.empty())
+		return s_standard_font;
+
 	return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(
 		s_fixed_font_data.data(), static_cast<int>(s_fixed_font_data.size()), FONT_BASE_SIZE, &cfg, nullptr);
 }
@@ -657,6 +725,7 @@ ImFont* ImGuiManager::AddOsdFont()
 bool ImGuiManager::AddIconFonts()
 {
 	// Load FontAwesome after to avoid aliased codepoints overriding promptfont
+	if (!s_icon_pf_font_data.empty())
 	{
 		// Exclude emojis
 		static constexpr ImWchar range_exclude_emojis[] = {0x10000, 0x1ffff, 0x0, 0x0};
@@ -676,6 +745,7 @@ bool ImGuiManager::AddIconFonts()
 		}
 	}
 
+	if (!s_icon_fa_font_data.empty())
 	{
 		// Exclude any characters outside the BMP PUA plane
 		static constexpr ImWchar range_exclude_non_bmp[] = {0x1, 0xdfff, 0xf900, 0x10ffff, 0x0, 0x0};
@@ -765,19 +835,33 @@ bool ImGuiManager::AddImGuiFonts()
 	io.Fonts->Clear();
 
 	s_standard_font = AddTextFont();
-	if (!s_standard_font || !AddIconFonts() || !AddEmojiFont())
-		return false;
+	const char* fail = nullptr;
+	if (!s_standard_font) fail = "AddTextFont";
+	else if (!AddIconFonts()) fail = "AddIconFonts#1";
+	else if (!AddEmojiFont()) fail = "AddEmojiFont#1";
+	else if (!(s_fixed_font = AddFixedFont())) fail = "AddFixedFont";
+	else if (!AddEmojiFont()) fail = "AddEmojiFont#2";
+	else if (!(s_osd_font = AddOsdFont())) fail = "AddOsdFont";
+	else if (!AddIconFonts()) fail = "AddIconFonts#2";
+	else if (!AddEmojiFont()) fail = "AddEmojiFont#3";
 
-	s_fixed_font = AddFixedFont();
-	if (!s_fixed_font || !AddEmojiFont())
-		return false;
+	if (!fail)
+	{
+		ImGuiFullscreen::SetFont(s_standard_font);
+		return true;
+	}
 
-	s_osd_font = AddOsdFont();
-	if (!s_osd_font || !AddIconFonts() || !AddEmojiFont())
-		return false;
-
-	ImGuiFullscreen::SetFont(s_standard_font);
-	return true;
+	// Android: the custom font atlas failed to build (which font: logged below).
+	// Fall back to ImGui's built-in default font so ImGui — and therefore the GS
+	// device — can still initialize and the game can render (OSD uses a basic font).
+	Console.ErrorFmt("ImGui: font atlas build failed at {}, falling back to default font", fail);
+	io.Fonts->Clear();
+	s_standard_font = io.Fonts->AddFontDefault();
+	s_fixed_font = s_standard_font;
+	s_osd_font = s_standard_font;
+	if (s_standard_font)
+		ImGuiFullscreen::SetFont(s_standard_font);
+	return s_standard_font != nullptr;
 }
 
 struct OSDMessage
@@ -794,6 +878,12 @@ struct OSDMessage
 static std::deque<OSDMessage> s_osd_active_messages;
 static std::deque<OSDMessage> s_osd_posted_messages;
 static std::mutex s_osd_messages_lock;
+static std::atomic<ImGuiManager::OSDMessageHook> s_osd_message_hook{nullptr};
+
+void ImGuiManager::SetOSDMessageHook(OSDMessageHook hook)
+{
+	s_osd_message_hook.store(hook, std::memory_order_release);
+}
 
 void Host::AddOSDMessage(std::string message, float duration /*= 2.0f*/)
 {
@@ -806,6 +896,12 @@ void Host::AddKeyedOSDMessage(std::string key, std::string message, float durati
 		Console.WriteLn(Color_StrongGreen, fmt::format("OSD [{}]: {}", key, message));
 	else
 		Console.WriteLn(Color_StrongGreen, fmt::format("OSD: {}", message));
+
+	if (const ImGuiManager::OSDMessageHook hook = s_osd_message_hook.load(std::memory_order_acquire))
+	{
+		hook(key, message, duration);
+		return;
+	}
 
 	const Common::Timer::Value current_time = Common::Timer::GetCurrentValue();
 
@@ -829,6 +925,12 @@ void Host::AddIconOSDMessage(std::string key, const char* icon, const std::strin
 	else
 		Console.WriteLn(Color_StrongGreen, fmt::format("OSD: {}", message));
 
+	if (const ImGuiManager::OSDMessageHook hook = s_osd_message_hook.load(std::memory_order_acquire))
+	{
+		hook(key, message, duration);
+		return;
+	}
+
 	const Common::Timer::Value current_time = Common::Timer::GetCurrentValue();
 
 	OSDMessage msg = {};
@@ -846,6 +948,13 @@ void Host::AddIconOSDMessage(std::string key, const char* icon, const std::strin
 
 void Host::RemoveKeyedOSDMessage(std::string key)
 {
+	if (const ImGuiManager::OSDMessageHook hook = s_osd_message_hook.load(std::memory_order_acquire))
+	{
+		if (!key.empty())
+			hook(key, {}, 0.0f);
+		return;
+	}
+
 	OSDMessage msg = {};
 	msg.key = std::move(key);
 	msg.duration = 0.0f;
@@ -856,6 +965,9 @@ void Host::RemoveKeyedOSDMessage(std::string key)
 
 void Host::ClearOSDMessages()
 {
+	if (const ImGuiManager::OSDMessageHook hook = s_osd_message_hook.load(std::memory_order_acquire))
+		hook({}, {}, 0.0f);
+
 	{
 		std::unique_lock<std::mutex> lock(s_osd_messages_lock);
 		s_osd_posted_messages.clear();
@@ -914,36 +1026,43 @@ void ImGuiManager::DrawOSDMessages(Common::Timer::Value current_time)
 	const float font_size = GetFontSizeStandard();
 	const float scale = s_global_scale;
 	const float spacing = std::ceil(5.0f * scale);
-	const float margin = std::ceil(GSConfig.OsdMargin * scale);
+	const float base_margin = std::ceil(GSConfig.OsdMargin * scale);
+	// Same clearance the performance overlay gets — messages land in the same corners, so a notch
+	// covers them just as readily.
+	const float inset_left = s_osd_inset_left.load(std::memory_order_relaxed);
+	const float inset_right = s_osd_inset_right.load(std::memory_order_relaxed);
+	const float margin = base_margin + std::max(inset_left, inset_right);
+	const float top_margin = base_margin + s_osd_inset_top.load(std::memory_order_relaxed);
+	const float bottom_margin = base_margin + s_osd_inset_bottom.load(std::memory_order_relaxed);
 	const float padding = std::ceil(8.0f * scale);
 	const float rounding = std::ceil(5.0f * scale);
 	const float max_width = s_window_width - (margin + padding) * 2.0f;
-	
-	float position_y = margin;
+
+	float position_y = top_margin;
 	switch (GSConfig.OsdMessagesPos)
 	{
 		case OsdOverlayPos::TopLeft:
 		case OsdOverlayPos::TopCenter:
 		case OsdOverlayPos::TopRight:
-			position_y = margin;
+			position_y = top_margin;
 			break;
-			
+
 		case OsdOverlayPos::CenterLeft:
 		case OsdOverlayPos::Center:
 		case OsdOverlayPos::CenterRight:
 			position_y = s_window_height * 0.5f;
 			break;
-			
+
 		case OsdOverlayPos::BottomLeft:
 		case OsdOverlayPos::BottomCenter:
 		case OsdOverlayPos::BottomRight:
 			// For bottom positions, start from the bottom and let messages stack upward
-			position_y = s_window_height - margin;
+			position_y = s_window_height - bottom_margin;
 			break;
-			
+
 		case OsdOverlayPos::None:
 		default:
-			position_y = margin;
+			position_y = top_margin;
 			break;
 	}
 
@@ -1012,16 +1131,16 @@ void ImGuiManager::DrawOSDMessages(Common::Timer::Value current_time)
 		const ImVec2 text_size(
 			font->CalcTextSizeA(font_size, max_width, max_width, msg.text.c_str(), msg.text.c_str() + msg.text.length()));
 		const ImVec2 size(text_size.x + padding * 2.0f, text_size.y + padding * 2.0f);
-		
+
 		// For bottom positions, adjust actual_y to try to account for message height
 		float final_y = actual_y;
-		if (GSConfig.OsdMessagesPos == OsdOverlayPos::BottomLeft || 
-		    GSConfig.OsdMessagesPos == OsdOverlayPos::BottomCenter || 
-		    GSConfig.OsdMessagesPos == OsdOverlayPos::BottomRight)
+		if (GSConfig.OsdMessagesPos == OsdOverlayPos::BottomLeft ||
+			GSConfig.OsdMessagesPos == OsdOverlayPos::BottomCenter ||
+			GSConfig.OsdMessagesPos == OsdOverlayPos::BottomRight)
 		{
 			final_y = actual_y - size.y;
 		}
-		
+
 		const ImVec2 base_pos = CalculateOSDPosition(GSConfig.OsdMessagesPos, margin, size, s_window_width, s_window_height);
 		const ImVec2 pos(base_pos.x, final_y);
 		const ImVec4 text_rect(pos.x + padding, pos.y + padding, pos.x + size.x - padding, pos.y + size.y - padding);
@@ -1031,11 +1150,11 @@ void ImGuiManager::DrawOSDMessages(Common::Timer::Value current_time)
 		dl->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), IM_COL32(0x48, 0x48, 0x48, opacity), rounding);
 		dl->AddText(font, font_size, ImVec2(text_rect.x, text_rect.y), IM_COL32(0xff, 0xff, 0xff, opacity), msg.text.c_str(),
 			msg.text.c_str() + msg.text.length(), max_width, &text_rect);
-		
+
 		// Stack direction depends on the position upward for bottom positions, downward for others
-		if (GSConfig.OsdMessagesPos == OsdOverlayPos::BottomLeft || 
-		    GSConfig.OsdMessagesPos == OsdOverlayPos::BottomCenter || 
-		    GSConfig.OsdMessagesPos == OsdOverlayPos::BottomRight)
+		if (GSConfig.OsdMessagesPos == OsdOverlayPos::BottomLeft ||
+			GSConfig.OsdMessagesPos == OsdOverlayPos::BottomCenter ||
+			GSConfig.OsdMessagesPos == OsdOverlayPos::BottomRight)
 		{
 			position_y -= (size.y + spacing); // Stack upward for bottom positions
 		}
@@ -1046,21 +1165,105 @@ void ImGuiManager::DrawOSDMessages(Common::Timer::Value current_time)
 	}
 }
 
+namespace
+{
+	// The task holds the CPU thread, so no frame is coming: each update asks the GS thread to present the
+	// last frame again with the message over it.
+	class OSDProgressCallback final : public BaseProgressCallback
+	{
+	public:
+		~OSDProgressCallback() override { Host::RemoveKeyedOSDMessage(KEY); }
+
+		void SetTitle(const char* title) override {}
+		void SetStatusText(const char* text) override
+		{
+			BaseProgressCallback::SetStatusText(text);
+			Update(true);
+		}
+		void SetProgressRange(u32 range) override
+		{
+			BaseProgressCallback::SetProgressRange(range);
+			Update(true);
+		}
+		void SetProgressValue(u32 value) override
+		{
+			BaseProgressCallback::SetProgressValue(value);
+			Update(false);
+		}
+
+		void DisplayError(const char* message) override { Console.Error(message); }
+		void DisplayWarning(const char* message) override { Console.Warning(message); }
+		void DisplayInformation(const char* message) override { Console.WriteLn(message); }
+		void DisplayDebugMessage(const char* message) override { DevCon.WriteLn(message); }
+		void ModalError(const char* message) override { Console.Error(message); }
+		bool ModalConfirmation(const char* message) override
+		{
+			Console.WriteLn(message);
+			return false;
+		}
+		void ModalInformation(const char* message) override { Console.WriteLn(message); }
+
+	private:
+		static constexpr const char* KEY = "OSDProgress";
+		static constexpr double UPDATE_INTERVAL_MS = 250.0;
+
+		void Update(bool force)
+		{
+			const Common::Timer::Value now = Common::Timer::GetCurrentValue();
+			if (!force && Common::Timer::ConvertValueToMilliseconds(now - m_last_update) < UPDATE_INTERVAL_MS)
+				return;
+
+			m_last_update = now;
+			const u32 percent = (m_progress_range > 0) ? (std::min(m_progress_value, m_progress_range) * 100) / m_progress_range : 0;
+			Host::AddIconOSDMessage(KEY, ICON_FA_HOURGLASS_HALF, fmt::format("{} {}%", m_status_text, percent),
+				Host::OSD_INFO_DURATION);
+			MTGS::PresentCurrentFrame();
+		}
+
+		Common::Timer::Value m_last_update = 0;
+	};
+} // namespace
+
+std::unique_ptr<ProgressCallback> ImGuiManager::CreateOSDProgressCallback()
+{
+	return std::make_unique<OSDProgressCallback>();
+}
+
 void ImGuiManager::RenderOSD()
 {
 	// acquire for IO.MousePos.
 	std::atomic_thread_fence(std::memory_order_acquire);
 
-	// Don't draw OSD when we're just running big picture.
-	if (VMManager::HasValidVM())
-		RenderOverlays();
-
 	const Common::Timer::Value current_time = Common::Timer::GetCurrentValue();
 	AcquirePendingOSDMessages(current_time);
-	DrawOSDMessages(current_time);
+
+	if (!FullscreenUI::HasActiveWindow())
+	{
+		// Don't draw OSD when we're just running big picture.
+		if (VMManager::HasValidVM())
+			RenderOverlays();
+
+		DrawOSDMessages(current_time);
+	}
 
 	// Cursors are always last.
 	DrawSoftwareCursors();
+}
+
+bool ImGuiManager::HasPresentableOverlayContent()
+{
+	// Posted messages can be pushed from any thread, so this one read needs the lock. Active
+	// messages and the FullscreenUI state below are GS-thread-only and are read without it — this
+	// runs on the GS thread (from the present path), the same thread that drains and draws them.
+	{
+		std::unique_lock<std::mutex> lock(s_osd_messages_lock);
+		if (!s_osd_posted_messages.empty())
+			return true;
+	}
+	if (!s_osd_active_messages.empty())
+		return true;
+
+	return FullscreenUI::HasActiveWindow() || ImGuiFullscreen::HasActiveNotifications();
 }
 
 float ImGuiManager::GetGlobalScale()
@@ -1201,7 +1404,7 @@ bool ImGuiManager::ProcessHostKeyEvent(InputBindingKey key, float value)
 	return s_imgui_wants_keyboard.load(std::memory_order_acquire);
 }
 
-bool ImGuiManager::ProcessGenericInputEvent(GenericInputBinding key, InputLayout layout, float value)
+bool ImGuiManager::ProcessGenericInputEvent(GenericInputBinding key, InputLayout layout, float value, u32 controller_id)
 {
 	static constexpr ImGuiKey key_map[] = {
 		ImGuiKey_None, // Unknown,
@@ -1209,15 +1412,15 @@ bool ImGuiManager::ProcessGenericInputEvent(GenericInputBinding key, InputLayout
 		ImGuiKey_GamepadDpadRight, // DPadRight
 		ImGuiKey_GamepadDpadLeft, // DPadLeft
 		ImGuiKey_GamepadDpadDown, // DPadDown
-		ImGuiKey_None, // LeftStickUp
-		ImGuiKey_None, // LeftStickRight
-		ImGuiKey_None, // LeftStickDown
-		ImGuiKey_None, // LeftStickLeft
+		ImGuiKey_GamepadDpadUp, // LeftStickUp
+		ImGuiKey_GamepadDpadRight, // LeftStickRight
+		ImGuiKey_GamepadDpadDown, // LeftStickDown
+		ImGuiKey_GamepadDpadLeft, // LeftStickLeft
 		ImGuiKey_GamepadL3, // L3
-		ImGuiKey_None, // RightStickUp
-		ImGuiKey_None, // RightStickRight
-		ImGuiKey_None, // RightStickDown
-		ImGuiKey_None, // RightStickLeft
+		ImGuiKey_GamepadDpadUp, // RightStickUp
+		ImGuiKey_GamepadDpadRight, // RightStickRight
+		ImGuiKey_GamepadDpadDown, // RightStickDown
+		ImGuiKey_GamepadDpadLeft, // RightStickLeft
 		ImGuiKey_GamepadR3, // R3
 		ImGuiKey_GamepadFaceUp, // Triangle
 		ImGuiKey_GamepadFaceRight, // Circle
@@ -1238,6 +1441,21 @@ bool ImGuiManager::ProcessGenericInputEvent(GenericInputBinding key, InputLayout
 	if (static_cast<u32>(key) >= std::size(key_map) || key_map[static_cast<u32>(key)] == ImGuiKey_None)
 		return false;
 
+	// Ignore diagonal D-pad input — neither direction fires when both axes are held simultaneously.
+	const bool is_dpad_h = (key == GenericInputBinding::DPadLeft || key == GenericInputBinding::DPadRight);
+	const bool is_dpad_v = (key == GenericInputBinding::DPadUp || key == GenericInputBinding::DPadDown);
+	if (is_dpad_h || is_dpad_v)
+	{
+		ControllerNavState& nav = s_controller_nav_states[controller_id];
+		if (is_dpad_h)
+			nav.dpad_h_held = (value > 0.0f);
+		else
+			nav.dpad_v_held = (value > 0.0f);
+
+		if (nav.dpad_h_held && nav.dpad_v_held)
+			return false;
+	}
+
 	MTGS::RunOnGSThread(
 		[key = key_map[static_cast<u32>(key)], value, layout]() mutable {
 			if (s_gamepad_swap_noth_west)
@@ -1253,6 +1471,81 @@ bool ImGuiManager::ProcessGenericInputEvent(GenericInputBinding key, InputLayout
 		});
 
 	return s_imgui_wants_keyboard.load(std::memory_order_acquire);
+}
+
+void ImGuiManager::ProcessGenericAxisEvent(GenericInputBinding negative_key, GenericInputBinding positive_key, InputLayout layout, float value, u32 controller_id)
+{
+	// Hysteresis prevents wobble: activate at 0.5, release at 0.2.
+	static constexpr float ACTIVATE_THRESHOLD = 0.5f;
+	static constexpr float RELEASE_THRESHOLD = 0.2f;
+
+	// Ignore diagonal input and track binary state per direction to suppress duplicate events.
+	using AxisState = ControllerNavState::AxisState;
+	ControllerNavState& nav = s_controller_nav_states[controller_id];
+
+	AxisState* state = nullptr;
+	bool is_x_axis = false;
+	if (negative_key == GenericInputBinding::LeftStickLeft)
+	{
+		state = &nav.left_stick;
+		state->x = value;
+		is_x_axis = true;
+	}
+	else if (negative_key == GenericInputBinding::LeftStickUp)
+	{
+		state = &nav.left_stick;
+		state->y = value;
+		is_x_axis = false;
+	}
+	else if (negative_key == GenericInputBinding::RightStickLeft)
+	{
+		state = &nav.right_stick;
+		state->x = value;
+		is_x_axis = true;
+	}
+	else if (negative_key == GenericInputBinding::RightStickUp)
+	{
+		state = &nav.right_stick;
+		state->y = value;
+		is_x_axis = false;
+	}
+
+	float suppressed_value = value;
+	if (state)
+	{
+		const float other = is_x_axis ? state->y : state->x;
+		if (std::abs(other) > std::abs(value))
+			suppressed_value = 0.0f;
+	}
+
+	// Treat as binary like the D-pad: either fully pressed or released, with a deadzone.
+	bool* neg_active_ptr = state ? (is_x_axis ? &state->x_neg_active : &state->y_neg_active) : nullptr;
+	bool* pos_active_ptr = state ? (is_x_axis ? &state->x_pos_active : &state->y_pos_active) : nullptr;
+
+	if (negative_key != GenericInputBinding::Unknown)
+	{
+		const bool currently_active = neg_active_ptr ? *neg_active_ptr : false;
+		const float threshold = currently_active ? RELEASE_THRESHOLD : ACTIVATE_THRESHOLD;
+		const bool active = suppressed_value < -threshold;
+		if (!neg_active_ptr || active != currently_active)
+		{
+			if (neg_active_ptr)
+				*neg_active_ptr = active;
+			ProcessGenericInputEvent(negative_key, layout, active ? 1.0f : 0.0f, controller_id);
+		}
+	}
+	if (positive_key != GenericInputBinding::Unknown)
+	{
+		const bool currently_active = pos_active_ptr ? *pos_active_ptr : false;
+		const float threshold = currently_active ? RELEASE_THRESHOLD : ACTIVATE_THRESHOLD;
+		const bool active = suppressed_value > threshold;
+		if (!pos_active_ptr || active != currently_active)
+		{
+			if (pos_active_ptr)
+				*pos_active_ptr = active;
+			ProcessGenericInputEvent(positive_key, layout, active ? 1.0f : 0.0f, controller_id);
+		}
+	}
 }
 
 void ImGuiManager::SwapGamepadNorthWest(bool value)
@@ -1276,6 +1569,8 @@ void ImGuiManager::CreateSoftwareCursorTextures()
 
 void ImGuiManager::DestroySoftwareCursorTextures()
 {
+	GSDrainBackQueue();
+
 	for (u32 i = 0; i < InputManager::MAX_POINTER_DEVICES; i++)
 	{
 		s_software_cursors[i].texture.reset();
@@ -1284,6 +1579,8 @@ void ImGuiManager::DestroySoftwareCursorTextures()
 
 void ImGuiManager::UpdateSoftwareCursorTexture(u32 index)
 {
+	GSDrainBackQueue();
+
 	SoftwareCursor& sc = s_software_cursors[index];
 	if (sc.image_path.empty())
 	{

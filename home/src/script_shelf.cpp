@@ -60,6 +60,7 @@ constexpr ListConsole ListConsoles[] = {
 #ifndef HOME_PUBLIC
     {"kirikiri", "KiriKiri", "kirikiri"},
     {"nscripter", "NScripter", "nscripter"},
+    {"catsystem2", "CatSystem2", "catsystem2"},
     {"switch", "Switch", "switch"},
 #endif
 };

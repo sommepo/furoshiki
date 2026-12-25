@@ -8,6 +8,14 @@
 #include "GSVector.h"
 #include "MultiISA.h"
 
+// A loop the compiler keeps as a loop: the block readers below repeat the same column code for the second half of a
+// block, and one copy of it is less code for the instruction cache than two.
+#if defined(__clang__)
+#define GS_BLOCK_NO_UNROLL _Pragma("clang loop unroll(disable)")
+#else
+#define GS_BLOCK_NO_UNROLL
+#endif
+
 MULTI_ISA_UNSHARED_START
 
 class GSBlock
@@ -692,13 +700,15 @@ public:
 
 	static void ReadBlock8(const u8* RESTRICT src, u8* RESTRICT dst, int dstpitch)
 	{
-		ReadColumn8<0>(src, dst, dstpitch);
-		dst += dstpitch * 4;
-		ReadColumn8<1>(src, dst, dstpitch);
-		dst += dstpitch * 4;
-		ReadColumn8<2>(src, dst, dstpitch);
-		dst += dstpitch * 4;
-		ReadColumn8<3>(src, dst, dstpitch);
+		// Columns 2 and 3 are columns 0 and 1, 128 bytes on.
+		GS_BLOCK_NO_UNROLL
+		for (int j = 0; j < 2; j++, src += 128)
+		{
+			ReadColumn8<0>(src, dst, dstpitch);
+			dst += dstpitch * 4;
+			ReadColumn8<1>(src, dst, dstpitch);
+			dst += dstpitch * 4;
+		}
 	}
 
 	static void ReadBlock4(const u8* RESTRICT src, u8* RESTRICT dst, int dstpitch)
@@ -768,6 +778,7 @@ public:
 
 		GSVector4i mask(0x0f0f0f0f);
 
+		GS_BLOCK_NO_UNROLL
 		for (int i = 0; i < 2; i++)
 		{
 			// col 0, 2
@@ -948,95 +959,6 @@ public:
 		return o | ta0.blend8(TA1, c);
 	}
 
-	template <bool AEM>
-	static void ExpandBlock24(const u32* RESTRICT src, u8* RESTRICT dst, int dstpitch, const GIFRegTEXA& TEXA)
-	{
-#if _M_SSE >= 0x501
-
-		const GSVector8i* s = (const GSVector8i*)src;
-
-		GSVector8i TA0(TEXA.TA0 << 24);
-		GSVector8i mask = GSVector8i::x00ffffff();
-
-		for (int i = 0; i < 4; i++, dst += dstpitch * 2)
-		{
-			GSVector8i v0 = s[i * 2 + 0] & mask;
-			GSVector8i v1 = s[i * 2 + 1] & mask;
-
-			GSVector8i* d0 = (GSVector8i*)&dst[dstpitch * 0];
-			GSVector8i* d1 = (GSVector8i*)&dst[dstpitch * 1];
-
-			d0[0] = Expand24to32<AEM>(v0, TA0);
-			d1[0] = Expand24to32<AEM>(v1, TA0);
-		}
-
-#else
-
-		const GSVector4i* s = (const GSVector4i*)src;
-
-		GSVector4i TA0(TEXA.TA0 << 24);
-		GSVector4i mask = GSVector4i::x00ffffff();
-
-		for (int i = 0; i < 4; i++, dst += dstpitch * 2)
-		{
-			GSVector4i v0 = s[i * 4 + 0] & mask;
-			GSVector4i v1 = s[i * 4 + 1] & mask;
-			GSVector4i v2 = s[i * 4 + 2] & mask;
-			GSVector4i v3 = s[i * 4 + 3] & mask;
-
-			GSVector4i* d0 = (GSVector4i*)&dst[dstpitch * 0];
-			GSVector4i* d1 = (GSVector4i*)&dst[dstpitch * 1];
-
-			d0[0] = Expand24to32<AEM>(v0, TA0);
-			d0[1] = Expand24to32<AEM>(v1, TA0);
-			d1[0] = Expand24to32<AEM>(v2, TA0);
-			d1[1] = Expand24to32<AEM>(v3, TA0);
-		}
-
-#endif
-	}
-
-	template <bool AEM>
-	static void ExpandBlock16(const u16* RESTRICT src, u8* RESTRICT dst, int dstpitch, const GIFRegTEXA& TEXA) // do not inline, uses too many xmm regs
-	{
-#if _M_SSE >= 0x501
-
-		const GSVector8i* s = (const GSVector8i*)src;
-
-		GSVector8i TA0(TEXA.TA0 << 24);
-		GSVector8i TA1(TEXA.TA1 << 24);
-
-		for (int i = 0; i < 8; i++, dst += dstpitch)
-		{
-			GSVector8i v = s[i].acbd();
-
-			((GSVector8i*)dst)[0] = Expand16to32<AEM>(v.upl16(v), TA0, TA1);
-			((GSVector8i*)dst)[1] = Expand16to32<AEM>(v.uph16(v), TA0, TA1);
-		}
-
-#else
-
-		const GSVector4i* s = (const GSVector4i*)src;
-
-		GSVector4i TA0(TEXA.TA0 << 24);
-		GSVector4i TA1(TEXA.TA1 << 24);
-
-		for (int i = 0; i < 8; i++, dst += dstpitch)
-		{
-			GSVector4i v0 = s[i * 2 + 0];
-
-			((GSVector4i*)dst)[0] = Expand16to32<AEM>(v0.upl16(v0), TA0, TA1);
-			((GSVector4i*)dst)[1] = Expand16to32<AEM>(v0.uph16(v0), TA0, TA1);
-
-			GSVector4i v1 = s[i * 2 + 1];
-
-			((GSVector4i*)dst)[2] = Expand16to32<AEM>(v1.upl16(v1), TA0, TA1);
-			((GSVector4i*)dst)[3] = Expand16to32<AEM>(v1.uph16(v1), TA0, TA1);
-		}
-
-#endif
-	}
-
 	__forceinline static void ExpandBlock8_32(const u8* RESTRICT src, u8* RESTRICT dst, int dstpitch, const u32* RESTRICT pal)
 	{
 		for (int j = 0; j < 16; j++, dst += dstpitch)
@@ -1048,100 +970,6 @@ public:
 				reinterpret_cast<GSVector4i*>(dst)[k] = v;
 			}
 		}
-	}
-
-	__forceinline static void ExpandBlock8_16(const u8* RESTRICT src, u8* RESTRICT dst, int dstpitch, const u32* RESTRICT pal)
-	{
-		for (int j = 0; j < 16; j++, dst += dstpitch)
-		{
-			((const GSVector4i*)src)[j].gather16_8(pal, (GSVector4i*)dst);
-		}
-	}
-
-	__forceinline static void ExpandBlock4_32(const u8* RESTRICT src, u8* RESTRICT dst, int dstpitch, const u64* RESTRICT pal)
-	{
-		for (int j = 0; j < 16; j++, dst += dstpitch)
-		{
-			((const GSVector4i*)src)[j].gather64_8(pal, (GSVector4i*)dst);
-		}
-	}
-
-	__forceinline static void ExpandBlock4_16(const u8* RESTRICT src, u8* RESTRICT dst, int dstpitch, const u64* RESTRICT pal)
-	{
-		for (int j = 0; j < 16; j++, dst += dstpitch)
-		{
-			((const GSVector4i*)src)[j].gather32_8(pal, (GSVector4i*)dst);
-		}
-	}
-
-	template <u32 shift, u8 mask>
-	__forceinline static void ExpandBlockH_32(u32* RESTRICT src, u8* RESTRICT dst, int dstpitch, const u32* RESTRICT pal)
-	{
-		for (int j = 0; j < 8; j++, dst += dstpitch)
-		{
-			const GSVector4i* s = (const GSVector4i*)src;
-
-			GSVector4i v0 = s[j * 2 + 0] >> shift;
-			GSVector4i v1 = s[j * 2 + 1] >> shift;
-			if (mask != 0xff)
-			{
-				v0 = v0 & mask;
-				v1 = v1 & mask;
-			}
-			((GSVector4i*)dst)[0] = v0.gather32_32<>(pal);
-			((GSVector4i*)dst)[1] = v1.gather32_32<>(pal);
-		}
-	}
-
-	template <u32 shift, u8 mask>
-	__forceinline static void ExpandBlockH_16(u32* RESTRICT src, u8* RESTRICT dst, int dstpitch, const u32* RESTRICT pal)
-	{
-		for (int j = 0; j < 8; j++, dst += dstpitch)
-		{
-			const GSVector4i* s = (const GSVector4i*)src;
-
-			GSVector4i v0 = s[j * 2 + 0] >> shift;
-			GSVector4i v1 = s[j * 2 + 1] >> shift;
-			if (mask != 0xff)
-			{
-				v0 = v0 & mask;
-				v1 = v1 & mask;
-			}
-			v0 = v0.gather32_32<>(pal);
-			v1 = v1.gather32_32<>(pal);
-
-			((GSVector4i*)dst)[0] = v0.pu32(v1);
-		}
-	}
-
-	__forceinline static void ExpandBlock8H_32(u32* RESTRICT src, u8* RESTRICT dst, int dstpitch, const u32* RESTRICT pal)
-	{
-		ExpandBlockH_32<24, 0xff>(src, dst, dstpitch, pal);
-	}
-
-	__forceinline static void ExpandBlock8H_16(u32* RESTRICT src, u8* RESTRICT dst, int dstpitch, const u32* RESTRICT pal)
-	{
-		ExpandBlockH_16<24, 0xff>(src, dst, dstpitch, pal);
-	}
-
-	__forceinline static void ExpandBlock4HL_32(u32* RESTRICT src, u8* RESTRICT dst, int dstpitch, const u32* RESTRICT pal)
-	{
-		ExpandBlockH_32<24, 0x0f>(src, dst, dstpitch, pal);
-	}
-
-	__forceinline static void ExpandBlock4HL_16(u32* RESTRICT src, u8* RESTRICT dst, int dstpitch, const u32* RESTRICT pal)
-	{
-		ExpandBlockH_16<24, 0x0f>(src, dst, dstpitch, pal);
-	}
-
-	__forceinline static void ExpandBlock4HH_32(u32* RESTRICT src, u8* RESTRICT dst, int dstpitch, const u32* RESTRICT pal)
-	{
-		ExpandBlockH_32<28, 0xff>(src, dst, dstpitch, pal);
-	}
-
-	__forceinline static void ExpandBlock4HH_16(u32* RESTRICT src, u8* RESTRICT dst, int dstpitch, const u32* RESTRICT pal)
-	{
-		ExpandBlockH_16<28, 0xff>(src, dst, dstpitch, pal);
 	}
 
 	__forceinline static void UnpackAndWriteBlock24(const u8* RESTRICT src, int srcpitch, u8* RESTRICT dst)

@@ -6,7 +6,7 @@
    --accent (the vermilion) and --rule are the palette. */
 :root {
   --font: "Noto Serif JP", "Yu Mincho", "Hiragino Mincho ProN", serif;
-  --ground: #f5efe1; --text: #26211a; --dim: #807259; --accent: #a8321f; --rule: #c9bb99; --edge: var(--rule); --radius: 0px;
+  --ground: #f5efe1; --text: #26211a; --dim: #776a53; --accent: #a8321f; --rule: #c9bb99; --edge: var(--rule); --radius: 0px;
   --box: transparent; --box-pressed: #e6dcc3; --sign: var(--accent); --book: var(--text);
   --sans: "Noto Sans JP", "Yu Gothic UI", sans-serif;
 }

@@ -1,98 +1,96 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Touch, screen, pointer, and Lookup mode controls. Button bindings live in Button mapping (map.js).
-     Pointer and Lookup mode categories are automatically hidden when no controller is connected. -->
+<!-- Playing by touch, then the pointer's and Lookup mode's groups where a controller is connected. -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <PreferenceCategory
-        app:title="@string/reader_cat_touch"
-        app:iconSpaceReserved="false">
-        <SwitchPreferenceCompat
-            app:key="reader_touch_buttons"
-            app:title="@string/reader_pref_touch_buttons"
-            app:summary="@string/reader_pref_touch_buttons_summary"
-            app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat
-            app:key="reader_touch_play"
-            app:title="@string/reader_pref_touch_play"
-            app:summary="@string/reader_pref_touch_play_summary"
-            app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat
-            app:key="reader_screen_text_outline"
-            app:defaultValue="false"
-            app:title="@string/reader_pref_screen_text_outline"
-            app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat
-            app:key="reader_volume_advance"
-            app:defaultValue="false"
-            app:title="@string/reader_volume_advance"
-            app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat
-            app:key="reader_second_screen"
-            app:defaultValue="true"
-            app:title="@string/reader_pref_second_screen"
-            app:iconSpaceReserved="false" />
-    </PreferenceCategory>
-
-    <PreferenceCategory
+    <org.readers.app.reader.ui.SwitchRow
+        app:key="reader_touch_buttons"
+        app:title="@string/reader_pref_touch_buttons"
+        app:iconSpaceReserved="false" />
+    <org.readers.app.reader.ui.SwitchRow
+        app:key="reader_touch_play"
+        app:title="@string/reader_pref_touch_play"
+        app:iconSpaceReserved="false" />
+    <org.readers.app.reader.ui.SwitchRow
+        app:key="reader_screen_text_outline"
+        app:defaultValue="false"
+        app:title="@string/reader_pref_screen_text_outline"
+        app:iconSpaceReserved="false" />
+    <org.readers.app.reader.ui.SwitchRow
+        app:key="reader_volume_advance"
+        app:defaultValue="false"
+        app:title="@string/reader_volume_advance"
+        app:iconSpaceReserved="false" />
+    <org.readers.app.reader.ui.SwitchRow
+        app:key="reader_second_screen"
+        app:defaultValue="true"
+        app:title="@string/reader_pref_second_screen"
+        app:iconSpaceReserved="false" />
+    <PreferenceScreen
+        app:key="reader_group_pointer"
         app:title="@string/reader_cat_pointer"
         app:iconSpaceReserved="false">
-        <SwitchPreferenceCompat
+        <org.readers.app.reader.ui.SwitchRow
             app:key="reader_cursor_toggle"
             app:defaultValue="false"
             app:title="@string/reader_pref_cursor_toggle"
             app:iconSpaceReserved="false" />
-        <SeekBarPreference
+        <org.readers.app.reader.ui.NumberRow
             app:key="reader_cursor_speed"
             app:defaultValue="100"
             app:min="25"
             android:max="300"
             app:seekBarIncrement="5"
-            app:showSeekBarValue="true"
             app:title="@string/reader_pref_cursor_speed"
             app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat
+        <org.readers.app.reader.ui.SwitchRow
             app:key="reader_cursor_frame"
             app:defaultValue="false"
             app:title="@string/reader_pref_cursor_frame"
             app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat
+        <org.readers.app.reader.ui.SwitchRow
             app:key="reader_cursor_home"
             app:defaultValue="false"
             app:title="@string/reader_pref_cursor_home"
             app:iconSpaceReserved="false" />
-    </PreferenceCategory>
-
-    <PreferenceCategory
+    </PreferenceScreen>
+    <PreferenceScreen
+        app:key="reader_group_lookup_mode"
         app:title="@string/reader_cat_lookup_mode"
         app:iconSpaceReserved="false">
-        <SwitchPreferenceCompat
+        <org.readers.app.reader.ui.SwitchRow
             app:key="reader_read_mark"
             app:defaultValue="true"
             app:title="@string/reader_pref_read_mark"
             app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat
+        <org.readers.app.reader.ui.SwitchRow
             app:key="reader_read_hints"
             app:defaultValue="true"
             app:title="@string/reader_pref_read_hints"
             app:iconSpaceReserved="false" />
-        <!-- In lookup mode the shoulder buttons skip words more common than this rank (WordWalk.isNew). -->
-        <EditTextPreference
+        <org.readers.app.reader.ui.NumberRow
             app:key="reader_read_skip_rank"
             app:defaultValue="1000"
             app:title="@string/reader_pref_read_skip_rank"
+            app:min="0"
+            android:max="100000"
+            app:seekBarIncrement="250"
             app:iconSpaceReserved="false" />
-        <!-- In lookup mode the d-pad skips words this common or more, in Anki or not (WordWalk.isCommon); 250 by default, 0 is off. -->
-        <EditTextPreference
+        <org.readers.app.reader.ui.NumberRow
             app:key="reader_read_step_skip_rank"
             app:defaultValue="250"
             app:title="@string/reader_pref_read_step_skip_rank"
+            app:min="0"
+            android:max="100000"
+            app:seekBarIncrement="250"
             app:iconSpaceReserved="false" />
-        <!-- In lookup mode the shoulder buttons stop on words with fewer Anki reviews than this; 0 is off. -->
-        <EditTextPreference
+        <org.readers.app.reader.ui.NumberRow
             app:key="reader_read_min_reviews"
             app:defaultValue="0"
             app:title="@string/reader_pref_read_min_reviews"
+            app:min="0"
+            android:max="1000"
+            app:seekBarIncrement="1"
             app:iconSpaceReserved="false" />
-    </PreferenceCategory>
+    </PreferenceScreen>
 </PreferenceScreen>

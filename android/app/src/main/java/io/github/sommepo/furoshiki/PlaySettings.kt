@@ -60,7 +60,7 @@ class PlaySetting(
 
     fun toJson(): JSONObject = JSONObject().put("key", key).put("label", label).put("kind", kind)
         .put("low", low).put("high", high).put("step", step).put("choices", JSONArray(choices)).put("group", group)
-        .put("labels", JSONArray(choices.map { shown(it) }))
+        .put("labels", JSONArray(choices.map { shown(it) })).put("default", default)
 
     companion object {
         const val SWITCH = 0

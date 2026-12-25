@@ -13,6 +13,7 @@ import org.readers.app.reader.stats.LineAccounting
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -452,5 +453,12 @@ class ScreenTextTest {
         val below = Area(90f, 246f, 290f, 340f)
         assertTrue(PlacedText.keptByPopup(150f, 243f, null, false, below, row))
         assertFalse(PlacedText.keptByPopup(190f, 220f, next, false, below, row))
+    }
+
+    @Test
+    fun menuEntriesHaveTheirOwnIds() {
+        assertTrue(PresentedLine.menuId("menu1") < -1L)
+        assertEquals(PresentedLine.menuId("menu1"), PresentedLine.menuId("menu1"))
+        assertNotEquals(PresentedLine.menuId("menu1"), PresentedLine.menuId("menu2"))
     }
 }

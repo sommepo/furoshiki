@@ -3,7 +3,7 @@
 - **Title:** ひまわり -Pebble in the Sky- (Himawari: Pebble in the Sky; Kadokawa Shoten / Regista / blank-note, PS2, 2009)
 - **Serial:** `SLPM-55245`, disc version 1.01
 - **Build ID:** `EDF50C60`
-- **Profile:** `pcsx2/reader/profiles/SLPM-55245.lua` (copy in `armsx2/ARMSX2/app/src/main/assets/reader/profiles/SLPM-55245.lua`)
+- **Profile:** `pcsx2/reader/profiles/SLPM-55245.lua` (copy in `armsx2/reader/profiles/SLPM-55245.lua`)
 - **Engine:** Regista's, as I/O (`SLPM-66272`) and H2O+ (`SLPM-66921`), with other addresses
 
 ## What is read

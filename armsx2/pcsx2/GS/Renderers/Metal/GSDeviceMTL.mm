@@ -11,9 +11,16 @@
 
 #include "common/Console.h"
 #include "common/HostSys.h"
+#include "common/Timer.h"
 
 #include "cpuinfo.h"
 #include "imgui.h"
+
+#ifdef ARMSX2_HAS_LIBRASHADER
+// Without this first, the header declares no Metal entry points
+#define LIBRA_RUNTIME_METAL
+#include "librashader.h"
+#endif
 
 #ifdef __APPLE__
 #include "GSMTLSharedHeader.h"
@@ -28,17 +35,31 @@ GSDevice* MakeGSDeviceMTL()
 	return new GSDeviceMTL();
 }
 
+static GSAdapterInfo GetMetalAdapterInfo(id<MTLDevice> dev)
+{
+	GSAdapterInfo ai;
+	ai.name = [[dev name] UTF8String];
+	ai.max_texture_size = GSMTLDevice::GetMaxTextureSize(dev);
+	ai.max_upscale_multiplier = GSGetMaxUpscaleMultiplier(ai.max_texture_size);
+	return ai;
+}
+
 std::vector<GSAdapterInfo> GetMetalAdapterList()
 { @autoreleasepool {
 	std::vector<GSAdapterInfo> list;
-	auto devs = MRCTransfer(MTLCopyAllDevices());
-	for (id<MTLDevice> dev in devs.Get())
+	// MTLCopyAllDevices only exists on iOS 18. We ship down to 17, where there's a
+	// single GPU and nothing to enumerate anyway.
+	if (@available(macOS 10.11, iOS 18.0, *))
 	{
-		GSAdapterInfo ai;
-		ai.name = [[dev name] UTF8String];
-		ai.max_texture_size = GSMTLDevice::GetMaxTextureSize(dev);
-		ai.max_upscale_multiplier = GSGetMaxUpscaleMultiplier(ai.max_texture_size);
-		list.push_back(std::move(ai));
+		auto devs = MRCTransfer(MTLCopyAllDevices());
+		for (id<MTLDevice> dev in devs.Get())
+			list.push_back(GetMetalAdapterInfo(dev));
+	}
+	else
+	{
+		auto dev = MRCTransfer(MTLCreateSystemDefaultDevice());
+		if (dev.Get())
+			list.push_back(GetMetalAdapterInfo(dev.Get()));
 	}
 	return list;
 }}
@@ -269,6 +290,12 @@ void GSDeviceMTL::DrawCommandBufferFinished(u64 draw, id<MTLCommandBuffer> buffe
 
 void GSDeviceMTL::FlushEncoders()
 {
+	// A flush ends any batch accumulated across presentation-capped frames.
+	// Reset centrally so normal presents, readbacks, and upload-only flushes
+	// cannot leave stale age/frame bounds attached to the next batch.
+	m_skipped_present_frames_since_submit = 0;
+	m_deferred_submit_started = 0;
+
 	bool needs_submit = m_current_render_cmdbuf;
 	if (needs_submit)
 	{
@@ -344,6 +371,9 @@ void GSDeviceMTL::FlushEncoders()
 				dev->DrawCommandBufferFinished(draw, buf);
 		}];
 	}
+	m_render_passes_since_submit = 0;
+	m_draws_since_submit = 0;
+	m_next_in_pass_kick_offer = 0;
 	[m_current_render_cmdbuf commit];
 	m_current_render_cmdbuf = nil;
 	m_current_draw++;
@@ -374,8 +404,32 @@ void GSDeviceMTL::FlushEncoders()
 	}
 }
 
+void GSDeviceMTL::RollKickBudgetFrame()
+{
+	if (m_kick_budget_frame == m_frame)
+		return;
+	m_readback_block_ns_avg = (m_readback_block_ns_avg * 3 + m_readback_block_ns_frame) / 4;
+	m_readback_block_ns_frame = 0;
+	m_kick_ns_frame = 0;
+	m_kick_budget_frame = m_frame;
+}
+
+void GSDeviceMTL::NoteKick(u64 ticks)
+{
+	const u64 ns = ticks * 1000000000ull / GetTickFrequency();
+	m_kick_ns_frame += ns;
+	m_kick_cost_ns = m_kick_cost_ns ? (m_kick_cost_ns * 7 + ns) / 8 : ns;
+}
+
+void GSDeviceMTL::NoteReadbackBlock(u64 ticks)
+{
+	RollKickBudgetFrame();
+	m_readback_block_ns_frame += ticks * 1000000000ull / GetTickFrequency();
+}
+
 void GSDeviceMTL::FlushEncodersForReadback()
 {
+	m_readback_frame = m_frame;
 	FlushEncoders();
 	if (@available(macOS 10.15, iOS 10.3, *))
 	{
@@ -393,12 +447,22 @@ void GSDeviceMTL::EndRenderPass()
 	{
 		EndDebugGroup(m_current_render.encoder);
 		g_perfmon.Put(GSPerfMon::RenderPasses, 1);
+		m_render_passes_since_submit++;
 		if (m_spin_timer)
 			[m_current_render.encoder updateFence:m_spin_fence afterStages:MTLRenderStageFragment];
 		[m_current_render.encoder endEncoding];
 		m_current_render.encoder = nil;
 		memset(&m_current_render, 0, offsetof(MainRenderEncoder, depth_sel));
 		m_current_render.depth_sel = DepthStencilSelector::NoDepth();
+	}
+	// The late-upload blit encoder also lives on the render command buffer; any code
+	// that ends the render pass and then opens a new encoder on that buffer (e.g.
+	// DoCopyRect's blit encoder during OI_BlitFMV) must leave it closed, or Metal aborts
+	// with "A command encoder is already encoding to this command buffer".
+	if (m_late_texture_upload_encoder)
+	{
+		[m_late_texture_upload_encoder endEncoding];
+		m_late_texture_upload_encoder = nil;
 	}
 }
 
@@ -418,6 +482,19 @@ static GSVector4 GetRTLoadInfo(GSTextureMTL* tex, MTLLoadAction* load_action)
 	}
 	return {};
 };
+
+void GSDeviceMTL::PrepareBeginRenderPass()
+{
+	m_encoders_in_current_cmdbuf++;
+
+	if (m_late_texture_upload_encoder)
+	{
+		[m_late_texture_upload_encoder endEncoding];
+		m_late_texture_upload_encoder = nullptr;
+	}
+
+	EndRenderPass();
+}
 
 void GSDeviceMTL::BeginRenderPass(NSString* name, GSTexture* color, MTLLoadAction color_load,
 	GSTexture* depth, MTLLoadAction depth_load, GSTexture* stencil, MTLLoadAction stencil_load, bool rt1)
@@ -457,11 +534,7 @@ void GSDeviceMTL::BeginRenderPass(NSString* name, GSTexture* color, MTLLoadActio
 
 	m_encoders_in_current_cmdbuf++;
 
-	if (m_late_texture_upload_encoder)
-	{
-		[m_late_texture_upload_encoder endEncoding];
-		m_late_texture_upload_encoder = nullptr;
-	}
+	// Note: any open late-upload encoder is closed by EndRenderPass() below.
 
 	int idx = 0;
 	if (mc) idx |= 1;
@@ -502,7 +575,7 @@ void GSDeviceMTL::BeginRenderPass(NSString* name, GSTexture* color, MTLLoadActio
 			color1.clearColor = MTLClearColorMake(depth_load == MTLLoadActionClear ? depth_clear.x : -1, 0, 0, 0);
 	}
 
-	EndRenderPass();
+	PrepareBeginRenderPass();
 	m_current_render.encoder = MRCRetain([GetRenderCmdBuf() renderCommandEncoderWithDescriptor:desc]);
 	m_current_render.name = (__bridge void*)name;
 	[m_current_render.encoder setLabel:name];
@@ -514,6 +587,61 @@ void GSDeviceMTL::BeginRenderPass(NSString* name, GSTexture* color, MTLLoadActio
 	m_current_render.stencil_target = stencil;
 	m_current_render.has.rt1_depth |= rt1;
 	pxAssertRel(m_current_render.encoder, "Failed to create render encoder!");
+}
+
+void GSDeviceMTL::BeginFullROV(NSString* name, uint32_t width, uint32_t height)
+{
+	bool needs_new = !m_current_render.is_full_rov()
+	              || width  > m_current_render.full_rov_size.w
+	              || height > m_current_render.full_rov_size.h;
+
+	if (!needs_new)
+	{
+		if (m_current_render.name != (__bridge void*)name)
+		{
+			m_current_render.name = (__bridge void*)name;
+			[m_current_render.encoder setLabel:name];
+		}
+		return;
+	}
+
+	if (m_current_render.is_full_rov())
+	{
+		// Render was too small.  Don't let it shrink in one dimension while growing in the other.
+		width  = std::max(width,  m_current_render.full_rov_size.w);
+		height = std::max(height, m_current_render.full_rov_size.h);
+	}
+
+	m_current_render.full_rov_size.w = width;
+	m_current_render.full_rov_size.h = height;
+
+	MTLRenderPassDescriptor* desc = m_full_rov_render_pass_desc;
+	[desc setRenderTargetWidth:width];
+	[desc setRenderTargetHeight:height];
+
+	if (m_dev.features.rov_requires_rt && (width > m_rov_dummy_texture_size.w || height > m_rov_dummy_texture_size.h))
+	{
+		m_rov_dummy_texture_size.w = std::max(m_rov_dummy_texture_size.w, width);
+		m_rov_dummy_texture_size.h = std::max(m_rov_dummy_texture_size.h, height);
+		MTLTextureDescriptor* tdesc = [MTLTextureDescriptor
+			texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm
+			                             width:m_rov_dummy_texture_size.w
+			                            height:m_rov_dummy_texture_size.h
+			                         mipmapped:NO];
+		[tdesc setUsage:MTLTextureUsageRenderTarget];
+		[tdesc setStorageMode:MTLStorageModePrivate];
+		id<MTLTexture> tex = m_rov_dummy_texture = MRCTransfer([m_dev.dev newTextureWithDescriptor:tdesc]);
+		[tex setLabel:@"ROV Dummy Texture"];
+		[[[desc colorAttachments] objectAtIndexedSubscript:0] setTexture:tex];
+	}
+
+	PrepareBeginRenderPass();
+	m_current_render.encoder = MRCRetain([GetRenderCmdBuf() renderCommandEncoderWithDescriptor:desc]);
+	m_current_render.name = (__bridge void*)name;
+	[m_current_render.encoder setLabel:name];
+	if (!m_dev.features.unified_memory)
+		[m_current_render.encoder waitForFence:m_draw_sync_fence
+		                          beforeStages:MTLRenderStageVertex];
 }
 
 void GSDeviceMTL::FrameCompleted()
@@ -542,13 +670,29 @@ static constexpr MTLPixelFormat ConvertPixelFormat(GSTexture::Format format)
 		case GSTexture::Format::BC2:          return MTLPixelFormatBC2_RGBA;
 		case GSTexture::Format::BC3:          return MTLPixelFormatBC3_RGBA;
 		case GSTexture::Format::BC7:          return MTLPixelFormatBC7_RGBAUnorm;
+		case GSTexture::Format::ASTC4x4:      return MTLPixelFormatASTC_4x4_LDR;
+		case GSTexture::Format::ASTC5x4:      return MTLPixelFormatASTC_5x4_LDR;
+		case GSTexture::Format::ASTC5x5:      return MTLPixelFormatASTC_5x5_LDR;
+		case GSTexture::Format::ASTC6x5:      return MTLPixelFormatASTC_6x5_LDR;
+		case GSTexture::Format::ASTC6x6:      return MTLPixelFormatASTC_6x6_LDR;
+		case GSTexture::Format::ASTC8x5:      return MTLPixelFormatASTC_8x5_LDR;
+		case GSTexture::Format::ASTC8x6:      return MTLPixelFormatASTC_8x6_LDR;
+		case GSTexture::Format::ASTC8x8:      return MTLPixelFormatASTC_8x8_LDR;
+		case GSTexture::Format::ASTC10x5:     return MTLPixelFormatASTC_10x5_LDR;
+		case GSTexture::Format::ASTC10x6:     return MTLPixelFormatASTC_10x6_LDR;
+		case GSTexture::Format::ASTC10x8:     return MTLPixelFormatASTC_10x8_LDR;
+		case GSTexture::Format::ASTC10x10:    return MTLPixelFormatASTC_10x10_LDR;
+		case GSTexture::Format::ASTC12x10:    return MTLPixelFormatASTC_12x10_LDR;
+		case GSTexture::Format::ASTC12x12:    return MTLPixelFormatASTC_12x12_LDR;
 	}
 }
 
-GSTexture* GSDeviceMTL::CreateSurface(GSTexture::Type type, int width, int height, int levels, GSTexture::Format format)
+GSTexture* GSDeviceMTL::CreateSurface(GSTexture::Usage usage, int width, int height, int levels, GSTexture::Format format)
 { @autoreleasepool {
+	pxAssert(GSTexture::ValidateUsageAndFormat(usage, format));
+
 	MTLPixelFormat fmt = ConvertPixelFormat(format);
-	pxAssertRel(format != GSTexture::Format::Invalid, "Can't create surface of this format!");
+	pxAssertRel(fmt != MTLPixelFormatInvalid, "Can't create surface of this format!");
 
 	MTLTextureDescriptor* desc = [MTLTextureDescriptor
 		texture2DDescriptorWithPixelFormat:fmt
@@ -560,38 +704,43 @@ GSTexture* GSDeviceMTL::CreateSurface(GSTexture::Type type, int width, int heigh
 		[desc setMipmapLevelCount:levels];
 
 	[desc setStorageMode:MTLStorageModePrivate];
-	switch (type)
+
+	MTLTextureUsage mtl_usage = MTLTextureUsageShaderRead;
+	bool needs_rov_tex = false;
+
+	if (GSTexture::IsRenderTargetOrDepthStencil(usage))
+		mtl_usage |= MTLTextureUsageRenderTarget;
+
+	if ((usage & GSTexture::FeedbackTarget) == GSTexture::FeedbackTarget)
 	{
-		case GSTexture::Type::Texture:
-			[desc setUsage:MTLTextureUsageShaderRead];
-			break;
-		case GSTexture::Type::RenderTarget:
-			if (m_dev.features.slow_color_compression)
-				[desc setUsage:MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget | MTLTextureUsagePixelFormatView]; // Force color compression off by including PixelFormatView
-			else
-				[desc setUsage:MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget];
-			break;
-		case GSTexture::Type::RWTexture:
-			[desc setUsage:MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite];
-			break;
-		default:
-			[desc setUsage:MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget];
+		if (m_dev.features.slow_color_compression)
+			mtl_usage |= MTLTextureUsagePixelFormatView; // Force color compression off by including PixelFormatView
 	}
+
+	if (usage == GSTexture::ShaderWriteTarget && format == GSTexture::Format::Color && m_dev.features.rov_requires_r32)
+	{
+		// Need to make an R32 view of the texture for ROV
+		mtl_usage |= MTLTextureUsagePixelFormatView;
+		needs_rov_tex = true;
+	}
+
+	if (GSTexture::IsShaderWrite(usage))
+		mtl_usage |= MTLTextureUsageShaderWrite;
+
+	[desc setUsage:mtl_usage];
 
 	MRCOwned<id<MTLTexture>> tex = MRCTransfer([m_dev.dev newTextureWithDescriptor:desc]);
 	if (tex)
 	{
-		GSTextureMTL* t = new GSTextureMTL(this, tex, type, format);
-		switch (type)
+		MRCOwned<id<MTLTexture>> rov_tex = needs_rov_tex ? MRCTransfer([tex newTextureViewWithPixelFormat:MTLPixelFormatR32Uint]) : nil;
+		GSTextureMTL* t = new GSTextureMTL(this, tex, rov_tex, usage, format);
+		if (GSTexture::IsRenderTarget(usage))
 		{
-			case GSTexture::Type::RenderTarget:
-				ClearRenderTarget(t, 0);
-				break;
-			case GSTexture::Type::DepthStencil:
-				ClearDepth(t, 0.0f);
-				break;
-			default:
-				break;
+			ClearRenderTarget(t, 0);
+		}
+		else if (GSTexture::IsDepthStencil(usage))
+		{
+			ClearDepth(t, 0.0f);
 		}
 		return t;
 	}
@@ -601,7 +750,7 @@ GSTexture* GSDeviceMTL::CreateSurface(GSTexture::Type type, int width, int heigh
 	}
 }}
 
-void GSDeviceMTL::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, GSVector4* dRect, const GSRegPMODE& PMODE, const GSRegEXTBUF& EXTBUF, u32 c, const Filter filter)
+void GSDeviceMTL::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, GSVector4* dRect, const MergeTopBand* top_band, const GSRegPMODE& PMODE, const GSRegEXTBUF& EXTBUF, u32 c, const Filter filter)
 { @autoreleasepool {
 	id<MTLCommandBuffer> cmdbuf = GetRenderCmdBuf();
 	GSScopedDebugGroupMTL dbg(cmdbuf, @"DoMerge");
@@ -624,6 +773,8 @@ void GSDeviceMTL::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex,
 		// 2nd output is enabled and selected. Copy it to destination so we can blend it with 1st output
 		// Note: value outside of dRect must contains the background color (c)
 		StretchRect(sTex[1], sRect[1], dTex, dRect[1], ShaderConvert::COPY, filter);
+		if (top_band[1].enabled)
+			StretchRect(sTex[1], top_band[1].src, dTex, top_band[1].dst, ShaderConvert::COPY, filter);
 	}
 
 	// Save 2nd output
@@ -643,16 +794,31 @@ void GSDeviceMTL::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex,
 		{
 			// Blend with a constant alpha
 			DoStretchRect(sTex[0], sRect[0], dTex, dRect[0], pipeline, filter, LoadAction::Load, &cb_c, sizeof(cb_c));
+			if (top_band[0].enabled)
+			{
+				DoStretchRect(sTex[0], top_band[0].src, dTex, top_band[0].dst, pipeline, filter, LoadAction::Load,
+					&cb_c, sizeof(cb_c));
+			}
 		}
 		else
 		{
 			// Blend with 2 * input alpha
 			DoStretchRect(sTex[0], sRect[0], dTex, dRect[0], pipeline, filter, LoadAction::Load, nullptr, 0);
+			if (top_band[0].enabled)
+			{
+				DoStretchRect(sTex[0], top_band[0].src, dTex, top_band[0].dst, pipeline, filter, LoadAction::Load,
+					nullptr, 0);
+			}
 		}
 	}
 
 	if (feedback_write_1) // FIXME I'm not sure dRect[0] is always correct
 		StretchRect(dTex, full_r, sTex[2], dRect[0], ShaderConvert::YUV, filter);
+
+	// With both circuits off nothing was drawn, so the clear above is the whole frame and it is
+	// still only deferred. Everyone downstream binds the native texture, and none of them can
+	// commit a clear, so do it here while a pass can still be opened.
+	FlushClears(dTex);
 }}
 
 void GSDeviceMTL::DoInterlace(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, ShaderInterlace shader, Filter filter, const InterlaceConstantBuffer& cb)
@@ -680,6 +846,139 @@ void GSDeviceMTL::DoShadeBoost(GSTexture* sTex, GSTexture* dTex, const float par
 	RenderCopy(sTex, m_shadeboost_pipeline, GSVector4i(0, 0, dTex->GetSize().x, dTex->GetSize().y));
 }
 
+#ifdef ARMSX2_HAS_LIBRASHADER
+
+static std::string ReportShaderChainError(const char* what, libra_error_t err)
+{
+	std::string message;
+	char* msg = nullptr;
+	if (libra_error_write(err, &msg) == 0 && msg)
+	{
+		Console.Error("(GS) librashader %s failed: %s", what, msg);
+		message = msg;
+		libra_error_free_string(&msg);
+	}
+	else
+	{
+		Console.Error("(GS) librashader %s failed (errno %d)", what, static_cast<int>(libra_error_errno(err)));
+	}
+	libra_error_free(&err);
+	return message;
+}
+
+#endif
+
+void GSDeviceMTL::DestroyShaderChain()
+{
+#ifdef ARMSX2_HAS_LIBRASHADER
+	if (m_shader_chain)
+	{
+		libra_mtl_filter_chain_t chain = static_cast<libra_mtl_filter_chain_t>(m_shader_chain);
+		libra_mtl_filter_chain_free(&chain);
+		m_shader_chain = nullptr;
+	}
+#endif
+	m_shader_chain_preset.clear();
+	m_shader_chain_failed = false;
+	m_shader_frame_count = 0;
+	m_shader_param_generation = 0;
+}
+
+void GSDeviceMTL::ApplyShaderChainParams()
+{
+#ifdef ARMSX2_HAS_LIBRASHADER
+	const u64 generation = GetShaderChainParamGeneration();
+	if (generation == m_shader_param_generation)
+		return;
+
+	std::vector<std::pair<std::string, float>> params;
+	if (GetShaderChainParams(m_shader_chain_preset, &params))
+	{
+		libra_mtl_filter_chain_t chain = static_cast<libra_mtl_filter_chain_t>(m_shader_chain);
+		for (const auto& [name, value] : params)
+		{
+			if (libra_error_t err = libra_mtl_filter_chain_set_param(&chain, name.c_str(), value))
+				libra_error_free(&err);
+		}
+	}
+
+	m_shader_param_generation = generation;
+#endif
+}
+
+bool GSDeviceMTL::DoApplyShaderChain(GSTexture* sTex, GSTexture* dTex)
+{ @autoreleasepool {
+#ifndef ARMSX2_HAS_LIBRASHADER
+	return false;
+#else
+	// Latch it, or a preset that fails to compile runs a full slang compile every frame
+	if (m_shader_chain_failed && m_shader_chain_preset == GSConfig.ShaderChainPreset)
+	{
+		if (m_shader_chain_retry == GetShaderChainRetry())
+			return false;
+		DestroyShaderChain();
+	}
+
+	if (!m_shader_chain || m_shader_chain_preset != GSConfig.ShaderChainPreset)
+	{
+		DestroyShaderChain();
+		m_shader_chain_preset = GSConfig.ShaderChainPreset;
+		m_shader_chain_retry = GetShaderChainRetry();
+
+		libra_shader_preset_t preset = nullptr;
+		if (libra_error_t err = libra_preset_create(m_shader_chain_preset.c_str(), &preset))
+		{
+			ReportShaderChainError("preset load", err);
+			m_shader_chain_failed = true;
+			return false;
+		}
+
+		// create() invalidates `preset` on both paths, so nothing below may free it
+		libra_mtl_filter_chain_t chain = nullptr;
+		if (libra_error_t err = libra_mtl_filter_chain_create(&preset, m_queue, nullptr, &chain))
+		{
+			SetShaderChainError(m_shader_chain_preset, ReportShaderChainError("chain create", err));
+			m_shader_chain_failed = true;
+			return false;
+		}
+
+		m_shader_chain = chain;
+		SetShaderChainError({}, {});
+		m_shader_frame_count = 0;
+		m_shader_param_generation = 0;
+		Console.WriteLn("(GS) librashader: loaded preset '%s'", m_shader_chain_preset.c_str());
+	}
+
+	ApplyShaderChainParams();
+
+	id<MTLTexture> src = static_cast<GSTextureMTL*>(sTex)->GetTexture();
+	id<MTLTexture> dst = static_cast<GSTextureMTL*>(dTex)->GetTexture();
+	const libra_viewport_t vp = {0.0f, 0.0f,
+		static_cast<uint32_t>(dTex->GetWidth()), static_cast<uint32_t>(dTex->GetHeight())};
+
+	// The chain opens its own passes, and Metal aborts if ours still encodes
+	EndRenderPass();
+
+	libra_mtl_filter_chain_t chain = static_cast<libra_mtl_filter_chain_t>(m_shader_chain);
+	if (libra_error_t err = libra_mtl_filter_chain_frame(
+			&chain, GetRenderCmdBuf(), m_shader_frame_count, src, dst, &vp, nullptr, nullptr))
+	{
+		SetShaderChainError(m_shader_chain_preset, ReportShaderChainError("frame", err));
+		m_shader_chain_failed = true;
+		// A failed frame may already have encoded passes, so it flushes like the success path.
+		FlushEncoders();
+		return false;
+	}
+	m_shader_frame_count++;
+	dTex->SetState(GSTexture::State::Dirty);
+
+	// librashader reuses per-frame objects over a ring shallower than the deferred-submit window,
+	// so every chain frame is submitted before the next. This also ends the current batch.
+	FlushEncoders();
+	return true;
+#endif
+}}
+
 bool GSDeviceMTL::DoCAS(GSTexture* sTex, GSTexture* dTex, bool sharpen_only, const std::array<u32, NUM_CAS_CONSTANTS>& constants)
 { @autoreleasepool {
 	g_perfmon.Put(GSPerfMon::TextureCopies, 1);
@@ -701,6 +1000,75 @@ bool GSDeviceMTL::DoCAS(GSTexture* sTex, GSTexture* dTex, bool sharpen_only, con
 	[enc endEncoding];
 	return true;
 }}
+
+#if PCSX2_HAS_METALFX
+bool GSDeviceMTL::EnsureMetalFXSpatial(GSTexture* sTex, int width, int height)
+{ @autoreleasepool {
+	const int in_w = sTex->GetWidth(), in_h = sTex->GetHeight();
+	const MTLPixelFormat in_fmt = [static_cast<GSTextureMTL*>(sTex)->GetTexture() pixelFormat];
+
+	// Reuse the cached scaler if the size/format key is unchanged (creation is expensive).
+	if (m_mfx_spatial && m_mfx_output && m_mfx_in_w == in_w && m_mfx_in_h == in_h &&
+	    m_mfx_out_w == width && m_mfx_out_h == height && m_mfx_in_fmt == in_fmt)
+	{
+		return true;
+	}
+
+	MTLFXSpatialScalerDescriptor* desc = [[MTLFXSpatialScalerDescriptor alloc] init];
+	desc.inputWidth = in_w;
+	desc.inputHeight = in_h;
+	desc.outputWidth = width;
+	desc.outputHeight = height;
+	desc.colorTextureFormat = in_fmt;
+	desc.outputTextureFormat = ConvertPixelFormat(GSTexture::Format::Color);
+	// GS display output is already tonemapped/sRGB-ish, so treat it as perceptual.
+	desc.colorProcessingMode = MTLFXSpatialScalerColorProcessingModePerceptual;
+
+	m_mfx_spatial = MRCTransfer([desc newSpatialScalerWithDevice:m_dev.dev]);
+	[desc release];
+	if (!m_mfx_spatial)
+	{
+		Console.Error("MetalFX: Failed to create spatial scaler.");
+		return false;
+	}
+
+	// ShaderWrite turns off lossless compression on some GPUs, so only when the scaler asks for it.
+	const MTLTextureUsage usage = [m_mfx_spatial outputTextureUsage];
+	delete m_mfx_output;
+	m_mfx_output = CreateSurface((usage & MTLTextureUsageShaderWrite) ? GSTexture::ShaderWriteTarget : GSTexture::RenderTarget,
+		width, height, 1, GSTexture::Format::Color);
+	if (!m_mfx_output)
+	{
+		Console.Error("Failed to allocate MetalFX output texture.");
+		return false;
+	}
+
+	Console.WriteLnFmt("MetalFX: {}x{} -> {}x{}, output usage {}", in_w, in_h, width, height, static_cast<u32>(usage));
+	m_mfx_in_w = in_w; m_mfx_in_h = in_h;
+	m_mfx_out_w = width; m_mfx_out_h = height;
+	m_mfx_in_fmt = in_fmt;
+	return true;
+}}
+
+bool GSDeviceMTL::DoMetalFXSpatial(GSTexture* sTex, int width, int height)
+{ @autoreleasepool {
+	if (@available(macOS 13.0, iOS 16.0, *))
+	{
+		if (!EnsureMetalFXSpatial(sTex, width, height))
+			return false;
+
+		g_perfmon.Put(GSPerfMon::TextureCopies, 1);
+		EndRenderPass(); // MetalFX manages its own encoder; must not be inside one.
+		[m_mfx_spatial setColorTexture:static_cast<GSTextureMTL*>(sTex)->GetTexture()];
+		[m_mfx_spatial setOutputTexture:static_cast<GSTextureMTL*>(m_mfx_output)->GetTexture()];
+		[m_mfx_spatial encodeToCommandBuffer:GetRenderCmdBuf()];
+		// A new render target starts with a pending clear, which must not run over the picture.
+		m_mfx_output->SetState(GSTexture::State::Dirty);
+		return true;
+	}
+	return false;
+}}
+#endif
 
 MRCOwned<id<MTLFunction>> GSDeviceMTL::LoadShader(NSString* name)
 {
@@ -796,19 +1164,36 @@ bool GSDeviceMTL::HasSurface()  const { return static_cast<bool>(m_layer);}
 void GSDeviceMTL::AttachSurfaceOnMainThread()
 {
 	pxAssert([NSThread isMainThread]);
+	m_view = MRCRetain((__bridge GSMTLView*)m_window_info.window_handle);
+#if PCSX2_MTL_USES_UIVIEW
+	// On iOS the UIView already owns its backing CAMetalLayer (created by the host
+	// view). Reuse that existing layer instead of allocating a detached one that
+	// would never be attached to the view hierarchy.
+	CALayer* view_layer = [m_view layer];
+	if (![view_layer isKindOfClass:[CAMetalLayer class]])
+	{
+		return;
+	}
+
+	m_layer = MRCRetain((CAMetalLayer*)view_layer);
+	[m_layer setDrawableSize:CGSizeMake(m_window_info.surface_width, m_window_info.surface_height)];
+	[m_layer setDevice:m_dev.dev];
+#else
 	m_layer = MRCRetain([CAMetalLayer layer]);
 	[m_layer setDrawableSize:CGSizeMake(m_window_info.surface_width, m_window_info.surface_height)];
 	[m_layer setDevice:m_dev.dev];
-	m_view = MRCRetain((__bridge NSView*)m_window_info.window_handle);
 	[m_view setWantsLayer:YES];
 	[m_view setLayer:m_layer];
+#endif
 }
 
 void GSDeviceMTL::DetachSurfaceOnMainThread()
 {
 	pxAssert([NSThread isMainThread]);
+#if !PCSX2_MTL_USES_UIVIEW
 	[m_view setLayer:nullptr];
 	[m_view setWantsLayer:NO];
+#endif
 	m_view = nullptr;
 	m_layer = nullptr;
 }
@@ -919,11 +1304,15 @@ bool GSDeviceMTL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 		return false;
 
 	NSString* ns_adapter_name = [NSString stringWithUTF8String:GSConfig.Adapter.c_str()];
-	auto devs = MRCTransfer(MTLCopyAllDevices());
-	for (id<MTLDevice> dev in devs.Get())
+	// No device enumeration below iOS 18 — fall through to the default device.
+	if (@available(macOS 10.11, iOS 18.0, *))
 	{
-		if ([[dev name] isEqualToString:ns_adapter_name])
-			m_dev = GSMTLDevice(MRCRetain(dev));
+		auto devs = MRCTransfer(MTLCopyAllDevices());
+		for (id<MTLDevice> dev in devs.Get())
+		{
+			if ([[dev name] isEqualToString:ns_adapter_name])
+				m_dev = GSMTLDevice(MRCRetain(dev));
+		}
 	}
 	if (!m_dev.dev)
 	{
@@ -933,7 +1322,10 @@ bool GSDeviceMTL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 			Console.Warning("Metal: Couldn't find adapter %s, using default", GSConfig.Adapter.c_str());
 		m_dev = GSMTLDevice(MRCTransfer(MTLCreateSystemDefaultDevice()));
 		if (!m_dev.dev)
-			Host::ReportErrorAsync(TRANSLATE_SV("GSDeviceMTL", "No Metal Devices Available"), TRANSLATE_SV("GSDeviceMTL", "No Metal-supporting GPUs were found.  PCSX2 requires a Metal GPU (available on all Macs from 2012 onwards)."));
+		{
+			Host::ReportErrorAsync(TRANSLATE_SV("GSDeviceMTL", "No Metal Devices Available"), TRANSLATE_SV("GSDeviceMTL", "No Metal-supporting GPUs were found.  PCSX2 requires a Metal GPU (available on all Macs from 2012 onwards).  If you're using OCLP on a Mac that should support Metal, try rerunning the OCLP installer."));
+			return false;
+		}
 	}
 
 	m_name = [[m_dev.dev name] UTF8String];
@@ -975,7 +1367,9 @@ bool GSDeviceMTL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 
 		// Metal does not support mailbox.
 		m_vsync_mode = (m_vsync_mode == GSVSyncMode::Mailbox) ? GSVSyncMode::FIFO : m_vsync_mode;
+#if !TARGET_OS_IPHONE
 		[m_layer setDisplaySyncEnabled:m_vsync_mode == GSVSyncMode::FIFO];
+#endif
 	}
 	else
 	{
@@ -987,26 +1381,64 @@ bool GSDeviceMTL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 	m_features.broken_point_sampler = false;
 	m_features.vs_expand = !GSConfig.DisableVertexShaderExpand;
 	m_features.primitive_id = m_dev.features.primid;
+	// Apple GPUs cannot synchronize fragment writes to fragment reads within a
+	// render pass. Let the GS renderer choose its non-barrier feedback fallback.
+#if TARGET_OS_IPHONE
+	m_features.texture_barrier = false;
+#else
 	m_features.texture_barrier = true;
+#endif
 	m_features.multidraw_fb_copy = false;
 	m_features.provoking_vertex_last = false;
 	m_features.point_expand = true;
 	m_features.line_expand = false;
 	m_features.prefer_new_textures = true;
-	m_features.dxt_textures = true;
-	m_features.bptc_textures = true;
+	// Only Apple9 and some iPads sample BC on iOS; without it the replacement loader decodes on the CPU.
+	m_features.dxt_textures = [m_dev.dev supportsBCTextureCompression];
+	m_features.bptc_textures = m_features.dxt_textures;
+	// Every Apple GPU samples ASTC; a Mac with an Intel or AMD GPU does not.
+	m_features.astc_textures = [m_dev.dev supportsFamily:MTLGPUFamilyApple2];
 	m_features.framebuffer_fetch = m_dev.features.framebuffer_fetch && !GSConfig.DisableFramebufferFetch;
+	// Apple's programmable blending reads the tile in rasterization order, so overlapping
+	// primitives in one draw already observe each other and a full barrier adds nothing.
+	m_features.framebuffer_fetch_orders_overlap = m_features.framebuffer_fetch;
+	// Programmable blending is the one in-tile destination read that is genuinely structure-free:
+	// a feedback draw binds the target and stays in the same render pass (DoRenderHW), with no
+	// pass break and no copy. That is what makes it safe for the renderer to take a feedback read
+	// on a draw that did not need one. Vulkan's ordered-attachment-access spelling does NOT
+	// qualify, because there the loop is declared through the pass configuration and toggling it
+	// ends the pass. Without fetch, iOS has no barrier either and falls back to a real copy.
+	m_features.cheap_rt_feedback_read = m_features.framebuffer_fetch;
 	m_features.stencil_buffer = true;
 	m_features.cas_sharpening = true;
 	m_features.test_and_sample_depth = true;
 	m_features.depth_feedback = getDepthFeedback(m_dev, m_features.framebuffer_fetch);
 	m_features.aa1 = GSConfig.HWAA1 && m_features.vs_expand;
+	// Apple GPUs miscompare depth written from the shader (the PS2 32-bit Z floor) against
+	// the fixed-function interpolation a later read-only pass tests with, so a GEQUAL retest
+	// of the same geometry drops out along shared triangle edges and the layer underneath
+	// shows through as pinpoints -- God of War II's Athena statue, and dark walls in Black.
+	// Skipping the floor also drops [[depth(less)]] output, restoring early-ZS on a TBDR.
+	// See the matching gate in GSDeviceVK::CheckFeatures for the measurements.
+	m_features.no_ps2_z_quantization = m_dev.features.apple_gpu;
+	// MetalFX spatial upscaler: macOS 13+ / iOS 16+ device. The supportsDevice:
+	// probe returns NO on devices whose GPU lacks the hardware. On the iOS Simulator
+	// the MetalFX framework is absent at compile time (PCSX2_HAS_METALFX=0), so the
+	// feature is statically disabled here -- m_features.metalfx_spatial keeps its
+	// default false value and the upscaler UI will report unavailable.
+#if PCSX2_HAS_METALFX
+	if (@available(macOS 13.0, iOS 16.0, *))
+		m_features.metalfx_spatial = [MTLFXSpatialScalerDescriptor supportsDevice:m_dev.dev];
+#endif
+	m_features.rov = m_dev.features.rov && !m_features.framebuffer_fetch;
 	m_max_texture_size = m_dev.features.max_texsize;
 
 	// Init metal stuff
 	m_fn_constants = MRCTransfer([MTLFunctionConstantValues new]);
-	setFnConstantB(m_fn_constants, m_features.framebuffer_fetch, GSMTLConstantIndex_FRAMEBUFFER_FETCH);
-	setFnConstantB(m_fn_constants, m_features.depth_feedback,    GSMTLConstantIndex_DEPTH_FEEDBACK);
+	setFnConstantB(m_fn_constants, m_features.framebuffer_fetch,       GSMTLConstantIndex_FRAMEBUFFER_FETCH);
+	setFnConstantB(m_fn_constants, m_features.depth_feedback,          GSMTLConstantIndex_DEPTH_FEEDBACK);
+	setFnConstantB(m_fn_constants, m_dev.features.rov_requires_r32,    GSMTLConstantIndex_ROV_NEEDS_R32);
+	setFnConstantB(m_fn_constants, m_dev.features.broken_shader_depth, GSMTLConstantIndex_BROKEN_SHADER_DEPTH);
 
 	m_draw_sync_fence = MRCTransfer([m_dev.dev newFence]);
 	[m_draw_sync_fence setLabel:@"Draw Sync Fence"];
@@ -1063,6 +1495,17 @@ bool GSDeviceMTL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 			[color1 setLoadAction:m_features.framebuffer_fetch ? MTLLoadActionClear : MTLLoadActionLoad];
 		}
 		m_render_pass_desc[i] = desc;
+	}
+	if (m_features.rov)
+	{
+		m_full_rov_render_pass_desc = MRCTransfer([MTLRenderPassDescriptor new]);
+		[m_full_rov_render_pass_desc setDefaultRasterSampleCount:1];
+		if (m_dev.features.rov_requires_rt)
+		{
+			MTLRenderPassColorAttachmentDescriptor* color0 = [[m_full_rov_render_pass_desc colorAttachments] objectAtIndexedSubscript:0];
+			[color0 setLoadAction:MTLLoadActionDontCare];
+			[color0 setStoreAction:MTLStoreActionDontCare];
+		}
 	}
 
 	// Init samplers
@@ -1264,6 +1707,7 @@ bool GSDeviceMTL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 void GSDeviceMTL::Destroy()
 { @autoreleasepool {
 	FlushEncoders();
+	DestroyShaderChain();
 	std::lock_guard<std::mutex> guard(m_backref->first);
 	m_backref->second = nullptr;
 
@@ -1297,6 +1741,19 @@ bool GSDeviceMTL::UpdateWindow()
 
 bool GSDeviceMTL::SupportsExclusiveFullscreen() const { return false; }
 
+static const char* GetROVString(const GSMTLDevice::Features& features)
+{
+	if (!features.rov)
+		return "Unsupported";
+	if (features.rov_requires_r32 && features.rov_requires_rt)
+		return "With R32 Reinterpret and RT Texture";
+	if (features.rov_requires_r32)
+		return "With R32 Reinterpret";
+	if (features.rov_requires_rt)
+		return "With RT Texture";
+	return "Supported";
+}
+
 std::string GSDeviceMTL::GetDriverInfo() const
 { @autoreleasepool {
 	std::string desc([[m_dev.dev description] UTF8String]);
@@ -1306,6 +1763,7 @@ std::string GSDeviceMTL::GetDriverInfo() const
 	desc += "\n    Memoryless Textures: " + std::string(m_dev.features.memoryless_textures ? "Supported" : "Unsupported");
 	desc += "\n    Primitive ID:        " + std::string(m_dev.features.primid              ? "Supported" : "Unsupported");
 	desc += "\n    Depth Feedback:      " + std::string(m_dev.features.depth_feedback      ? "Supported" : "Unsupported");
+	desc += "\n    ROV:                 " + std::string(GetROVString(m_dev.features));
 	desc += "\n    Shader Version:      " + std::string(to_string(m_dev.features.shader_version));
 	desc += "\n    Max Texture Size:    " + std::to_string(m_dev.features.max_texsize);
 	return desc;
@@ -1350,13 +1808,49 @@ void GSDeviceMTL::UpdateTexture(id<MTLTexture> texture, u32 x, u32 y, u32 width,
 
 static bool s_capture_next = false;
 
-GSDevice::PresentResult GSDeviceMTL::BeginPresent(bool frame_skip)
+GSDevice::PresentResult GSDeviceMTL::DoBeginPresent(bool frame_skip)
 { @autoreleasepool {
 	if (m_capture_start_frame && FrameNo() == m_capture_start_frame)
 		s_capture_next = true;
 	if (frame_skip || m_window_info.type == WindowInfo::Type::Surfaceless || !g_gs_device)
 	{
 		ImGui::EndFrame();
+		if (frame_skip && GSGetPresentCapRenderSkip() && !GSGetPresentCapSuspended())
+		{
+			// Keep compatible work in one command buffer across capped frames. This
+			// reduces submission and tile load/store overhead at 20/15/12 FPS while
+			// bounding retained work by frame count, wall time, and encoder count.
+			const bool has_pending_work = m_current_render_cmdbuf || m_texture_upload_cmdbuf ||
+				m_vertex_upload_cmdbuf;
+			if (!has_pending_work)
+			{
+				m_skipped_present_frames_since_submit = 0;
+				m_deferred_submit_started = 0;
+			}
+			else
+			{
+				constexpr u32 MAX_DEFERRED_SKIPPED_FRAMES = 4;
+				constexpr u32 MAX_DEFERRED_ENCODERS = 256;
+				constexpr double MAX_DEFERRED_SUBMIT_MS = 75.0;
+
+				const u64 now = Common::Timer::GetCurrentValue();
+				if (m_skipped_present_frames_since_submit++ == 0)
+					m_deferred_submit_started = now;
+
+				const bool too_many_frames =
+					m_skipped_present_frames_since_submit >= MAX_DEFERRED_SKIPPED_FRAMES;
+				const bool too_many_encoders = m_current_render_cmdbuf &&
+					m_encoders_in_current_cmdbuf >= MAX_DEFERRED_ENCODERS;
+				const bool too_old = Common::Timer::ConvertValueToMilliseconds(
+					now - m_deferred_submit_started) >= MAX_DEFERRED_SUBMIT_MS;
+				if (too_many_frames || too_many_encoders || too_old)
+				{
+					m_skipped_present_frames_since_submit = 0;
+					m_deferred_submit_started = 0;
+					FlushEncoders();
+				}
+			}
+		}
 		return PresentResult::FrameSkipped;
 	}
 	id<MTLCommandBuffer> buf = GetRenderCmdBuf();
@@ -1379,7 +1873,7 @@ GSDevice::PresentResult GSDeviceMTL::BeginPresent(bool frame_skip)
 
 void GSDeviceMTL::EndPresent()
 { @autoreleasepool {
-	pxAssertMsg(m_current_render.encoder && m_current_render_cmdbuf, "BeginPresent cmdbuf was destroyed");
+	pxAssertMsg(m_current_render.encoder && m_current_render_cmdbuf, "DoBeginPresent cmdbuf was destroyed");
 	ImGui::Render();
 	RenderImGui(ImGui::GetDrawData());
 	EndRenderPass();
@@ -1410,9 +1904,11 @@ void GSDeviceMTL::EndPresent()
 				if (!frames)
 				{
 					[[MTLCaptureManager sharedCaptureManager] stopCapture];
-					Console.WriteLn("Metal Trace Capture to /tmp/PCSX2MTLCapture.gputrace finished");
-					[[NSWorkspace sharedWorkspace] selectFile:path
-					                 inFileViewerRootedAtPath:@"/tmp/"];
+				Console.WriteLn("Metal Trace Capture to /tmp/PCSX2MTLCapture.gputrace finished");
+#if !TARGET_OS_IPHONE
+				[[NSWorkspace sharedWorkspace] selectFile:path
+				                 inFileViewerRootedAtPath:@"/tmp/"];
+#endif
 				}
 			}
 			else if (s_capture_next)
@@ -1456,7 +1952,9 @@ void GSDeviceMTL::SetVSyncMode(GSVSyncMode mode, bool allow_present_throttle)
 		return;
 
 	m_vsync_mode = (mode == GSVSyncMode::Mailbox) ? GSVSyncMode::FIFO : mode;
+#if !TARGET_OS_IPHONE
 	[m_layer setDisplaySyncEnabled:m_vsync_mode == GSVSyncMode::FIFO];
+#endif
 }
 
 bool GSDeviceMTL::SetGPUTimingEnabled(bool enabled)
@@ -1507,19 +2005,12 @@ std::unique_ptr<GSDownloadTexture> GSDeviceMTL::CreateDownloadTexture(u32 width,
 	return GSDownloadTextureMTL::Create(this, width, height, format);
 }
 
-void GSDeviceMTL::ClearSamplerCache()
-{ @autoreleasepool {
-	std::fill(std::begin(m_sampler_hw), std::end(m_sampler_hw), nullptr);
-	m_sampler_hw[SamplerSelector::Linear().key] = CreateSampler(m_dev.dev, SamplerSelector::Linear());
-	m_sampler_hw[SamplerSelector::Point().key] = CreateSampler(m_dev.dev, SamplerSelector::Point());
-}}
-
-void GSDeviceMTL::CopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY)
+void GSDeviceMTL::DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY)
 { @autoreleasepool {
 	// Empty rect, abort copy.
 	if (r.rempty())
 	{
-		GL_INS("Metal: CopyRect rect empty.");
+		GL_INS("Metal: DoCopyRect rect empty.");
 		return;
 	}
 	
@@ -1554,7 +2045,7 @@ void GSDeviceMTL::CopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r
 
 	id<MTLCommandBuffer> cmdbuf = GetRenderCmdBuf();
 	id<MTLBlitCommandEncoder> encoder = [cmdbuf blitCommandEncoder];
-	[encoder setLabel:@"CopyRect"];
+	[encoder setLabel:@"DoCopyRect"];
 	[encoder copyFromTexture:sT->GetTexture()
 	             sourceSlice:0
 	             sourceLevel:0
@@ -1667,33 +2158,26 @@ static_assert(offsetof(DisplayConstantBuffer, TargetResolution)    == offsetof(G
 static_assert(offsetof(DisplayConstantBuffer, RcpTargetResolution) == offsetof(GSMTLPresentPSUniform, rcp_target_resolution));
 static_assert(offsetof(DisplayConstantBuffer, SourceResolution)    == offsetof(GSMTLPresentPSUniform, source_resolution));
 static_assert(offsetof(DisplayConstantBuffer, RcpSourceResolution) == offsetof(GSMTLPresentPSUniform, rcp_source_resolution));
-static_assert(offsetof(DisplayConstantBuffer, TimeAndPad.x)        == offsetof(GSMTLPresentPSUniform, time));
 
-void GSDeviceMTL::PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, PresentShader shader, float shaderTime, Filter filter)
+void GSDeviceMTL::PresentRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect, PresentShader shader, Filter filter)
 { @autoreleasepool {
-	GSVector2i ds = dTex ? dTex->GetSize() : GetWindowSize();
+	const GSVector2i ds = GetWindowSize();
 	DisplayConstantBuffer cb;
 	cb.SetSource(sRect, sTex->GetSize());
 	cb.SetTarget(dRect, ds);
-	cb.SetTime(shaderTime);
 	id<MTLRenderPipelineState> pipe = m_present_pipeline[static_cast<int>(shader)];
 
-	if (dTex)
-	{
-		DoStretchRect(sTex, sRect, dTex, dRect, pipe, filter, LoadAction::DontCareIfFull, &cb, sizeof(cb));
-	}
-	else
-	{
-		// !dTex → Use current draw encoder
-		[m_current_render.encoder setRenderPipelineState:pipe];
-		[m_current_render.encoder setFragmentSamplerState:m_sampler_hw[filter == Biln ? SamplerSelector::Linear().key : SamplerSelector::Point().key] atIndex:0];
-		[m_current_render.encoder setFragmentTexture:static_cast<GSTextureMTL*>(sTex)->GetTexture() atIndex:0];
-		[m_current_render.encoder setFragmentBytes:&cb length:sizeof(cb) atIndex:GSMTLBufferIndexUniforms];
-		DrawStretchRect(sRect, dRect, GSVector2(static_cast<float>(ds.x), static_cast<float>(ds.y)));
-	}
+	// The present pass is already open, so a clear still pending on the source can no longer be
+	// committed here. Whoever produced sTex owes us the flush.
+	pxAssertMsg(sTex->GetState() != GSTexture::State::Cleared, "Presented texture still has a pending clear");
+	[m_current_render.encoder setRenderPipelineState:pipe];
+	[m_current_render.encoder setFragmentSamplerState:m_sampler_hw[filter == Biln ? SamplerSelector::Linear().key : SamplerSelector::Point().key] atIndex:0];
+	[m_current_render.encoder setFragmentTexture:static_cast<GSTextureMTL*>(sTex)->GetTexture() atIndex:0];
+	[m_current_render.encoder setFragmentBytes:&cb length:sizeof(cb) atIndex:GSMTLBufferIndexUniforms];
+	DrawStretchRect(sRect, dRect, GSVector2(static_cast<float>(ds.x), static_cast<float>(ds.y)));
 }}
 
-void GSDeviceMTL::DrawMultiStretchRects(const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader)
+void GSDeviceMTL::DoDrawMultiStretchRects(const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader)
 { @autoreleasepool {
 	BeginStretchRect(@"MultiStretchRect", dTex, MTLLoadActionLoad);
 
@@ -1751,7 +2235,7 @@ void GSDeviceMTL::DrawMultiStretchRects(const MultiStretchRect* rects, u32 num_r
 	flush(num_rects);
 }}
 
-void GSDeviceMTL::UpdateCLUTTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, GSTexture* dTex, u32 dOffset, u32 dSize)
+void GSDeviceMTL::DoUpdateCLUTTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, GSTexture* dTex, u32 dOffset, u32 dSize)
 {
 	GSMTLCLUTConvertPSUniform uniform = { sScale, {offsetX, offsetY}, dOffset };
 
@@ -1763,7 +2247,7 @@ void GSDeviceMTL::UpdateCLUTTexture(GSTexture* sTex, float sScale, u32 offsetX, 
 	RenderCopy(sTex, m_clut_pipeline[!is_clut4], dRect);
 }
 
-void GSDeviceMTL::ConvertToIndexedTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, u32 SBW, u32 SPSM, GSTexture* dTex, u32 DBW, u32 DPSM)
+void GSDeviceMTL::DoConvertToIndexedTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, u32 SBW, u32 SPSM, GSTexture* dTex, u32 DBW, u32 DPSM)
 { @autoreleasepool {
 	const ShaderConvert shader = ((SPSM & 0xE) == 0) ? ShaderConvert::RGBA_TO_8I : ShaderConvert::RGB5A1_TO_8I;
 	id<MTLRenderPipelineState> pipeline = GetConvertPipeline(shader);
@@ -1776,7 +2260,7 @@ void GSDeviceMTL::ConvertToIndexedTexture(GSTexture* sTex, float sScale, u32 off
 	DoStretchRect(sTex, GSVector4::zero(), dTex, dRect, pipeline, Nearest, LoadAction::DontCareIfFull, &uniform, sizeof(uniform));
 }}
 
-void GSDeviceMTL::FilteredDownsampleTexture(GSTexture* sTex, GSTexture* dTex, u32 downsample_factor, const GSVector2i& clamp_min, const GSVector4& dRect)
+void GSDeviceMTL::DoFilteredDownsampleTexture(GSTexture* sTex, GSTexture* dTex, u32 downsample_factor, const GSVector2i& clamp_min, const GSVector4& dRect)
 { @autoreleasepool {
 	const ShaderConvert shader = ShaderConvert::DOWNSAMPLE_COPY;
 	id<MTLRenderPipelineState> pipeline = GetConvertPipeline(shader);
@@ -1799,10 +2283,10 @@ static id<MTLTexture> CreateDSAsRTTexture(id<MTLDevice> dev, NSUInteger width, N
 	return result;
 }
 
-void GSDeviceMTL::BeginDSAsRT(GSTexture* ds, const GSVector4i& drawarea)
+void GSDeviceMTL::DoBeginDSAsRT(GSTexture* ds, const GSVector4i& drawarea)
 {
 	if (!m_features.framebuffer_fetch)
-		return GSDevice::BeginDSAsRT(ds, drawarea);
+		return GSDevice::DoBeginDSAsRT(ds, drawarea);
 	u32 needed_width = ds->GetWidth();
 	u32 needed_height = ds->GetHeight();
 	u32 current_width = static_cast<u32>([m_ds_as_rt_texture width]);
@@ -1906,12 +2390,22 @@ void GSDeviceMTL::MRESetHWPipelineState(GSHWDrawConfig::VSSelector vssel, GSHWDr
 	}
 	else
 	{
+		// af_in_src1 reroutes a fixed (AFIX) blend factor through the second fragment output, for a
+		// driver whose blend constant is broken. Only the Vulkan shader implements it, and only
+		// GSDeviceVK raises features.broken_blend_constant, so nothing reaches this today. If a
+		// driver-database entry ever does, the blend state moves to SRC1 factors while this shader
+		// keeps writing As, which is wrong colour and nothing else would say so.
+		if (pssel.af_in_src1)
+			Console.Error("PS_AF_IN_SRC1 is not implemented in this backend's shader.");
+		pxAssert(!pssel.af_in_src1);
+
 		setFnConstantB(m_fn_constants, pssel.fst,                   GSMTLConstantIndex_FST);
 		setFnConstantB(m_fn_constants, pssel.iip,                   GSMTLConstantIndex_IIP);
 		setFnConstantI(m_fn_constants, pssel.aem_fmt,               GSMTLConstantIndex_PS_AEM_FMT);
 		setFnConstantI(m_fn_constants, pssel.pal_fmt,               GSMTLConstantIndex_PS_PAL_FMT);
 		setFnConstantI(m_fn_constants, pssel.dst_fmt,               GSMTLConstantIndex_PS_DST_FMT);
 		setFnConstantI(m_fn_constants, pssel.depth_fmt,             GSMTLConstantIndex_PS_DEPTH_FMT);
+		setFnConstantB(m_fn_constants, pssel.depth_at_pixel,        GSMTLConstantIndex_PS_DEPTH_AT_PIXEL);
 		setFnConstantB(m_fn_constants, pssel.aem,                   GSMTLConstantIndex_PS_AEM);
 		setFnConstantB(m_fn_constants, pssel.fba,                   GSMTLConstantIndex_PS_FBA);
 		setFnConstantB(m_fn_constants, pssel.fog,                   GSMTLConstantIndex_PS_FOG);
@@ -1934,6 +2428,8 @@ void GSDeviceMTL::MRESetHWPipelineState(GSHWDrawConfig::VSSelector vssel, GSHWDr
 		setFnConstantB(m_fn_constants, pssel.real16src,             GSMTLConstantIndex_PS_READ16_SRC);
 		setFnConstantB(m_fn_constants, pssel.write_rg,              GSMTLConstantIndex_PS_WRITE_RG);
 		setFnConstantB(m_fn_constants, pssel.fbmask,                GSMTLConstantIndex_PS_FBMASK);
+		setFnConstantB(m_fn_constants, pssel.quantize_color,        GSMTLConstantIndex_PS_QUANTIZE_COLOR);
+		setFnConstantB(m_fn_constants, pssel.substitute_alpha,      GSMTLConstantIndex_PS_SUBSTITUTE_ALPHA);
 		setFnConstantI(m_fn_constants, pssel.blend_a,               GSMTLConstantIndex_PS_BLEND_A);
 		setFnConstantI(m_fn_constants, pssel.blend_b,               GSMTLConstantIndex_PS_BLEND_B);
 		setFnConstantI(m_fn_constants, pssel.blend_c,               GSMTLConstantIndex_PS_BLEND_C);
@@ -1943,6 +2439,7 @@ void GSDeviceMTL::MRESetHWPipelineState(GSHWDrawConfig::VSSelector vssel, GSHWDr
 		setFnConstantB(m_fn_constants, pssel.colclip_hw,            GSMTLConstantIndex_PS_COLCLIP_HW);
 		setFnConstantB(m_fn_constants, pssel.rta_correction,        GSMTLConstantIndex_PS_RTA_CORRECTION);
 		setFnConstantB(m_fn_constants, pssel.rta_source_correction, GSMTLConstantIndex_PS_RTA_SRC_CORRECTION);
+		setFnConstantB(m_fn_constants, pssel.replacement_alpha_snap, GSMTLConstantIndex_PS_REPLACEMENT_ALPHA_SNAP);
 		setFnConstantB(m_fn_constants, pssel.colclip,               GSMTLConstantIndex_PS_COLCLIP);
 		setFnConstantI(m_fn_constants, pssel.blend_mix,             GSMTLConstantIndex_PS_BLEND_MIX);
 		setFnConstantB(m_fn_constants, pssel.round_inv,             GSMTLConstantIndex_PS_ROUND_INV);
@@ -1962,11 +2459,15 @@ void GSDeviceMTL::MRESetHWPipelineState(GSHWDrawConfig::VSSelector vssel, GSHWDr
 		setFnConstantB(m_fn_constants, pssel.automatic_lod,         GSMTLConstantIndex_PS_AUTOMATIC_LOD);
 		setFnConstantB(m_fn_constants, pssel.manual_lod,            GSMTLConstantIndex_PS_MANUAL_LOD);
 		setFnConstantB(m_fn_constants, pssel.region_rect,           GSMTLConstantIndex_PS_REGION_RECT);
+		setFnConstantB(m_fn_constants, pssel.native_texel_grid,     GSMTLConstantIndex_PS_NATIVE_TEXEL_GRID);
 		setFnConstantI(m_fn_constants, pssel.scanmsk,               GSMTLConstantIndex_PS_SCANMSK);
 		setFnConstantI(m_fn_constants, pssel.aa1,                   GSMTLConstantIndex_PS_AA1);
 		setFnConstantB(m_fn_constants, pssel.abe,                   GSMTLConstantIndex_PS_ABE);
 		setFnConstantI(m_fn_constants, pssel.sw_aniso,              GSMTLConstantIndex_PS_SW_ANISO);
-		auto newps = LoadShader(@"ps_main");
+		setFnConstantB(m_fn_constants, pssel.rov_color,             GSMTLConstantIndex_PS_ROV_COLOR);
+		setFnConstantI(m_fn_constants, pssel.rov_depth,             GSMTLConstantIndex_PS_ROV_DEPTH);
+		bool eft = pssel.HasColorROV() && !pssel.HasDepthROV() && !pssel.HasDepthOutput();
+		auto newps = LoadShader(eft ? @"ps_main_rov_eft" : @"ps_main");
 		ps = newps;
 		m_hw_ps.insert(std::make_pair(pssel, std::move(newps)));
 	}
@@ -2005,7 +2506,13 @@ void GSDeviceMTL::MRESetHWPipelineState(GSHWDrawConfig::VSSelector vssel, GSHWDr
 		MTLRenderPipelineColorAttachmentDescriptor* color1 = [[pdesc colorAttachments] objectAtIndexedSubscript:1];
 		[color1 setPixelFormat:MTLPixelFormatR32Float];
 	}
-	NSString* pname = [NSString stringWithFormat:@"HW Render %x.%x.%llx.%llx", vssel_mtl.key, pssel.key_hi, pssel.key_lo, extras.fullkey];
+	if (m_dev.features.rov_requires_rt && extras.rt == GSTexture::Format::Invalid && !extras.has_depth && !extras.has_stencil)
+	{
+		// Dummy texture
+		[color setPixelFormat:MTLPixelFormatR8Unorm];
+		[color setWriteMask:MTLColorWriteMaskNone];
+	}
+	NSString* pname = [NSString stringWithFormat:@"HW Render %x.%llx.%llx.%x", vssel_mtl.key, pssel.key_hi, pssel.key_lo, extras.fullkey];
 	auto pipeline = MakePipeline(pdesc, vs, ps, pname);
 
 	[m_current_render.encoder setRenderPipelineState:pipeline];
@@ -2039,21 +2546,36 @@ void GSDeviceMTL::MRESetSampler(SamplerSelector sel)
 
 static void textureBarrier(id<MTLRenderCommandEncoder> enc)
 {
+#if TARGET_OS_IPHONE
+#if !TARGET_OS_SIMULATOR
+	[enc memoryBarrierWithScope:MTLBarrierScopeTextures
+	                afterStages:MTLRenderStageFragment
+	               beforeStages:MTLRenderStageFragment];
+#endif
+#else
 	[enc memoryBarrierWithScope:MTLBarrierScopeRenderTargets
 	                afterStages:MTLRenderStageFragment
 	               beforeStages:MTLRenderStageFragment];
+#endif
 }
 
 void GSDeviceMTL::MRESetTexture(GSTexture* tex, int pos)
 {
-	if (tex == m_current_render.tex[pos])
+	if (!tex || tex == m_current_render.tex[pos])
 		return;
 	m_current_render.tex[pos] = tex;
-	if (GSTextureMTL* mtex = static_cast<GSTextureMTL*>(tex))
-	{
-		[m_current_render.encoder setFragmentTexture:mtex->GetTexture() atIndex:pos];
-		mtex->m_last_read = m_current_draw;
-	}
+	GSTextureMTL* mtex = static_cast<GSTextureMTL*>(tex);
+	[m_current_render.encoder setFragmentTexture:mtex->GetTexture() atIndex:pos];
+	mtex->m_last_read = m_current_draw;
+}
+
+void GSDeviceMTL::MRESetTexture(id<MTLTexture> tex, int pos)
+{
+	GSTexture* gstex = reinterpret_cast<GSTexture*>(tex); // No one actually dereferences this
+	if (!tex || gstex == m_current_render.tex[pos])
+		return;
+	m_current_render.tex[pos] = gstex;
+	[m_current_render.encoder setFragmentTexture:tex atIndex:pos];
 }
 
 void GSDeviceMTL::MRESetVertices(id<MTLBuffer> buffer, size_t offset)
@@ -2098,6 +2620,7 @@ void GSDeviceMTL::MRESetScissor(const GSVector4i& scissor)
 
 void GSDeviceMTL::MREClearScissor()
 {
+	assert(!m_current_render.is_full_rov());
 	if (!m_current_render.has.scissor)
 		return;
 	m_current_render.has.scissor = false;
@@ -2183,6 +2706,13 @@ static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, TCOffsetHack)     == of
 static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, STScale)          == offsetof(GSMTLMainPSUniform, st_scale));
 static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, DitherMatrix)     == offsetof(GSMTLMainPSUniform, dither_matrix));
 static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, ScaleFactor)      == offsetof(GSMTLMainPSUniform, scale_factor));
+static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, DitherPhase)      == offsetof(GSMTLMainPSUniform, dither_phase));
+static_assert(offsetof(GSHWDrawConfig::PSConstantBuffer, NativeTexelGrid)  == offsetof(GSMTLMainPSUniform, native_texel_grid));
+
+// DoInterlace hands the shader the whole InterlaceConstantBuffer, so the two layouts have to agree.
+static_assert(sizeof(InterlaceConstantBuffer) == sizeof(GSMTLInterlacePSUniform));
+static_assert(offsetof(InterlaceConstantBuffer, ZrH)        == offsetof(GSMTLInterlacePSUniform, ZrH));
+static_assert(offsetof(InterlaceConstantBuffer, FieldPad)   == offsetof(GSMTLInterlacePSUniform, field_pad));
 
 void GSDeviceMTL::SetupDestinationAlpha(GSTexture* rt, GSTexture* ds, const GSVector4i& r, SetDATM datm)
 {
@@ -2225,10 +2755,63 @@ void GSDeviceMTL::MREInitHWDraw(GSHWDrawConfig& config, const Map& verts)
 		MRESetVSIndices(verts.gpu_buffer, verts.gpu_offset + config.nverts * sizeof(*config.verts));
 }
 
-void GSDeviceMTL::RenderHW(GSHWDrawConfig& config)
+__fi void GSDeviceMTL::PrepareROVTexture(GSTexture** ptex)
+{
+	GSTextureMTL* tex = static_cast<GSTextureMTL*>(*ptex);
+	FlushClears(tex);
+	tex->m_last_read  = m_current_draw;
+	tex->m_last_write = m_current_draw;
+	*ptex = nullptr;
+}
+
+void GSDeviceMTL::DoRenderHW(GSHWDrawConfig& config)
 { @autoreleasepool {
 	if (config.tex && (config.ds == config.tex || config.rt == config.tex))
 		EndRenderPass(); // Barrier
+
+	// Mid-frame kick (mirroring GSDeviceVK): in readback-prone frames, submit
+	// accumulated work early so GPU execution overlaps CPU command encoding.
+	constexpr u32 readback_window_frames = 3;
+	const bool near_readback = m_readback_frame != ~0u && (m_frame - m_readback_frame) <= readback_window_frames;
+	if (near_readback && m_current_render_cmdbuf)
+	{
+		const bool no_pass_state = !config.ps.HasColorROV() && !config.ps.HasDepthROV() && !GetColorClipTexture() &&
+			config.destination_alpha == GSHWDrawConfig::DestinationAlphaMode::Off &&
+			!m_current_render.is_full_rov() && !m_current_render.stencil_target && !m_current_render.has.rt1_depth;
+		const bool at_pass_boundary = !m_current_render.encoder ||
+			(no_pass_state && !(config.rt && config.rt == m_current_render.color_target) &&
+			 !(config.ds && config.ds == m_current_render.depth_target));
+		const u32 unsubmitted_passes = m_render_passes_since_submit + (m_current_render.encoder ? 1u : 0u);
+		RollKickBudgetFrame();
+		const bool kick_affordable = (m_kick_ns_frame + m_kick_cost_ns) * 4 <= m_readback_block_ns_avg;
+		const bool kick_at_boundary = at_pass_boundary && unsubmitted_passes >= READBACK_KICK_PASSES;
+		const bool kick_in_pass = no_pass_state && m_draws_since_submit >= READBACK_KICK_DRAWS &&
+			m_draws_since_submit >= m_next_in_pass_kick_offer && kick_affordable;
+		if (kick_at_boundary || kick_in_pass)
+		{
+			const u64 in_flight = (m_current_draw - 1) - m_last_finished_draw.load(std::memory_order_acquire);
+			if (in_flight < 2)
+			{
+				const u64 kick_start = GetCPUTicks();
+				FlushEncoders();
+				NoteKick(GetCPUTicks() - kick_start);
+			}
+			else if (kick_in_pass)
+			{
+				m_next_in_pass_kick_offer = m_draws_since_submit + 32;
+			}
+		}
+	}
+	m_draws_since_submit++;
+
+	if (m_dev.features.broken_shader_depth)
+	{
+		// Depth must always go through shader (see tfx vs for comment with details)
+		if (config.depth.ztst >= ZTST_GEQUAL || config.depth.zwe)
+			config.ps.zfloor = true;
+		if (config.alpha_second_pass.depth.ztst >= ZTST_GEQUAL || config.alpha_second_pass.depth.zwe)
+			config.alpha_second_pass.ps.zfloor = true;
+	}
 
 	size_t vertsize = config.nverts * sizeof(*config.verts);
 	size_t idxsize = config.vs.UseFixedExpandIndexBuffer() ? 0 : (config.nindices * sizeof(*config.indices));
@@ -2290,7 +2873,7 @@ void GSDeviceMTL::RenderHW(GSHWDrawConfig& config)
 			config.colclip_update_area = config.drawarea;
 			
 			GSVector2i size = config.rt->GetSize();
-			rt = colclip_rt = CreateRenderTarget(size.x, size.y, GSTexture::Format::ColorClip, false);
+			rt = colclip_rt = CreateFeedbackTarget(size.x, size.y, GSTexture::Format::ColorClip, false);
 			
 			g_gs_device->SetColorClipTexture(colclip_rt);
 			
@@ -2345,6 +2928,7 @@ void GSDeviceMTL::RenderHW(GSHWDrawConfig& config)
 			MREInitHWDraw(config, allocation);
 			SendHWDraw(config, m_current_render.encoder, index_buffer, index_buffer_offset, false, false);
 			config.ps.date = 3;
+			config.alpha_second_pass.ps.date = 3;
 			break;
 		}
 		case GSHWDrawConfig::DestinationAlphaMode::StencilOne:
@@ -2361,14 +2945,14 @@ void GSDeviceMTL::RenderHW(GSHWDrawConfig& config)
 	}
 
 	// Try to reduce render pass restarts
-	if (!config.ds && m_current_render.color_target == rt && stencil == m_current_render.stencil_target && m_current_render.depth_target != config.tex)
+	if (!config.ps.HasColorROV() && !config.ds && m_current_render.color_target == rt && stencil == m_current_render.stencil_target && m_current_render.depth_target != config.tex)
 		config.ds = m_current_render.depth_target;
 	if (!rt && config.ds == m_current_render.depth_target && m_current_render.color_target != config.tex)
 		rt = m_current_render.color_target;
 	if (!rt && !config.ds)
 	{
 		// If we were rendering depth-only and depth gets cleared by the above check, that turns into rendering nothing, which should be a no-op
-		pxAssertMsg(0, "RenderHW was given a completely useless draw call!");
+		pxAssertMsg(0, "DoRenderHW was given a completely useless draw call!");
 		[m_current_render.encoder insertDebugSignpost:@"Skipped no-color no-depth draw"];
 		if (primid_tex)
 			Recycle(primid_tex);
@@ -2376,16 +2960,36 @@ void GSDeviceMTL::RenderHW(GSHWDrawConfig& config)
 	}
 
 	const bool feedback_depth = config.ps.IsFeedbackLoopDepth();
-	const bool rt1 = feedback_depth && !m_features.depth_feedback;
-	BeginRenderPass(@"RenderHW", rt, MTLLoadActionLoad, config.ds, MTLLoadActionLoad, stencil, MTLLoadActionLoad, rt1);
+	const bool rt1 = feedback_depth && !m_features.depth_feedback && !config.ps.HasDepthROV();
+	GSTexture* rt_bind = rt;
+	GSTexture* ds_bind = config.ds;
+	GSTexture* rt_size = rt_bind ? rt_bind : ds_bind;
+	if (config.ps.HasColorROV() && rt_bind) PrepareROVTexture(&rt_bind);
+	if (config.ps.HasDepthROV() && ds_bind) PrepareROVTexture(&ds_bind);
+	// With neither framebuffer fetch nor a barrier, only a new pass lets a draw read what the earlier ones drew
+	if (!m_features.texture_barrier && !m_features.framebuffer_fetch && config.require_one_barrier)
+	{
+		FlushClears(rt_bind);
+		EndRenderPass();
+	}
+	if (!rt_bind && !ds_bind && !stencil)
+		BeginFullROV(@"RenderHWROV", rt_size->GetWidth(), rt_size->GetHeight());
+	else
+		BeginRenderPass(@"DoRenderHW", rt_bind, MTLLoadActionLoad, ds_bind, MTLLoadActionLoad, stencil, MTLLoadActionLoad, rt1);
 	id<MTLRenderCommandEncoder> mtlenc = m_current_render.encoder;
 	FlushDebugEntries(mtlenc);
 	if (usesStencil(config.destination_alpha))
 		[mtlenc setStencilReferenceValue:1];
 	MREInitHWDraw(config, allocation);
-	if (config.require_one_barrier || config.require_full_barrier)
+	if (config.ps.HasColorROV() && m_dev.features.rov_requires_r32)
+		MRESetTexture(reinterpret_cast<GSTextureMTL*>(rt)->GetROVTexture(), GSMTLTextureIndexRenderTarget);
+	else if (config.require_one_barrier || config.require_full_barrier || config.ps.HasColorROV())
 		MRESetTexture(rt, GSMTLTextureIndexRenderTarget);
-	if (feedback_depth)
+	if (config.ps.HasDepthROV())
+	{
+		MRESetTexture(config.ds, GSMTLTextureIndexDepthTarget);
+	}
+	else if (feedback_depth)
 	{
 		GSTexture* tex = !m_features.depth_feedback && !m_features.framebuffer_fetch ? m_ds_as_rt : config.ds;
 		MRESetTexture(tex, GSMTLTextureIndexDepthTarget);
@@ -2613,7 +3217,7 @@ static simd::float4 ToSimd(const ImVec4& vec)
 
 void GSDeviceMTL::RenderImGui(ImDrawData* data)
 {
-	if (data->CmdListsCount == 0)
+	if (data->CmdLists.Size == 0)
 		return;
 	UpdateImGuiTextures();
 	simd::float4 transform;
@@ -2636,7 +3240,7 @@ void GSDeviceMTL::RenderImGui(ImDrawData* data)
 	simd::float2 clip_scale = ToSimd(data->FramebufferScale); // (1,1) unless using retina display which are often (2,2)
 	ImTextureID last_tex = reinterpret_cast<ImTextureID>(nullptr);
 
-	for (int i = 0; i < data->CmdListsCount; i++)
+	for (int i = 0; i < data->CmdLists.Size; i++)
 	{
 		const ImDrawList* cmd_list = data->CmdLists[i];
 		size_t vtx_size = cmd_list->VtxBuffer.Size * sizeof(ImDrawVert);

@@ -4,11 +4,12 @@
 package org.readers.app.reader
 
 import android.content.Context
-import android.view.ContextThemeWrapper
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import org.readers.app.R
 import org.json.JSONObject
+import org.readers.app.reader.ui.ReaderSheet
+import org.readers.app.reader.ui.SheetBuilder
+import org.readers.app.reader.ui.SquareSwitch
 
 /**
  * Progress of the game's own set by hand, for routes read in another copy of the game: what the
@@ -52,41 +53,30 @@ object Routes {
             onClose()
             return
         }
-        // Each row says its group in front, as the list has no headings.
-        val labels = offer.items.map { item ->
-            if (item.group.isEmpty()) item.label else "${item.group} · ${item.label}"
-        }.toTypedArray()
-        val checked = offer.items.map { it.done }.toBooleanArray()
-        val themed = ContextThemeWrapper(context, R.style.Theme_Reader)
-        val dialog = AlertDialog.Builder(themed)
-            .setTitle(offer.title.ifEmpty { context.getString(R.string.reader_routes) })
-            .setMultiChoiceItems(labels, checked, null)
-            .setPositiveButton(android.R.string.ok, null)
-            .apply { if (offer.note.isNotEmpty()) setNeutralButton(R.string.reader_routes_about, null) }
-            .setOnDismissListener { onClose() }
-            .create()
-        dialog.setOnShowListener {
-            // The note in a box of its own, leaving the list up.
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-                AlertDialog.Builder(themed).setMessage(offer.note)
-                    .setPositiveButton(android.R.string.ok, null).show()
+        val sheet = ReaderSheet(SheetBuilder.activityOf(context), offer.title.ifEmpty { context.getString(R.string.reader_routes) })
+        var group = ""
+        for (item in offer.items) {
+            if (item.group != group) {
+                group = item.group
+                if (group.isNotEmpty()) sheet.caption(group)
             }
-            val view = dialog.listView
-            view.setOnItemClickListener { _, _, position, _ ->
-                val item = offer.items[position]
-                val wanted = view.isItemChecked(position)
+            val done = SquareSwitch(sheet.activity).apply { isChecked = item.done; isClickable = false; isFocusable = false }
+            sheet.row(item.label, stay = true, widget = done) {
                 val error = try {
-                    ReaderNative.markProgress(item.id, wanted)
+                    ReaderNative.markProgress(item.id, !done.isChecked)
                 } catch (_: UnsatisfiedLinkError) {
                     context.getString(R.string.reader_routes_no_game)
                 }
-                if (error != null) {
-                    Toast.makeText(context, context.getString(R.string.reader_routes_failed, error), Toast.LENGTH_LONG).show()
-                }
-                // A mark may change others (a route's light): every box shows the game's state.
-                offer()?.items?.forEachIndexed { index, now -> view.setItemChecked(index, now.done) }
+                if (error == null) done.isChecked = !done.isChecked
+                else Toast.makeText(context, context.getString(R.string.reader_routes_failed, error), Toast.LENGTH_LONG).show()
             }
         }
-        dialog.show()
+        // The note in a panel of its own, leaving the list up.
+        if (offer.note.isNotEmpty()) sheet.button(context.getString(R.string.reader_routes_about), stay = true) {
+            SheetBuilder(context).setMessage(offer.note).setPositiveButton(android.R.string.ok, null).show()
+        }
+        sheet.button(context.getString(android.R.string.ok), strong = true)
+        sheet.onDismiss = onClose
+        sheet.show()
     }
 }

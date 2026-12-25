@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.readers.app.reader.dict.DictionaryKinds
 import org.readers.app.reader.dict.GlossaryRenderer
+import org.readers.app.reader.dict.JapaneseText
 import org.readers.app.reader.dict.KanjiEntry
 import org.readers.app.reader.dict.LookupResult
 import org.readers.app.reader.dict.NamesDictionaries
@@ -33,6 +34,11 @@ object PopupModel {
         // (one with the reading それ, for それを) is left off the Kanji tab (popup.js, `wanted`).
         put("matched", result.matchedText)
         put("reading", result.displayReading)
+        // The reading over the kanji alone: [[text, its reading or ""], ...].
+        if (result.displayReading.isNotEmpty()) {
+            put("furigana", JSONArray(JapaneseText.distributeFurigana(result.expression, result.displayReading)
+                .map { JSONArray().put(it.text).put(it.reading ?: "") }))
+        }
         put("reasons", JSONArray(result.reasons))
         // An inflected word cut into its pieces, which the page explains (popup.js, partsOf).
         val parts = deinflector.partsOf(result.matchedText, result.expression, result.reading, result.reasons)

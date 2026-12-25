@@ -8,6 +8,11 @@
 #include "common/StringUtil.h"
 
 #include <array>
+#include <string>
+
+#include "GS/Renderers/Common/GSGPUProfile.h"
+#include "common/Console.h"
+
 
 #ifdef ENABLE_VULKAN
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
@@ -134,12 +139,6 @@ const char* GSUtil::GetMMINName(u32 mmin)
 	return (mmin < std::size(names)) ? names[mmin] : "";
 }
 
-const char* GSUtil::GetMTBAName(u32 mtba)
-{
-	static constexpr const char* names[] = {"MIPTBP1", "AUTO"};
-	return (mtba < std::size(names)) ? names[mtba] : "";
-}
-
 const char* GSUtil::GetLCMName(u32 lcm)
 {
 	static constexpr const char* names[] = {"Formula", "K"};
@@ -180,7 +179,7 @@ const char* GSUtil::GetPerfMonCounterName(GSPerfMon::counter_t counter, bool hw)
 {
 	if (hw)
 	{
-		static constexpr const char* names_hw[GSPerfMon::CounterLastHW] = {
+		static constexpr const char* names_hw[] = {
 			"Prim",
 			"Draw",
 			"DrawCalls",
@@ -190,13 +189,29 @@ const char* GSUtil::GetPerfMonCounterName(GSPerfMon::counter_t counter, bool hw)
 			"TextureCopies",
 			"TextureUploads",
 			"Barriers",
-			"RenderPasses"
+			"RenderPasses",
+			"TextureCopiesROV",
+			"DrawCallsROV",
+			"BarriersROV",
+			"TCTargetHit",
+			"TCTargetMiss",
+			"TCSourceHit",
+			"TCSourceMiss",
+			"HashCacheHit",
+			"HashCacheMiss",
+			"PipelineSwitches",
+			"GpuBlockingWaits",
+			"RenderPassAreaPixels",
+			"NativeTexelGridDraws",
+			"SpriteEdgeClampDraws",
+			"SwPaletteBlockCopies"
 		};
+		static_assert(std::size(names_hw) == GSPerfMon::CounterLastHW, "A counter has no name.");
 		return counter < std::size(names_hw) ? names_hw[counter] : "";
 	}
 	else
 	{
-		static constexpr const char* names_sw[GSPerfMon::CounterLastSW] = {
+		static constexpr const char* names_sw[] = {
 			"Prim",
 			"Draw",
 			"DrawCalls",
@@ -206,6 +221,7 @@ const char* GSUtil::GetPerfMonCounterName(GSPerfMon::counter_t counter, bool hw)
 			"Fillrate",
 			"SyncPoint"
 		};
+		static_assert(std::size(names_sw) == GSPerfMon::CounterLastSW, "A counter has no name.");
 		return counter < std::size(names_sw) ? names_sw[counter] : "";
 	}
 }
@@ -273,6 +289,115 @@ u32 GSUtil::GetChannelMask(u32 spsm, u32 fbmsk)
 	return mask;
 }
 
+#if defined(__ANDROID__)
+// Set by the Android app from the GL strings (NativeApp.setAutoRendererGpuStrings): true steers the
+// Auto renderer resolution to Vulkan HW; false keeps OpenGL HW. See AndroidAutoPrefersVulkan.
+bool g_gs_android_prefer_vk = false;
+#endif
+
+// Kept for the log line in GetPreferredRenderer. The steering decision is made at app startup,
+// before the log file is open, so logging it at the point of decision prints into nothing -- which
+// is how a silent renderer choice ends up in a bug report as "it just picked OpenGL".
+static std::string s_android_gl_renderer;
+static std::string s_android_gl_version;
+static const char* s_android_auto_reason = "no rule steers this device to Vulkan";
+// Backs s_android_auto_reason when the reason names the device, which a string literal cannot.
+static std::string s_android_auto_reason_text;
+
+const char* GSUtil::AndroidAutoRendererReason()
+{
+	return s_android_auto_reason;
+}
+
+bool GSUtil::IsMalisx2Model(u16 model_number)
+{
+	// The app offers the driver by a list of its own, MALISX2_FIRST_RELEASE in CustomDriver.kt, which a test compares with this one.
+	// The G620 and G625 are in neither: two chips have each of those names, and malisx2 drives one of them.
+	switch (model_number)
+	{
+		case 31: case 51: case 52: case 76: // Bifrost, arch 7. Its arch 6 parts are the G71 and G72.
+		case 57: case 68: case 77: case 78: // Valhall, arch 9
+		case 310: case 510: case 610: case 710: // arch 10
+		case 615: case 715: // arch 11
+		case 720: // arch 12
+		case 725: case 925: // arch 13
+			return true;
+		default:
+			return false;
+	}
+}
+
+bool GSUtil::AndroidAutoPrefersVulkan(std::string_view gl_vendor, std::string_view gl_renderer,
+	std::string_view gl_version, std::string_view platform_hints)
+{
+	s_android_gl_renderer = gl_renderer;
+	s_android_gl_version = gl_version;
+	s_android_auto_reason = "no rule steers this device to Vulkan";
+
+	// Both questions are asked of the driver database rather than of substrings, so the set of
+	// affected devices lives in the one table that already models them and a future bad blob is a
+	// table row rather than another rule here.
+	//
+	// "auto" rather than GSConfig.AndroidGpuProfileOverride deliberately: this runs at app startup,
+	// before the settings are loaded, so reading config here would sample a default-constructed
+	// value and look like it worked.
+	MobileDriverContext driver_context;
+	driver_context.api = MobileGpuApi::OpenGL;
+	driver_context.driver_name = gl_renderer;
+	driver_context.api_version_string = gl_version;
+	driver_context.platform_hints = platform_hints;
+	const GpuProfileSelection selection =
+		GpuProfileDetector::Resolve("auto", gl_vendor, gl_renderer, driver_context);
+
+	// Adreno: Vulkan is the tile-memory framebuffer-fetch fast path, and the GL blob is the weaker
+	// of the two. This is the original rule, now keyed on the resolved profile instead of a
+	// case-sensitive search for "Adreno" in GL_RENDERER.
+	if (selection.runtime_profile == RuntimeGpuProfile::Adreno)
+	{
+		s_android_auto_reason = "Adreno reads the render target in tile memory on Vulkan";
+		return true;
+	}
+
+	// A part the database says is simply faster on Vulkan. Not a GL defect -- the device's GL
+	// driver works, it is the weaker of its two roads. Today that is the MT6897, whose Vulkan side
+	// reads the destination in tile memory because the same table exempts it from the two
+	// destination-read denies; the rule keys on the same SoC hint as those exemptions, so the
+	// renderer choice and the fetch policy move together or not at all.
+	if (selection.driver.UsesWorkaround(DriverWorkaround::PreferVulkanRenderer))
+	{
+		s_android_auto_reason = "the driver database prefers Vulkan on this SoC";
+		return true;
+	}
+
+	// Any driver whose GL cannot do an in-tile attachment self-read. On a tiler that is not a mild
+	// fallback: framebuffer fetch and the texture barrier are one capability there (GLES has no
+	// ARB/NV barrier), so losing fetch loses both, and every self-referential draw -- not just
+	// accurate blending -- round-trips the tile to main memory. Vulkan reaches the same copy-based
+	// concept with an ordinary image copy and no tile flush. Measured on a Mali-G615 r44p1
+	// (Anbernic RG 477V) with Shadow of the Colossus: 7 fps on GL against ~30 on Vulkan, same
+	// device, same settings. Sending those devices to GL by default is what made 2.6.6.5 unplayable
+	// on them.
+	if (selection.driver.UsesWorkaround(DriverWorkaround::UseRenderTargetCopyForFeedback))
+	{
+		s_android_auto_reason = "this GL driver cannot read the render target in tile memory";
+		return true;
+	}
+
+	// Every Mali that malisx2 drives, whether it is installed or not: Auto is decided from the system's
+	// GL strings before a Vulkan device exists, and those are Arm's in both cases. Placed after the
+	// rules above so a device they already decide keeps the reason they report.
+	if (selection.runtime_profile == RuntimeGpuProfile::Mali &&
+		selection.gpu.architecture != MobileGpuArchitecture::MaliMidgard && IsMalisx2Model(selection.gpu.model_number))
+	{
+		s_android_auto_reason_text = StringUtil::StdStringFromFormat(
+			"Auto runs Vulkan on the %s, which malisx2 drives", selection.gpu.name.c_str());
+		s_android_auto_reason = s_android_auto_reason_text.c_str();
+		return true;
+	}
+
+	return false;
+}
+
 GSRendererType GSUtil::GetPreferredRenderer()
 {
 	// Memorize the value, so we don't keep re-querying it.
@@ -289,13 +414,20 @@ GSRendererType GSUtil::GetPreferredRenderer()
 		// Use D3D device info to select renderer.
 		preferred_renderer = D3D::GetPreferredRenderer();
 #elif defined(__ANDROID__)
-		// Android: prefer OpenGL HW. Vulkan's suitability probe is fragile
-		// across the wide spread of mobile driver stacks, and falling through
-		// to SW for alpha-heavy games (FFX battles, smoke effects) is far
-		// worse than running OGL HW even on devices where Vulkan would also
-		// have worked. Users can still pick Vulkan or SW explicitly via the
-		// renderer setting; this only steers the Auto resolution.
-#if defined(ENABLE_OPENGL)
+		// Android: Auto resolves to Vulkan HW on Adreno (the tile-memory framebuffer-fetch fast
+		// path), on any device whose GL driver cannot read the render target in-tile, and on every
+		// Mali that malisx2 drives (IsMalisx2Model). OpenGL HW elsewhere: the other Mali parts run
+		// GL_ARM_shader_framebuffer_fetch, which is the fast path there, and Xclipse has no working
+		// VK fbfetch. The app sets g_gs_android_prefer_vk from AndroidAutoPrefersVulkan before the
+		// GS starts. This only steers Auto — an explicit Vulkan/OpenGL/SW pick still wins.
+#if defined(ENABLE_VULKAN) && defined(ENABLE_OPENGL)
+		preferred_renderer = g_gs_android_prefer_vk ? GSRendererType::VK : GSRendererType::OGL;
+		// Logged here rather than where it was decided: the decision happens at app startup, before
+		// the log file exists. A renderer chosen silently is one nobody can diagnose from a report.
+		Console.WriteLn("Android: Auto renderer -> %s, %s (GL_RENDERER='%s' GL_VERSION='%s').",
+			g_gs_android_prefer_vk ? "Vulkan" : "OpenGL", AndroidAutoRendererReason(),
+			s_android_gl_renderer.c_str(), s_android_gl_version.c_str());
+#elif defined(ENABLE_OPENGL)
 		preferred_renderer = GSRendererType::OGL;
 #elif defined(ENABLE_VULKAN)
 		preferred_renderer = GSRendererType::VK;

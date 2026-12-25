@@ -3,13 +3,18 @@
 
 #include "fmt/format.h"
 #include "Host.h"
+#include "GS/GS.h"
 #include "GS/Renderers/Common/GSDevice.h"
 #include "GS/Renderers/Common/GSTexture.h"
 #include "ImGui/FullscreenUI.h"
 #include "ImGui/ImGuiAnimated.h"
 #include "ImGui/ImGuiFullscreen.h"
+#include "ImGui/ImGuiFullscreen_Keyboard.h"
 #include "ImGui/ImGuiManager.h"
 #include "Input/InputManager.h"
+#ifdef __ANDROID__
+#include "VMManager.h"
+#endif
 
 #include "common/Assertions.h"
 #include "common/Console.h"
@@ -79,6 +84,7 @@ namespace ImGuiFullscreen
 	ImVec4 UIPrimaryLightColor;
 	ImVec4 UIPrimaryDarkColor;
 	ImVec4 UIPrimaryTextColor;
+	ImVec4 UITextShadowColor;
 	ImVec4 UITextHighlightColor;
 	ImVec4 UIPrimaryLineColor;
 	ImVec4 UISecondaryColor;
@@ -118,10 +124,9 @@ namespace ImGuiFullscreen
 	static std::string s_input_dialog_title;
 	static std::string s_input_dialog_message;
 	static std::string s_input_dialog_caption;
-	static std::string s_input_dialog_text;
 	static std::string s_input_dialog_ok_text;
 	static InputStringDialogCallback s_input_dialog_callback;
-	static InputFilterType s_input_dialog_filter_type = InputFilterType::None;
+	static KeyboardEntry s_input_dialog_entry;
 
 	static bool s_message_dialog_open = false;
 	static std::string s_message_dialog_title;
@@ -168,6 +173,14 @@ namespace ImGuiFullscreen
 	static constexpr float NOTIFICATION_FADE_IN_TIME = 0.2f;
 	static constexpr float NOTIFICATION_FADE_OUT_TIME = 0.8f;
 
+	// How many notifications may be on screen at once, and the least time between two of them
+	// appearing. Finishing a game submits every leaderboard at once — Final Fantasy XII posted six
+	// in a single frame — and with every one starting immediately they arrived as a wall that
+	// covered the screen and pushed the actual achievement unlock out of sight before it could be
+	// read. Anything past the limit now waits its turn instead of stacking.
+	static constexpr u32 MAX_VISIBLE_NOTIFICATIONS = 3;
+	static constexpr float NOTIFICATION_STAGGER_TIME = 0.4f;
+
 	struct Notification
 	{
 		std::string key;
@@ -185,6 +198,7 @@ namespace ImGuiFullscreen
 	static float s_notification_vertical_position = 0.15f;
 	static float s_notification_vertical_direction = 1.0f;
 	static float s_notification_horizontal_position = 0.0f; // 0.0 = left, 0.5 = center, 1.0 = right
+	static float s_notification_scale = 1.0f; // ARMSX2: user-set popup size, see SetNotificationScale
 
 	static std::string s_toast_title;
 	static std::string s_toast_message;
@@ -317,6 +331,9 @@ std::optional<RGBA8Image> ImGuiFullscreen::LoadTextureImage(const char* path)
 
 std::shared_ptr<GSTexture> ImGuiFullscreen::UploadTexture(const char* path, const RGBA8Image& image)
 {
+	// Creates or releases device textures, whose pool the GS back thread also uses.
+	GSDrainBackQueue();
+
 	GSTexture* texture = g_gs_device->CreateTexture(image.GetWidth(), image.GetHeight(), 1, GSTexture::Format::Color);
 	if (!texture)
 	{
@@ -332,7 +349,10 @@ std::shared_ptr<GSTexture> ImGuiFullscreen::UploadTexture(const char* path, cons
 	}
 
 	DevCon.WriteLn("Uploaded texture resource '%s' (%ux%u)", path, image.GetWidth(), image.GetHeight());
-	return std::shared_ptr<GSTexture>(texture, [](GSTexture* tex) { g_gs_device->Recycle(tex); });
+	return std::shared_ptr<GSTexture>(texture, [](GSTexture* tex) {
+		GSDrainBackQueue();
+		g_gs_device->Recycle(tex);
+	});
 }
 
 std::shared_ptr<GSTexture> ImGuiFullscreen::LoadTexture(std::string_view path)
@@ -722,7 +742,13 @@ void ImGuiFullscreen::EndLayout()
 	ImVec2 position(horizontal_pos, notification_vertical_pos * ImGui::GetIO().DisplaySize.y +
 											 ((notification_vertical_pos >= 0.5f) ? -notification_margin : notification_margin));
 	DrawProgressDialogs(position, spacing);
-	DrawNotifications(position, spacing);
+#ifdef __ANDROID__
+	// Paused, the app's own menu is over the game. Behind a see-through one the Odin 3's display
+	// scrambled the notifications' badges and text into strips (screen recordings showed them
+	// whole), so they wait until the game runs again.
+	if (VMManager::GetState() != VMState::Paused)
+#endif
+		DrawNotifications(position, spacing);
 	DrawToast();
 
 	PopResetLayout();
@@ -803,7 +829,7 @@ void ImGuiFullscreen::ForceKeyNavEnabled()
 {
 	ImGuiContext& g = *ImGui::GetCurrentContext();
 	g.ActiveIdSource = (g.ActiveIdSource == ImGuiInputSource_Mouse) ? ImGuiInputSource_Keyboard : g.ActiveIdSource;
-	g.NavInputSource = (g.NavInputSource == ImGuiInputSource_Mouse) ? ImGuiInputSource_Keyboard : g.ActiveIdSource;
+	g.NavInputSource = (g.NavInputSource == ImGuiInputSource_Mouse) ? ImGuiInputSource_Keyboard : g.NavInputSource;
 	g.NavCursorVisible = true;
 	g.NavHighlightItemUnderNav = true;
 }
@@ -971,22 +997,10 @@ InputLayout ImGuiFullscreen::GetGamepadLayout()
 static InputLayout GetEffectiveGlyphLayout()
 {
 	const InputLayout preferred_layout = InputManager::GetGamepadIconPreference();
-	if (preferred_layout == InputLayout::Xbox || preferred_layout == InputLayout::Playstation || preferred_layout == InputLayout::Nintendo)
+	if (preferred_layout != InputLayout::Unknown)
 		return preferred_layout;
 
-	const InputLayout detected_layout = ImGuiFullscreen::GetGamepadLayout();
-	switch (detected_layout)
-	{
-		case InputLayout::Playstation:
-			return InputLayout::Playstation;
-		case InputLayout::Xbox:
-			return InputLayout::Xbox;
-		case InputLayout::Nintendo:
-			return InputLayout::Nintendo;
-		case InputLayout::Unknown:
-		default:
-			return InputLayout::Playstation;
-	}
+	return ImGuiFullscreen::GetGamepadLayout();
 }
 
 ImGuiFullscreen::GamepadGlyphs ImGuiFullscreen::GetGamepadGlyphs()
@@ -994,16 +1008,17 @@ ImGuiFullscreen::GamepadGlyphs ImGuiFullscreen::GetGamepadGlyphs()
 	const InputLayout layout = GetEffectiveGlyphLayout();
 	const bool xbox = (layout == InputLayout::Xbox);
 	const bool nintendo = (layout == InputLayout::Nintendo);
+	const bool unknown = (layout == InputLayout::Unknown || layout == InputLayout::Generic);
 	return {
-		nintendo ? ICON_PF_BUTTON_B : (xbox ? ICON_PF_BUTTON_A : ICON_PF_BUTTON_CROSS),
-		nintendo ? ICON_PF_BUTTON_A : (xbox ? ICON_PF_BUTTON_B : ICON_PF_BUTTON_CIRCLE),
-		nintendo ? ICON_PF_BUTTON_Y : (xbox ? ICON_PF_BUTTON_X : ICON_PF_BUTTON_SQUARE),
-		nintendo ? ICON_PF_BUTTON_X : (xbox ? ICON_PF_BUTTON_Y : ICON_PF_BUTTON_TRIANGLE),
+		unknown ? ICON_PF_BUTTON_DOWN_A : (nintendo ? ICON_PF_BUTTON_B : (xbox ? ICON_PF_BUTTON_A : ICON_PF_BUTTON_CROSS)),
+		unknown ? ICON_PF_BUTTON_RIGHT_B : (nintendo ? ICON_PF_BUTTON_A : (xbox ? ICON_PF_BUTTON_B : ICON_PF_BUTTON_CIRCLE)),
+		unknown ? ICON_PF_BUTTON_LEFT_X : (nintendo ? ICON_PF_BUTTON_Y : (xbox ? ICON_PF_BUTTON_X : ICON_PF_BUTTON_SQUARE)),
+		unknown ? ICON_PF_BUTTON_UP_Y : (nintendo ? ICON_PF_BUTTON_X : (xbox ? ICON_PF_BUTTON_Y : ICON_PF_BUTTON_TRIANGLE)),
 		xbox ? ICON_PF_XBOX_DPAD : ICON_PF_DPAD,
 		xbox ? ICON_PF_XBOX_DPAD_LEFT_RIGHT : ICON_PF_DPAD_LEFT_RIGHT,
 		xbox ? ICON_PF_XBOX_DPAD_UP_DOWN : ICON_PF_DPAD_UP_DOWN,
-		nintendo ? ICON_PF_MINUS : (xbox ? ICON_PF_SHARE_CAPTURE : ICON_PF_SELECT_SHARE),
-		nintendo ? ICON_PF_PLUS : (xbox ? ICON_PF_BURGER_MENU : ICON_PF_START),
+		nintendo ? ICON_PF_MINUS : ((xbox || unknown) ? ICON_PF_SHARE_CAPTURE : ICON_PF_SELECT_SHARE),
+		nintendo ? ICON_PF_PLUS : ((xbox || unknown) ? ICON_PF_BURGER_MENU : ICON_PF_START),
 	};
 }
 
@@ -1196,7 +1211,7 @@ void ImGuiFullscreen::RenderTextClippedWithShadow(const ImVec2& pos_min, const I
 	const ImVec2& clip_max = clip_rect ? clip_rect->Max : pos_max;
 	dl->PushClipRect(clip_min, clip_max, true);
 	AddTextWithShadow(dl, std::pair<ImFont*, float>(font, font_size), pos, ImGui::GetColorU32(ImGuiCol_Text), text, text_end, 0.0f, nullptr,
-		IM_COL32(0, 0, 0, 64), true);
+		ImGui::GetColorU32(UITextShadowColor), true);
 	dl->PopClipRect();
 }
 
@@ -2583,7 +2598,8 @@ void ImGuiFullscreen::DrawChoiceDialog()
 		ImGui::PushStyleColor(ImGuiCol_Text, UIBackgroundTextColor);
 
 		BeginMenuButtons();
-		ResetFocusHere();
+		// True only for keyboard/gamepad navigation, the case where there is a cursor to place.
+		const bool focus_reset = ResetFocusHere();
 
 		if (s_choice_dialog_checkable)
 		{
@@ -2610,8 +2626,22 @@ void ImGuiFullscreen::DrawChoiceDialog()
 					title += ICON_FA_CHECK " ";
 				title += option.first;
 
-				if (ActiveButtonWithRightText(option.first.c_str(), option.second ? ICON_FA_CHECK : nullptr, option.second,
-						true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY))
+				const bool clicked = ActiveButtonWithRightText(option.first.c_str(), option.second ? ICON_FA_CHECK : nullptr,
+					option.second, true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY);
+
+				// Open on the option that is already chosen instead of the first one, and show it even when it is
+				// past the end of a long list. With keyboard/gamepad the cursor goes to it, and SetItemDefaultFocus
+				// scrolls an off-screen item to the middle of the window itself. Mouse/touch has no cursor to place,
+				// so scroll explicitly. Both only act on the frame the window appears.
+				if (option.second)
+				{
+					if (focus_reset)
+						ImGui::SetItemDefaultFocus();
+					else if (ImGui::IsWindowAppearing())
+						ImGui::SetScrollHereY(0.5f);
+				}
+
+				if (clicked)
 				{
 					choice = i;
 					for (s32 j = 0; j < static_cast<s32>(s_choice_dialog_options.size()); j++)
@@ -2667,9 +2697,8 @@ void ImGuiFullscreen::OpenInputStringDialog(
 	s_input_dialog_message = std::move(message);
 	s_input_dialog_caption = std::move(caption);
 	s_input_dialog_ok_text = std::move(ok_button_text);
-	s_input_dialog_text = std::move(default_value);
 	s_input_dialog_callback = std::move(callback);
-	s_input_dialog_filter_type = filter_type;
+	s_input_dialog_entry.Begin(std::move(default_value), filter_type);
 	QueueResetFocus(FocusResetType::PopupOpened);
 }
 
@@ -2678,7 +2707,7 @@ void ImGuiFullscreen::DrawInputDialog()
 	if (!s_input_dialog_open)
 		return;
 
-	ImGui::SetNextWindowSize(LayoutScale(700.0f, 0.0f));
+	ImGui::SetNextWindowSize(ImVec2(GetKeyboardEntryWidth(s_input_dialog_entry), 0.0f));
 	ImGui::SetNextWindowPos((ImGui::GetIO().DisplaySize - LayoutScale(0.0f, LAYOUT_FOOTER_HEIGHT)) * 0.5f,
 		ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	ImGui::OpenPopup(s_input_dialog_title.c_str());
@@ -2695,95 +2724,36 @@ void ImGuiFullscreen::DrawInputDialog()
 
 	bool is_open = true;
 	if (ImGui::BeginPopupModal(s_input_dialog_title.c_str(), &is_open,
-			ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
+			ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
+				ImGuiWindowFlags_NoNavInputs))
 	{
+		ImGui::PushStyleColor(ImGuiCol_Text, UIBackgroundTextColor);
+
 		ResetFocusHere();
-		ImGui::TextWrapped("%s", s_input_dialog_message.c_str());
 
-		BeginMenuButtons();
-
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
-
-		if (!s_input_dialog_caption.empty())
+		// The on-screen keyboard owns the D-pad and the face buttons, so ImGui's navigation is off in this window.
+		switch (DrawKeyboardEntry(s_input_dialog_entry, s_input_dialog_message.c_str(), s_input_dialog_caption.c_str(),
+			s_input_dialog_ok_text.c_str()))
 		{
-			const float prev = ImGui::GetCursorPosX();
-			ImGui::TextUnformatted(s_input_dialog_caption.c_str());
-			ImGui::SetNextItemWidth(ImGui::GetCursorPosX() - prev);
-		}
-		else
-		{
-			ImGui::SetNextItemWidth(ImGui::GetCurrentWindow()->WorkRect.GetWidth());
-		}
-
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
-
-		static const ImGuiInputTextCallback input_callback = [](ImGuiInputTextCallbackData* data) -> int {
-			InputFilterType* filter_type = static_cast<InputFilterType*>(data->UserData);
-
-			if (data->EventFlag == ImGuiInputTextFlags_CallbackCharFilter) {
-				char c = static_cast<char>(data->EventChar);
-
-				if (*filter_type == InputFilterType::Numeric) {
-					if (!std::isdigit(c)) {
-						return 1;
-					}
-				}
-				else if (*filter_type == InputFilterType::IPAddress) {
-					if (!std::isdigit(c) && c != '.') {
-						return 1;
-					}
-				}
+			case KeyboardAction::Submit:
+			{
+				// have to move out in case they open another dialog in the callback
+				InputStringDialogCallback cb(std::move(s_input_dialog_callback));
+				std::string text(s_input_dialog_entry.GetText());
+				CloseInputDialog();
+				ImGui::CloseCurrentPopup();
+				cb(std::move(text));
+				break;
 			}
-
-			return 0;
-		};
-
-		ImGuiInputTextFlags flags = ImGuiInputTextFlags_None;
-		if (s_input_dialog_filter_type != InputFilterType::None)
-			flags |= ImGuiInputTextFlags_CallbackCharFilter;
-
-		if (s_focus_reset_queued != FocusResetType::None)
-			ImGui::SetKeyboardFocusHere();
-
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(LAYOUT_FRAME_ROUNDING));
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, LayoutScale(12.0f, 10.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, LayoutScale(1.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-
-		ImGui::InputText("##input", &s_input_dialog_text, flags,
-			(s_input_dialog_filter_type != InputFilterType::None) ? input_callback : nullptr,
-			(s_input_dialog_filter_type != InputFilterType::None) ? static_cast<void*>(&s_input_dialog_filter_type) : nullptr);
-
-		ImGui::PopStyleColor(5);
-		ImGui::PopStyleVar(3);
-
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
-
-		const bool ok_enabled = !s_input_dialog_text.empty();
-
-		if (ActiveButton(s_input_dialog_ok_text.c_str(), false, ok_enabled) && ok_enabled)
-		{
-			// have to move out in case they open another dialog in the callback
-			InputStringDialogCallback cb(std::move(s_input_dialog_callback));
-			std::string text(std::move(s_input_dialog_text));
-			CloseInputDialog();
-			ImGui::CloseCurrentPopup();
-			cb(std::move(text));
+			case KeyboardAction::Cancel:
+				CloseInputDialog();
+				ImGui::CloseCurrentPopup();
+				break;
+			case KeyboardAction::None:
+				break;
 		}
 
-		if (ActiveButton(ICON_FA_XMARK " Cancel", false))
-		{
-			CloseInputDialog();
-
-			ImGui::CloseCurrentPopup();
-		}
-
-		EndMenuButtons();
-
+		ImGui::PopStyleColor();
 		ImGui::EndPopup();
 	}
 	if (!is_open)
@@ -2806,9 +2776,8 @@ void ImGuiFullscreen::CloseInputDialog()
 	s_input_dialog_message = {};
 	s_input_dialog_caption = {};
 	s_input_dialog_ok_text = {};
-	s_input_dialog_text = {};
 	s_input_dialog_callback = {};
-	s_input_dialog_filter_type = InputFilterType::None;
+	s_input_dialog_entry = {};
 }
 
 bool ImGuiFullscreen::IsMessageBoxDialogOpen()
@@ -2905,6 +2874,8 @@ void ImGuiFullscreen::DrawMessageDialog()
 
 	if (ImGui::BeginPopupModal(win_id, &is_open, flags))
 	{
+		ImGui::PushStyleColor(ImGuiCol_Text, UIBackgroundTextColor);
+
 		BeginMenuButtons();
 		ResetFocusHere();
 
@@ -2924,6 +2895,7 @@ void ImGuiFullscreen::DrawMessageDialog()
 
 		EndMenuButtons();
 
+		ImGui::PopStyleColor();
 		ImGui::EndPopup();
 	}
 
@@ -2977,6 +2949,11 @@ void ImGuiFullscreen::SetNotificationPosition(float horizontal_position, float v
 	s_notification_horizontal_position = horizontal_position;
 	s_notification_vertical_position = vertical_position;
 	s_notification_vertical_direction = direction;
+}
+
+void ImGuiFullscreen::SetNotificationScale(float scale)
+{
+	s_notification_scale = scale;
 }
 
 void ImGuiFullscreen::OpenProgressDialog(const char* str_id, std::string message, s32 min, s32 max, s32 value)
@@ -3059,7 +3036,7 @@ void ImGuiFullscreen::DrawProgressDialogs(ImVec2& position, float spacing)
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(LAYOUT_WINDOW_ROUNDING));
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, LayoutScale(LAYOUT_MENU_BUTTON_X_PADDING, LAYOUT_MENU_BUTTON_Y_PADDING));
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-		ImGui::PushStyleColor(ImGuiCol_Text, UIPrimaryTextColor);
+		ImGui::PushStyleColor(ImGuiCol_Text, UIBackgroundTextColor);
 		ImGui::PushStyleColor(ImGuiCol_TitleBg, UIPrimaryDarkColor);
 		ImGui::PushStyleColor(ImGuiCol_TitleBgActive, UIPrimaryColor);
 		ImGui::PushStyleColor(ImGuiCol_PopupBg, UIBackgroundColor);
@@ -3076,6 +3053,9 @@ void ImGuiFullscreen::DrawProgressDialogs(ImVec2& position, float spacing)
 			ImGui::TextWrapped("%s", data.message.c_str());
 			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(20.0f));
 
+			ImGui::PushStyleColor(ImGuiCol_Text, UIPrimaryTextColor);
+			ImGui::PushStyleColor(ImGuiCol_FrameBg, UIPrimaryDarkColor);
+
 			if (data.min != data.max)
 			{
 				const float progress = static_cast<float>(data.value - data.min) / static_cast<float>(data.max - data.min);
@@ -3086,6 +3066,8 @@ void ImGuiFullscreen::DrawProgressDialogs(ImVec2& position, float spacing)
 				const float fraction = std::fmod(ImGui::GetTime(), 2.0f) * 0.5f;
 				ImGui::ProgressBar(fraction, ImVec2(-1.0f, LayoutScale(30.0f)));
 			}
+
+			ImGui::PopStyleColor(2);
 
 			EndMenuButtons();
 
@@ -3119,13 +3101,38 @@ void ImGuiFullscreen::AddNotification(std::string key, float duration, std::stri
 				it->text = std::move(text);
 				it->badge_path = std::move(image_path);
 
-				// Don't fade it in again
-				const float time_passed =
-					static_cast<float>(Common::Timer::ConvertValueToSeconds(current_time - it->start_time));
-				it->start_time =
-					current_time - Common::Timer::ConvertSecondsToValue(std::min(time_passed, NOTIFICATION_FADE_IN_TIME));
+				// Don't fade it in again -- but only if it is actually on screen. A replacement for
+				// a notification that is still QUEUED must keep its scheduled start: the elapsed
+				// time would be negative there, and Timer::Value is unsigned, so subtracting it
+				// would wrap and fling the notification years into the future.
+				if (it->start_time <= current_time)
+				{
+					const float time_passed =
+						static_cast<float>(Common::Timer::ConvertValueToSeconds(current_time - it->start_time));
+					it->start_time =
+						current_time - Common::Timer::ConvertSecondsToValue(std::min(time_passed, NOTIFICATION_FADE_IN_TIME));
+				}
 				return;
 			}
+		}
+	}
+
+	// Work out when this one is allowed to appear, rather than starting it now.
+	//
+	// Two constraints: it waits until at most MAX_VISIBLE_NOTIFICATIONS - 1 others are still on
+	// screen, and it never appears in the same instant as the one before it. A burst therefore
+	// arrives as a readable sequence instead of a wall.
+	Common::Timer::Value start_time = current_time;
+	if (!s_notifications.empty())
+	{
+		const Notification& previous = s_notifications.back();
+		start_time = std::max(start_time, previous.start_time + Common::Timer::ConvertSecondsToValue(NOTIFICATION_STAGGER_TIME));
+
+		if (s_notifications.size() >= MAX_VISIBLE_NOTIFICATIONS)
+		{
+			// The oldest one that still has to clear before there is room for this.
+			const Notification& blocker = s_notifications[s_notifications.size() - MAX_VISIBLE_NOTIFICATIONS];
+			start_time = std::max(start_time, blocker.start_time + Common::Timer::ConvertSecondsToValue(blocker.duration));
 		}
 	}
 
@@ -3135,8 +3142,8 @@ void ImGuiFullscreen::AddNotification(std::string key, float duration, std::stri
 	notif.title = std::move(title);
 	notif.text = std::move(text);
 	notif.badge_path = std::move(image_path);
-	notif.start_time = current_time;
-	notif.move_time = current_time;
+	notif.start_time = start_time;
+	notif.move_time = start_time;
 	notif.target_y = -1.0f;
 	notif.last_y = -1.0f;
 	s_notifications.push_back(std::move(notif));
@@ -3147,6 +3154,11 @@ void ImGuiFullscreen::ClearNotifications()
 	s_notifications.clear();
 }
 
+bool ImGuiFullscreen::HasActiveNotifications()
+{
+	return !s_notifications.empty();
+}
+
 void ImGuiFullscreen::DrawNotifications(ImVec2& position, float spacing)
 {
 	if (s_notifications.empty())
@@ -3155,20 +3167,21 @@ void ImGuiFullscreen::DrawNotifications(ImVec2& position, float spacing)
 	static constexpr float MOVE_DURATION = 0.5f;
 	const Common::Timer::Value current_time = Common::Timer::GetCurrentValue();
 
-	const float horizontal_padding = ImGuiFullscreen::LayoutScale(20.0f);
-	const float vertical_padding = ImGuiFullscreen::LayoutScale(10.0f);
-	const float horizontal_spacing = ImGuiFullscreen::LayoutScale(10.0f);
-	const float vertical_spacing = ImGuiFullscreen::LayoutScale(4.0f);
-	const float badge_size = ImGuiFullscreen::LayoutScale(48.0f);
-	const float min_width = ImGuiFullscreen::LayoutScale(200.0f);
-	const float max_width = ImGuiFullscreen::LayoutScale(800.0f);
-	const float max_text_width = max_width - badge_size - (horizontal_padding * 2.0f) - horizontal_spacing;
-	const float min_height = (vertical_padding * 2.0f) + badge_size;
-	const float shadow_size = ImGuiFullscreen::LayoutScale(4.0f);
-	const float rounding = ImGuiFullscreen::LayoutScale(4.0f);
+	// ARMSX2: everything scales with the user's notification size, text and badge included --
+	// the stock size was hard to read on a handheld.
+	const float scale = s_notification_scale;
+	const float horizontal_padding = ImGuiFullscreen::LayoutScale(20.0f) * scale;
+	const float vertical_padding = ImGuiFullscreen::LayoutScale(10.0f) * scale;
+	const float horizontal_spacing = ImGuiFullscreen::LayoutScale(10.0f) * scale;
+	const float vertical_spacing = ImGuiFullscreen::LayoutScale(4.0f) * scale;
+	const float badge_size = ImGuiFullscreen::LayoutScale(48.0f) * scale;
+	const float min_width = ImGuiFullscreen::LayoutScale(200.0f) * scale;
+	const float max_width = ImGuiFullscreen::LayoutScale(800.0f) * scale;
+	const float shadow_size = ImGuiFullscreen::LayoutScale(4.0f) * scale;
+	const float rounding = ImGuiFullscreen::LayoutScale(4.0f) * scale;
 
-	const std::pair<ImFont*, float> title_font = ImGuiFullscreen::g_large_font;
-	const std::pair<ImFont*, float> text_font = ImGuiFullscreen::g_medium_font;
+	const std::pair<ImFont*, float> title_font(ImGuiFullscreen::g_large_font.first, ImGuiFullscreen::g_large_font.second * scale);
+	const std::pair<ImFont*, float> text_font(ImGuiFullscreen::g_medium_font.first, ImGuiFullscreen::g_medium_font.second * scale);
 
 	const u32 toast_background_color = IM_COL32(0x21, 0x21, 0x21, 255);
 	const u32 toast_border_color = IM_COL32(0x48, 0x48, 0x48, 255);
@@ -3178,6 +3191,15 @@ void ImGuiFullscreen::DrawNotifications(ImVec2& position, float spacing)
 	for (u32 index = 0; index < static_cast<u32>(s_notifications.size());)
 	{
 		Notification& notif = s_notifications[index];
+		if (notif.start_time > current_time)
+		{
+			// Still queued behind the ones ahead of it. Not drawn, not laid out, and not aged —
+			// its duration only begins when it actually appears, so a queued notification is not
+			// quietly expiring while it waits.
+			index++;
+			continue;
+		}
+
 		const float time_passed = static_cast<float>(Common::Timer::ConvertValueToSeconds(current_time - notif.start_time));
 		if (time_passed >= notif.duration)
 		{
@@ -3185,13 +3207,19 @@ void ImGuiFullscreen::DrawNotifications(ImVec2& position, float spacing)
 			continue;
 		}
 
+		const bool has_badge = !notif.badge_path.empty();
+		const float effective_badge_size = has_badge ? badge_size : 0.0f;
+		const float effective_badge_spacing = has_badge ? horizontal_spacing : 0.0f;
+		const float max_text_width = max_width - effective_badge_size - (horizontal_padding * 2.0f) - effective_badge_spacing;
+		const float min_height = (vertical_padding * 2.0f) + effective_badge_size;
+
 		const ImVec2 title_size(title_font.first->CalcTextSizeA(title_font.second, max_text_width, max_text_width,
 			notif.title.c_str(), notif.title.c_str() + notif.title.size()));
 
 		const ImVec2 text_size(text_font.first->CalcTextSizeA(text_font.second, max_text_width, max_text_width,
 			notif.text.c_str(), notif.text.c_str() + notif.text.size()));
 
-		const float box_width = std::max((horizontal_padding * 2.0f) + badge_size + horizontal_spacing +
+		const float box_width = std::max((horizontal_padding * 2.0f) + effective_badge_size + effective_badge_spacing +
 											 ImCeil(std::max(title_size.x, text_size.x)),
 			min_width);
 		const float box_height =
@@ -3248,16 +3276,30 @@ void ImGuiFullscreen::DrawNotifications(ImVec2& position, float spacing)
 			ImVec2(box_max.x + shadow_size, box_max.y + shadow_size),
 			IM_COL32(20, 20, 20, (180 * opacity) / 255u), rounding, ImDrawFlags_RoundCornersAll);
 		dl->AddRectFilled(box_min, box_max, background_color, rounding, ImDrawFlags_RoundCornersAll);
-		// ImGui v1.92 AddRect signature: (p_min, p_max, col, rounding, flags, thickness).
-		// Pre-1.82 order was (..., rounding_corners, thickness); swapping causes
-		// LayoutScale(1.0f) to be cast to ImDrawFlags with low-nibble bits set
-		// → FixRectCornerFlags assertion. flags before thickness.
+		// ImGui 1.92.8 SWAPPED the AddRect thickness/flags argument order, and the desktop
+		// (1.92.8) and Android (1.92.6) builds vendor DIFFERENT ImGui copies — so this call
+		// must be written per-version or the toast border breaks on one platform. Passing
+		// ImDrawFlags_RoundCornersAll (~240) as the thickness draws a giant malformed border
+		// (the "broken" RetroAchievements toast); passing LayoutScale(1.0f) as the flags only
+		// rounds the top-left corner. Guarded on IMGUI_VERSION_NUM so both platforms are correct;
+		// collapses to the >= branch once the two 3rdparty/imgui copies are deduped.
+#if IMGUI_VERSION_NUM >= 19280
+		// 1.92.8+ signature: AddRect(p_min, p_max, col, rounding, float thickness, ImDrawFlags flags).
+		// Pass LayoutScale(1.0f) as the thickness and ImDrawFlags_RoundCornersAll as the flags.
+		// (The old arg order passed LayoutScale(1.0f) as the flags → only TopLeft corner rounded,
+		// and ImDrawFlags_RoundCornersAll (~240) as the thickness → a giant malformed border,
+		// i.e. the "broken" RetroAchievements toast. It also hits imgui's `= delete`d obsolete
+		// overload and fails to compile.)
+		dl->AddRect(box_min, box_max, border_color, rounding, ImGuiFullscreen::LayoutScale(1.0f), ImDrawFlags_RoundCornersAll);
+#else
+		// <= 1.92.6 signature: AddRect(p_min, p_max, col, rounding, ImDrawFlags flags, float thickness)
 		dl->AddRect(box_min, box_max, border_color, rounding, ImDrawFlags_RoundCornersAll, ImGuiFullscreen::LayoutScale(1.0f));
+#endif
 
-		const ImVec2 badge_min(box_min.x + horizontal_padding, box_min.y + vertical_padding);
-		const ImVec2 badge_max(badge_min.x + badge_size, badge_min.y + badge_size);
-		if (!notif.badge_path.empty())
+		if (has_badge)
 		{
+			const ImVec2 badge_min(box_min.x + horizontal_padding, box_min.y + (box_height - badge_size) * 0.5f);
+			const ImVec2 badge_max(badge_min.x + badge_size, badge_min.y + badge_size);
 			GSTexture* tex = GetCachedTexture(notif.badge_path.c_str());
 			if (tex)
 			{
@@ -3266,14 +3308,14 @@ void ImGuiFullscreen::DrawNotifications(ImVec2& position, float spacing)
 			}
 		}
 
-		const ImVec2 title_min(badge_max.x + horizontal_spacing, box_min.y + vertical_padding);
+		const ImVec2 title_min(box_min.x + horizontal_padding + effective_badge_size + effective_badge_spacing, box_min.y + vertical_padding);
 		const ImVec2 title_max(title_min.x + title_size.x, title_min.y + title_size.y);
 		const u32 title_col = (toast_title_color & ~IM_COL32_A_MASK) | (opacity << IM_COL32_A_SHIFT);
 		const u32 text_shadow_col = IM_COL32(0, 0, 0, (64u * opacity) / 255u);
 		AddTextWithShadow(dl, title_font, title_min, title_col, notif.title.c_str(), notif.title.c_str() + notif.title.size(), max_text_width,
 			nullptr, text_shadow_col);
 
-		const ImVec2 text_min(badge_max.x + horizontal_spacing, title_max.y + vertical_spacing);
+		const ImVec2 text_min(title_min.x, title_max.y + vertical_spacing);
 		const ImVec2 text_max(text_min.x + text_size.x, text_min.y + text_size.y);
 		const u32 text_col = (toast_text_color & ~IM_COL32_A_MASK) | (opacity << IM_COL32_A_SHIFT);
 		AddTextWithShadow(dl, text_font, text_min, text_col, notif.text.c_str(), notif.text.c_str() + notif.text.size(), max_text_width,
@@ -3322,37 +3364,38 @@ void ImGuiFullscreen::DrawToast()
 	const float padding = LayoutScale(20.0f);
 	const float total_padding = padding * 2.0f;
 	const float margin = LayoutScale(20.0f + (s_fullscreen_footer_text.empty() ? 0.0f : LAYOUT_FOOTER_HEIGHT));
-	const float spacing = s_toast_title.empty() ? 0.0f : LayoutScale(10.0f);
+	const float spacing = (s_toast_title.empty() || s_toast_message.empty()) ? 0.0f : LayoutScale(10.0f);
 	const ImVec2 display_size(ImGui::GetIO().DisplaySize);
 	const ImVec2 title_size(s_toast_title.empty() ? ImVec2(0.0f, 0.0f) :
 													title_font.first->CalcTextSizeA(title_font.second, FLT_MAX, max_width,
 														s_toast_title.c_str(), s_toast_title.c_str() + s_toast_title.length()));
+	const float max_message_width = std::max(LayoutScale(100.0f), max_width - (s_toast_title.empty() ? 0.0f : (title_size.x + spacing)));
 	const ImVec2 message_size(s_toast_message.empty() ? ImVec2(0.0f, 0.0f) :
-														message_font.first->CalcTextSizeA(message_font.second, FLT_MAX, max_width,
+														message_font.first->CalcTextSizeA(message_font.second, FLT_MAX, max_message_width,
 															s_toast_message.c_str(), s_toast_message.c_str() + s_toast_message.length()));
-	const ImVec2 comb_size(std::max(title_size.x, message_size.x), title_size.y + spacing + message_size.y);
+	const ImVec2 comb_size(s_toast_title.empty() ? message_size.x : (title_size.x + spacing + message_size.x),
+		std::max(title_size.y, message_size.y));
 
 	const ImVec2 box_size(comb_size.x + total_padding, comb_size.y + total_padding);
 	const ImVec2 box_pos((display_size.x - box_size.x) * 0.5f, (display_size.y - margin - box_size.y));
 
 	ImDrawList* dl = ImGui::GetForegroundDrawList();
 	dl->AddRectFilled(box_pos, box_pos + box_size, ImGui::GetColorU32(ModAlpha(UIPrimaryColor, alpha)), padding);
-	const u32 shadow_col = IM_COL32(0, 0, 0, static_cast<int>(64.0f * alpha));
+	const u32 shadow_col = ImGui::GetColorU32(MulAlpha(UITextShadowColor, alpha));
 	if (!s_toast_title.empty())
 	{
-		const float offset = (comb_size.x - title_size.x) * 0.5f;
-		const ImVec2 title_pos = box_pos + ImVec2(offset + padding, padding);
+		const ImVec2 title_pos = box_pos + ImVec2(padding, padding + (comb_size.y - title_size.y) * 0.5f);
 		AddTextWithShadow(dl, title_font, title_pos,
 			ImGui::GetColorU32(ModAlpha(UIPrimaryTextColor, alpha)), s_toast_title.c_str(), s_toast_title.c_str() + s_toast_title.length(),
 			max_width, nullptr, shadow_col);
 	}
 	if (!s_toast_message.empty())
 	{
-		const float offset = (comb_size.x - message_size.x) * 0.5f;
-		const ImVec2 message_pos = box_pos + ImVec2(offset + padding, padding + spacing + title_size.y);
+		const float title_offset = s_toast_title.empty() ? 0.0f : (title_size.x + spacing);
+		const ImVec2 message_pos = box_pos + ImVec2(padding + title_offset, padding + (comb_size.y - message_size.y) * 0.5f);
 		AddTextWithShadow(dl, message_font, message_pos,
 			ImGui::GetColorU32(ModAlpha(UIPrimaryTextColor, alpha)), s_toast_message.c_str(),
-			s_toast_message.c_str() + s_toast_message.length(), max_width, nullptr, shadow_col);
+			s_toast_message.c_str() + s_toast_message.length(), max_message_width, nullptr, shadow_col);
 	}
 }
 
@@ -3369,6 +3412,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0x484848, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x000000, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x40);
 		UIDisabledColor = HEX_TO_IMVEC4(0xaaaaaa, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x90caf9, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3388,6 +3432,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0x235cd9, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x1d2953, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x00);
 		UIDisabledColor = HEX_TO_IMVEC4(0x999999, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x8e8e8e, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0x000000, 0xff);
@@ -3407,6 +3452,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xb5b5b5, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x0A0A0A, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x40);
 		UIDisabledColor = HEX_TO_IMVEC4(0x8d8d8d, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3426,6 +3472,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xb5b5b5, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x222c4d, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x40);
 		UIDisabledColor = HEX_TO_IMVEC4(0x8d8d8d, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3445,6 +3492,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xb5b5b5, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x212121, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x40);
 		UIDisabledColor = HEX_TO_IMVEC4(0x8d8d8d, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3464,6 +3512,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xadcfc8, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x488c8c, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0x000000, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x00);
 		UIDisabledColor = HEX_TO_IMVEC4(0x4b4b4b, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3483,6 +3532,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xe05885, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0xc3859a, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0x000000, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x00);
 		UIDisabledColor = HEX_TO_IMVEC4(0x4b4b4b, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0xeba0b9, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3502,6 +3552,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xf9e7ac, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0xefad42, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0x000000, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x00);
 		UIDisabledColor = HEX_TO_IMVEC4(0x4b4b4b, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3521,6 +3572,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0xb5b5b5, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x632438, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x40);
 		UIDisabledColor = HEX_TO_IMVEC4(0x969696, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3540,6 +3592,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0x9833d6, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x70269e, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0xffffff, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x40);
 		UIDisabledColor = HEX_TO_IMVEC4(0x969696, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);
@@ -3559,6 +3612,7 @@ void ImGuiFullscreen::SetTheme(std::string_view theme)
 		UIPrimaryLightColor = HEX_TO_IMVEC4(0x89a5ff, 0xff);
 		UIPrimaryDarkColor = HEX_TO_IMVEC4(0x7c8ef3, 0xff);
 		UIPrimaryTextColor = HEX_TO_IMVEC4(0x000000, 0xff);
+		UITextShadowColor = HEX_TO_IMVEC4(0x000000, 0x00);
 		UIDisabledColor = HEX_TO_IMVEC4(0x4b4b4b, 0xff);
 		UITextHighlightColor = HEX_TO_IMVEC4(0x676767, 0xff);
 		UIPrimaryLineColor = HEX_TO_IMVEC4(0xffffff, 0xff);

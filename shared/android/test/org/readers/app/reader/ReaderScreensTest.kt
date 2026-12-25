@@ -11,7 +11,6 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.Spinner
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
@@ -21,7 +20,7 @@ import androidx.preference.SwitchPreferenceCompat
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ApplicationProvider
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.materialswitch.MaterialSwitch
+import org.readers.app.reader.ui.SquareSwitch
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -91,9 +90,15 @@ class ReaderScreensTest {
         TestSupport.find(root(activity), TextView::class.java) { it.text.toString() == label }
             ?: throw AssertionError("no \"$label\" on screen:\n${text(activity)}")
 
+    /** Agrees to the question of the open panel: its last button. */
     private fun confirmDialog() {
-        val dialog = ShadowDialog.getLatestDialog() as AlertDialog
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        var last: View? = null
+        fun look(view: View) {
+            if (view is TextView && view.isClickable) last = view
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) look(view.getChildAt(i))
+        }
+        look(TestSupport.sheet().window!!.decorView)
+        last!!.performClick()
         TestSupport.idle()
     }
 
@@ -176,13 +181,7 @@ class ReaderScreensTest {
             }
             TestSupport.idle()
         }
-        fun pick(label: String) {
-            val dialog = ShadowDialog.getLatestDialog()!!
-            val view = TestSupport.find(dialog.window!!.decorView, TextView::class.java) { it.text.toString() == label }
-                ?: throw AssertionError("no \"$label\" in:\n${TestSupport.allText(dialog.window!!.decorView)}")
-            view.performClick()
-            TestSupport.idle()
-        }
+        fun pick(label: String) = TestSupport.press(label)
         openSheet("Test Dict")
         val sheet = ShadowDialog.getLatestDialog()!!
         val sheetText = TestSupport.allText(sheet.window!!.decorView)
@@ -198,7 +197,13 @@ class ReaderScreensTest {
         settings.edit().remove(DictionaryImporter.KEY_FASTER_IMPORTS).commit()
 
         // Switch the first one off (a row's switch has no words of its own); its heading counts it.
-        TestSupport.find(root(activity), MaterialSwitch::class.java) { it.text.isNullOrEmpty() }!!.performClick()
+        // By touch: performClick would also work on a switch that takes no taps.
+        val use = TestSupport.find(root(activity), SquareSwitch::class.java)!!
+        val touched = android.os.SystemClock.uptimeMillis()
+        for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            use.dispatchTouchEvent(android.view.MotionEvent.obtain(touched, touched, action, 5f, 5f, 0))
+        }
+        TestSupport.idle()
         TestSupport.await("switch stored") { !store.database.dictionaries().first { it.title == "Test Dict" }.enabled }
         TestSupport.await("heading recounted") { text(activity).contains("1 of 2 on") }
 
@@ -208,10 +213,7 @@ class ReaderScreensTest {
         TestSupport.await("the selected one's foot") { text(activity).contains("1 selected") }
         TestSupport.find(root(activity), View::class.java) { it.contentDescription == "More…" }!!.performClick()
         TestSupport.idle()
-        (ShadowDialog.getLatestDialog() as AlertDialog).listView.let { list ->
-            list.performItemClick(list.adapter.getView(0, null, list), 0, 0)
-        }
-        TestSupport.idle()
+        TestSupport.press(TestSupport.sheetRows().first().first)
         TestSupport.await("new order") { store.database.dictionaries().map { it.title } == listOf("Second Dict", "Test Dict") }
         fun button(text: String) = TestSupport.find(root(activity), android.widget.Button::class.java) { it.text == text }
             ?: throw AssertionError("no \"$text\" on screen:\n${text(activity)}")
@@ -468,13 +470,6 @@ class ReaderScreensTest {
     }
 
     /** Everything on a page in its order; an entry of a group follows the group's heading. */
-    /** Opens a page's More group, where it has one, so that its settings show. */
-    private fun openMore(page: PreferenceFragmentCompat) {
-        val more = page.findPreference<Preference>(ReaderSettingsActivity.SectionPage.MORE_KEY) ?: return
-        more.onPreferenceClickListener!!.onPreferenceClick(more)
-        TestSupport.idle()
-    }
-
     private fun entries(group: PreferenceGroup): List<Preference> =
         // What the page shows: a setting this app does not have is hidden.
         (0 until group.preferenceCount).map(group::getPreference).filter { it.isVisible }.flatMap {
@@ -494,7 +489,7 @@ class ReaderScreensTest {
         assertEquals(
             listOf(
                 "Statistics", "Game scripts", "Settings", "Search settings", "Popup",
-                "Dictionaries", "Anki", "Touch & pointer", "Text panel", "Statistics in game", "Reading clock",
+                "Dictionaries", "Anki", "Touch & pointer", "Text panel", "Reading stats over the game", "Reading clock",
                 "Text output"
             ) + listOfNotNull("Save sync".takeIf { org.readers.app.BuildConfig.READER_SAVE_SYNC }) + listOf("CRT filter") +
                 listOfNotNull(context.getString(R.string.reader_pref_category_console).takeIf { Console.CONSOLE_PAGE }),
@@ -536,12 +531,10 @@ class ReaderScreensTest {
         // Under the test there is no controller and no second display: the pointer's rows and the
         // second display's are not shown, and Haptics is the app's Settings page's (one row).
         assertEquals(
-            listOf("reader_touch_buttons", "reader_touch_play", ReaderSettings.KEY_SCREEN_TEXT_OUTLINE, ReaderSettings.KEY_VOLUME_ADVANCE),
+            listOf("reader_touch_buttons", "reader_touch_play", ReaderSettings.KEY_SCREEN_TEXT_OUTLINE, ReaderSettings.KEY_VOLUME_ADVANCE,
+                ReaderSettingsActivity.SectionPage.RESET_KEY),
             entries(controller.preferenceScreen).mapNotNull { it.key }
         )
-        // The few most changed are shown; the rest would stand behind More, and under the test
-        // there are too few for it.
-        assertNull(controller.findPreference<Preference>(ReaderSettingsActivity.SectionPage.MORE_KEY))
         assertTrue(text(activity), text(activity).contains("Volume buttons advance text"))
         assertFalse(text(activity), text(activity).contains("Pointer button toggles"))
 
@@ -577,23 +570,116 @@ class ReaderScreensTest {
         assertFalse(ReaderSettings(context).touchPlay)
     }
 
-    /** A page's further settings stand behind More, which opens and closes them as often as asked. */
+    /** The Popup page lists its groups; each opens as a page of its own, and back returns to the list. */
     @Test
-    fun moreOpensAndClosesItsSettings() {
+    fun aGroupOfThePopupPageOpensAsAPageOfItsOwn() {
         val activity = Robolectric.buildActivity(ReaderSettingsActivity::class.java).setup().get()
-        activity.open(ReaderSettingsActivity.Section.CARDS)
+        activity.open(ReaderSettingsActivity.Section.POPUP)
+        val list = settingsPage(activity)
+        val group = list.findPreference<Preference>("reader_group_lookups")!!
+        list.preferenceManager.onNavigateToScreenListener!!.onNavigateToScreen(group as androidx.preference.PreferenceScreen)
         val page = settingsPage(activity)
-        val more = page.findPreference<Preference>(ReaderSettingsActivity.SectionPage.MORE_KEY)!!
-        val shut = entries(page.preferenceScreen).mapNotNull { it.key }
-        assertTrue(more.summary.toString(), more.summary.toString().contains("settings ·"))
-        more.onPreferenceClickListener!!.onPreferenceClick(more)
+        assertTrue(heading(activity), heading(activity).startsWith("Popup \u00b7 "))
+        assertTrue(entries(page.preferenceScreen).any { it.key == ReaderSettings.KEY_HOVER_DELAY })
+        activity.onBackPressedDispatcher.onBackPressed()
+        settingsPage(activity)
+        assertEquals("Popup", heading(activity))
+        // A setting found in a search opens on its group.
+        activity.open(ReaderSettingsActivity.Section.POPUP, ReaderSettings.KEY_POPUP_AUTOHIDE)
+        assertTrue(entries(settingsPage(activity).preferenceScreen).any { it.key == ReaderSettings.KEY_POPUP_AUTOHIDE })
+    }
+
+    /** A page's reset takes back what is chosen there and leaves what was written or connected. */
+    @Test
+    fun aResetLeavesWhatWasWrittenOrConnected() {
+        val activity = Robolectric.buildActivity(ReaderSettingsActivity::class.java).setup().get()
+        val keys = ReaderSettingsActivity.Section.values().flatMap { section ->
+            activity.open(section)
+            ReaderSettingsActivity.resettable(settingsPage(activity).preferenceScreen)
+        }
+        assertTrue(keys.toString(), ReaderSettings.KEY_AUDIO_MAX in keys)
+        for (kept in listOf(
+            ReaderSettings.KEY_ANKI_DECK, ReaderSettings.KEY_ANKI_MODEL, ReaderSettings.KEY_ANKI_FIELDS, ReaderSettings.KEY_ANKICONNECT_URL,
+            ReaderSettings.KEY_ANKI_TRANSPORT, ReaderSettings.KEY_SCAN_REPLACEMENTS, ReaderSettings.KEY_WORD_AUDIO_SOURCES,
+            ReaderSettings.KEY_POPUP_CSS,
+        )) assertFalse(kept, kept in keys)
+    }
+
+    /** A row that nothing uses now is greyed out, and comes back with what uses it. */
+    @Test
+    fun aRowWithoutAnEffectIsIdle() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        prefs.edit().putString(ReaderSettings.KEY_WORD_MARK, ReaderSettings.WORD_MARK_NONE).putBoolean(ReaderSettings.KEY_POPUP_FIT, true).commit()
+        assertTrue(ReaderSettingsActivity.idleRows(context)[ReaderSettings.KEY_WORD_MARK_COLOUR]!!)
+        assertTrue(ReaderSettingsActivity.idleRows(context)[ReaderSettings.KEY_POPUP_HEIGHT]!!)
+        prefs.edit().remove(ReaderSettings.KEY_WORD_MARK).putBoolean(ReaderSettings.KEY_POPUP_FIT, false).commit()
+        assertFalse(ReaderSettingsActivity.idleRows(context)[ReaderSettings.KEY_WORD_MARK_COLOUR]!!)
+        assertFalse(ReaderSettingsActivity.idleRows(context)[ReaderSettings.KEY_POPUP_HEIGHT]!!)
+    }
+
+    /** The rows of [activity]'s settings page as they are on the screen, all of them laid out, with their settings. */
+    private fun rows(activity: ReaderSettingsActivity): List<Pair<Preference, View>> {
+        val page = settingsPage(activity)
+        TestSupport.snapshot(root(activity), 1600, 8000, "screen-rows")
+        val list = page.listView
+        val adapter = list.adapter as androidx.preference.PreferenceGroupAdapter
+        return (0 until adapter.itemCount).mapNotNull { at ->
+            list.findViewHolderForAdapterPosition(at)?.let { adapter.getItem(at)!! to it.itemView }
+        }
+    }
+
+    /** A switch that is changed is drawn again: nothing else on the screen has to change for it. */
+    @Test
+    fun aChangedSwitchIsDrawnAgain() {
+        val activity = Robolectric.buildActivity(ReaderSettingsActivity::class.java).setup().get()
+        val switch = SquareSwitch(activity)
+        for (on in listOf(true, false)) {
+            org.robolectric.Shadows.shadowOf(switch).clearWasInvalidated()
+            switch.isChecked = on
+            assertTrue("not drawn again as it became $on", org.robolectric.Shadows.shadowOf(switch).wasInvalidated())
+        }
+    }
+
+    /** Every switch of every settings page: a tap on its row is kept, and the switch shows it; so does the next tap. */
+    @Test
+    fun everySwitchKeepsAndShowsATap() {
+        val activity = Robolectric.buildActivity(ReaderSettingsActivity::class.java).setup().get()
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val tapped = HashSet<String>()
+        for (section in ReaderSettingsActivity.Section.values()) {
+            val groups = ReaderSettingsActivity.all(context).filter { it.section == section }.map { it.group }.distinct()
+            for (group in groups) {
+                activity.open(section, null, group)
+                val keys = rows(activity).filter { (row, _) -> row is org.readers.app.reader.ui.SwitchRow && row.isEnabled }.map { it.first.key }
+                for (key in keys) repeat(2) {
+                    fun shown() = rows(activity).first { it.first.key == key }.let { (row, view) -> row as SwitchPreferenceCompat to view }
+                    val (row, view) = shown()
+                    val before = row.isChecked
+                    view.performClick()
+                    TestSupport.idle()
+                    if (ShadowDialog.getLatestDialog()?.isShowing == true) throw AssertionError("$key asks something first")
+                    val (after, now) = shown()
+                    assertEquals("$key is not changed", !before, after.isChecked)
+                    assertEquals("$key is not kept", !before, prefs.getBoolean(key, before))
+                    assertEquals("$key does not show it", !before, TestSupport.find(now, SquareSwitch::class.java)!!.isChecked)
+                    tapped += key
+                }
+            }
+        }
+        assertTrue(tapped.toString(), ReaderSettings.KEY_POPUP_FIT in tapped && tapped.size > 12)
+    }
+
+    /** On the page, a row that has no effect is faint, and is not once it has one again. */
+    @Test
+    fun aRowWithoutAnEffectLooksIdle() {
+        PreferenceManager.getDefaultSharedPreferences(context).edit().remove(ReaderSettings.KEY_POPUP_FIT).commit()
+        val activity = Robolectric.buildActivity(ReaderSettingsActivity::class.java).setup().get()
+        activity.open(ReaderSettingsActivity.Section.POPUP)
+        fun row(key: String) = rows(activity).first { it.first.key == key }.second
+        assertTrue(row(ReaderSettings.KEY_POPUP_HEIGHT).alpha < .5f)
+        row(ReaderSettings.KEY_POPUP_FIT).performClick()
         TestSupport.idle()
-        val open = entries(page.preferenceScreen).mapNotNull { it.key }
-        assertTrue("$shut / $open", open.size > shut.size && open.containsAll(shut))
-        assertFalse(more.summary.toString().contains("·"))
-        more.onPreferenceClickListener!!.onPreferenceClick(more)
-        TestSupport.idle()
-        assertEquals(shut, entries(page.preferenceScreen).mapNotNull { it.key })
+        assertEquals(1f, row(ReaderSettings.KEY_POPUP_HEIGHT).alpha)
     }
 
     /** Search settings finds what the pages show, and not the rows this device has no use for. */
@@ -621,9 +707,8 @@ class ReaderScreensTest {
         val pages = ReaderSettingsActivity.Section.values().map { section ->
             activity.open(section)
             settingsPage(activity).also { page ->
-                openMore(page)
                 (if (section == ReaderSettingsActivity.Section.CONSOLE) own else keys) +=
-                    entries(page.preferenceScreen).mapNotNull { it.key }.filter { it != ReaderSettingsActivity.SectionPage.MORE_KEY }
+                    entries(page.preferenceScreen).filter { it !is androidx.preference.PreferenceGroup }.mapNotNull { it.key }
             }
         } + run {
             repeat(ReaderSettingsActivity.Section.values().size) { activity.onBackPressedDispatcher.onBackPressed() }
@@ -631,24 +716,24 @@ class ReaderScreensTest {
         }
         assertEquals(
             listOfNotNull(
-                // Popup: Appearance, Content, Word audio, Behaviour
-                ReaderSettings.KEY_POPUP_THEME, ReaderSettings.KEY_POPUP_RADIUS, ReaderSettings.KEY_POPUP_OPACITY,
+                // Popup: Appearance, Lookups, Highlights, Definitions, Entry details, Word audio, Files
+                "reader_popup_editor", ReaderSettings.KEY_POPUP_THEME, ReaderSettings.KEY_POPUP_RADIUS, ReaderSettings.KEY_POPUP_OPACITY,
                 ReaderSettings.KEY_POPUP_SCALE, ReaderSettings.KEY_POPUP_FIT, ReaderSettings.KEY_POPUP_HEIGHT,
                 ReaderSettings.KEY_POPUP_WIDTH, ReaderSettings.KEY_CARD_CORNER,
-                ReaderSettings.KEY_POPUP_CSS, "reader_popup_import", "reader_popup_export",
-                ReaderSettings.KEY_POPUP_GLOSSARY, ReaderSettings.KEY_POPUP_COMPACT, ReaderSettings.KEY_POPUP_PITCH,
-                ReaderSettings.KEY_POPUP_FOLD, ReaderSettings.KEY_POPUP_FREQUENCY, ReaderSettings.KEY_POPUP_RECALL,
-                ReaderSettings.KEY_POPUP_HIDE_TAGS, ReaderSettings.KEY_POPUP_MARK_UNKNOWN,
-                ReaderSettings.KEY_POPUP_PORTRAIT, ReaderSettings.KEY_POPUP_LOOKUPS,
+                ReaderSettings.KEY_SCREEN_TEXT, ReaderSettings.KEY_HOVER_DELAY, ReaderSettings.KEY_POPUP_AUTOHIDE,
                 ReaderSettings.KEY_SCAN_REPLACEMENTS,
-                ReaderSettings.KEY_POPUP_AUDIO, ReaderSettings.KEY_WORD_AUDIO_SOURCES, ReaderSettings.KEY_WORD_AUDIO_LOCAL,
-                ReaderSettings.KEY_SCREEN_TEXT, ReaderSettings.KEY_WORD_MARK, ReaderSettings.KEY_WORD_MARK_COLOUR,
-                ReaderSettings.KEY_HOVER_DELAY, ReaderSettings.KEY_POPUP_AUTOHIDE,
+                ReaderSettings.KEY_WORD_MARK, ReaderSettings.KEY_WORD_MARK_COLOUR, ReaderSettings.KEY_POPUP_MARK_UNKNOWN,
+                ReaderSettings.KEY_POPUP_GLOSSARY, ReaderSettings.KEY_POPUP_COMPACT, ReaderSettings.KEY_POPUP_FOLD,
+                ReaderSettings.KEY_POPUP_RECALL, ReaderSettings.KEY_POPUP_HIDE_TAGS,
+                ReaderSettings.KEY_POPUP_PITCH, ReaderSettings.KEY_POPUP_FREQUENCY, ReaderSettings.KEY_POPUP_LOOKUPS,
+                ReaderSettings.KEY_POPUP_PORTRAIT,
+                ReaderSettings.KEY_POPUP_AUDIO, ReaderSettings.KEY_WORD_AUDIO_LOCAL, ReaderSettings.KEY_WORD_AUDIO_SOURCES,
+                ReaderSettings.KEY_POPUP_CSS, "reader_popup_import", "reader_popup_export",
                 // Cards
-                "reader_open_anki", "reader_often_words", ReaderSettings.KEY_CARD_AUDIO, ReaderSettings.KEY_AUDIO_VOICE_TRIM,
-                ReaderSettings.KEY_CARD_CONTEXT_LINES, ReaderSettings.KEY_CAPTURE_AUDIO, ReaderSettings.KEY_AUDIO_MAX,
-                ReaderSettings.KEY_AUDIO_LEAD, ReaderSettings.KEY_SCREENSHOT_CACHE, ReaderSettings.KEY_SCREENSHOT_WIDTH,
-                ReaderSettings.KEY_PICTURE_FORMAT, ReaderSettings.KEY_PICTURE_CROP,
+                "reader_open_anki", ReaderSettings.KEY_CARD_AUDIO, ReaderSettings.KEY_AUDIO_VOICE_TRIM,
+                ReaderSettings.KEY_CAPTURE_AUDIO, ReaderSettings.KEY_AUDIO_MAX, ReaderSettings.KEY_AUDIO_LEAD,
+                "reader_often_words", ReaderSettings.KEY_CARD_CONTEXT_LINES, ReaderSettings.KEY_SCREENSHOT_CACHE,
+                ReaderSettings.KEY_SCREENSHOT_WIDTH, ReaderSettings.KEY_PICTURE_FORMAT, ReaderSettings.KEY_PICTURE_CROP,
                 // Controller
                 ReaderSettings.KEY_TOUCH_BUTTONS, ReaderSettings.KEY_TOUCH_PLAY, ReaderSettings.KEY_SCREEN_TEXT_OUTLINE,
                 ReaderSettings.KEY_VOLUME_ADVANCE,
@@ -668,7 +753,7 @@ class ReaderScreensTest {
                 // Lines to other apps (the text server is the dev line's)
                 ReaderSettings.KEY_CLIPBOARD_AUTO,
             ),
-            keys
+            keys.filter { it != ReaderSettingsActivity.SectionPage.RESET_KEY }
         )
         assertEquals(Console.CONSOLE_PAGE, own.isNotEmpty())
 
@@ -736,8 +821,7 @@ class ReaderScreensTest {
             // An installed script has a Remove button; removing it leaves the list's to install.
             TestSupport.find(root(activity), android.widget.Button::class.java) { it.text == "Remove" }!!.performClick()
             TestSupport.idle()
-            (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog)
-                .getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            confirmDialog()
             TestSupport.await("removed") { text(activity).contains("$id · Not installed") }
             assertFalse(file.exists())
         } finally {
@@ -791,6 +875,7 @@ class ReaderScreensTest {
         val intent = Intent(context, ReaderBacklogActivity::class.java).putExtra(ReaderBacklogActivity.EXTRA_GAME, game)
         val activity = Robolectric.buildActivity(ReaderBacklogActivity::class.java, intent).setup().get()
         val list = TestSupport.find(root(activity), RecyclerView::class.java)!!
+        assertTrue("the lines have the focus", list.isFocused)
         TestSupport.await("backlog rows") { list.adapter!!.itemCount == 3 }
         TestSupport.snapshot(root(activity), 1920, 1080, "screen-backlog")
         val shown = text(activity)
@@ -807,6 +892,29 @@ class ReaderScreensTest {
         TestSupport.snapshot(root(activity), 1920, 1080, "screen-backlog-lookup")
         val popup = TestSupport.find(root(activity), LookupPopupView::class.java)!!
         assertTrue(TestSupport.allText(popup).contains("to keep watch"))
+
+        // A controller: the d-pad goes from word to word of the chosen line, the popup with it.
+        fun press(code: Int) {
+            for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+                activity.dispatchKeyEvent(android.view.KeyEvent(action, code))
+            }
+        }
+        fun marked() = TestSupport.find(list, ReaderTextView::class.java) { it.markedRange != null }
+            ?.let { it.text.toString().substring(it.markedRange!!) }
+        assertFalse("no tint over the whole list", list.defaultFocusHighlightEnabled)
+        press(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("another line closes the popup", View.GONE, popup.visibility)
+        press(android.view.KeyEvent.KEYCODE_DPAD_UP)
+        TestSupport.idle()
+        press(android.view.KeyEvent.KEYCODE_DPAD_LEFT) // back from the start: the line's last word
+        TestSupport.await("the last word") { popup.visibility == View.VISIBLE && marked() == "見張れ" }
+        press(android.view.KeyEvent.KEYCODE_DPAD_LEFT) // を, which the dictionary does not have
+        press(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+        TestSupport.await("two words back") { popup.visibility == View.VISIBLE && marked() == "道" }
+        press(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        press(android.view.KeyEvent.KEYCODE_DPAD_RIGHT) // stays at the last
+        TestSupport.await("and on again") { popup.visibility == View.VISIBLE && marked() == "見張れ" }
 
         // Searching narrows the list; clearing the search brings everything back.
         val search = TestSupport.find(root(activity), EditText::class.java)!!

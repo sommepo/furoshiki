@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Achievements.h"
+#include "Arcade/ArcadeInput.h"
 #include "GS.h"
 #include "Host.h"
 #include "IconsFontAwesome.h"
 #include "ImGui/FullscreenUI.h"
 #include "ImGui/ImGuiOverlays.h"
 #include "Input/InputManager.h"
+#include "IopThread/IopThreadVm.h"
 #include "Recording/InputRecording.h"
 #include "SPU2/spu2.h"
 #include "VMManager.h"
+#include "DEV9/ACCardReader.h"
 #include "SIO/Memcard/MemoryCardFile.h"
 
 #include "common/Assertions.h"
@@ -23,7 +26,15 @@ static std::optional<LimiterModeType> s_limiter_mode_prior_to_hold_interaction;
 
 void VMManager::Internal::ResetVMHotkeyState()
 {
+	if (s_limiter_mode_prior_to_hold_interaction)
+		InputManager::ClearTurboBindings();
 	s_limiter_mode_prior_to_hold_interaction.reset();
+}
+
+void VMManager::Internal::CancelTurboHold()
+{
+	if (s_limiter_mode_prior_to_hold_interaction && HasValidVM())
+		SetLimiterMode(*s_limiter_mode_prior_to_hold_interaction);
 }
 
 static void HotkeyAdjustTargetSpeed(double delta)
@@ -45,6 +56,9 @@ static void HotkeyAdjustVolume(const s32 delta)
 {
 	if (!VMManager::HasValidVM())
 		return;
+
+	// The volume and the mute setting are changed on the audio stream the IOP thread writes.
+	IopThread::VmHold iop_hold(IopThread::HoldKind::Emulation);
 
 	// Volume-adjusting hotkeys override mute toggle hotkey. EmuConfig.SPU2.OutputMuted overrides hotkeys.
 	if (!SPU2::SetOutputMuted(false))
@@ -77,6 +91,9 @@ static void HotkeyToggleMute()
 	if (!VMManager::HasValidVM())
 		return;
 
+	// See HotkeyAdjustVolume.
+	IopThread::VmHold iop_hold(IopThread::HoldKind::Emulation);
+
 	// Attempt to toggle output muting. EmuConfig.SPU2.OutputMuted overrides hotkeys.
 	if (SPU2::SetOutputMuted(!SPU2::IsOutputMuted()))
 	{
@@ -97,6 +114,8 @@ static void HotkeyLoadStateSlot(s32 slot)
 {
 	// Can reapply settings and thus binds, therefore must be deferred.
 	Host::RunOnCPUThread([slot]() {
+		// A slot that is being written has no file yet.
+		VMManager::WaitForSaveStateFlush();
 		if (!VMManager::HasSaveStateInSlot(VMManager::GetDiscSerial().c_str(), VMManager::GetDiscCRC(), slot))
 		{
 			Host::AddIconOSDMessage("LoadStateFromSlot", ICON_FA_TRIANGLE_EXCLAMATION,
@@ -115,6 +134,110 @@ static void HotkeySaveStateSlot(s32 slot)
 	VMManager::SaveStateToSlot(slot, true, [slot](const std::string& error) {
 		FullscreenUI::ReportStateSaveError(error, slot);
 	});
+}
+
+// Arcade cards: cycle the pre-selected card through the card images in the game's
+// card folder and put it on a reader. CPU thread.
+static bool CardReaderIsNative(const ACCardReader::Status& st)
+{
+	if (st.backend == ACCardReader::Backend::Native)
+		return true;
+	Host::AddIconOSDMessage("CardReader", ICON_FA_ID_CARD,
+		st.backend == ACCardReader::Backend::External ?
+			TRANSLATE_STR("Hotkeys", "This card reader is connected to an external reader: insert cards from that program.") :
+			TRANSLATE_STR("Hotkeys", "This game has no emulated card reader."),
+		Host::OSD_QUICK_DURATION);
+	return false;
+}
+
+// index of the reader's pre-selected card in this game's cards, or cards.size() when it is not one of them.
+static size_t PreselectedIndex(u32 slot, const ACCardReader::Status& st, const std::vector<std::string>& cards)
+{
+	const std::string pre = ACCardReader::GetPreselectedCard(slot);
+	size_t i = 0;
+	while (i < cards.size() && Path::Combine(st.card_dir, cards[i]) != pre)
+		i++;
+	return i;
+}
+
+static void HotkeySelectCard(u32 slot, int delta)
+{
+	const ACCardReader::Status st = ACCardReader::GetStatus();
+	if (!CardReaderIsNative(st))
+		return;
+	const std::vector<std::string> cards = ACCardReader::ListCards(st.card_dir);
+	if (cards.empty())
+	{
+		Host::AddIconOSDMessage("CardReader", ICON_FA_ID_CARD,
+			fmt::format(TRANSLATE_FS("Hotkeys", "No cards in {}."), st.card_dir), Host::OSD_QUICK_DURATION);
+		return;
+	}
+	const size_t pre = PreselectedIndex(slot, st, cards);
+	const size_t index = (pre == cards.size()) ? 0 : (pre + cards.size() + delta) % cards.size();
+	ACCardReader::SetPreselectedCard(slot, Path::Combine(st.card_dir, cards[index]));
+	Host::AddIconOSDMessage("CardReader", ICON_FA_ID_CARD,
+		fmt::format(TRANSLATE_FS("Hotkeys", "Pre-selected card {} for card reader {}."), cards[index], slot + 1), Host::OSD_QUICK_DURATION);
+}
+
+// IC readers: the second card stacked on the pre-selected one (skill inheritance) cycles through this
+// game's other cards, then back to none.
+static void HotkeySelectSecondCard(u32 slot)
+{
+	const ACCardReader::Status st = ACCardReader::GetStatus();
+	if (!CardReaderIsNative(st))
+		return;
+	const ACCardReader::ReaderInfo* info = ACCardReader::GetReaderInfo(st.serial);
+	const std::vector<std::string> cards = ACCardReader::ListCards(st.card_dir);
+	const size_t first = PreselectedIndex(slot, st, cards);
+	if (!info || info->media != ACCardReader::Media::IC || first == cards.size())
+		return;
+	const std::string second = ACCardReader::GetPreselectedCard(slot, 1);
+	size_t i = 0;
+	while (i < cards.size() && Path::Combine(st.card_dir, cards[i]) != second)
+		i++;
+	i = (i == cards.size()) ? 0 : i + 1; // none -> first card of the folder; last -> none
+	if (i == first)
+		i++;
+	ACCardReader::SetPreselectedCard(slot, (i < cards.size()) ? Path::Combine(st.card_dir, cards[i]) : std::string(), 1);
+	Host::AddIconOSDMessage("CardReader", ICON_FA_ID_CARD,
+		(i < cards.size()) ? fmt::format(TRANSLATE_FS("Hotkeys", "Pre-selected {} as the second card for card reader {}."), cards[i], slot + 1) :
+		                     fmt::format(TRANSLATE_FS("Hotkeys", "No second card for card reader {}."), slot + 1),
+		Host::OSD_QUICK_DURATION);
+}
+
+static void HotkeyInsertCard(u32 slot)
+{
+	const ACCardReader::Status st = ACCardReader::GetStatus();
+	if (!CardReaderIsNative(st))
+		return;
+	const std::vector<std::string> cards = ACCardReader::ListCards(st.card_dir);
+	if (PreselectedIndex(slot, st, cards) == cards.size())
+		HotkeySelectCard(slot, 0); // pre-selects the first card, or reports empty folder
+	if (cards.empty())
+		return;
+	// The pre-selected card, and the second card stacked on it if that one is also this game's.
+	std::vector<std::string> paths = ACCardReader::GetPreselectedCards(slot);
+	if (paths.size() > 1 && std::find(cards.begin(), cards.end(), Path::GetFileName(paths[1])) == cards.end())
+		paths.pop_back();
+	std::string names(Path::GetFileName(paths[0]));
+	if (paths.size() > 1)
+		names = fmt::format("{} + {}", names, Path::GetFileName(paths[1]));
+	const bool inserted = ACCardReader::InsertCard(slot, paths);
+	Host::AddIconOSDMessage("CardReader", ICON_FA_ID_CARD,
+		fmt::format(inserted ? TRANSLATE_FS("Hotkeys", "Inserted {} into card reader {}.") :
+			TRANSLATE_FS("Hotkeys", "Could not insert {} into card reader {}."), names, slot + 1),
+		Host::OSD_QUICK_DURATION);
+}
+
+static void HotkeyEjectCard(u32 slot)
+{
+	if (!CardReaderIsNative(ACCardReader::GetStatus()))
+		return;
+	const bool removed = ACCardReader::EjectCard(slot);
+	Host::AddIconOSDMessage("CardReader", ICON_FA_ID_CARD,
+		fmt::format(removed ? TRANSLATE_FS("Hotkeys", "Removed the card from card reader {}.") :
+			TRANSLATE_FS("Hotkeys", "Card reader {} is locked: the card cannot be removed now."), slot + 1),
+		Host::OSD_QUICK_DURATION);
 }
 
 static bool CanPause()
@@ -158,6 +281,11 @@ DEFINE_HOTKEY("OpenPauseMenu", TRANSLATE_NOOP("Hotkeys", "Navigation"), TRANSLAT
 		if (!pressed && VMManager::HasValidVM() && CanPause())
 			FullscreenUI::OpenPauseMenu();
 	})
+DEFINE_HOTKEY("QuitApplication", TRANSLATE_NOOP("Hotkeys", "Navigation"), TRANSLATE_NOOP("Hotkeys", "Quit Application"),
+	[](s32 pressed) {
+		if (!pressed)
+			Host::RequestExitApplication(true);
+	})
 DEFINE_HOTKEY("OpenAchievementsList", TRANSLATE_NOOP("Hotkeys", "Navigation"),
 	TRANSLATE_NOOP("Hotkeys", "Open Achievements List"), [](s32 pressed) {
 		if (!pressed && CanPause())
@@ -197,20 +325,17 @@ DEFINE_HOTKEY("ToggleTurbo", TRANSLATE_NOOP("Hotkeys", "Speed"),
 	})
 DEFINE_HOTKEY("HoldTurbo", TRANSLATE_NOOP("Hotkeys", "Speed"),
 	TRANSLATE_NOOP("Hotkeys", "Turbo / Fast Forward (Hold)"), [](s32 pressed) {
-		if (!VMManager::HasValidVM())
+		if (pressed <= 0)
+		{
+			VMManager::Internal::CancelTurboHold();
 			return;
-		if (pressed > 0 && !s_limiter_mode_prior_to_hold_interaction.has_value())
-		{
-			s_limiter_mode_prior_to_hold_interaction = VMManager::GetLimiterMode();
-			VMManager::SetLimiterMode((s_limiter_mode_prior_to_hold_interaction.value() != LimiterModeType::Turbo) ?
-										  LimiterModeType::Turbo :
-										  LimiterModeType::Nominal);
 		}
-		else if (pressed >= 0 && s_limiter_mode_prior_to_hold_interaction.has_value())
-		{
-			VMManager::SetLimiterMode(s_limiter_mode_prior_to_hold_interaction.value());
-			s_limiter_mode_prior_to_hold_interaction.reset();
-		}
+		const LimiterModeType previous = VMManager::GetLimiterMode();
+		if (VMManager::GetState() != VMState::Running || s_limiter_mode_prior_to_hold_interaction ||
+			previous == LimiterModeType::Unlimited)
+			return;
+		VMManager::SetLimiterMode(previous == LimiterModeType::Turbo ? LimiterModeType::Nominal : LimiterModeType::Turbo);
+		s_limiter_mode_prior_to_hold_interaction = previous;
 	})
 DEFINE_HOTKEY("ToggleSlowMotion", TRANSLATE_NOOP("Hotkeys", "Speed"), TRANSLATE_NOOP("Hotkeys", "Toggle Slow Motion"),
 	[](s32 pressed) {
@@ -254,8 +379,29 @@ DEFINE_HOTKEY("SwapMemCards", TRANSLATE_NOOP("Hotkeys", "System"),
 	TRANSLATE_NOOP("Hotkeys", "Swap Memory Cards"), [](s32 pressed) {
 		if (!pressed && VMManager::HasValidVM())
 			Host::RunOnCPUThread([]() {
+				// Swapping the cards reads and writes the state the IOP's SIO2 code uses.
+				IopThread::VmHold iop_hold(IopThread::HoldKind::Emulation);
 				FileMcd_Swap();
 			});
+	})
+DEFINE_HOTKEY("ArcadeCoinP1", TRANSLATE_NOOP("Hotkeys", "System"), TRANSLATE_NOOP("Hotkeys", "Arcade: Insert Coin (Player 1)"),
+	[](s32 pressed) {
+		if (pressed > 0)
+			ArcadeInput::InsertCoin(0);
+	})
+DEFINE_HOTKEY("ArcadeCoinP2", TRANSLATE_NOOP("Hotkeys", "System"), TRANSLATE_NOOP("Hotkeys", "Arcade: Insert Coin (Player 2)"),
+	[](s32 pressed) {
+		if (pressed > 0)
+			ArcadeInput::InsertCoin(1);
+	})
+DEFINE_HOTKEY("ArcadeService", TRANSLATE_NOOP("Hotkeys", "System"), TRANSLATE_NOOP("Hotkeys", "Arcade: Service Button (Hold)"),
+	[](s32 pressed) {
+		ArcadeInput::SetService(pressed > 0);
+	})
+DEFINE_HOTKEY("ArcadeTest", TRANSLATE_NOOP("Hotkeys", "System"), TRANSLATE_NOOP("Hotkeys", "Arcade: Toggle Test Switch"),
+	[](s32 pressed) {
+		if (pressed > 0)
+			ArcadeInput::ToggleTest();
 	})
 DEFINE_HOTKEY("InputRecToggleMode", TRANSLATE_NOOP("Hotkeys", "System"),
 	TRANSLATE_NOOP("Hotkeys", "Toggle Input Recording Mode"), [](s32 pressed) {
@@ -336,6 +482,24 @@ DEFINE_HOTKEY_SAVESTATE_X(10, TRANSLATE_NOOP("Hotkeys", "Save State To Slot 10")
 DEFINE_HOTKEY_LOADSTATE_X(10, TRANSLATE_NOOP("Hotkeys", "Load State From Slot 10"))
 #undef DEFINE_HOTKEY_SAVESTATE_X
 #undef DEFINE_HOTKEY_LOADSTATE_X
+
+#define DEFINE_HOTKEY_CARD(name, title, call) \
+	DEFINE_HOTKEY(name, TRANSLATE_NOOP("Hotkeys", "Card Reader"), title, [](s32 pressed) { \
+		if (!pressed && VMManager::HasValidVM()) \
+			Host::RunOnCPUThread([]() { call; }); \
+	})
+DEFINE_HOTKEY_CARD("SelectPreviousCard", TRANSLATE_NOOP("Hotkeys", "Pre-select Previous Card (Reader 1)"), HotkeySelectCard(0, -1))
+DEFINE_HOTKEY_CARD("SelectPreviousCard2", TRANSLATE_NOOP("Hotkeys", "Pre-select Previous Card (Reader 2)"), HotkeySelectCard(1, -1))
+DEFINE_HOTKEY_CARD("SelectNextCard", TRANSLATE_NOOP("Hotkeys", "Pre-select Next Card (Reader 1)"), HotkeySelectCard(0, 1))
+DEFINE_HOTKEY_CARD("SelectNextCard2", TRANSLATE_NOOP("Hotkeys", "Pre-select Next Card (Reader 2)"), HotkeySelectCard(1, 1))
+DEFINE_HOTKEY_CARD("SelectNextSecondCard", TRANSLATE_NOOP("Hotkeys", "Pre-select Next Second Card (Reader 1)"), HotkeySelectSecondCard(0))
+DEFINE_HOTKEY_CARD("SelectNextSecondCard2", TRANSLATE_NOOP("Hotkeys", "Pre-select Next Second Card (Reader 2)"), HotkeySelectSecondCard(1))
+DEFINE_HOTKEY_CARD("InsertSelectedCard", TRANSLATE_NOOP("Hotkeys", "Insert Pre-selected Card (Reader 1)"), HotkeyInsertCard(0))
+DEFINE_HOTKEY_CARD("InsertSelectedCard2", TRANSLATE_NOOP("Hotkeys", "Insert Pre-selected Card (Reader 2)"), HotkeyInsertCard(1))
+DEFINE_HOTKEY_CARD("EjectCard", TRANSLATE_NOOP("Hotkeys", "Remove Card (Reader 1)"), HotkeyEjectCard(0))
+DEFINE_HOTKEY_CARD("EjectCard2", TRANSLATE_NOOP("Hotkeys", "Remove Card (Reader 2)"), HotkeyEjectCard(1))
+#undef DEFINE_HOTKEY_CARD
+
 DEFINE_HOTKEY("Mute", TRANSLATE_NOOP("Hotkeys", "Audio"), TRANSLATE_NOOP("Hotkeys", "Toggle Mute"), [](s32 pressed) {
 	if (!pressed && VMManager::HasValidVM())
 		HotkeyToggleMute();

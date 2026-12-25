@@ -29,7 +29,14 @@
 #define AFAIL_ZB_ONLY 2
 #define AFAIL_RGB_ONLY 3
 #define AFAIL_RGB_ONLY_DSB 4
+#define AFAIL_RGB_ONLY_SW_Z 5
 #endif
+
+// Driver-compiler workarounds (gpu_bitwise_and / gpu_bitwise_not / gpu_boolean_not) are defined in
+// the generated shader header, gated on the driver-bug database. They replace the old IAND3/UAND2/
+// UAND4 macros, which fixed the same ARM Mali defect (a runtime vector & vector collapses to the
+// constant operand, dropping the mask) but keyed it on the GPU vendor rather than the driver blob.
+// On anything without a matching rule they compile down to the plain operator.
 
 #ifndef PS_ATST_NONE
 #define PS_ATST_NONE 0
@@ -39,18 +46,11 @@
 #define PS_ATST_NOTEQUAL 4
 #endif
 
-// Selector-refactor compatibility: PS_DEPTH_FEEDBACK / PS_COLOR_FEEDBACK / PS_ZWRITE
-// were dropped from PSSelector upstream. Derive safe defaults from existing macros.
-// Adreno's GLSL preprocessor errors on undefined identifiers in #if expressions, so
-// every macro referenced below MUST have a #define somewhere before its first #if use.
-#ifndef PS_DEPTH_FEEDBACK
-#define PS_DEPTH_FEEDBACK (DEPTH_FEEDBACK_SUPPORT == 1)
-#endif
-#ifndef PS_COLOR_FEEDBACK
-#define PS_COLOR_FEEDBACK 0
-#endif
-#ifndef PS_ZWRITE
-#define PS_ZWRITE (PS_ZCLAMP || PS_ZFLOOR || (PS_AFAIL == AFAIL_FB_ONLY) || (PS_AFAIL == AFAIL_RGB_ONLY) || (PS_ZTST == ZTST_GEQUAL) || (PS_ZTST == ZTST_GREATER))
+#ifndef PS_AA1_NONE
+#define PS_AA1_NONE 0
+#define PS_AA1_LINE 1
+#define PS_AA1_TRIANGLE 2
+#define PS_AA1_TRIANGLE_SW_Z 3
 #endif
 
 // TEX_COORD_DEBUG output the uv coordinate as color. It is useful
@@ -70,10 +70,12 @@
 #define NEEDS_RT_FOR_AFAIL (PS_AFAIL == AFAIL_ZB_ONLY || PS_AFAIL == AFAIL_RGB_ONLY || PS_AFAIL == AFAIL_RGB_ONLY_SW_Z)
 #define NEEDS_DEPTH_FOR_AFAIL (PS_AFAIL == AFAIL_FB_ONLY || PS_AFAIL == AFAIL_RGB_ONLY_SW_Z)
 #define NEEDS_DEPTH_FOR_ZTST (PS_ZTST == ZTST_GEQUAL || PS_ZTST == ZTST_GREATER)
+#define NEEDS_DEPTH_FOR_AA1 (PS_AA1 == PS_AA1_TRIANGLE_SW_Z)
 
 #define NEEDS_RT (NEEDS_RT_EARLY || NEEDS_RT_FOR_AFAIL || (!PS_PRIMID_INIT && (PS_FBMASK || SW_BLEND_NEEDS_RT || SW_AD_TO_HW)))
 #define NEEDS_TEX (PS_TFX != 4)
-#define NEEDS_DEPTH (PS_DEPTH_FEEDBACK && (NEEDS_DEPTH_FOR_AFAIL || NEEDS_DEPTH_FOR_ZTST))
+#define SW_DEPTH (NEEDS_DEPTH_FOR_AFAIL || NEEDS_DEPTH_FOR_ZTST || NEEDS_DEPTH_FOR_AA1)
+#define ZWRITE (SW_DEPTH || PS_ZCLAMP || PS_ZFLOOR)
 
 layout(std140, binding = 0) uniform cb21
 {
@@ -104,6 +106,15 @@ layout(std140, binding = 0) uniform cb21
 
 	float ScaledScaleFactor;
 	float RcpScaleFactor;
+	float RtScaleFactor; // the render target's scale; ScaledScaleFactor is the texture's
+	float _pad1_cb1;
+
+	float LineCovScale;
+	uint SubstituteAlphaKeep;
+	uint SubstituteAlphaValue;
+	uint DitherPhase;
+
+	vec4 NativeTexelGrid;
 };
 
 in SHADER
@@ -116,28 +127,41 @@ in SHADER
 	#else
 		flat vec4 c;
 	#endif
+
+	float inv_cov; // We use the inverse to make it simpler to interpolate.
+	flat uint interior; // 1 for triangle interior; 0 for edge;
 } PSin;
 
 #define TARGET_0_QUALIFIER out
 
 // Only enable framebuffer fetch when we actually need it.
-// We need to force the colour to be defined here, to read from it.
-// Basically the only scenario where this'll happen is RGBA masked and DATE is active.
-//
-// Mali devices use ARM_shader_framebuffer_fetch even when the EXT extension is
-// also advertised — the EXT inout path is broken on every Mali driver tested
-// and only `gl_LastFragColorARM` reads back the live tile pixel correctly.
-// Selection is driven by GPU_PROFILE_MALI (emitted from the C++ side after
-// the runtime profile is resolved).
 #if HAS_FRAMEBUFFER_FETCH && NEEDS_RT
+	// We need to force the colour to be defined here, to read from it.
+	// Basically the only scenario where this'll happen is RGBA masked and DATE is active.
 	#undef PS_NO_COLOR
 	#define PS_NO_COLOR 0
-	#if defined(GL_EXT_shader_framebuffer_fetch)
-		#undef TARGET_0_QUALIFIER
-		#define TARGET_0_QUALIFIER inout
-		#define LAST_FRAG_COLOR o_col0
-	#elif defined(GL_ARM_shader_framebuffer_fetch)
+	// Mali devices use ARM_shader_framebuffer_fetch even when the EXT extension is
+	// also advertised — the EXT inout path is broken on every Mali driver tested
+	// and only `gl_LastFragColorARM` reads back the live tile pixel correctly.
+	// Selection is driven by GPU_PROFILE_MALI (emitted from the C++ side after
+	// the runtime profile is resolved).
+	// PowerVR takes the ARM builtin too wherever it is advertised: under ANGLE (Pixel 10/11)
+	// the header enables only GL_ARM_shader_framebuffer_fetch, so the EXT `inout` below does
+	// not compile there. Mirrors DecideGLFramebufferFetch in GSFramebufferFetchPolicy.h.
+	#if GPU_PROFILE_MALI
+		#if HAS_ARM_SHADER_FRAMEBUFFER_FETCH
+			#define LAST_FRAG_COLOR gl_LastFragColorARM
+		#endif
+	#elif GPU_PROFILE_POWERVR && HAS_ARM_SHADER_FRAMEBUFFER_FETCH
 		#define LAST_FRAG_COLOR gl_LastFragColorARM
+	#else
+		#if HAS_EXT_SHADER_FRAMEBUFFER_FETCH || HAS_EXT_SHADER_PIXEL_LOCAL_STORAGE
+			#undef TARGET_0_QUALIFIER
+			#define TARGET_0_QUALIFIER inout
+			#define LAST_FRAG_COLOR o_col0
+		#elif HAS_ARM_SHADER_FRAMEBUFFER_FETCH
+			#define LAST_FRAG_COLOR gl_LastFragColorARM
+		#endif
 	#endif
 #endif
 
@@ -175,7 +199,9 @@ layout(binding = 3) uniform sampler2D img_prim_min;
 // Depth feedback mode 1 binds depth buffer directly as a texture.
 // Depth feedback mode 2 (depth as color) can use FB fetch for the feedback,
 // in which case we don't need to explicitly bind depth as a texture.
-#if (DEPTH_FEEDBACK_SUPPORT == 1 || (DEPTH_FEEDBACK_SUPPORT == 2 && !HAS_FRAMEBUFFER_FETCH)) && SW_DEPTH
+// HAS_ARM_DEPTH_FETCH reads prior depth from gl_LastFragDepthARM (coherent,
+// tile-local) — no sampler needed, so skip the binding entirely.
+#if (DEPTH_FEEDBACK_SUPPORT == 1 || (DEPTH_FEEDBACK_SUPPORT == 2 && !HAS_FRAMEBUFFER_FETCH)) && SW_DEPTH && !HAS_ARM_DEPTH_FETCH
 layout(binding = 4) uniform sampler2D DepthSampler;
 #endif
 
@@ -198,6 +224,10 @@ float sample_from_depth()
 {
 #if !SW_DEPTH
 	return 0.0f;
+#elif HAS_ARM_DEPTH_FETCH
+	// Coherent tile-local read of the current depth attachment — no sampler,
+	// no second fetch output, so it links on Adreno and doesn't read stale depth.
+	return gl_LastFragDepthARM;
 #elif HAS_FRAMEBUFFER_FETCH && (DEPTH_FEEDBACK_SUPPORT == 2)
 	return o_col1;
 #else
@@ -206,6 +236,152 @@ float sample_from_depth()
 }
 
 #if NEEDS_TEX
+
+#if (PS_AUTOMATIC_LOD != 1) && (PS_MANUAL_LOD == 1)
+float manual_lod(float uv_w)
+{
+	// FIXME add LOD: K - ( LOG2(Q) * (1 << L))
+	float K = LODParams.x;
+	float L = LODParams.y;
+	float bias = LODParams.z;
+	float max_lod = LODParams.w;
+
+	float gs_lod = K - log2(abs(uv_w)) * L;
+	// FIXME max useful ?
+	//return max(min(gs_lod, max_lod) - bias, 0.0f);
+	return min(gs_lod, max_lod) - bias;
+}
+#endif
+
+#if PS_ANISOTROPIC_FILTERING > 1
+vec4 sample_c_af(vec2 uv, float uv_w)
+{
+	// HW sampler will reject bad UVs, match that here.
+	uv = (any(isnan(uv)) || any(isinf(uv))) ? vec2(0.0f, 0.0f) : uv;
+
+	// Large floating point values risk NaN/Inf values.
+	// Above this value floats lose decimal precision, so seems a resonable limit for UVs.
+	uv = clamp(uv, -8388608.0f, 8388608.0f);
+
+	// Below taken from https://microsoft.github.io/DirectX-Specs/d3d/archive/D3D11_3_FunctionalSpec.htm#7.18.11%20LOD%20Calculations
+	// And https://registry.khronos.org/OpenGL/extensions/EXT/EXT_texture_filter_anisotropic.txt
+	// With guidance from https://pema.dev/2025/05/09/mipmaps-too-much-detail/ 
+	vec2 sz = vec2(textureSize(TextureSampler, 0));
+	vec2 dX = dFdx(uv) * sz;
+	vec2 dY = dFdy(uv) * sz;
+
+	float length_x = length(dX);
+	float length_y = length(dY);
+
+	// Calculate Ellipse Transform
+	bool d_zero = length_x < 0.001f || length_y < 0.001f;
+	float f = (dX.x * dY.y - dX.y * dY.x);
+	bool d_par = f < 0.001f;
+	bool d_per = dot(dX, dY) < 0.001f;
+	bool d_inf_nan = any(isinf(dX)) || any(isinf(dY)) || any(isnan(dX)) || any(isnan(dY));
+
+	if (!(d_zero || d_par || d_per || d_inf_nan))
+	{
+		float A = dX.y * dX.y + dY.y * dY.y;
+		float B = -2.0f * (dX.x * dX.y + dY.x * dY.y);
+		float C = dX.x * dX.x + dY.x * dY.x;
+		float F = f * f;
+
+		float p = A - C;
+		float q = A + C;
+		float t = sqrt(p * p + B * B);
+
+		float signB = sign(B);
+		float denom_plus  = t * (q + t);
+		float denom_minus = t * (q - t);
+
+		float sqrtA = sqrt(F * (t + p));
+		float sqrtB = sqrt(F * (t - p));
+
+		float inv_sqrt_denom_plus  = inversesqrt(denom_plus);
+		float inv_sqrt_denom_minus = inversesqrt(denom_minus);
+
+		vec2 new_dX = vec2(
+			sqrtA * inv_sqrt_denom_plus,
+			sqrtB * inv_sqrt_denom_plus * signB
+		);
+
+		vec2 new_dY = vec2(
+			sqrtB * inv_sqrt_denom_minus * -signB,
+			sqrtA * inv_sqrt_denom_minus
+		);
+
+		d_inf_nan = any(isinf(new_dX)) || any(isinf(new_dY)) || any(isnan(new_dX)) || any(isnan(new_dY));
+		if (!d_inf_nan)
+		{
+			dX = new_dX;
+			dY = new_dY;
+			length_x = length(dX);
+			length_y = length(dY);
+		}
+	}
+
+	// Compute AF values
+	bool is_major_x = length_x > length_y;
+	float length_major = is_major_x ? length_x : length_y;
+	float length_minor = is_major_x ? length_y : length_x;
+
+	float aniso_ratio;
+	float length_lod;
+	vec2 aniso_line;
+	if (length_major <= 1.0f)
+	{
+		// A zero length_major would result in NaN Lod and break sampling.
+		// A small length_major would result in aniso_ratio getting clamped to 1.
+		// Perform isotropic filtering instead.
+		aniso_ratio = 1.0f;
+		length_lod = length_major;
+		aniso_line = vec2(0.0f, 0.0f);
+	}
+	else
+	{
+		vec2 aniso_line_dir = is_major_x ? dX : dY;
+
+		aniso_ratio = min(length_major / length_minor, float(PS_ANISOTROPIC_FILTERING));
+		length_lod = length_major / aniso_ratio;
+
+		// clamp to top Lod
+		if (length_lod < 1.0f)
+			aniso_ratio = max(1.0f, aniso_ratio * length_lod);
+
+		aniso_ratio = round(aniso_ratio);
+
+		aniso_line = aniso_line_dir * 0.5f * (1.0f / sz);
+	}
+
+#if PS_AUTOMATIC_LOD == 1
+	float lod = log2(length_lod);
+#elif PS_MANUAL_LOD == 1
+	float lod = manual_lod(uv_w);
+#else
+	float lod = 0.0f; // No Lod
+#endif
+
+	vec4 colour;
+	if (aniso_ratio == 1.0f)
+		colour = textureLod(TextureSampler, uv, lod);
+	else
+	{
+		vec4 num = vec4(0.0f, 0.0f, 0.0f, 0.0f);
+		vec2 segment = (2.0f * aniso_line) / aniso_ratio;
+		for (float i = 0.0f; i < aniso_ratio; i += 1.0f)
+		{
+			vec2 d = -aniso_line + (0.5f + i) * segment;	
+			vec2 uv_sample = uv + d;
+			vec4 sample_colour = textureLod(TextureSampler, uv_sample, lod);
+			num += sample_colour;
+		}
+
+		colour = num / aniso_ratio;
+	}
+	return colour;
+}
+#endif
 
 vec4 sample_c(vec2 uv)
 {
@@ -230,21 +406,12 @@ vec4 sample_c(vec2 uv)
 	#endif
 #endif
 
-#if PS_AUTOMATIC_LOD == 1
+#if PS_ANISOTROPIC_FILTERING > 1
+	return sample_c_af(uv, PSin.t_float.w);
+#elif PS_AUTOMATIC_LOD == 1
 	return texture(TextureSampler, uv);
 #elif PS_MANUAL_LOD == 1
-	// FIXME add LOD: K - ( LOG2(Q) * (1 << L))
-	float K = LODParams.x;
-	float L = LODParams.y;
-	float bias = LODParams.z;
-	float max_lod = LODParams.w;
-
-	float gs_lod = K - log2(abs(PSin.t_float.w)) * L;
-	// FIXME max useful ?
-	//float lod = max(min(gs_lod, max_lod) - bias, 0.0f);
-	float lod = min(gs_lod, max_lod) - bias;
-
-	return textureLod(TextureSampler, uv, lod);
+	return textureLod(TextureSampler, uv, manual_lod(PSin.t_float.w));
 #else
 	return textureLod(TextureSampler, uv, 0.0f); // No lod
 #endif
@@ -281,7 +448,7 @@ vec4 clamp_wrap_uv(vec4 uv)
 	// textures. Fixes Xenosaga's hair issue.
 	uv = fract(uv);
 	#endif
-	uv_out = vec4((uvec4(uv * tex_size) & floatBitsToUint(MinMax.xyxy)) | floatBitsToUint(MinMax.zwzw)) / tex_size;
+	uv_out = vec4(gpu_bitwise_and(uvec4(uv * tex_size), floatBitsToUint(MinMax.xyxy)) | floatBitsToUint(MinMax.zwzw)) / tex_size;
 #endif
 
 #else // PS_WMS != PS_WMT
@@ -299,7 +466,7 @@ vec4 clamp_wrap_uv(vec4 uv)
 	#if PS_FST == 0
 		uv.xz = fract(uv.xz);
 	#endif
-	uv_out.xz = vec2((uvec2(uv.xz * tex_size.xx) & floatBitsToUint(MinMax.xx)) | floatBitsToUint(MinMax.zz)) / tex_size.xx;
+	uv_out.xz = vec2(gpu_bitwise_and(uvec2(uv.xz * tex_size.xx), floatBitsToUint(MinMax.xx)) | floatBitsToUint(MinMax.zz)) / tex_size.xx;
 
 #endif
 
@@ -316,7 +483,7 @@ vec4 clamp_wrap_uv(vec4 uv)
 	#if PS_FST == 0
 		uv.yw = fract(uv.yw);
 	#endif
-	uv_out.yw = vec2((uvec2(uv.yw * tex_size.yy) & floatBitsToUint(MinMax.yy)) | floatBitsToUint(MinMax.ww)) / tex_size.yy;
+	uv_out.yw = vec2(gpu_bitwise_and(uvec2(uv.yw * tex_size.yy), floatBitsToUint(MinMax.yy)) | floatBitsToUint(MinMax.ww)) / tex_size.yy;
 #endif
 
 #endif
@@ -358,8 +525,8 @@ uvec4 sample_4_index(vec4 uv)
 	c.y = sample_c(uv.zy).a;
 	c.z = sample_c(uv.xw).a;
 	c.w = sample_c(uv.zw).a;
-	
-#if PS_RTA_SRC_CORRECTION 
+
+#if PS_RTA_SRC_CORRECTION
 	uvec4 i = uvec4(round(c * 128.25f)); // Denormalize value
 #else
 	uvec4 i = uvec4(c * 255.5f); // Denormalize value
@@ -469,7 +636,10 @@ vec4 sample_depth(vec2 st)
 		uv_f = clamp(uv_f + STRange.xy, STRange.xy, STRange.zw);
 	#endif
 
-	ivec2 uv = ivec2(uv_f);
+	ivec2 uv = (PS_DEPTH_AT_PIXEL != 0) ? ivec2(gl_FragCoord.xy) : ivec2(uv_f);
+	#if PS_DEPTH_AT_PIXEL && PS_REGION_RECT
+		uv += ivec2(STRange.xy);
+	#endif
 	vec4 t = vec4(0.0f);
 
 #if PS_TALES_OF_ABYSS_HLE == 1
@@ -665,7 +835,7 @@ vec4 sample_color(vec2 st)
 		c[i].a = ( (PS_AEM == 0) || any(bvec3(c[i].rgb))  ) ? TA.x : 0.0f;
 		//c[i].a = ( (PS_AEM == 0) || (sum > 0.0f) ) ? TA.x : 0.0f;
 #elif (PS_AEM_FMT == FMT_16)
-		c[i].a = c[i].a >= 0.5 ? TA.y : ( (PS_AEM == 0) || any(bvec3(ivec3(c[i].rgb * 255.0f) & ivec3(0xF8))) ) ? TA.x : 0.0f;
+		c[i].a = c[i].a >= 0.5 ? TA.y : ( (PS_AEM == 0) || any(bvec3(gpu_bitwise_and(ivec3(c[i].rgb * 255.0f), ivec3(0xF8)))) ) ? TA.x : 0.0f;
 		//c[i].a = c[i].a >= 0.5 ? TA.y : ( (PS_AEM == 0) || (sum > 0.0f) ) ? TA.x : 0.0f;
 #endif
 	}
@@ -683,7 +853,13 @@ vec4 sample_color(vec2 st)
 	// The 0.05f helps to fix the overbloom of sotc
 	// I think the issue is related to the rounding of texture coodinate. The linear (from fixed unit)
 	// interpolation could be slightly below the correct one.
-	return trunc(t * 255.0f + 0.05f);
+	t = trunc(t * 255.0f + 0.05f);
+#if PS_REPLACEMENT_ALPHA_SNAP
+	// A pack texture's opaque alpha, which ASTC moves off 0x80 (GSReplacementAlphaSnap.h).
+	if (abs(t.a - 128.0f) <= 8.0f)
+		t.a = 128.0f;
+#endif
+	return t;
 }
 
 #endif // NEEDS_TEX
@@ -765,6 +941,23 @@ vec4 ps_color()
 	vec2 st_int = PSin.t_int.zw;
 #endif
 
+#if PS_NATIVE_TEXEL_GRID
+	// A sprite that MINIFIES a GS-memory texture under a nearest sampler reads the texel its NATIVE
+	// pixel read, not the one this device pixel's own sample point lands on. The console samples a
+	// sprite once per pixel, so at two source texels per native pixel it never displays the texels
+	// in between, and at 2x those unreachable texels land on every second device column. See
+	// GSNativeTexelGridPolicy.h for the whole rule.
+	//
+	// NativeTexelGrid.xy is the source step per NATIVE pixel in these same coordinates -- zero on
+	// an axis that does not minify, which makes that axis' term vanish -- and .z is the scale. The
+	// convention is the integer pixel index, not the fragment centre: a device pixel samples where
+	// native coordinate pixel/scale samples, and its owner native pixel sampled at the floor of
+	// that. Hence floor the coordinate first, and divide rather than multiply by a reciprocal,
+	// which can land a hair under an integer where the divide is exact.
+	vec2 native_here = floor(gl_FragCoord.xy) / NativeTexelGrid.z;
+	st += NativeTexelGrid.xy * (floor(native_here) - native_here);
+#endif
+
 #if !NEEDS_TEX
 	vec4 T = vec4(0.0);
 #elif PS_CHANNEL_FETCH == 1
@@ -799,10 +992,10 @@ vec4 ps_color()
 			T.b = float((denorm_c_before.g << 1) & 0xF8u);
 			T.a = float(denorm_c_before.g & 0x80u);
 		#endif
-		
-		T.a = ((T.a >= 127.5f) ? TA.y : ((PS_AEM == 0 || any(bvec3(ivec3(T.rgb) & ivec3(0xF8)))) ? TA.x : 0.0f)) * 255.0f;
+
+		T.a = ((T.a >= 127.5f) ? TA.y : ((PS_AEM == 0 || any(bvec3(gpu_bitwise_and(ivec3(T.rgb), ivec3(0xF8))))) ? TA.x : 0.0f)) * 255.0f;
 	#endif
-	
+
 	vec4 C = tfx(T, PSin.c);
 
 	fog(C, PSin.t_float.z);
@@ -810,16 +1003,37 @@ vec4 ps_color()
 	return C;
 }
 
+// The masked-write road turns the colour into integers before merging the destination in, and it
+// does that on all four channels, not only the masked ones. So a draw carrying an FBMSK writes a
+// truncated colour where the same draw without one leaves it fractional and lets the output stage
+// round to nearest. PS_QUANTIZE_COLOR runs the same step for a draw whose mask was dropped as a
+// no-op, so losing the mask does not also change the rounding. One definition, so the two roads
+// cannot drift apart.
+uvec4 quantize_color(vec4 C)
+{
+	return uvec4(C);
+}
+
+// PS_SUBSTITUTE_ALPHA: the alpha framebuffer mask this draw carried held back bits the render
+// target is known to hold at a fixed value on every pixel, so the merge's answer on those bits is
+// that value whatever the shader computed. Writing it directly is the same byte the masked road
+// would have produced, out of one AND and one OR against constants, with no destination read.
 void ps_fbmask(inout vec4 C)
 {
 	// FIXME do I need special case for 16 bits
 #if PS_FBMASK
-	#if PS_COLCLIP_HW == 1
-		vec4 RT = trunc(sample_from_rt() * 65535.0f);
-	#else
-		vec4 RT = trunc(sample_from_rt() * 255.0f + 0.1f);
+	float multi_rgb = PS_COLCLIP_HW != 0 ? 65535.0f : 255.0f;
+	float multi_a = PS_RTA_CORRECTION != 0 ? 128.0f : 255.0f;
+	vec4 RT = sample_from_rt();
+	RT.rgb = trunc(RT.rgb * multi_rgb + 0.1f);
+	RT.a = round(RT.a * multi_a);
+	C = vec4(gpu_bitwise_and(quantize_color(C), gpu_bitwise_not(FbMask)) | gpu_bitwise_and(uvec4(RT), FbMask));
+#elif PS_QUANTIZE_COLOR || PS_SUBSTITUTE_ALPHA
+	uvec4 Cq = quantize_color(C);
+	#if PS_SUBSTITUTE_ALPHA
+		Cq.a = (Cq.a & SubstituteAlphaKeep) | SubstituteAlphaValue;
 	#endif
-	C = vec4((uvec4(C) & ~FbMask) | (uvec4(RT) & FbMask));
+	C = vec4(Cq);
 #endif
 }
 
@@ -829,7 +1043,19 @@ void ps_dither(inout vec3 C, float As)
 	#if PS_DITHER == 2
 		ivec2 fpos = ivec2(gl_FragCoord.xy);
 	#else
-		ivec2 fpos = ivec2(gl_FragCoord.xy * RcpScaleFactor);
+		// The dither matrix indexes by NATIVE pixel, so reduce the device pixel to the one
+		// that owns it on both axes -- same fix and same reasoning as the SCANMSK test below:
+		// floor before dividing, because gl_FragCoord is coord + 0.5, and a true divide by S
+		// (the RENDER TARGET's scale: the texture's, in ScaledScaleFactor, is 1 for a texture read
+		// from GS memory) rather than a reciprocal multiply, which can land a hair under an integer
+		// where the divide is exact.
+		// DitherPhase then rotates the matrix under that index. At a fractional S some native
+		// pixels own one more device pixel than their neighbours, so their matrix entry covers
+		// more of the screen than the others; the phase decides which entries those are, and
+		// the CPU picks the quietest. It is zero at every whole S, where no cell is wider.
+		float dither_scale = RtScaleFactor;
+		ivec2 fpos = ivec2(floor(gl_FragCoord.xy) / dither_scale)
+		           + ivec2(DitherPhase & 3u, (DitherPhase >> 2) & 3u);
 	#endif
 		float value = DitherMatrix[fpos.y&3][fpos.x&3];
 
@@ -857,7 +1083,7 @@ void ps_color_clamp_wrap(inout vec3 C)
 {
 	// When dithering the bottom 3 bits become meaningless and cause lines in the picture
 	// so we need to limit the color depth on dithered items
-#if SW_BLEND || (PS_DITHER > 0 && PS_DITHER < 3) || PS_FBMASK
+#if SW_BLEND || (PS_DITHER > 0 && PS_DITHER < 3) || PS_FBMASK || PS_QUANTIZE_COLOR || PS_SUBSTITUTE_ALPHA
 
 #if PS_DST_FMT == FMT_16 && PS_BLEND_MIX == 0 && PS_ROUND_INV
 	C += 7.0f; // Need to round up, not down since the shader will invert
@@ -877,13 +1103,13 @@ void ps_color_clamp_wrap(inout vec3 C)
 	// GPU: Color = 1/255, Alpha = 255/255 * 255/128 => output 1.9921875
 #if PS_DST_FMT == FMT_16 && PS_DITHER < 3 && (PS_BLEND_MIX == 0 || PS_DITHER)
 	// In 16 bits format, only 5 bits of colors are used. It impacts shadows computation of Castlevania
-	C = vec3(ivec3(C) & ivec3(0xF8));
+	C = vec3(gpu_bitwise_and(ivec3(C), ivec3(0xF8)));
 #elif PS_COLCLIP == 1 || PS_COLCLIP_HW == 1
-	C = vec3(ivec3(C) & ivec3(0xFF));
+	C = vec3(gpu_bitwise_and(ivec3(C), ivec3(0xFF)));
 #endif
 
 #elif PS_DST_FMT == FMT_16 && PS_DITHER != 3 && PS_BLEND_MIX == 0 && PS_BLEND_HW == 0
-	C = vec3(ivec3(C) & ivec3(0xF8));
+	C = vec3(gpu_bitwise_and(ivec3(C), ivec3(0xF8)));
 #endif
 }
 
@@ -908,38 +1134,40 @@ float As = As_rgba.a;
 
 #if SW_BLEND_NEEDS_RT
 	vec4 RT = sample_from_rt();
+	#if PS_COLCLIP_HW
+		float color_multi = 65535.0f;
+	#else
+		float color_multi = 255.0f;
+	#endif
+	#if PS_RTA_CORRECTION
+		float alpha_multi = 128.0f;
+	#else
+		float alpha_multi = 255.0f;
+	#endif
+	RT.rgb = trunc(RT.rgb * color_multi + 0.1f);
+	RT.a = trunc(RT.a * alpha_multi + 0.1f);
 #else
 	// Not used, but we define it to make the selection below simpler.
 	vec4 RT = vec4(0.0f);
 #endif
 
-	#if PS_RTA_CORRECTION
-		float Ad = trunc(RT.a * 128.0f + 0.1f) / 128.0f;
+#if PS_SHUFFLE && SW_BLEND_NEEDS_RT
+	uvec4 denorm_rt = uvec4(RT);
+	#if (PS_PROCESS_BA & SHUFFLE_WRITE)
+		RT.r = float((denorm_rt.b << 3) & 0xF8u);
+		RT.g = float(((denorm_rt.b >> 2) & 0x38u) | ((denorm_rt.a << 6) & 0xC0u));
+		RT.b = float((denorm_rt.a << 1) & 0xF8u);
+		RT.a = float(denorm_rt.a & 0x80u);
 	#else
-		float Ad = trunc(RT.a * 255.0f + 0.1f) / 128.0f;
+		RT.r = float((denorm_rt.r << 3) & 0xF8u);
+		RT.g = float(((denorm_rt.r >> 2) & 0x38u) | ((denorm_rt.g << 6) & 0xC0u));
+		RT.b = float((denorm_rt.g << 1) & 0xF8u);
+		RT.a = float(denorm_rt.g & 0x80u);
 	#endif
+#endif
 
-	#if PS_SHUFFLE && SW_BLEND_NEEDS_RT
-		uvec4 denorm_rt = uvec4(RT);
-		#if (PS_PROCESS_BA & SHUFFLE_WRITE)
-			RT.r = float((denorm_rt.b << 3) & 0xF8u);
-			RT.g = float(((denorm_rt.b >> 2) & 0x38u) | ((denorm_rt.a << 6) & 0xC0u));
-			RT.b = float((denorm_rt.a << 1) & 0xF8u);
-			RT.a = float(denorm_rt.a & 0x80u);
-		#else
-			RT.r = float((denorm_rt.r << 3) & 0xF8u);
-			RT.g = float(((denorm_rt.r >> 2) & 0x38u) | ((denorm_rt.g << 6) & 0xC0u));
-			RT.b = float((denorm_rt.g << 1) & 0xF8u);
-			RT.a = float(denorm_rt.g & 0x80u);
-		#endif
-	#endif
-		
-	// Let the compiler do its jobs !
-	#if PS_COLCLIP_HW == 1
-		vec3 Cd = trunc(RT.rgb * 65535.0f);
-	#else
-		vec3 Cd = trunc(RT.rgb * 255.0f + 0.1f);
-	#endif
+	float Ad = RT.a / 128.0f;
+	vec3 Cd = RT.rgb;
 	vec3 Cs = Color.rgb;
 
 #if PS_BLEND_A == 0
@@ -1090,8 +1318,15 @@ void ps_main()
 #endif
 
 #if PS_SCANMSK & 2
-	// fail depth test on prohibited lines
-	if ((int(gl_FragCoord.y) & 1) == (PS_SCANMSK & 1))
+	// fail depth test on prohibited lines. SCANMSK masks NATIVE scanlines, so reduce the device row
+	// to the line that owns it -- floor(row / S) -- before the parity test. Two traps, both silent:
+	// gl_FragCoord.y is row + 0.5, and at a fractional scale that half puts some rows in the line
+	// above their owner; and a multiply by RcpScaleFactor can land a hair under an integer where
+	// row / S is exactly integral. S is RtScaleFactor, the render target's
+	// scale: ScaledScaleFactor is the texture's, which is 1 for a texture read from GS memory.
+	// (The dither path above uses the same floor-then-divide fix.)
+	float scanmsk_scale = RtScaleFactor;
+	if ((int(floor(gl_FragCoord.y) / scanmsk_scale) & 1) == (PS_SCANMSK & 1))
 		discard;
 #endif
 
@@ -1138,7 +1373,20 @@ void ps_main()
 
 	vec4 C = ps_color();
 
-#if PS_FIXED_ONE_A
+#if PS_AA1
+	#if PS_AA1 == PS_AA1_LINE
+		// Blur only outer part of the line by scaling coverage.
+		float cov = clamp(LineCovScale * (1.0f - abs(PSin.inv_cov)), 0.0f, 1.0f);
+	#else
+		float cov = clamp(1.0f - abs(PSin.inv_cov), 0.0f, 1.0f);
+	#endif
+	#if PS_ABE
+		if (floor(C.a) == 128.0f) // The coverage is only used if the fragment alpha is 128.
+			C.a = 128.0f * cov;
+	#else
+		C.a = 128.0f * cov;
+	#endif
+#elif PS_FIXED_ONE_A
 	// AA (Fixed one) will output a coverage of 1.0 as alpha
 	C.a = 128.0f;
 #endif
@@ -1146,7 +1394,7 @@ void ps_main()
 	bool atst_pass = atst(C);
 
 #if PS_ATST != PS_ATST_NONE && PS_AFAIL == AFAIL_KEEP
-	if (!atst_pass)
+	if (gpu_boolean_not(atst_pass))
 		discard;
 #endif
 
@@ -1209,12 +1457,9 @@ void ps_main()
 	#elif PS_READ16_SRC
 		uvec4 denorm_c = uvec4(C);
 		uvec2 denorm_TA = uvec2(vec2(TA.xy) * 255.0f + 0.5f);
-		
+
 		C.rb = vec2(float((denorm_c.r >> 3) | (((denorm_c.g >> 3) & 0x7u) << 5)));
-		if (bool(denorm_c.a & 0x80u))
-			C.ga = vec2(float((denorm_c.g >> 6) | ((denorm_c.b >> 3) << 2) | (denorm_TA.y & 0x80u)));
-		else
-			C.ga = vec2(float((denorm_c.g >> 6) | ((denorm_c.b >> 3) << 2) | (denorm_TA.x & 0x80u)));
+		C.ga = vec2(float((denorm_c.g >> 6) | ((denorm_c.b >> 3) << 2) | (denorm_TA.x & 0x80u)));
 	#elif PS_SHUFFLE_ACROSS
 		#if(PS_PROCESS_BA == SHUFFLE_READWRITE && PS_PROCESS_RG == SHUFFLE_READWRITE)
 			C.br = C.rb;
@@ -1242,7 +1487,11 @@ void ps_main()
 #endif
 
 #if !PS_NO_COLOR
-	#if PS_RTA_CORRECTION
+	#if PS_BLEND_FACTOR_IN_ALPHA
+		// No dual-source blend unit here. Nothing is keeping this pass's alpha, so hand the
+		// blend factor to fixed-function SRC_ALPHA through it instead of a second output.
+		C.a = alpha_blend.a;
+	#elif PS_RTA_CORRECTION
 		C.a = C.a / 128.0f;
 	#else
 		C.a = C.a / 255.0f;
@@ -1252,18 +1501,17 @@ void ps_main()
 	#else
 		C.rgb = C.rgb / 255.0f;
 	#endif
-	
+
 	// Alpha test with feedback
-	#if (PS_AFAIL == AFAIL_FB_ONLY) && NEEDS_DEPTH && PS_ZWRITE
-		if (!atst_pass)
+	#if PS_AFAIL == AFAIL_FB_ONLY
+		if (gpu_boolean_not(atst_pass))
 			input_z = sample_from_depth();
 	#elif PS_AFAIL == AFAIL_ZB_ONLY
-		if (!atst_pass)
+		if (gpu_boolean_not(atst_pass))
 			C = sample_from_rt();
-	#elif (PS_AFAIL == AFAIL_RGB_ONLY) 
-		if (!atst_pass)
+	#elif (PS_AFAIL == AFAIL_RGB_ONLY || PS_AFAIL == AFAIL_RGB_ONLY_SW_Z)
+		if (gpu_boolean_not(atst_pass))
 		{
-		#if NEEDS_RT
 			C.a = sample_from_rt().a;
 		#if PS_AFAIL == AFAIL_RGB_ONLY_SW_Z
 			input_z = sample_from_depth();
@@ -1290,7 +1538,7 @@ void ps_main()
 #endif
 
 // Writing back depth
-#if ZWRITE
+#if ZWRITE && (HAS_CLIP_CONTROL || PS_ZCLAMP || SW_DEPTH)
 	#if SW_DEPTH && PS_NO_COLOR1 && (DEPTH_FEEDBACK_SUPPORT == 2)
 		// Depth as color write. For depth as color feedback we write to both
 		// color copy and real depth to avoid having to copy back to real depth.

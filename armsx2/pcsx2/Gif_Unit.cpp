@@ -2,12 +2,24 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "GSPace.h"
 
 #include "Gif_Unit.h"
 #include "Vif_Dma.h"
 #include "MTVU.h"
+#include "R5900.h"
+#include "common/ARCADE.h"
 
 Gif_Unit gifUnit;
+
+#ifdef PCSX2_RECOMPILER_TESTS
+namespace gif_test_hooks
+{
+	std::vector<u8>* g_path1_sink = nullptr;
+	bool g_force_path1_busy = false;
+	std::vector<GsPacket>* g_gs_packet_sink = nullptr;
+}
+#endif
 
 // Returns true on stalling SIGNAL
 bool Gif_HandlerAD(u8* pMem)
@@ -172,12 +184,41 @@ bool Gif_HandlerAD_Debug(u8* pMem)
 	return 0;
 }
 
-void Gif_FinishIRQ()
+void Gif_FinishIRQEvent()
 {
+	if (GSPace::PacingOn() && GSPace::FinishPoll())
+		return;
+
 	if (gifUnit.gsFINISH.gsFINISHPending)
 	{
 		CSRreg.FINISH = true;
 		gifUnit.gsFINISH.gsFINISHPending = false;
+	}
+	if (CSRreg.FINISH && !GSIMR.FINISHMSK && !gifUnit.gsFINISH.gsFINISHFired)
+	{
+		gsIrq();
+		gifUnit.gsFINISH.gsFINISHFired = true;
+	}
+}
+
+// GS draw latency on an arcade board: how long after the GIF drains to assert CSR.FINISH.
+static constexpr int GS_FINISH_DRAW_DELAY = 0x10000;
+
+void Gif_FinishIRQ()
+{
+	if (!Arcade::IsActive())
+	{
+		if (GSPace::PacingOn() && GSPace::HoldFinish())
+			return;
+		Gif_FinishIRQEvent();
+		return;
+	}
+
+	if (gifUnit.gsFINISH.gsFINISHPending)
+	{
+		if (!(cpuRegs.interrupt & (1 << DMAC_GIF_UNIT)))
+			CPU_INT(DMAC_GIF_UNIT, GS_FINISH_DRAW_DELAY);
+		return;
 	}
 	if (CSRreg.FINISH && !GSIMR.FINISHMSK && !gifUnit.gsFINISH.gsFINISHFired)
 	{
@@ -194,16 +235,34 @@ bool SaveStateBase::gifPathFreeze(u32 path)
 	pxAssertMsg(!gifPath.gsPack.readAmount, "GS Pack readAmount should be 0!");
 	pxAssertMsg(!gifPath.GetPendingGSPackets(), "MTVU GS Pack Queue should be 0!");
 
-	if (!gifPath.isMTVU())
-	{ // FixMe: savestate freeze bug (Gust games) with MTVU enabled
-		if (IsSaving())
-		{                            // Move all the buffered data to the start of buffer
-			gifPath.RealignPacket(); // May add readAmount which we need to clear on load
-		}
+	if (IsSaving() && !gifPath.isMTVU())
+	{
+		// gifFreeze already drained the GS. A blank packet here would let
+		// the worker change readAmount while we serialize the path.
+		gifPath.MovePacketToStart(gifPath.curOffset - gifPath.gsPack.size);
 	}
 	u8* bufferPtr = gifPath.buffer; // Backup current buffer ptr
+	// The struct copy below includes the buffer size and limit; keep this build's instead of the state's.
+	const u32 buffSize = gifPath.buffSize;
+	const u32 buffLimit = gifPath.buffLimit;
+	if (IsSaving())
+	{
+		// Older builds copy these two out of the state over their own 9 MB buffer's, so record what they allocate.
+		gifPath.buffSize = _1mb * 9;
+		gifPath.buffLimit = _1mb * 9 - (_1mb + _1kb);
+	}
 	Freeze(gifPath.mtvu.fakePackets);
 	FreezeMem(&gifPath, sizeof(gifPath) - sizeof(gifPath.mtvu));
+	gifPath.buffSize = buffSize;
+	gifPath.buffLimit = buffLimit;
+	if (gifPath.curSize > buffSize)
+	{
+		Console.Error("GIF path %u: the state holds %u bytes, more than this build's %u-byte buffer", path + 1, gifPath.curSize, buffSize);
+		gifPath.buffer = bufferPtr;
+		gifPath.Reset();
+		m_error = true;
+		return false;
+	}
 	FreezeMem(bufferPtr, gifPath.curSize);
 	gifPath.buffer = bufferPtr;
 	if (!IsSaving())
@@ -217,26 +276,24 @@ bool SaveStateBase::gifPathFreeze(u32 path)
 
 bool SaveStateBase::gifFreeze()
 {
-	bool mtvuMode = THREAD_VU1;
 	pxAssert(vu1Thread.IsDone());
 	MTGS::WaitGS();
 	if (!FreezeTag("Gif Unit"))
 		return false;
 
-	Freeze(mtvuMode);
+	Freeze(m_vu1_thread);
 	Freeze(gifUnit.stat);
 	Freeze(gifUnit.gsSIGNAL);
 	Freeze(gifUnit.gsFINISH);
 	Freeze(gifUnit.lastTranType);
-	gifPathFreeze(GIF_PATH_1);
-	gifPathFreeze(GIF_PATH_2);
-	gifPathFreeze(GIF_PATH_3);
+	if (!gifPathFreeze(GIF_PATH_1) || !gifPathFreeze(GIF_PATH_2) || !gifPathFreeze(GIF_PATH_3))
+		return false;
 	if (!IsSaving())
 	{
-		if (mtvuMode != THREAD_VU1)
+		if (m_vu1_thread != THREAD_VU1)
 		{
 			DevCon.Warning("gifUnit: MTVU Mode has switched between save/load state");
-			// ToDo: gifUnit.SwitchMTVU(mtvuMode);
+			// ToDo: gifUnit.SwitchMTVU(m_vu1_thread);
 		}
 	}
 

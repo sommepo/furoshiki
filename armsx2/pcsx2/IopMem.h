@@ -20,6 +20,7 @@ extern const uptr *psxMemRLUT;
 template<typename T>
 static __fi T* iopVirtMemW( u32 mem )
 {
+	mem &= 0x1fffffff;
 	return (psxMemWLUT[(mem) >> 16] == 0) ? NULL : (T*)(psxMemWLUT[(mem) >> 16] + ((mem) & 0xffff));
 }
 
@@ -79,6 +80,10 @@ extern int iopMemSafeCmpBytes(u32 mem, const void* src, u32 size);
 extern bool iopMemSafeReadBytes(u32 mem, void* dst, u32 size);
 extern bool iopMemSafeWriteBytes(u32 mem, const void* src, u32 size);
 
+// Throws away the code the IOP recompiler has compiled from any word of these bytes. For whatever writes IOP memory
+// through a pointer, after the bytes are there. iopMemWrite8/16/32 and iopMemSafeWriteBytes do it themselves.
+extern void iopMemClearCode(u32 mem, u32 size);
+
 std::string iopMemReadString(u32 mem, int maxlen = 65536);
 
 namespace IopMemory
@@ -136,7 +141,7 @@ public:
 	bool Write32(u32 address, u32 value) override;
 	bool Write64(u32 address, u64 value) override;
 	bool Write128(u32 address, u128 value) override;
-	bool WriteBytes(u32 address, void* src, u32 size) override;
+	bool WriteBytes(u32 address, const void* src, u32 size) override;
 
-	bool CompareBytes(u32 address, void* src, u32 size) override;
+	bool CompareBytes(u32 address, const void* src, u32 size) override;
 };

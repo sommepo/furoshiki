@@ -28,8 +28,6 @@ SettingsWindow::SettingsWindow(QWidget* parent, PlaySettings& play_, HomeWindow*
 #ifndef READER_NO_SAVE_SYNC
     tabs->addTab(SyncTab(), QStringLiteral("Save sync"));
 #endif
-    tabs->addTab(AchievementsTab(), QStringLiteral("Achievements"));
-    tabs->addTab(ReadingTab(), QStringLiteral("Reading"));
     tabs->tabBar()->hide();
     auto* close = new QPushButton(QStringLiteral("Close"), this);
     connect(close, &QPushButton::clicked, this, &QDialog::close);
@@ -83,9 +81,7 @@ void SettingsWindow::ShowTab(const QString& name) {
         if (tabs->tabText(i) == name) {
             tabs->setCurrentIndex(i);
             // Titled as the row that opened it is called.
-            setWindowTitle(name == QStringLiteral("Achievements") ? QStringLiteral("RetroAchievements")
-                           : name == QStringLiteral("Reading")      ? QStringLiteral("Recalculate reading time")
-                                                                    : name);
+            setWindowTitle(name);
         }
     }
 }

@@ -24,10 +24,9 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import io.github.sommepo.furoshiki.reader.ui.ReaderSheet
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.sommepo.furoshiki.reader.NativeLogic
 import io.github.sommepo.furoshiki.reader.ReaderCatalog
 import io.github.sommepo.furoshiki.reader.ReaderNative
@@ -43,6 +42,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 import org.json.JSONObject
+import io.github.sommepo.furoshiki.reader.ui.SheetBuilder
 
 /**
  * Settings › Game scripts, laid out for a phone held upright: the games in the library first,
@@ -252,7 +252,7 @@ class GameScriptsActivity : ReaderScreen() {
     private fun renderChrome() {
         val menu = toolbar.menu
         menu.clear()
-        fun icon(id: Int) = getDrawable(id)!!.mutate().apply { setTint(ListParts.muted(toolbar)) }
+        fun icon(id: Int) = getDrawable(id)!!.mutate().apply { setTint(ListParts.ink(toolbar)) }
         if (marked.isNotEmpty()) {
             toolbar.navigationIcon = icon(R.drawable.ic_reader_x_close)
             toolbar.navigationContentDescription = "Deselect all"
@@ -498,7 +498,7 @@ class GameScriptsActivity : ReaderScreen() {
             Triple("Box art", false) { art(markedIds()) },
         )) {
             val said = listOf("Remove scripts…", "Select all")
-            showDialog(MaterialAlertDialogBuilder(this).setItems(said.toTypedArray()) { _, at ->
+            showDialog(SheetBuilder(this).setItems(said.toTypedArray()) { _, at ->
                 if (at == 0) remove(markedIds()) else markAll()
             })
         }
@@ -642,18 +642,9 @@ class GameScriptsActivity : ReaderScreen() {
 
     /** One game: what it is, what it has, and what can be done to it. */
     private fun sheet(game: Game) {
-        val sheet = BottomSheetDialog(this)
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20f), dp(18f), dp(20f), dp(22f))
-        }
-        column.addView(heading(game.title))
-        if (game.reads.isNotEmpty()) column.addView(note(game.reads))
-        if (game.english.isNotEmpty() && game.english != game.title) column.addView(note(game.english))
-        column.addView(ListParts.caps(this, listOf(Places.shortName(game.console), game.ids.joinToString(" · ")).joinToString(" · ")).apply {
-            setPadding(0, dp(6f), 0, 0)
-        })
-        column.addView(spacer(12f))
+        val sheet = ReaderSheet(this, game.title, capitals = false)
+        sheet.note(listOf(game.reads, game.english.takeIf { it != game.title }.orEmpty(),
+            Places.shortName(game.console) + " · " + game.ids.joinToString(" · ")).filter { it.isNotEmpty() }.joinToString("\n"))
         val has = listOf(
             "Script" to game.script.said,
             "Names" to game.names.said,
@@ -665,59 +656,34 @@ class GameScriptsActivity : ReaderScreen() {
             },
         )
         val needs = needsOf(game)
-        for ((what, state) in has) column.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(4f), 0, dp(4f))
-            addView(ListParts.caps(context, what), LinearLayout.LayoutParams(dp(96f), WRAP))
-            addView(body(state, 14f).apply {
-                if (needs.any { it.contains(state, ignoreCase = true) || state.contains(it, ignoreCase = true) }) setTextColor(ListParts.accent(this))
-            }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        })
-        column.addView(spacer(10f))
+        for ((what, state) in has) sheet.fact(what, state, hot = needs.any { it.contains(state, ignoreCase = true) || state.contains(it, ignoreCase = true) })
         val ids = listOf(game.id)
-        fun act(said: String, enabled: Boolean, hot: Boolean = false, action: () -> Unit) {
-            if (!enabled) return
-            column.addView(ListParts.flat(this, said) {
-                sheet.dismiss()
-                action()
-            }.apply { if (hot) setTextColor(ListParts.accent(this)) }, LinearLayout.LayoutParams(WRAP, dp(44f)))
+        fun act(said: String, enabled: Boolean, action: () -> Unit) {
+            if (enabled) sheet.row(said) { action() }
         }
         act(if (game.script == Script.UPDATE) "Update script" else "Install script",
             game.entry != null && game.script in listOf(Script.NOT_INSTALLED, Script.UPDATE)) { install(ids) }
         act("Install names", game.names == Names.AVAILABLE || game.names == Names.READY) { names(ids) }
         act("Find box art", !game.cover || !game.spine) { art(ids) }
         act(if (game.id in marked) "Deselect" else "Select", true) { toggle(game.id) }
-        act("Remove script…", game.script in listOf(Script.INSTALLED, Script.OWN, Script.UPDATE), hot = true) { remove(ids) }
-        sheet.setContentView(android.widget.ScrollView(this).apply { addView(column) })
-        showDialog(sheet)
+        act("Remove script…", game.script in listOf(Script.INSTALLED, Script.OWN, Script.UPDATE)) { remove(ids) }
+        showSheet(sheet)
     }
 
     /** Console and state: which games are listed. */
     private fun chooseFilter() {
-        val sheet = BottomSheetDialog(this)
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20f), dp(18f), dp(20f), dp(22f))
-        }
-        fun group(label: String, names: List<String>, chosen: Int, pick: (Int) -> Unit) {
-            column.addView(ListParts.caps(this, label).apply { setPadding(0, dp(10f), 0, dp(4f)) })
-            val chips = ChipGroup(this).apply { isSingleSelection = true; isSelectionRequired = true }
-            names.forEachIndexed { at, name ->
-                chips.addView(Chip(this).apply {
-                    text = name
-                    isCheckable = true
-                    isChecked = at == chosen
-                    setOnClickListener { pick(at); show() }
-                })
-            }
-            column.addView(chips)
-        }
+        val sheet = ReaderSheet(this, "Show")
         val keys = listOf("") + Places.CORES.keys.filter { key -> games.any { it.console == key } || key == console }
-        group("Console", keys.map { if (it.isEmpty()) "All" else Places.shortName(it) }, keys.indexOf(console)) { console = keys[it] }
         val filters = Filter.values().toList()
-        group("Show", filters.map { it.said }, filters.indexOf(filter)) { filter = filters[it] }
-        sheet.setContentView(android.widget.ScrollView(this).apply { addView(column) })
-        showDialog(sheet)
+        fun draw() {
+            sheet.clearRows()
+            sheet.caption("Console")
+            for (key in keys) sheet.row(if (key.isEmpty()) "All" else Places.shortName(key), chosen = key == console, stay = true) { console = key; show(); draw() }
+            sheet.caption("Games")
+            for (one in filters) sheet.row(one.said, chosen = one == filter, stay = true) { filter = one; show(); draw() }
+        }
+        draw()
+        showSheet(sheet)
     }
 
     private fun toggle(id: String) {
@@ -861,7 +827,7 @@ class GameScriptsActivity : ReaderScreen() {
             say("Only installed or custom scripts can be removed")
             return
         }
-        showDialog(MaterialAlertDialogBuilder(this)
+        showDialog(SheetBuilder(this)
             .setMessage(if (own.size == 1) "Remove script for ${own[0].title}?" else "Remove ${own.size} scripts?")
             .setPositiveButton("Remove") { _, _ -> runWork("Removing scripts", own) { folder.remove(it.id) } }
             .setNegativeButton("Cancel", null))
@@ -966,6 +932,7 @@ class GameScriptsActivity : ReaderScreen() {
         private val LISTS = linkedMapOf(
             "psp" to "psp", "dc" to "dreamcast", "3ds" to "3ds", "nds" to "nds", "ps1" to "ps1", "ps2" to "ps2", "psvita" to "vita",
             "system4" to "system4", "bgi" to "bgi", "lucifen" to "lucifen", "kirikiri" to "kirikiri", "nscripter" to "nscripter",
+            "catsystem2" to "catsystem2",
         )
 
         /** The console a game's ID is of, where neither a list nor the library says; one of [LISTS]. */

@@ -20,8 +20,7 @@ import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import io.github.sommepo.furoshiki.reader.ui.ReaderSheet
 import com.google.android.material.materialswitch.MaterialSwitch
 import io.github.sommepo.furoshiki.GameScriptsActivity
 import io.github.sommepo.furoshiki.Places
@@ -33,6 +32,7 @@ import io.github.sommepo.furoshiki.reader.ui.ReaderScreen
 import java.io.File
 import java.util.concurrent.Executors
 import org.json.JSONArray
+import io.github.sommepo.furoshiki.reader.ui.SheetBuilder
 
 /**
  * Settings › OCR: the games that have an OCR record ([OcrAreas]) with their text areas, each
@@ -55,6 +55,7 @@ class OcrActivity : ReaderScreen() {
     private lateinit var stripCancel: View
     private lateinit var stripOk: View
     private lateinit var recycler: RecyclerView
+    private var empty: View? = null
     private lateinit var status: TextView
     private lateinit var search: ListParts.Search
 
@@ -88,7 +89,9 @@ class OcrActivity : ReaderScreen() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        tab = savedInstanceState?.getInt(EXTRA_TAB) ?: intent.getIntExtra(EXTRA_TAB, GAMES)
+        tab = savedInstanceState?.getInt(EXTRA_TAB) ?: if (intent.hasExtra(EXTRA_TAB)) intent.getIntExtra(EXTRA_TAB, GAMES)
+            // Nothing can read yet: the engines first.
+            else if (engineInUse() == null) ENGINES else GAMES
 
         search = ListParts.Search(this, getString(R.string.ocr_search_games), { text ->
             query = text.trim()
@@ -98,7 +101,8 @@ class OcrActivity : ReaderScreen() {
 
         tabs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8f), 0, dp(8f), 0)
+            val side = resources.getDimensionPixelSize(R.dimen.shelf_margin) - dp(12f)
+            setPadding(side, 0, side, 0)
         }
         content.addView(tabs, LinearLayout.LayoutParams(MATCH, WRAP))
         content.addView(ListParts.hairline(this), LinearLayout.LayoutParams(MATCH, 1))
@@ -183,7 +187,7 @@ class OcrActivity : ReaderScreen() {
     private fun renderChrome() {
         val menu = toolbar.menu
         menu.clear()
-        fun icon(id: Int) = getDrawable(id)!!.mutate().apply { setTint(ListParts.muted(toolbar)) }
+        fun icon(id: Int) = getDrawable(id)!!.mutate().apply { setTint(ListParts.ink(toolbar)) }
         toolbar.navigationIcon = icon(R.drawable.ic_reader_x_back)
         toolbar.setNavigationContentDescription(R.string.reader_back)
         toolbar.setNavigationOnClickListener { finish() }
@@ -204,32 +208,14 @@ class OcrActivity : ReaderScreen() {
         renderTabs()
     }
 
-    /** The tabs: words in small capitals, the one shown in ink over an accent line. */
     private fun renderTabs() {
-        tabs.removeAllViews()
-        for ((which, said) in listOf(GAMES to getString(R.string.ocr_tab_games), ENGINES to getString(R.string.ocr_tab_engines))) {
-            val on = which == tab
-            tabs.addView(ListParts.caps(this, said, 12f).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(12f), dp(14f), dp(12f), dp(12f))
-                setTextColor(if (on) ListParts.ink(this) else ListParts.muted(this))
-                if (on) background = android.graphics.drawable.LayerDrawable(arrayOf(
-                    android.graphics.drawable.ColorDrawable(ListParts.accent(this)))).apply {
-                    setLayerInset(0, 0, dp(44f), 0, 0)
-                }
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    if (tab != which) {
-                        tab = which
-                        if (search.isOpen) search.close()
-                        query = ""
-                        say("")
-                        renderChrome()
-                        show()
-                    }
-                }
-            }, LinearLayout.LayoutParams(WRAP, dp(46f)))
+        ListParts.tabs(tabs, listOf(getString(R.string.ocr_tab_games), getString(R.string.ocr_tab_engines)), if (tab == GAMES) 0 else 1) { at ->
+            tab = if (at == 0) GAMES else ENGINES
+            if (search.isOpen) search.close()
+            query = ""
+            say("")
+            renderChrome()
+            show()
         }
     }
 
@@ -298,10 +284,12 @@ class OcrActivity : ReaderScreen() {
             say(when {
                 items.isNotEmpty() -> ""
                 narrowed -> getString(R.string.ocr_no_match)
-                else -> getString(R.string.ocr_no_games)
+                else -> ""
             })
+            showEmpty(items.isEmpty() && !narrowed)
         } else {
             say("")
+            showEmpty(false)
             val engines = buildList {
                 add(OcrEngine.DEVICE)
                 add(OcrEngine.LENS)
@@ -330,6 +318,21 @@ class OcrActivity : ReaderScreen() {
         OcrEngine.LENS -> R.string.ocr_engine_lens
         OcrEngine.SERVICE -> R.string.ocr_engine_service
     })
+
+    /** The engine that reads now, or null while none can. */
+    private fun engineInUse(): OcrEngine? {
+        val settings = OcrSettings.read(this)
+        return OcrSettings.choose(settings.engine, OcrSettings.dev, serviceKnown(settings), OcrSource.deviceAvailable(this))
+    }
+
+    /** What stands in the list's place while no game is read by OCR, with nothing to select. */
+    private fun showEmpty(empty: Boolean) {
+        this.empty?.let { content.removeView(it) }
+        this.empty = null
+        recycler.visibility = if (empty) View.GONE else View.VISIBLE
+        if (empty) this.empty = ListParts.Empty(this, getString(R.string.ocr_empty), getString(R.string.ocr_no_games))
+            .also { content.addView(it, LinearLayout.LayoutParams(MATCH, 0, 1f)) }
+    }
 
     /** What is said under the engines when the one chosen can't read: which one reads instead, or none. */
     private fun choiceNote(): String? {
@@ -400,7 +403,7 @@ class OcrActivity : ReaderScreen() {
 
     private fun askRemoveModels() {
         val size = megabytes(OcrModels.size(OcrModels.files(this)))
-        showDialog(MaterialAlertDialogBuilder(this)
+        showDialog(SheetBuilder(this)
             .setTitle(R.string.ocr_remove_models_title)
             .setMessage(getString(R.string.ocr_remove_models_message, size))
             .setPositiveButton(R.string.ocr_remove) { _, _ ->
@@ -418,7 +421,7 @@ class OcrActivity : ReaderScreen() {
     }
 
     private fun askRemoveVocr() {
-        showDialog(MaterialAlertDialogBuilder(this)
+        showDialog(SheetBuilder(this)
             .setTitle(R.string.ocr_remove_vocr_title)
             .setMessage(R.string.ocr_remove_vocr_message)
             .setPositiveButton(R.string.ocr_remove) { _, _ ->
@@ -457,7 +460,7 @@ class OcrActivity : ReaderScreen() {
             addView(address)
             addView(token)
         }
-        showDialog(MaterialAlertDialogBuilder(this)
+        showDialog(SheetBuilder(this)
             .setTitle(R.string.ocr_service_title)
             .setMessage(if (named.isEmpty()) getString(R.string.ocr_service_message) else getString(R.string.ocr_service_message_named, named))
             .setView(box)
@@ -483,39 +486,20 @@ class OcrActivity : ReaderScreen() {
 
     /** One game in a sheet: its areas, OCR on or off, and what can be done to its record. */
     private fun sheet(listed: Listed) {
-        val sheet = BottomSheetDialog(this)
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20f), dp(18f), dp(20f), dp(22f))
-        }
-        column.addView(heading(listed.title))
-        column.addView(ListParts.caps(this, listOf(if (listed.console.isNotEmpty()) consoleName(listed.console) else "", listed.id)
-            .filter { it.isNotEmpty() }.joinToString(" · ")).apply { setPadding(0, dp(6f), 0, 0) })
-        column.addView(spacer(12f))
-        fun fact(what: String, value: String) = column.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(4f), 0, dp(4f))
-            addView(ListParts.caps(context, what), LinearLayout.LayoutParams(dp(104f), WRAP))
-            addView(body(value, 14f), LinearLayout.LayoutParams(0, WRAP, 1f))
-        })
-        fact(getString(R.string.furoshiki_ocr), getString(if (listed.game.on) R.string.ocr_game_on else R.string.ocr_game_off))
-        fact(getString(R.string.lower_key_area), areasSaid(listed.game))
-        column.addView(note(getString(R.string.ocr_draw_in_game)).apply { setPadding(0, dp(8f), 0, dp(6f)) })
-        fun act(said: String, hot: Boolean = false, action: () -> Unit) {
-            column.addView(ListParts.flat(this, said) {
-                sheet.dismiss()
-                action()
-            }.apply { if (hot) setTextColor(ListParts.accent(this)) }, LinearLayout.LayoutParams(WRAP, dp(44f)))
-        }
-        act(getString(if (listed.game.on) R.string.ocr_turn_off else R.string.ocr_turn_on)) { setOn(listed, !listed.game.on) }
-        if (listed.game.areas.isNotEmpty()) act(getString(R.string.ocr_clear_areas)) { askClear(listed) }
-        act(getString(R.string.ocr_remove_game), hot = true) { askRemove(listed) }
-        sheet.setContentView(android.widget.ScrollView(this).apply { addView(column) })
-        showDialog(sheet)
+        val sheet = ReaderSheet(this, listed.title, capitals = false)
+        listOf(if (listed.console.isNotEmpty()) consoleName(listed.console) else "", listed.id)
+            .filter { it.isNotEmpty() }.joinToString(" · ").takeIf { it.isNotEmpty() }?.let { sheet.note(it) }
+        sheet.fact(getString(R.string.furoshiki_ocr), getString(if (listed.game.on) R.string.ocr_game_on else R.string.ocr_game_off))
+        sheet.fact(getString(R.string.lower_key_area), areasSaid(listed.game))
+        if (listed.game.areas.isEmpty()) sheet.fact("", getString(R.string.ocr_draw_in_game))
+        sheet.row(getString(if (listed.game.on) R.string.ocr_turn_off else R.string.ocr_turn_on)) { setOn(listed, !listed.game.on) }
+        if (listed.game.areas.isNotEmpty()) sheet.row(getString(R.string.ocr_clear_areas)) { askClear(listed) }
+        sheet.row(getString(R.string.ocr_remove_game)) { askRemove(listed) }
+        showSheet(sheet)
     }
 
     private fun askClear(listed: Listed) {
-        showDialog(MaterialAlertDialogBuilder(this)
+        showDialog(SheetBuilder(this)
             .setTitle(getString(R.string.ocr_clear_title, listed.title))
             .setMessage(R.string.ocr_clear_message)
             .setPositiveButton(R.string.ocr_clear) { _, _ ->
@@ -526,7 +510,7 @@ class OcrActivity : ReaderScreen() {
     }
 
     private fun askRemove(listed: Listed) {
-        showDialog(MaterialAlertDialogBuilder(this)
+        showDialog(SheetBuilder(this)
             .setTitle(getString(R.string.ocr_remove_title, listed.title))
             .setMessage(R.string.ocr_remove_message)
             .setPositiveButton(R.string.ocr_remove) { _, _ ->

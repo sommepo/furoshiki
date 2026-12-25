@@ -2,22 +2,28 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "GSPace.h"
 #include "Hardware.h"
 #include "Gif_Unit.h"
 #include "IopHw.h"
 #include "IopMem.h"
+#include "IopThread/IopThreadVm.h"
 
 #include "ps2/HwInternal.h"
+#include "DebugTools/PineTrace.h"
 #include "ps2/eeHwTraceLog.inl"
 
 #include "ps2/pgif.h"
 #include "SPU2/spu2.h"
 #include "R3000A.h"
+#include "common/ARCADE.h"
 
 #include "CDVD/Ps1CD.h"
 #include "CDVD/CDVD.h"
 
 #include "IopDma.h" // for iopIntcIrq
+#include "IopThread/IopBridge.h"
+#include "IopThread/SharedWord.h"
 
 using namespace R5900;
 
@@ -93,6 +99,7 @@ void _hwWrite32( u32 mem, u32 value )
 					gifRegs.ctrl.write(value & 9);
 					if (gifRegs.ctrl.RST) {
 						GUNIT_LOG("GIF CTRL - Reset");
+						GSPace::CancelFinish();
 						gifUnit.Reset(true); // Should it reset gsSIGNAL?
 						//gifUnit.ResetRegs();
 					}
@@ -155,48 +162,63 @@ void _hwWrite32( u32 mem, u32 value )
 				}
 				return;
 
+				// The SBUS registers. The IOP reads and writes the same words through its 0x1D000000 window, so
+				// every write to them is one atomic operation (SharedWord.h). F200 and F210 are plain stores,
+				// F220 sets bits, F230 clears bits. With a lag bound above the default, each access first waits for the
+				// IOP to be within the default of the EE (IopThread::EeSbusNearBound).
 				mcase(SBUS_F200):
-					// Performs a standard psHu32 assignment (which is the default action anyway).
-					//psHu32(mem) = value;
-				break;
+				mcase(SBUS_F210):
+					IopThread::EeSbusNearBound(cpuRegs.cycle);
+					SharedWord::StoreRelease(psHu32(mem), value);
+				return;
 
 				mcase(SBUS_F220):
-					psHu32(mem) |= value;
+					IopThread::EeSbusNearBound(cpuRegs.cycle);
+					SharedWord::FetchOr(psHu32(mem), value);
 				return;
 
 				mcase(SBUS_F230):
-					psHu32(mem) &= ~value;
+					IopThread::EeSbusNearBound(cpuRegs.cycle);
+					SharedWord::FetchAnd(psHu32(mem), ~value);
 				return;
 
 				mcase(SBUS_F240):
+					IopThread::EeSbusNearBound(cpuRegs.cycle);
 					if (value & (1 << 18))
 					{
-						iopIntcIrq(1);
+						IopBridge::RaiseIopIrq(1);
 					}
 					if (value & (1 << 19))
 					{
+						// PS1 mode forces the IOP thread off. This holds the IOP, stops its thread and
+						// has the EE core regenerate its dispatcher for Off.
+						IopBridge::Ps1Switch ps1_switch;
 						u64 cycle = psxRegs.cycle;
 						//pgifInit();
 						psxReset();
-						PSXCLK =  33868800;
-						SPU2::Reset(true);
-						cdvd.Speed = 1;
-						setPs1CDVDSpeed(cdvd.Speed);
-						psxHu32(HW_ICFG) = 0x8;
+						// An arcade board has no PS1 mode: keep its clocks and CD speed (PCSX2x6).
+						if (!Arcade::IsActive())
+						{
+							PSXCLK =  33868800;
+							SPU2::Reset(true);
+							setPs1CDVDSpeed(cdvd.Speed);
+							psxHu32(HW_ICFG) = 0x8;
+						}
 						psxHu32(HW_ICTRL) = 1;
 						psxRegs.cycle = cycle;
 					}
 					if(!(value & 0x100))
-						psHu32(mem) &= ~0x100;
+						SharedWord::FetchAnd(psHu32(mem), ~0x100u);
 					else
-						psHu32(mem) |= 0x100;
+						SharedWord::FetchOr(psHu32(mem), 0x100u);
 				return;
 
 				mcase(SBUS_F260):
+					IopThread::EeSbusNearBound(cpuRegs.cycle);
 #if PSX_EXTRALOGS
 					DevCon.Warning("Write  SBUS_F260  %x ", psHu32(SBUS_F260));
 #endif
-					psHu32(mem) = value;
+					SharedWord::StoreRelease(psHu32(mem), value);
 				return;
 
 				// TODO: psx handling is done in the default case. Keep the code until we decide if we decide which interface to use (sif2/Pgif dma)
@@ -287,6 +309,9 @@ void _hwWrite8(u32 mem, u8 value)
 #endif
 	if (mem == SIO_TXFIFO)
 	{
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
+		PineTrace::ConsoleByte(false, value);
+#endif
 		static bool last_char_was_cr = false;
 		
 		// skip the \n in \r\n

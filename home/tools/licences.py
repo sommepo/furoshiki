@@ -47,7 +47,7 @@ FORKS = {
               "parents": ["pcsx2/3rdparty"]},
     "armsx2": {"licences": [("armsx2/COPYING.GPLv3", "ARMSX2-COPYING.GPLv3.txt"),
                             ("armsx2/bin/docs/ThirdPartyLicenses.html", "ARMSX2-ThirdPartyLicenses.html")],
-               "parents": ["armsx2/ARMSX2/app/src/main/cpp/3rdparty", "armsx2/3rdparty"]},
+               "parents": ["armsx2/platforms/android/app/src/main/cpp/3rdparty", "armsx2/3rdparty"]},
     "vita3k": {"licences": [("vita3k/COPYING.txt", "Vita3K-COPYING.txt"),
                             ("vita3k/external/ffmpeg/copyright", "FFmpeg-LGPL-2.1.txt")],
                "parents": ["vita3k/external"]},
@@ -68,6 +68,8 @@ FORKS = {
                  "licence": "GPL-2.0-or-later"},
     "xsystem4_rancex": {"licences": [("xsystem4/COPYING", "xsystem4-rancex-COPYING.txt")],
                         "parents": ["xsystem4/subprojects"], "licence": "GPL-2.0-or-later"},
+    "xsystem4_dohna": {"licences": [("xsystem4-dohna/COPYING", "xsystem4-dohna-COPYING.txt")],
+                       "parents": ["xsystem4-dohna/subprojects"], "licence": "GPL-2.0-or-later"},
     # Its engine is under MIT or Apache-2.0, and some of its libraries under Apache-2.0 alone, which
     # goes with version 3 of the GPL and not with version 2.
     "lucifen": {"licences": [("lucifen/LICENSE-APACHE", "Lucifen-LICENSE-APACHE.txt"), ("lucifen/LICENSE-MIT", "Lucifen-LICENSE-MIT.txt"),
@@ -80,6 +82,9 @@ FORKS = {
     "nscripter": {"licences": [("nscripter/COPYING", "NScripter-COPYING.txt"),
                                ("openbgi/fonts/OFL-BIZUDGothic.txt", "NScripter-font-BIZUDGothic.txt")],
                   "notices": ["nscripter/THIRD_PARTY_NOTICES.md"], "licence": "GPL-3.0"},
+    "catsystem2": {"licences": [("catsystem2/LICENSE", "CatSystem2-LICENSE.txt"),
+                                ("openbgi/fonts/OFL-BIZUDGothic.txt", "CatSystem2-font-BIZUDGothic.txt")],
+                   "notices": ["catsystem2/THIRD_PARTY_NOTICES.md"], "licence": "GPL-3.0"},
     "openbgi": {"licences": [("openbgi/LICENSE", "OpenBGI-LICENSE.txt")], "notices": ["openbgi/NOTICES"],
                 "licence": "GPL-2.0-only"},
 }
@@ -103,6 +108,10 @@ TEXTS = [
     # libwebp, built into Qt's WebP plugin (imageformats/qwebp), which writes WebP card pictures.
     ("home/publish/licenses/libwebp-COPYING.txt", "libwebp-COPYING.txt", ("windows", "linux")),
     ("home/publish/licenses/ONNXRuntime-LICENSE.txt", "ONNXRuntime-LICENSE.txt", ("windows", "android", "linux")),
+    # libdeflate, which the dictionary engine reads zip entries with (shared/dict/dict.cmake).
+    ("home/publish/licenses/libdeflate-COPYING.txt", "libdeflate-COPYING.txt", ("windows", "android", "linux")),
+    # The tokenizer's words (shared/reader/lookup/words.bin), made from UniDic.
+    ("home/publish/licenses/UniDic-BSD.txt", "UniDic-BSD.txt", ("windows", "android", "linux")),
     # The game ID reader's libchdr (shared/identify) and the zstd and LZMA code it bundles.
     ("shared/identify/libchdr/LICENSE.txt", "libchdr-LICENSE.txt", ("windows", "android", "linux")),
     ("shared/identify/libchdr/deps/zstd-1.5.6/LICENSE", "zstd-LICENSE.txt", ("windows", "android", "linux")),

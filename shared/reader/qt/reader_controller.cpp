@@ -37,6 +37,7 @@
 #include "reader/qt/lookup_popup.h"
 #include "reader/desktop/backdrop_blur.h"
 #include "reader/desktop/popup_model.h"
+#include "reader/desktop/recommended_dictionaries.h"
 #include "reader/qt/reader_pad.h"
 #include "reader/qt/reader_steam.h"
 #include "reader/qt/reader_dialogs.h"
@@ -85,6 +86,31 @@ ReaderController::ReaderController(QMainWindow* main_window_, QWidget* render_wi
         UpdateMarks();
     };
     lookups->notify = [this](const QString& text) { Notify(text); };
+    // A web link of a definition leaves the game for the browser: asked first while one runs.
+    AddressAsk() = [this](const QString& address) {
+        if (!running && !user_paused) {
+            return true;
+        }
+        bool open = false;
+        const auto ask = [&](QWidget* parent) {
+            QMessageBox box{parent};
+            box.setIcon(QMessageBox::Question);
+            box.setWindowTitle(tr("Open web page"));
+            box.setText(tr("Open this page in your browser?"));
+            box.setInformativeText(address);
+            QPushButton* yes = box.addButton(tr("Open"), QMessageBox::AcceptRole);
+            box.addButton(tr("Cancel"), QMessageBox::RejectRole);
+            box.setDefaultButton(yes);
+            box.exec();
+            open = box.clickedButton() == yes;
+        };
+        if (dialogs_open > 0) {
+            ask(QApplication::activeWindow() != nullptr ? QApplication::activeWindow() : main_window);
+        } else {
+            RunDialog(ask);
+        }
+        return open;
+    };
     lookups->pointer_inside_now = [this] { return PointerInsideNow(); };
     // Once the window is up. Not when the app is driven by the development channel, which
     // asks for it itself (first-start).
@@ -297,6 +323,13 @@ void ReaderController::BuildMenu() {
             Notify(tr("Look up a word first"));
         }
     });
+    // Copies the definition the cursor is on in the open popup, else its word (Ctrl+C, and any
+    // button it is given in Button mapping).
+    action_copy = add(tr("&Copy from the popup"), QStringLiteral("reader_copy"), [this] {
+        if (!LookupFlow::CopyFromOpen() && ReaderSession::Instance().IsActive()) {
+            Notify(tr("Look up a word first"));
+        }
+    });
     action_undo_card = add(tr("&Undo last card"), QStringLiteral("reader_undo_card"),
                            [this] { lookups->UndoLast(); });
 #ifndef READER_NO_EXPLAIN // a published Furoshiki has no Explain
@@ -456,9 +489,10 @@ void ReaderController::BuildMenu() {
     action_next_choice->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
     action_word_card->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_W));
     action_say_word->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_P));
+    action_copy->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_C));
     action_undo_card->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Z));
     for (QAction* action : {action_sentence_card, action_backlog, action_pause_stats, action_pause_game,
-                            action_next_choice, action_word_card, action_say_word, action_undo_card}) {
+                            action_next_choice, action_word_card, action_say_word, action_copy, action_undo_card}) {
         action->setShortcutContext(Qt::WindowShortcut);
         render_window->addAction(action);
     }
@@ -784,7 +818,7 @@ void ReaderController::FirstStart() {
         if (!session.Dictionaries().Dictionaries().isEmpty()) {
             settings.SetValue(Settings::KeySetupDictionariesAsked, true);
         } else {
-            // One answer and words can be looked up: Jitendex fetched and installed; or the
+            // One answer and words can be looked up: a dictionary fetched and installed; or the
             // user's own dictionaries, or none yet.
             settings.SetValue(Settings::KeySetupDictionariesAsked, true);
             settings.Sync();
@@ -792,8 +826,10 @@ void ReaderController::FirstStart() {
             box.setIcon(QMessageBox::Question);
             box.setWindowTitle(tr("Dictionaries"));
             box.setText(tr("Download a dictionary?"));
-            box.setInformativeText(tr("Jitendex is free (39 MB). You can also use your own Yomitan dictionaries."));
-            QPushButton* get = box.addButton(tr("Download Jitendex"), QMessageBox::AcceptRole);
+            const QString starter = QString::fromLatin1(ReaderApp::StarterDictionary().name);
+            box.setInformativeText(tr("%1 is free (%2 MB). You can also use your own Yomitan dictionaries.")
+                                       .arg(starter).arg(ReaderApp::StarterDictionary().megabytes));
+            QPushButton* get = box.addButton(tr("Download %1").arg(starter), QMessageBox::AcceptRole);
             QPushButton* own = box.addButton(tr("Choose files…"), QMessageBox::ActionRole);
             box.addButton(tr("Later"), QMessageBox::RejectRole);
             box.setDefaultButton(get);
@@ -801,7 +837,7 @@ void ReaderController::FirstStart() {
             if (box.clickedButton() == get) {
                 QString problem;
                 if (FetchStarterDictionary(main_window, &problem)) {
-                    Notify(tr("Jitendex installed"));
+                    Notify(tr("%1 installed").arg(starter));
                 } else if (!problem.isEmpty()) {
                     Notify(tr("Couldn't install dictionary: %1").arg(problem));
                     RunDialog([](QWidget* parent) { RunDictionariesDialog(parent); });
@@ -1113,7 +1149,7 @@ void ReaderController::UpdateMarks() {
         marks = placed.at(word.text).Marks(word.span.first, word.span.last);
         cells_of(placed.at(word.text));
         by_cursor = true;
-    } else if (mark_line >= 0 && mark_first >= 0) {
+    } else if (mark_line != -1 && mark_first >= 0) { // a menu's text has an id below -1
         for (const PlacedText& text : std::as_const(placed)) {
             if (text.presented.backlog_id == mark_line) {
                 marks.append(text.Marks(mark_first, mark_last));
@@ -1308,38 +1344,16 @@ void ReaderController::ReadWalk(qint64 id, int from) {
     const int request = line.request = ++requests;
     const QString text = line.text;
     auto& session = ReaderSession::Instance();
-    ReaderApp::DictionaryDatabase* dictionaries = &session.Dictionaries();
     ReaderApp::DictionaryLookup* lookup = &session.Lookup();
     const QString game = session.NamesKey();
     const QHash<QString, QString> kinds = session.Settings().DictionaryKinds();
-    read_worker.start([this, id, from, request, text, dictionaries, lookup, game, kinds] {
+    read_worker.start([this, id, from, request, text, lookup, game, kinds] {
         QList<ReaderApp::WordWalk::Span> spans;
         QList<ReaderApp::LookupResult> heads;
         try {
-            QHash<int, ReaderApp::LookupResult> found;
-            const bool any = dictionaries->HasEnabledDictionaries();
-            spans = ReaderApp::WordWalk::Words(
-                text,
-                [&](int offset, int most) {
-                    if (!any) {
-                        return 0;
-                    }
-                    // What a pointer's lookup finds at this character, its first word, across a
-                    // line break (ScanText::ForLookup): its length is in the line's characters.
-                    const ReaderApp::ScanText::Replaced scanned = ReaderApp::ScanText::ForLookup(
-                        text.mid(offset, ReaderApp::DictionaryLookup::MaxScanLength + 8), {});
-                    const QList<ReaderApp::LookupResult> results =
-                        lookup->Lookup(scanned.text.left(most > 0 ? most : ReaderApp::DictionaryLookup::MaxScanLength), 1, game);
-                    if (results.isEmpty()) {
-                        found.remove(offset);
-                        return 0;
-                    }
-                    found.insert(offset, results.first());
-                    return scanned.SourceLength(static_cast<int>(results.first().matched_text.size()));
-                },
-                from);
-            for (const ReaderApp::WordWalk::Span& span : std::as_const(spans)) {
-                heads.append(found.value(span.first));
+            for (const ReaderApp::LineWord& word : lookup->LineWords(text, from, game)) {
+                spans.append({word.first, word.last});
+                heads.append(word.head);
             }
             // What a hover on each word will show, made now while nobody waits: the popup's
             // model of its headword is kept (PopupModel::Prepare).

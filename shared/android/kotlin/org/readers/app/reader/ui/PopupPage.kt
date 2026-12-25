@@ -132,7 +132,7 @@ class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) :
         /** A word with its grammar entry: enough to see a theme, its size, its tabs. */
         val SAMPLE: JSONArray = JSONArray(
             """
-            [{"expression":"風呂敷","reading":"ふろしき","reasons":[],"pitches":["[0]"],
+            [{"expression":"風呂敷","reading":"ふろしき","furigana":[["風呂敷","ふろしき"]],"reasons":[],"pitches":["[0]"],
               "frequencies":[{"dictionary":"JPDB","value":"18200"}],"unknown":true,"state":"add","forms":["ふろしき"],
               "senses":[
                 {"heading":"JMdict","dictionary":"JMdict","kind":"word","number":1,"tags":["n"],"glosses":["wrapping cloth","cloth wrapper (traditionally used to carry clothes, gifts, or books)"],"notes":""},
@@ -140,7 +140,7 @@ class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) :
                 {"heading":"大辞林","dictionary":"大辞林","kind":"word","number":1,"tags":[],"glosses":[],"notes":"",
                  "content":["物を包んで持ち運ぶための正方形の布。"]}
               ]},
-             {"expression":"風呂","reading":"ふろ","reasons":[],"pitches":["[2]"],
+             {"expression":"風呂","reading":"ふろ","furigana":[["風呂","ふろ"]],"reasons":[],"pitches":["[2]"],
               "frequencies":[{"dictionary":"JPDB","value":"3400"}],"unknown":false,"state":"inDeck","forms":[],
               "senses":[{"heading":"JMdict","dictionary":"JMdict","kind":"word","number":1,"tags":["n"],"glosses":["bath","bathhouse"],"notes":""}]},
              {"expression":"風","kanji":{"character":"風","dictionary":"KANJIDIC","meanings":["wind","air","style","manner"],"onyomi":["フウ","フ"],"kunyomi":["かぜ","かざ-"],"stats":{"strokes":9,"grade":2,"jlpt":4,"freq":558},"parts":["几","虫"]}},

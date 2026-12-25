@@ -3,6 +3,8 @@
 
 #include "CDVDdiscReader.h"
 #include "CDVD/CDVD.h"
+#include "IopThread/IopThreadVm.h"
+#include "Placement/PlacementApplier.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -121,8 +123,17 @@ static bool cdvdReadBlockOfSectors(u32 sector, u8* data)
 	return false;
 }
 
-static void cdvdCallNewDiscCB()
+void cdvdCallNewDiscCB()
 {
+	// The callback is the IOP's disc change (cdvdNewDiskCB: tray state, the disc type, an interrupt). With an
+	// IOP thread, that thread makes it between slices; this thread must not touch the IOP's state itself.
+	// The IOP thread's reads of the new disc go through this thread's request queue, which is free as soon
+	// as this function returns, so weAreInNewDiskCB stays clear for it.
+	if (IopThread::TryPostToIop(newDiscCB))
+		return;
+
+	// No IOP thread (Off): make the call here, with the flag that tells the reader's own reads to bypass
+	// the request queue this thread is not serving while it is in the callback.
 	weAreInNewDiskCB = true;
 	newDiscCB();
 	weAreInNewDiskCB = false;
@@ -165,6 +176,8 @@ static bool cdvdUpdateDiscStatus()
 
 static void cdvdThread()
 {
+	// The emulation waits on this thread's reads: it runs where the EE thread does, not with the helpers.
+	const Placement::ScopedFollower follow(Placement::Thread::EE);
 	u8 buffer[2352 * sectors_per_read];
 	u32 prefetches_left = 0;
 

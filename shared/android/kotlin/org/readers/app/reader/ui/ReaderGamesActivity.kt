@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.LinearLayout
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import com.google.android.material.button.MaterialButton
 import java.io.File
 import java.util.concurrent.Executors
@@ -184,7 +183,7 @@ class ReaderGamesActivity : ReaderScreen() {
             }
             buttons.addView(button(getString(label)) {
                 if (row.state == ScriptStore.State.OWN) {
-                    AlertDialog.Builder(this)
+                    SheetBuilder(this)
                         .setMessage(getString(R.string.reader_scripts_replace_ask, entry.title))
                         .setPositiveButton(android.R.string.ok) { _, _ -> install(entry) }
                         .setNegativeButton(android.R.string.cancel, null)
@@ -198,7 +197,7 @@ class ReaderGamesActivity : ReaderScreen() {
             buttons.addView(button(getString(R.string.reader_scripts_remove)) {
                 val text = getString(R.string.reader_scripts_remove_ask, row.title) +
                     (if (row.bundled) " " + getString(R.string.reader_scripts_remove_bundled) else "")
-                AlertDialog.Builder(this)
+                SheetBuilder(this)
                     .setMessage(text)
                     .setPositiveButton(android.R.string.ok) { _, _ ->
                         worker.execute {

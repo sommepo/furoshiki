@@ -525,6 +525,8 @@ class CursorModeTest {
     @Test
     fun thePopupClosesWhenLeftAloneAndIfWantedWhenTheCursorLeaves() {
         val prefs = PreferenceManager.getDefaultSharedPreferences(activity)
+        ReaderSettings(activity).popupAutoHideSeconds // the old default is taken out once
+        prefs.edit().putInt(ReaderSettings.KEY_POPUP_AUTOHIDE, 15).commit()
         installDictionary()
         showInGame()
         hold()
@@ -540,7 +542,7 @@ class CursorModeTest {
         // The cursor rests on the word: the popup stays, however long.
         pass(40_000)
         assertEquals(View.VISIBLE, popup.visibility)
-        // Off the word it has its time (15 seconds unless set otherwise), then it goes.
+        // Off the word it has its time (15 seconds here), then it goes.
         bringCursorTo(scaleX(300f), scaleY(201f))
         pass(14_000)
         assertEquals(View.VISIBLE, popup.visibility)

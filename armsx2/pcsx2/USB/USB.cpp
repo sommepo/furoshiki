@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Host.h"
+#include "IopThread/OwnerAsserts.h"
 #include "StateWrapper.h"
 #include "USB/USB.h"
 #include "USB/deviceproxy.h"
@@ -17,10 +18,12 @@
 #include <cassert>
 #include <cerrno>
 #include <cstdlib>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 
-#define PSXCLK 36864000 /* 36.864 MHz */
+#include "Common.h" // PSXCLK: faster on an arcade System 256
+#include "common/ARCADE.h"
 
 namespace USB
 {
@@ -39,6 +42,11 @@ namespace USB
 static OHCIState* s_qemu_ohci = nullptr;
 static USBDevice* s_usb_device[USB::NUM_PORTS] = {};
 static const DeviceProxy* s_usb_device_proxy[USB::NUM_PORTS] = {};
+static u32 s_usb_device_subtype[USB::NUM_PORTS] = {};
+
+// Held to plug a device into s_usb_device or take it out, and while SetDeviceBindValue or SetDeviceButtonValue is
+// inside one, because Android's input comes in on the UI thread.
+static std::mutex s_usb_device_mutex;
 
 static s64 s_usb_clocks = 0;
 static s64 s_usb_remaining = 0;
@@ -62,6 +70,7 @@ OHCIPort& USB::GetOHCIPort(u32 port)
 
 bool USB::CreateDevice(u32 port)
 {
+	IOP_SIDE_ASSERT();
 	const Pcsx2Config::USBOptions::Port& portcfg = EmuConfig.USB.Ports[port];
 	const DeviceProxy* proxy = (portcfg.DeviceType != DEVTYPE_NONE) ? RegisterDevice::instance().Device(portcfg.DeviceType) : nullptr;
 	if (!proxy)
@@ -84,26 +93,33 @@ bool USB::CreateDevice(u32 port)
 	GetOHCIPort(port).port.dev = dev;
 	dev->attached = true;
 	usb_attach(&GetOHCIPort(port).port);
+	std::lock_guard lock(s_usb_device_mutex);
 	s_usb_device[port] = dev;
 	s_usb_device_proxy[port] = proxy;
+	s_usb_device_subtype[port] = portcfg.DeviceSubtype;
 	return true;
 }
 
 void USB::DestroyDevice(u32 port)
 {
+	IOP_SIDE_ASSERT();
 	USBDevice* dev = s_usb_device[port];
 	if (!dev)
 		return;
 
+	{
+		std::lock_guard lock(s_usb_device_mutex);
+		s_usb_device[port] = nullptr;
+		s_usb_device_proxy[port] = nullptr;
+	}
 	if (dev->klass.unrealize)
 		dev->klass.unrealize(dev);
 	GetOHCIPort(port).port.dev = nullptr;
-	s_usb_device[port] = nullptr;
-	s_usb_device_proxy[port] = nullptr;
 }
 
 void USB::UpdateDevice(u32 port)
 {
+	IOP_SIDE_ASSERT();
 	if (!s_usb_device[port])
 		return;
 
@@ -523,7 +539,9 @@ void USBasync(u32 cycles)
 
 int usb_get_ticks_per_second()
 {
-	return PSXCLK;
+	// A console is fixed at 36.864 MHz (PS1 mode's slower PSXCLK included); an arcade System 256's
+	// IOP is faster, and its USB counts its cycles.
+	return Arcade::IsActive() ? static_cast<int>(PSXCLK) : 36864000;
 }
 
 s64 usb_get_clock()
@@ -622,10 +640,30 @@ float USB::GetDeviceBindValue(u32 port, u32 bind_index)
 void USB::SetDeviceBindValue(u32 port, u32 bind_index, float value)
 {
 	pxAssert(port < NUM_PORTS);
+	std::lock_guard lock(s_usb_device_mutex);
 	if (!s_usb_device[port])
 		return;
 
 	s_usb_device_proxy[port]->SetBindingValue(s_usb_device[port], bind_index, value);
+}
+
+void USB::SetDeviceButtonValue(u32 port, GenericInputBinding button, float value)
+{
+	pxAssert(port < NUM_PORTS);
+	std::lock_guard lock(s_usb_device_mutex);
+	if (!s_usb_device[port])
+		return;
+
+	for (const InputBindingInfo& bi : s_usb_device_proxy[port]->Bindings(s_usb_device_subtype[port]))
+	{
+		// A pointer or a motor is not something a button press works.
+		if (bi.generic_mapping == button &&
+			(bi.bind_type == InputBindingInfo::Type::Button || bi.bind_type == InputBindingInfo::Type::HalfAxis))
+		{
+			s_usb_device_proxy[port]->SetBindingValue(s_usb_device[port], bi.bind_index, value);
+			return;
+		}
+	}
 }
 
 void USB::InputDeviceConnected(const std::string_view identifier)
@@ -809,6 +847,7 @@ void USB::SetDefaultConfiguration(SettingsInterface* si)
 
 void USB::CheckForConfigChanges(const Pcsx2Config& old_config)
 {
+	IOP_SIDE_ASSERT();
 	static_assert(Pcsx2Config::USBOptions::NUM_PORTS == NUM_PORTS);
 
 	for (u32 port = 0; port < NUM_PORTS; port++)

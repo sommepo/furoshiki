@@ -8,14 +8,14 @@
 #include "common/Pcsx2Defs.h"
 #include "common/FPControl.h"
 
-#if defined(__aarch64__) || defined(_M_ARM64)
-#include "arm64/InterpFlags.h"
-#endif
-
 #include <array>
 #include <string>
 #include <optional>
 #include <vector>
+
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 
 // Macro used for removing some of the redtape involved in defining bitfield/union helpers.
 //
@@ -191,6 +191,13 @@ enum class SpeedHack
 	InstantVU1,
 	MTVU,
 	EECycleRate,
+	IOPThread,
+	// The dynamic EE cycle-rate governor. It is in this enum for its bit in
+	// PerGameOverrides::speedhacks, which records that the player wrote the key in the
+	// per-game file (an opt-in the governor must obey). Not a game database key:
+	// gamedb-schema.json's speedHacks object is closed (additionalProperties false).
+	DynamicEECycleRate,
+	DynamicPacing,
 	MaxCount,
 };
 
@@ -232,6 +239,22 @@ enum class AspectRatioType : u8
 	R4_3,
 	R16_9,
 	R10_7,
+	// Ultrawide. Only meaningful with a widescreen/ultrawide patch applied -- without one the
+	// game still renders 4:3 content and this just crops or pillarboxes it. Requested for fold
+	// and tablet users, DeX, and phones driving a 21:9 display, who otherwise had to use
+	// Stretch and accept the distortion.
+	R21_9,
+	// 20:9 is the real panel ratio of most modern phones, which 21:9 only approximates -- close
+	// enough to leave thin black bars. Appended rather than slotted in next to R21_9 on purpose:
+	// these values are persisted as raw ints in the ini and in the Android prefs, so inserting
+	// mid-enum would silently repoint every saved 21:9 config at a different ratio.
+	R20_9,
+	// 19.5:9 — the other common modern phone ratio (many Xiaomi/Samsung panels). Appended, not
+	// slotted next to R20_9, for the same persisted-raw-int reason documented above.
+	R19_5_9,
+	// User-entered ratio (GSOptions::CustomAspectRatio). Last on purpose: it is the catch-all for
+	// panels none of the fixed entries match, and appending keeps every persisted index stable.
+	Custom,
 	MaxCount
 };
 
@@ -242,6 +265,37 @@ enum class FMVAspectRatioSwitchType : u8
 	R4_3,
 	R16_9,
 	R10_7,
+	// Ultrawide. Only meaningful with a widescreen/ultrawide patch applied -- without one the
+	// game still renders 4:3 content and this just crops or pillarboxes it. Requested for fold
+	// and tablet users, DeX, and phones driving a 21:9 display, who otherwise had to use
+	// Stretch and accept the distortion.
+	R21_9,
+	// See AspectRatioType::R20_9 -- appended for the same persisted-index reason.
+	R20_9,
+	R19_5_9,
+	Custom,
+	MaxCount
+};
+
+// Display rotation applied at present time. Useful for handhelds whose panel
+// is mounted in one orientation but the user wants the game in another.
+// Rotation is applied to the *final* swapchain blit only; internal GS
+// coordinates and aspect-ratio math run in the unrotated frame.
+enum class DisplayRotation : u8
+{
+	Rot0,
+	Rot90,
+	Rot180,
+	Rot270,
+	MaxCount
+};
+
+// Where an arcade card reader's UART bytes go (DEV9/ACCardReader.h).
+enum class ArcadeCardBackend : u8
+{
+	Native, // reader emulated inside the emulator
+	External, // bytes passed through a pipe to an external reader program
+	Disabled, // no reader on the UART
 	MaxCount
 };
 
@@ -282,6 +336,15 @@ enum class GSRendererType : s8
 	VK = 14,
 	Metal = 17,
 	DX12 = 15,
+
+	// GSRendererHW paired with the deviceless GSDeviceNone: the hardware renderer's CPU-side
+	// path (GIF decode, vertex kick, texture cache, everything Draw() does to build a
+	// submission) with no GPU behind it. Distinct from Null, which pairs GSDeviceNone with
+	// GSRendererNull and draws nothing at all -- reusing Null here would make GSIsHardwareRenderer(),
+	// UseHardwareRenderer() and every "renderer == Null" check in GS.cpp/GSState.cpp answer as if
+	// nothing were running, when GSRendererHW's real CPU logic is. pcsx2-gsrunner only
+	// (`-renderer nullhw`); deliberately not added to any Qt/ImGui renderer picker.
+	NullHW = 18,
 };
 
 enum class GSVSyncMode : u8
@@ -400,20 +463,86 @@ enum class SavestateCompressionLevel : u8
 	VeryHigh = 3,
 };
 
+/// The player's choice for a thread the thread placement can add or remove: the VU1 thread, the IOP thread and the GS
+/// split. Stored as an integer; a missing key is Auto. Auto leaves it to the placement (Placement/PlacementRuntime.h),
+/// On and Off force it.
+enum class ThreadSetting : u8
+{
+	Auto = 0,
+	On = 1,
+	Off = 2,
+};
+
 enum class GSHardwareDownloadMode : u8
 {
 	Enabled,
 	EnabledForceFull,
 	NoReadbacks,
 	Unsynchronized,
-	Disabled
+	Disabled,
+	// Appended for wire compatibility (HWDownloadMode is stored as a raw int in the ini and
+	// in GameDB). NOTE: because of that, this enum is NO LONGER ordered by "how much readback
+	// happens" — never use relational comparisons on it. Use the predicates below instead.
+	Asynchronous
 };
+
+/// True when the mode performs a real GPU->CPU readback of render targets into local memory.
+/// (Asynchronous does the same download, just without making the EE thread wait for it.)
+constexpr bool IsHardwareDownloadReadbackEnabled(GSHardwareDownloadMode mode)
+{
+	return mode == GSHardwareDownloadMode::Enabled ||
+	       mode == GSHardwareDownloadMode::EnabledForceFull ||
+	       mode == GSHardwareDownloadMode::Asynchronous;
+}
+
+/// True when the EE thread services the readback itself instead of waiting on the GS thread.
+/// Both modes therefore need the GS thread synchronized around anything that reopens the
+/// renderer underneath them. NOTE: this says nothing about *what* gets read — Unsynchronized
+/// takes live local memory, Asynchronous takes the mutex-guarded CPU shadow — so it is not the
+/// right question to ask about the pipelined front-object split, which cares only about live
+/// reads. GS.cpp tests that directly.
+constexpr bool IsHardwareDownloadEEThreadRead(GSHardwareDownloadMode mode)
+{
+	return mode == GSHardwareDownloadMode::Unsynchronized ||
+	       mode == GSHardwareDownloadMode::Asynchronous;
+}
 
 enum class GSCASMode : u8
 {
 	Disabled,
 	SharpenOnly,
 	SharpenAndResize,
+};
+
+enum class GSUpscaler : u8
+{
+	Off,           ///< Plain bilinear present-time stretch (default).
+	MetalFXSpatial, ///< Apple MetalFX spatial upscaler (Metal backend, macOS 13+).
+	// Appended rather than inserted: this enum is persisted as an integer, so renumbering
+	// MetalFXSpatial would silently re-point every existing config at a different upscaler.
+	FSR1,          ///< AMD FidelityFX Super Resolution 1 (EASU + RCAS compute passes, Vulkan).
+	SGSR,          ///< Qualcomm Snapdragon Game Super Resolution 1 (single compute pass, Vulkan).
+	SGSREdge,      ///< SGSR's edge-direction variant: same pass, directional Lanczos, dearer.
+};
+
+/// How large a picture MetalFX makes, as a share of the size on screen. Its cost follows that size.
+/// Persisted as an integer under the INI key MetalFXQuality; append, never renumber.
+enum class GSMetalFXQuality : u8
+{
+	Sharpest, ///< 100% per side.
+	Balanced, ///< 85%.
+	Coolest,  ///< 70%.
+	MaxCount
+};
+
+/// Generates larger copies of game textures on the CPU, in the background, and feeds them to the
+/// renderer the way a texture pack would. Persisted as an integer under the INI key
+/// TextureUpscale; append, never renumber.
+enum class GSTextureUpscaleMode : u8
+{
+	Off,
+	Raisr2x, ///< One RAISR pass with the PS2-trained filters.
+	Raisr4x, ///< The same filters twice on textures up to 512 pixels per side; larger ones get one pass (2x).
 };
 
 enum class GSHWAutoFlushLevel : u8
@@ -473,6 +602,45 @@ enum class GSNativeScaling : u8
 	MaxCount
 };
 
+// A hack the player set on purpose. Normally the GameDB gets the last word on these
+// unless manual hacks are on, which is all or nothing: switching one hack off throws
+// away every automatic fix the game had. Pinning one keeps the rest.
+enum class GSUserHackOverride : u8
+{
+	AlignSprite,
+	MergeSprite,
+	RoundSprite,
+	HalfPixelOffset,
+	ForceEvenSpritePosition,
+	NativeScaling,
+	NativePaletteDraw,
+	BilinearHack,
+	TextureOffsetX,
+	AutoFlush,
+	TextureInsideRt,
+	// Appended rather than slotted in next to X, so a mask already written to an INI keeps
+	// meaning what it meant. Everything below follows the same rule: append only.
+	TextureOffsetY,
+	PreloadFrameData,
+	DisablePartialInvalidation,
+	GPUPaletteConversion,
+	DisableDepthSupport,
+	CPUFBConversion,
+	ReadTCOnClose,
+	Limit24BitDepth,
+	EstimateTextureRegion,
+	DrawBuffering,
+	CPUSpriteRenderBW,
+	CPUSpriteRenderLevel,
+	CPUCLUTRender,
+	GPUTargetCLUT,
+	RewriteLargeST,
+	SkipDrawStart,
+	SkipDrawEnd,
+	NativeCounterDraws,
+	MaxCount
+};
+
 enum class GSDepthFeedbackMode : u8
 {
 	None      = 0,
@@ -480,6 +648,7 @@ enum class GSDepthFeedbackMode : u8
 	Depth     = 2,
 	DepthAsRT = 3,
 };
+
 
 enum class AchievementOverlayPosition : u8
 {
@@ -608,6 +777,9 @@ struct TraceLogFilters
 //
 struct Pcsx2Config
 {
+	// Hosts with less RAM than this keep the smaller GIF path 2/3 buffers.
+	static constexpr u64 LOW_MEMORY_HOST_BYTES = 2ull << 30;
+
 	struct ProfilerOptions
 	{
 		BITFIELD32()
@@ -616,7 +788,8 @@ struct Pcsx2Config
 			RecBlocks_EE : 1, // Enables per-block profiling for the EE recompiler [unimplemented]
 			RecBlocks_IOP : 1, // Enables per-block profiling for the IOP recompiler [unimplemented]
 			RecBlocks_VU0 : 1, // Enables per-block profiling for the VU0 recompiler [unimplemented]
-			RecBlocks_VU1 : 1; // Enables per-block profiling for the VU1 recompiler [unimplemented]
+			RecBlocks_VU1 : 1, // Enables per-block profiling for the VU1 recompiler [unimplemented]
+			EnablePerfDump : 1; // Linux: write JIT blocks to perf jitdump (USE_PERF_JITDUMP build only).
 		BITFIELD_END
 
 		// Default is Disabled, with all recs enabled underneath.
@@ -641,18 +814,20 @@ struct Pcsx2Config
 			vu0Overflow : 1,
 			vu0ExtraOverflow : 1,
 			vu0SignOverflow : 1,
-			vu0Underflow : 1;
+			vu0ExactMode : 1;
 
 		bool
 			vu1Overflow : 1,
 			vu1ExtraOverflow : 1,
 			vu1SignOverflow : 1,
-			vu1Underflow : 1;
+			vu1ExactMode : 1;
 
 		bool
 			fpuOverflow : 1,
 			fpuExtraOverflow : 1,
-			fpuFullMode : 1;
+			fpuFullMode : 1,
+			fpuExactMode : 1,
+			fpuGuardedAddSub : 1; // EE FPU add/sub guard-bit emulation (single-precision fast path). ON by default — the PS2-accurate behavior. Opt-OUT globally via INI for EE-FPU-heavy titles verified to render fine without it (each ADD.S/SUB.S then costs one op instead of the guard sequence). Independent of the clamp tiers: Full mode runs the DOUBLE path, which guards unconditionally regardless of this bit.
 
 		bool
 			EnableEECache : 1;
@@ -660,62 +835,28 @@ struct Pcsx2Config
 			EnableFastmem : 1;
 		bool
 			PauseOnTLBMiss : 1;
-		// ARMSX2 A/B: per-CPU toggle between the original Android arm64 backend
-		// (default) and the macOS-port arm64 backend (lives in arm64/mac/,
-		// namespaced as pcsx2_macrec). Use these to bisect mac regressions
-		// against the slower-but-more-accurate native backend.
+
+		// Cache compiled VU micro-programs to disk and reload them across
+		// sessions to cut recompilation stutter on later runs. arm64-only;
+		// no-op on x86. Read through UseVUProgramCache(), not directly: the
+		// cache is also on whenever EnableVUAot is.
 		bool
-			UseMacEE : 1,
-			UseMacIOP : 1,
-			UseMacVU0 : 1,
-			UseMacVU1 : 1;
-		// microVU-style compile-time pipeline-stall folding (Phase 2 inline FMAC
-		// stall, re-attempt). When ON, per-pair FMAC stall-check BLs
-		// (vu1_TestFMACStallReg / vu1_TestFMACStallReg2 — formerly 17-32% of
-		// total CPU per simpleperf) are replaced by a compile-time inline
-		// `Add VU1_CYCLE_REG, #fmac_stall`, gated by the same fmac_carry_safe
-		// guard (ct_cycle > 3) that proves cross-block carry-in slots have
-		// retired at runtime. Mirrors mac's compile-time mVUincCycles + mVUstall
-		// fold. Default OFF — was reverted 2026-04 due to GoW glitches; needs
-		// shadow-verify pass before enabling.
+			EnableVUProgramCache : 1;
+
+		// vu-aot, the whole-program VU1 compiler (pcsx2/arm64/vuaot/): programs
+		// that run often enough are recompiled above microVU, which stays the
+		// fallback at every block boundary. arm64-only; no-op on x86. Default
+		// on. It turns the VU program cache on (UseVUProgramCache()), which
+		// keeps the compiled code on disk for the next session.
 		bool
-			Vu1InlineFmacStall : 1;
-		// microVU-style cross-block pipeline-state propagation. When ON, each
-		// VU1 block records its exit-time microRegInfo (per-VF/VI lane
-		// countdowns + Q/P/xgkick state). When a predecessor links to a
-		// successor via direct-B forward link, the predecessor's exitState is
-		// used at the successor's tryForwardLink time to match a specialised
-		// variant whose entryState matches — letting CompileBlock shrink the
-		// CARRY_IN_GATE_* bounds (FMAC=3, IALU=3, FDIV=12, EFU=54 cycle
-		// thresholds for cross-block carry-in safety). With entryState known
-		// for-sure clean, per-pair stall checks can elide from cycle 0 of the
-		// block. Default OFF — variant cache multiplies per-slot; needs
-		// measurement on real workloads.
-		bool
-			Vu1CrossBlockPState : 1;
-		// Inline FMAC-drain instead of BL into vu1_TestPipes_VU1 at pairs
-		// where the pre-walk proves the non-FMAC pipes (FDIV/EFU/IALU) are
-		// empty and carry-safe (skip_info[i].fmacOnlyTestPipes). The runtime
-		// helper would only walk the FMAC ring; we emit that walk inline at
-		// the JIT site instead, saving the BL + viCacheInvalidateAll + ret
-		// per call. Mac doesn't need this because it has no runtime FMAC
-		// ring — flag instances are routed at compile time via the
-		// regalloc. Default OFF until A/B-tested in San Andreas + GoW2.
-		bool
-			Vu1InlineDrainTestPipes : 1;
-		// Mac-style flag-instance routing. When ON, VU->fmac[0..3].{mac,
-		// status,clip}flag are reinterpreted as 4 mac-style instance slots
-		// (the ring metadata — sCycle/Cycle/flagreg/regupper/etc. — is no
-		// longer written). emitFMACAddPair stores the pair's new flags into
-		// slot[mo.{m,s,c}Flag.write]; at each pair's top, slot[mo.{m,s,c}
-		// Flag.read] is committed to VI[REG_MAC/STATUS/CLIP]. FMAC stall BLs
-		// are force-skipped (they read sCycle which we don't write) and
-		// fmaccount stays 0 so vu1_TestPipes_VU1's FMAC drain loop early-
-		// exits. Default OFF — first-cut port of microVU's flag-instance
-		// scheme; subsequent sessions add cross-block instance plumbing.
-		bool
-			Vu1FmacInstanceRouting : 1;
+			EnableVUAot : 1;
 		BITFIELD_END
+
+		// Whether the on-disk VU program cache runs: EnableVUProgramCache, or EnableVUAot
+		// (vu-aot is bound to the cache; there is no separate switch). Read the cache
+		// setting through this. Both bits are CPU options, so changing either resets the
+		// VU recompilers (VMManager::CheckForCPUConfigChanges), which re-reads this.
+		bool UseVUProgramCache() const { return EnableVUProgramCache || EnableVUAot; }
 
 		RecompilerOptions();
 		void ApplySanityCheck();
@@ -761,8 +902,8 @@ struct Pcsx2Config
 	{
 		static const char* AspectRatioNames[];
 		static const char* FMVAspectRatioSwitchNames[];
+		static const char* DisplayRotationNames[];
 		static const char* BlendingLevelNames[];
-		static const char* CaptureContainers[];
 
 		static const char* GetRendererName(GSRendererType type);
 
@@ -773,33 +914,30 @@ struct Pcsx2Config
 		static constexpr float DEFAULT_FRAME_RATE_NTSC = 59.94f;
 		static constexpr float DEFAULT_FRAME_RATE_PAL = 50.00f;
 
-#if defined(__ANDROID__)
 		static constexpr GSRendererType DEFAULT_HW_RENDERER = GSRendererType::Auto;
-#else
-		static constexpr GSRendererType DEFAULT_HW_RENDERER = GSRendererType::Auto;
-#endif
 
 		static constexpr AspectRatioType DEFAULT_ASPECT_RATIO = AspectRatioType::RAuto4_3_3_2;
 		static constexpr GSInterlaceMode DEFAULT_INTERLACE_MODE = GSInterlaceMode::Automatic;
 		static constexpr GSPostBilinearMode DEFAULT_BILINEAR_FILTERING_MODE = GSPostBilinearMode::BilinearSmooth;
 		static constexpr FMVAspectRatioSwitchType DEFAULT_FMV_ASPECT_RATIO = FMVAspectRatioSwitchType::Off;
 		static constexpr GSCASMode DEFAULT_CAS_MODE = GSCASMode::Disabled;
+		static constexpr GSUpscaler DEFAULT_UPSCALER = GSUpscaler::Off;
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+		static constexpr GSMetalFXQuality DEFAULT_METALFX_QUALITY = GSMetalFXQuality::Balanced;
+#else
+		static constexpr GSMetalFXQuality DEFAULT_METALFX_QUALITY = GSMetalFXQuality::Sharpest;
+#endif
 
 		static constexpr float DEFAULT_UPSCALE_MULTIPLIER = 1.0f;
-		static constexpr AccBlendLevel DEFAULT_BLENDING_ACCURACY = AccBlendLevel::Full;
+		static constexpr AccBlendLevel DEFAULT_BLENDING_ACCURACY = AccBlendLevel::Basic;
 		static constexpr BiFiltering DEFAULT_TEXTURE_FILTERING_MODE = BiFiltering::PS2;
 		static constexpr TriFiltering DEFAULT_TRILINEAR_FILTERING_MODE = TriFiltering::Automatic;
 
-		static constexpr float DEFAULT_OSD_SCALE = 60.0f;
+		static constexpr float DEFAULT_OSD_SCALE = 100.0f;
 		static constexpr float DEFAULT_OSD_MARGIN = 10.0f;
 		static constexpr OsdOverlayPos DEFAULT_OSD_MESSAGE_POS = OsdOverlayPos::TopLeft;
 		static constexpr OsdOverlayPos DEFAULT_OSD_PERFORMANCE_POS = OsdOverlayPos::TopRight;
 
-		static constexpr int DEFAULT_VIDEO_CAPTURE_BITRATE = 6000;
-		static constexpr int DEFAULT_VIDEO_CAPTURE_WIDTH = 640;
-		static constexpr int DEFAULT_VIDEO_CAPTURE_HEIGHT = 480;
-		static constexpr int DEFAULT_AUDIO_CAPTURE_BITRATE = 192;
-		static const char* DEFAULT_CAPTURE_CONTAINER;
 
 		static constexpr int DEFAULT_SHADEBOOST_BRIGHTNESS = 50;
 		static constexpr int DEFAULT_SHADEBOOST_CONTRAST = 50;
@@ -819,16 +957,38 @@ struct Pcsx2Config
 					ExtendedUpscalingMultipliers : 1,
 					PCRTCAntiBlur : 1,
 					DisableInterlaceOffset : 1,
+					// Automatic deinterlacing runs the comb pass (shader mode 4) while a movie plays in
+					// frame mode (see SelectGSInterlaceMode). Off by default; frontends opt in.
+					MovieCombDeinterlace : 1,
 					PCRTCOffsets : 1,
 					PCRTCOverscan : 1,
 					IntegerScaling : 1,
+					// Crop one native pixel off every edge of the displayed frame when the hardware
+					// renderer is upscaling 2x or more; the outermost row/column is often garbage there.
+					TrimUpscaledEdges : 1,
 					UseDebugDevice : 1,
 					UseDebugBlend : 1,
+					// Emit per-draw graphics-debugger labels describing the PS2 state.
+					// Deliberately separate from UseDebugDevice, which also installs the
+					// validation layer and so makes any capture perf-meaningless.
+					DebugLabels : 1,
+					// Record the per-draw ledger (GSDrawLog). Attribution only -- it is
+					// not free, so never leave it on for one arm of an A/B.
+					DumpDrawLog : 1,
 					UseBlitSwapChain : 1,
+					// Create the swap chain in the window's orientation and leave the screen's rotation
+					// to the compositor, as before pre-rotation. For surfaces that report a rotation
+					// they do not undo (issue #890).
+					DisableSwapChainPreRotation : 1,
 					DisableShaderCache : 1,
+					// Record the TFX pipelines each game uses and build them on worker threads
+					// when the game starts, ahead of their first draw. Needs the shader cache.
+					PrecompilePipelines : 1,
 					DisableFramebufferFetch : 1,
+					ForceMaliFramebufferFetch : 1,
 					DisableVertexShaderExpand : 1,
 					SkipDuplicateFrames : 1,
+					AdvancedFrameDisplay : 1,
 					OsdShowSpeed : 1,
 					OsdShowFPS : 1,
 					OsdShowVPS : 1,
@@ -837,6 +997,7 @@ struct Pcsx2Config
 					OsdShowCPU : 1,
 					OsdShowGPU : 1,
 					OsdShowGPUDebug : 1,
+					OsdShowGPUStats : 1,
 					OsdShowIndicators : 1,
 					OsdShowFrameTimes : 1,
 					OsdShowHardwareInfo : 1,
@@ -844,7 +1005,6 @@ struct Pcsx2Config
 					OsdShowSettings : 1,
 					OsdshowPatches : 1,
 					OsdShowInputs : 1,
-					OsdShowVideoCapture : 1,
 					OsdShowInputRec : 1,
 					OsdShowTextureReplacements : 1,
 					OsdBoldText : 1,
@@ -860,6 +1020,11 @@ struct Pcsx2Config
 					HWROV : 1,
 					HWROVLogging : 1,
 					HWROVBarriersVK : 1,
+					// Hold hardware draws back so consecutive draws to the same target
+					// share one render pass (GSPassScheduler). Aimed at tiling GPUs,
+					// where every pass boundary is a full tile load and store. Hot-
+					// appliable: turning it off just stops deferring.
+					CoalesceRenderPasses : 1,
 					ManualUserHacks : 1,
 					UserHacks_AlignSpriteX : 1,
 					UserHacks_CPUFBConversion : 1,
@@ -871,8 +1036,12 @@ struct Pcsx2Config
 					UserHacks_MergePPSprite : 1,
 					UserHacks_ForceEvenSpritePosition : 1,
 					UserHacks_NativePaletteDraw : 1,
+					// Draw a +-1 counter draw on the colclip path (shadow volumes counted by colour
+					// wrap-around) at the target's native resolution. See GSRendererHW::IsColClipCounterDraw().
+					UserHacks_NativeCounterDraws : 1,
 					UserHacks_EstimateTextureRegion : 1,
 					UserHacks_DrawBuffering : 1,
+					UserHacks_RewriteLargeSTCoords : 1,
 					FXAA : 1,
 					ShadeBoost : 1,
 					DumpGSData : 1,
@@ -894,30 +1063,34 @@ struct Pcsx2Config
 					LoadTextureReplacements : 1,
 					LoadTextureReplacementsAsync : 1,
 					PrecacheTextureReplacements : 1,
-					EnableVideoCapture : 1,
-					EnableVideoCaptureParameters : 1,
-					VideoCaptureAutoResolution : 1,
-					EnableAudioCapture : 1,
-					EnableAudioCaptureParameters : 1,
-					OrganizeSnapshotsByGame : 1,
-					OrganizeVideoCaptureByGame : 1;
+					OrganizeSnapshotsByGame : 1;
 			};
 		};
 
 		int VsyncQueueSize = 2;
+
+		// Android: time the game to the panel.
+		bool PanelSync = true;
 
 		float FramerateNTSC = DEFAULT_FRAME_RATE_NTSC;
 		float FrameratePAL = DEFAULT_FRAME_RATE_PAL;
 
 		AspectRatioType AspectRatio = DEFAULT_ASPECT_RATIO;
 		FMVAspectRatioSwitchType FMVAspectRatioSwitch = DEFAULT_FMV_ASPECT_RATIO;
+		DisplayRotation Rotation = DisplayRotation::Rot0;
 		GSInterlaceMode InterlaceMode = DEFAULT_INTERLACE_MODE;
 		GSPostBilinearMode LinearPresent = DEFAULT_BILINEAR_FILTERING_MODE;
 
 		float StretchY = 100.0f;
+		/// Width/height for AspectRatioType::Custom. Stored as a ratio, not W and H separately, so
+		/// anything can be expressed (2.1666 for 19.5:9, 1.85 for a film ratio) without a second key.
+		float CustomAspectRatio = 16.0f / 9.0f;
 		int Crop[4] = {};
 
 		float OsdScale = DEFAULT_OSD_SCALE;
+		/// OSD text colour as 0xRRGGBB. 0 keeps the classic white, so existing installs and
+		/// every non-Android frontend are untouched unless the user picks a colour.
+		u32 OsdColor = 0;
 		float OsdMargin = DEFAULT_OSD_MARGIN;
 		std::string OsdFontPath;
 		OsdOverlayPos OsdMessagesPos = DEFAULT_OSD_MESSAGE_POS;
@@ -927,11 +1100,21 @@ struct Pcsx2Config
 		float UpscaleMultiplier = DEFAULT_UPSCALE_MULTIPLIER;
 
 		AccBlendLevel AccurateBlendingUnit = DEFAULT_BLENDING_ACCURACY;
+		/// The highest blending accuracy this title may run at while the device pays for its
+		/// destination read on every draw that takes one -- a copy of the render target, or a
+		/// barrier -- as AccBlendLevel's integer; -1 when the title asks for nothing, which is
+		/// every title but Splashdown. Written only by the game database
+		/// (copyRoadMaximumBlendingLevel) and read only by the GS, which is the side that knows
+		/// which road the device took. See GS/Renderers/Common/GSCopyRoadBlendingPolicy.h.
+		s8 CopyRoadMaximumBlendingLevel = -1;
 		BiFiltering TextureFiltering = DEFAULT_TEXTURE_FILTERING_MODE;
 		TexturePreloadingLevel TexturePreloading = TexturePreloadingLevel::Full;
+		GSTextureUpscaleMode TextureUpscale = GSTextureUpscaleMode::Off;
 		GSDumpCompressionMethod GSDumpCompression = GSDumpCompressionMethod::Zstandard;
 		GSHardwareDownloadMode HWDownloadMode = GSHardwareDownloadMode::Enabled;
 		GSCASMode CASMode = DEFAULT_CAS_MODE;
+		GSUpscaler Upscaler = DEFAULT_UPSCALER;
+		GSMetalFXQuality MetalFXQuality = DEFAULT_METALFX_QUALITY;
 		u8 Dithering = 2;
 		u8 MaxAnisotropy = 0;
 		u8 TVShader = 0;
@@ -957,24 +1140,81 @@ struct Pcsx2Config
 		TriFiltering TriFilter = DEFAULT_TRILINEAR_FILTERING_MODE;
 		s8 OverrideTextureBarriers = -1;
 		GSDepthFeedbackMode DepthFeedbackMode = GSDepthFeedbackMode::Auto;
+		/// GS multi-threading: a front thread parses GIF data while a back thread draws. The player's
+		/// choice, stored as "GSSplitChoice".
+		ThreadSetting SplitChoice = ThreadSetting::Auto;
+		/// Whether this VM asks for the split. Not loaded or saved: Placement::ResolveStructure sets it
+		/// from SplitChoice, the game database and the thread placement at every settings load.
+		bool BackThread = false;
+		/// What BackThread resolved to for the open renderer (GSBackThreadPolicy.h). Derived, not
+		/// loaded or saved, and not compared -- set by OpenGSRenderer on GSConfig only, and read by
+		/// the renderer's constructor.
+		bool BackThreadResolved = false;
+
+		// RetroArch (.slangp) shader chain, applied at present after ShadeBoost/FXAA via
+		// librashader. Disabled or an empty preset skips the chain entirely (zero cost),
+		// and it's a no-op on renderers/builds without a librashader backend.
+		bool ShaderChainEnabled = false;
+		std::string ShaderChainPreset;
+		// The share of full size, in percent, the chain runs at (GSDevice::ApplyShaderChain).
+		int ShaderChainScale = 100;
+
+		// LSFG — Lossless Scaling frame generation, inserted into the Vulkan present path.
+		// Off unless the user both enables it AND supplies their own Lossless.dll: the
+		// interpolation shaders are read out of that file at runtime and nothing about them
+		// ships with ARMSX2. Only the Android builds have it, on the Vulkan renderer and the GPUs
+		// GSDeviceVK::NoteFrameGenerationCapability lists. Elsewhere every one of these is inert.
+		bool LsfgEnabled = false;
+		u8 LsfgMultiplier = 2; // frames displayed per rendered frame: 2 = one interpolated
+		std::string LsfgDllPath;
+		// LSFG 4 only: measure motion at a smaller size and one level fewer (FrameGen::Process). Default
+		// on, because this runs on a phone GPU that is already presenting the game. LSFG 3.1 always
+		// runs its light shaders, 3.1p.
+		bool LsfgPerformance = true;
+		// LSFG's half-precision shader family. On by default, as in ARMSX3: phone GPUs run fp16 about
+		// twice as fast. It needs shaderFloat16 on the device, which is asked for only while this is
+		// on (so a change takes effect when the next game starts); a device without it runs fp32.
+		bool LsfgFp16 = true;
+		// Frame generation model: 0 = LSFG 3.1, 1 = LSFG 4. LSFG 4 needs a Lossless.dll from
+		// Lossless Scaling 3.3 or later; with an older one LSFG 3.1 runs.
+		u8 LsfgModel = 0;
+		// Optical-flow resolution, as a percentage of the image frames are generated from (25..100).
+		// Lower is cheaper and blurrier. 100 picks it by the game's resolution (FrameGen.cpp).
+		u8 LsfgFlowScale = 100;
+		// Target OUTPUT rate in Hz for the adaptive pacer; 0 holds LsfgMultiplier fixed.
+		//
+		// A fixed multiplier is the wrong shape for a game that oscillates between 60 and 30fps
+		// on a 60Hz panel: at x2 it presents 120 then 60, and every transition is visible as
+		// judder. Given a target, the pacer varies the generation count instead — two
+		// interpolated frames while the game runs at 30, one while it runs at 60 — so the
+		// presented rate stays put while the rendered rate moves underneath it.
+		//
+		// u16 because 0..1000 covers every panel; 0 is the default so behaviour is unchanged
+		// until the user opts in.
+		u16 LsfgTargetRate = 0;
 
 		u8 CAS_Sharpness = 50;
+		// 0..100, shared by the upscalers. FSR1 maps it to AMD's "stops" scale and SGSR to its
+		// own 0..2 edge sharpness, two percent per percent, so both reach their full range off
+		// one control. FSR1's RCAS pass, 0..100. Mapped to AMD's "stops" scale in GSDevice::FSR1Upscale,
+		// where 0 stops is maximum sharpening - it is not the same curve as CAS_Sharpness.
+		u8 FSR_Sharpness = 50;
+
+		// SGSR's own, deliberately NOT shared with FSR_Sharpness above.
+		//
+		// Qualcomm's edge sharpness runs 0..2 and FSR1's slider is natively 0..100, so the two
+		// want different ranges. Reusing one field would mean an existing FSR configuration
+		// silently means something else the moment SGSR is picked, and widening that field to
+		// 200 would change what every FSR value already stored out there means. Neither is worth
+		// saving one setting. 100 here is Qualcomm's default of 1.0.
+		u8 SGSR_Sharpness = 100;
 		u8 ShadeBoost_Brightness = DEFAULT_SHADEBOOST_BRIGHTNESS;
 		u8 ShadeBoost_Contrast = DEFAULT_SHADEBOOST_CONTRAST;
 		u8 ShadeBoost_Saturation = DEFAULT_SHADEBOOST_SATURATION;
 		u8 ShadeBoost_Gamma = DEFAULT_SHADEBOOST_GAMMA;
 		u8 PNGCompressionLevel = 1;
 
-		// SW worker threads. Empirical: 75-80% per-thread CPU is "fully
-		// saturated" for the job-batched SW rasterizer (it's not the same
-		// utilization curve as EE/VU which show 100% when busy). On 8-core
-		// ARM phones (SD8 Elite, etc.) 4 workers gives the highest GoW2
-		// title-screen throughput — going lower drops below 100% emulation
-		// speed. SetHardwareDependentDefaultSettings tunes this at fresh-
-		// install per core count; this Config.h value is the cold default.
-		u16 SWExtraThreads = 4;
-		// compute_best_thread_height comment: ideal = log2(64 / threads).
-		// For 4 SW threads → 4 (16-row tiles).
+		u16 SWExtraThreads = 2;
 		u16 SWExtraThreadsHeight = 4;
 
 		int SaveDrawStart = 0;
@@ -989,28 +1229,37 @@ struct Pcsx2Config
 		GSScreenshotFormat ScreenshotFormat = GSScreenshotFormat::PNG;
 		int ScreenshotQuality = 90;
 
-		std::string CaptureContainer = DEFAULT_CAPTURE_CONTAINER;
-		std::string VideoCaptureCodec;
-		std::string VideoCaptureFormat;
-		std::string VideoCaptureParameters;
-		std::string AudioCaptureCodec;
-		std::string AudioCaptureParameters;
-		int VideoCaptureBitrate = DEFAULT_VIDEO_CAPTURE_BITRATE;
-		int VideoCaptureWidth = DEFAULT_VIDEO_CAPTURE_WIDTH;
-		int VideoCaptureHeight = DEFAULT_VIDEO_CAPTURE_HEIGHT;
-		int AudioCaptureBitrate = DEFAULT_AUDIO_CAPTURE_BITRATE;
 
 		std::string Adapter;
 		std::string AndroidGpuProfileOverride = "auto";
 		std::string HWDumpDirectory;
 		std::string SWDumpDirectory;
 
+		/// Hacks the player set deliberately, one bit per GSUserHackOverride. Kept out of
+		/// the bitfield union above on purpose: that packing is what OptionsAreEqual
+		/// compares wholesale, and this is not a hack value, it is who owns one.
+		u32 UserHackOverrides = 0;
+
 		GSOptions();
 
 		void LoadSave(SettingsWrapper& wrap);
 
-		/// Sets user hack values to defaults when user hacks are not enabled.
-		void MaskUserHacks();
+		bool IsUserHackPinned(GSUserHackOverride hack) const
+		{
+			return (UserHackOverrides & (1u << static_cast<u32>(hack))) != 0;
+		}
+
+		void SetUserHackPinned(GSUserHackOverride hack, bool pinned)
+		{
+			const u32 bit = 1u << static_cast<u32>(hack);
+			UserHackOverrides = pinned ? (UserHackOverrides | bit) : (UserHackOverrides & ~bit);
+		}
+
+		/// Sets user hack values to defaults when user hacks are not enabled. Hacks the
+		/// player claimed survive, unless the caller is stripping for safety rather than
+		/// preference, in which case pass false. An independent frontend can also
+		/// keep its exposed hardware controls without pinning them against GameDB.
+		void MaskUserHacks(bool respect_claims = true, bool individual_hardware_fixes = false);
 
 		/// Sets user hack values to defaults when upscaling is not enabled.
 		void MaskUpscalingHacks();
@@ -1021,6 +1270,11 @@ struct Pcsx2Config
 		/// Returns false if the compared to the old settings, we need to reopen GS.
 		/// (i.e. renderer change, swap chain mode change, etc.)
 		bool RestartOptionsAreEqual(const GSOptions& right) const;
+
+		/// Whether changing this INI key forces a GS device teardown, i.e. whether it is
+		/// one of the fields RestartOptionsAreEqual compares. Lets a caller mutating a
+		/// setting by name report the cost without diffing two whole configs.
+		static bool IsRestartOption(const char* ini_key);
 
 		/// Returns false if any options need to be applied to the MTGS.
 		bool OptionsAreEqual(const GSOptions& right) const;
@@ -1042,19 +1296,11 @@ struct Pcsx2Config
 		};
 
 		static constexpr s32 MAX_VOLUME = 200;
-#ifdef __ANDROID__
+#ifdef ARMSX2_USE_OBOE
 		static constexpr AudioBackend DEFAULT_BACKEND = AudioBackend::Oboe;
 #else
 		static constexpr AudioBackend DEFAULT_BACKEND = AudioBackend::Cubeb;
 #endif
-		// Default SyncMode = TimeStretch on all platforms. An earlier Android
-		// override defaulted this to Disabled to skip the SoundTouch scalar
-		// path (`calcCrossCorrAccumulate` was 11% of CPU at BIOS idle), but
-		// that made audio sound bad under load — without time-stretching,
-		// frame-time variation produces audible pitch/clock drift. Reverted
-		// to upstream TimeStretch; the SoundTouch cost is the price of
-		// stable-pitch audio. NEON-porting the inner correlation loop is
-		// the right next play if the cost shows up in profiles again.
 		static constexpr SPU2SyncMode DEFAULT_SYNC_MODE = SPU2SyncMode::TimeStretch;
 
 		static std::optional<SPU2SyncMode> ParseSyncMode(const char* str);
@@ -1082,6 +1328,8 @@ struct Pcsx2Config
 		u32 StandardVolume = 100;
 		u32 FastForwardVolume = 100;
 		bool OutputMuted = false;
+		// Low-end Android lever: skip the SPU2 reverb pipeline in MixCore. Off by default.
+		bool LightweightMode = false;
 
 		AudioBackend Backend = DEFAULT_BACKEND;
 		SPU2SyncMode SyncMode = DEFAULT_SYNC_MODE;
@@ -1109,6 +1357,7 @@ struct Pcsx2Config
 			PCAP_Switched = 2,
 			TAP = 3,
 			Sockets = 4,
+			LocalLink = 5,
 		};
 		static const char* NetApiNames[];
 
@@ -1136,6 +1385,11 @@ struct Pcsx2Config
 		std::string EthDevice;
 		bool EthLogDHCP{false};
 		bool EthLogDNS{false};
+		bool LocalLinkHost{false};
+		std::string LocalLinkAddress;
+		u32 LocalLinkPort{19072};
+		u32 LocalLinkPeerId{1};
+		std::string LocalLinkRoomCode;
 
 		bool InterceptDHCP{false};
 		u8 PS2IP[4]{};
@@ -1171,6 +1425,10 @@ struct Pcsx2Config
 	{
 		BITFIELD32()
 		bool
+			// No reader: eeMulRound (FPU.cpp) and emitDefectiveFmul
+			// (iFPUd-arm64.cpp) model the multiplier defect this patched one
+			// product of. The bit stays because its GamefixId indexes
+			// vu_capture's on-disk gamefix mask.
 			FpuMulHack : 1, // Tales of Destiny hangs.
 			GoemonTlbHack : 1, // Gomeon tlb miss hack. The game need to access unmapped virtual address. Instead to handle it as exception, tlb are preloaded at startup
 			SoftwareRendererFMVHack : 1, // Switches to software renderer for FMVs
@@ -1218,33 +1476,52 @@ struct Pcsx2Config
 			IntcStat : 1, // tells Pcsx2 to fast-forward through intc_stat waits.
 			WaitLoop : 1, // enables constant loop detection and fast-forwarding
 			vuFlagHack : 1, // microVU specific flag hack
-			vuThread : 1, // Enable Threaded VU1
+			vuThread : 1, // The VU1 thread runs (set by Placement::ResolveStructure, not loaded)
 			vu1Instant : 1, // Enable Instant VU1 (Without MTVU only)
-			vuNeonFusions : 1, // ARMSX2: gate the arm64 VU1 NEON peephole fusions
-			                   // (MAC cluster MULAx+MADDAy+MADDAz+MADDw, OPMULA+OPMSUB
-			                   // cross-product). Toggle off to confirm whether a game
-			                   // regression is caused by our JIT fusion peepholes.
-			vuDeferredWrites : 1, // ARMSX2 (EXPERIMENTAL): defer per-pair VF stores via
-			                      // the NEON cache instead of writing through. Big perf
-			                      // win when it works (saves 1 Str per FMAC pair on
-			                      // hot transform code). Known to break SH2 graphics
-			                      // and similar games with cross-pair coherence
-			                      // assumptions. Default OFF.
-			vuSkipStallSim : 1; // ARMSX2 (AGGRESSIVE): skip the vu1_TestPipes_VU1 BL
-			                    // in the JIT. Memory profiling showed 19-32% of CPU in
-			                    // this helper on Futurama / GoW2 / etc. Skipping breaks
-			                    // any game that relies on accurate FMAC/FDIV/EFU/IALU
-			                    // pipeline-stall timing. Default OFF.
+			// JIT code tests vuThread by its bit position in this word (microVU-arm64.cpp), so the
+			// flags below stay after every older one.
+			iopThread : 1, // The IOP thread is asked for (set by Placement::ResolveStructure, not loaded; IopThread::ResolveMode decides whether it can run)
+			iopThreadLockstep : 1, // With iopThread: strict turns with the EE instead of concurrent. Testing only, no UI.
+			// Let the governor lower the EE cycle rate below EECycleRate, by up to two
+			// steps, when the host cannot hold the frame deadline. Never above it, and
+			// never written back — EECycleRate stays the player's baseline.
+			DynamicEECycleRate : 1,
+			// With iopThread: EE-started SIF0/SIF1 DMA does not hold the IOP. The EE posts the pump as an item stamped
+			// with its cycle, and the IOP runs it when its own clock reaches the stamp (IopThread::DeferSifPump). INI
+			// only, no UI, experimental. After DynamicEECycleRate so that no existing bit moves.
+			iopThreadDeferSif : 1,
+			DynamicPacing : 1;
 		BITFIELD_END
+
+		// The player's choices for the VU1 and IOP threads ("VU1ThreadChoice", "IOPThreadChoice"). Not compared: what
+		// they resolve to is vuThread and iopThread above.
+		ThreadSetting VU1ThreadChoice = ThreadSetting::Auto;
+		ThreadSetting IOPThreadChoice = ThreadSetting::Auto;
 
 		s8 EECycleRate; // EE cycle rate selector (1.0, 1.5, 2.0)
 		u8 EECycleSkip; // EE Cycle skip factor (0, 1, 2, or 3)
+
+		// The IOP thread's lag bound L, in EE cycles. Clamped by IopThread::ClampLag when it is read
+		// from the settings file. An advanced setting: INI only, never in a simple settings view.
+		int iopThreadLag;
+
+		// Development trace for the governor: one CSV row per sampling window, written
+		// to this path. Empty means no trace.
+		//
+		// ⚠️ Deliberately outside operator==: CheckForCPUConfigChanges() must not see it,
+		// or turning the trace on mid-session would discard the EE and microVU code caches.
+		std::string DynamicEECycleRateTrace;
 
 		SpeedhackOptions();
 		void LoadSave(SettingsWrapper& conf);
 		SpeedhackOptions& DisableAll();
 
 		void Set(SpeedHack id, int value);
+
+		/// RetroAchievements hardcore mode. Overclocking stays allowed; underclocking
+		/// does not, because it slows the game down and makes it easier. That rules out
+		/// cycle skip and the dynamic governor, which underclocks on its own.
+		void ClampForHardcoreMode();
 
 		bool operator==(const SpeedhackOptions& right) const;
 		bool operator!=(const SpeedhackOptions& right) const;
@@ -1385,12 +1662,37 @@ struct Pcsx2Config
 
 	// ------------------------------------------------------------------------
 
+	// Namco System 246/256 arcade board logging (PCSX2x6). Off unless set by hand in the ini.
+	struct ArcadeOptions
+	{
+		bool SRAMVerboseReads = false;
+		bool RAMVerboseReads = false;
+		bool ATAVerboseReads = false;
+		bool UARTVerbose = false;
+		ArcadeCardBackend CardReaderBackend = ArcadeCardBackend::Native;
+		std::string CardReaderPipe; // empty = the reader's default pipe
+		std::string CardReaderFolder; // root of the per-game card folders, empty = <data>/cards
+		bool CardReaderKeepOriginal = false; // keep an old .bin card's original file in backups/ when it is converted
+
+		static const char* CardReaderBackendNames[];
+
+		void LoadSave(SettingsWrapper& wrap);
+
+		bool operator==(const ArcadeOptions& right) const;
+		bool operator!=(const ArcadeOptions& right) const;
+	};
+
 	struct AchievementsOptions
 	{
 		static constexpr u32 MINIMUM_NOTIFICATION_DURATION = 3;
 		static constexpr u32 MAXIMUM_NOTIFICATION_DURATION = 30;
 		static constexpr u32 DEFAULT_NOTIFICATION_DURATION = 5;
 		static constexpr u32 DEFAULT_LEADERBOARD_DURATION = 10;
+		// Size of the achievement popups and in-game indicators, as a percentage of the normal
+		// layout. ARMSX2: on a handheld the stock size was hard to read.
+		static constexpr u32 MINIMUM_NOTIFICATION_SCALE = 50;
+		static constexpr u32 MAXIMUM_NOTIFICATION_SCALE = 250;
+		static constexpr u32 DEFAULT_NOTIFICATION_SCALE = 100;
 
 		static const char* OverlayPositionNames[(size_t)AchievementOverlayPosition::MaxCount + 1];
 
@@ -1401,6 +1703,7 @@ struct Pcsx2Config
 			EncoreMode : 1,
 			SpectatorMode : 1,
 			UnofficialTestMode : 1,
+			BonusSets : 1,
 			Notifications : 1,
 			LeaderboardNotifications : 1,
 			SoundEffects : 1,
@@ -1413,6 +1716,7 @@ struct Pcsx2Config
 
 		u32 NotificationsDuration = DEFAULT_NOTIFICATION_DURATION;
 		u32 LeaderboardsDuration = DEFAULT_LEADERBOARD_DURATION;
+		u32 NotificationScale = DEFAULT_NOTIFICATION_SCALE;
 		AchievementOverlayPosition OverlayPosition = AchievementOverlayPosition::BottomRight;
 		OsdOverlayPos NotificationPosition = OsdOverlayPos::TopLeft;
 
@@ -1453,19 +1757,25 @@ struct Pcsx2Config
 		EnableNoInterlacingPatches : 1,
 		EnableFastBoot : 1,
 		EnableFastBootFastForward : 1,
-		EnableThreadPinning : 1,
 		// TODO - Vaser - where are these settings exposed in the Qt UI?
 		EnableRecordingTools : 1,
 		EnableGameFixes : 1, // enables automatic game fixes
 		SaveStateOnShutdown : 1, // default value for saving state on shutdown
+		AutosaveOnShutdown : 1, // also write a rotating autosave when the game is closed
 		EnableDiscordPresence : 1, // enables discord rich presence integration
 		UseSavestateSelector : 1,
 		InhibitScreensaver : 1,
 		BackupSavestate : 1,
+		McdAutoBackup : 1, // [MemoryCards] AutoBackup: snapshot the memory cards at boot
 		ManuallySetRealTimeClock : 1, // passes user-set real-time clock information to cdvd at startup
 		UseSystemLocaleFormat : 1, // presents OS time format instead of yyyy-MM-dd HH:mm:ss for manual RTC
 
 		HostFs : 1,
+
+		// Auto-tune (pcsx2/AutoTune): tries one slowdown countermeasure at a time and keeps what helped.
+		// Kept out of Cpu/Speedhacks on purpose: those are compared in CheckForCPUConfigChanges, and
+		// flipping this switch must not flush the recompiler caches.
+		AutoTune : 1,
 
 		WarnAboutUnsafeSettings : 1;
 	BITFIELD_END
@@ -1489,12 +1799,18 @@ struct Pcsx2Config
 
 	AchievementsOptions Achievements;
 
+	ArcadeOptions Arcade;
+
 	// Memorycard options - first 2 are default slots, last 6 are multitap 1 and 2
 	// slots (3 each)
 	McdOptions Mcd[8];
 	std::string GzipIsoIndexTemplate; // for quick-access index with gzipped ISO
+	std::string AutoTuneTrace; // developer only: CSV path, one row per auto-tune window; empty = off
 
 	int PINESlot;
+
+	int AutosaveIntervalMinutes; // 0 = off
+	int AutosaveKeep; // 1-5
 
 	int RtcYear;
 	int RtcMonth;
@@ -1512,6 +1828,20 @@ struct Pcsx2Config
 	// Fall back aspect ratio for games that have patches (when AspectRatioType::RAuto4_3_3_2) is active.
 	float CurrentCustomAspectRatio = 0.f;
 	bool IsPortableMode = false;
+	// VMManager::ToggleTextureDumping()'s choice, while the stored one differs from it.
+	std::optional<bool> TextureDumpingChoice;
+
+	// Where the resolved EE cycle rate came from; the resolved integer cannot say. The same
+	// -1 can be the global default, a game database entry, or a key the player wrote for
+	// this game, and only the first is not a compatibility claim. The dynamic governor may
+	// only move a rate nobody claimed.
+	//
+	// Re-derived on every settings apply; never loaded, saved or copied. It is left out of
+	// CopyRuntimeConfig() on purpose, since ApplySettings() rebuilds the config and a copy
+	// would be stale.
+	bool GameDBSetEECycleRate = false;
+	bool PerGameClaimsEECycleRate = false;
+	bool PerGameClaimsDynamicEECycleRate = false;
 
 	Pcsx2Config();
 	void LoadSave(SettingsWrapper& wrap);
@@ -1531,7 +1861,12 @@ struct Pcsx2Config
 	void CopyRuntimeConfig(Pcsx2Config& cfg);
 
 	/// Copies configuration from one file to another. Does not copy controller settings.
-	static void CopyConfiguration(SettingsInterface* dest_si, SettingsInterface& src_si);
+	/// Copies a configuration into a per-game settings file, writing only the values
+	/// that deviate from what the game would run with anyway — stock defaults, and the
+	/// game database's own opinion for `game_serial`. Everything else is left absent,
+	/// because in a per-game file a key that is present is a key the player is taken to
+	/// have claimed, and the database then stands aside for it.
+	static void CopyConfiguration(SettingsInterface* dest_si, SettingsInterface& src_si, std::string_view game_serial);
 
 	/// Clears all core keys from the specified interface.
 	static void ClearConfiguration(SettingsInterface* dest_si);
@@ -1561,7 +1896,6 @@ namespace EmuFolders
 	extern std::string GameSettings;
 	extern std::string Textures;
 	extern std::string InputProfiles;
-	extern std::string Videos;
 	extern std::string DebuggerLayouts;
 	extern std::string DebuggerSettings;
 
@@ -1588,21 +1922,12 @@ namespace EmuFolders
 
 // ------------ CPU / Recompiler Options ---------------
 
-#if defined(_M_X86)
+// (ARM64 Phase 7.8) microVU0/1 are now ported, so REC_VU1/THREAD_VU1 track the config
+// on both architectures — the old ARM64 hardcoded-false stub would make GetGSPacketSize
+// take its `!REC_VU1` path and return the XGKICK packet size with the bit31 EOP flag set,
+// which mVU_XGKICK_ then mis-reads as a multi-GB transfer (memcpy crash on the first kick).
 #define REC_VU1 (EmuConfig.Cpu.Recompiler.EnableVU1)
 #define THREAD_VU1 (REC_VU1 && EmuConfig.Speedhacks.vuThread)
-#elif defined(__aarch64__) || defined(_M_ARM64)
-#ifdef INTERP_VU1
-#define THREAD_VU1 false
-#define REC_VU1 false
-#else
-#define REC_VU1 (EmuConfig.Cpu.Recompiler.EnableVU1)
-#define THREAD_VU1 (REC_VU1 && EmuConfig.Speedhacks.vuThread)
-#endif
-#else
-#define THREAD_VU1 false
-#define REC_VU1 false
-#endif
 #define INSTANT_VU1 (EmuConfig.Speedhacks.vu1Instant)
 #define CHECK_EEREC (EmuConfig.Cpu.Recompiler.EnableEE)
 #define CHECK_CACHE (EmuConfig.Cpu.Recompiler.EnableEECache)
@@ -1612,7 +1937,6 @@ namespace EmuFolders
 
 //------------ SPECIAL GAME FIXES!!! ---------------
 #define CHECK_VUADDSUBHACK (EmuConfig.Gamefixes.VuAddSubHack) // Special Fix for Tri-ace games, they use an encryption algorithm that requires VU addi opcode to be bit-accurate.
-#define CHECK_FPUMULHACK (EmuConfig.Gamefixes.FpuMulHack) // Special Fix for Tales of Destiny hangs.
 #define CHECK_XGKICKHACK (EmuConfig.Gamefixes.XgKickHack) // Special Fix for Erementar Gerad, adds more delay to VU XGkick instructions. Corrects the color of some graphics.
 #define CHECK_EETIMINGHACK (EmuConfig.Gamefixes.EETimingHack) // Fix all scheduled events to happen in 1 cycle.
 #define CHECK_INSTANTDMAHACK (EmuConfig.Gamefixes.InstantDMAHack) // Attempt to finish DMA's instantly, useful for games which rely on cache emulation.
@@ -1625,16 +1949,18 @@ namespace EmuFolders
 #define CHECK_VUOVERFLOWHACK (EmuConfig.Gamefixes.VUOverflowHack) // Special Fix for Superman Returns, they check for overflows on PS2 floats which we can't do without soft floats.
 #define CHECK_FULLVU0SYNCHACK (EmuConfig.Gamefixes.FullVU0SyncHack)
 
-//------------ Advanced Options! ---------------
+//------------ Advanced Options!!! ---------------
 #define CHECK_VU_OVERFLOW(vunum) (((vunum) == 0) ? EmuConfig.Cpu.Recompiler.vu0Overflow : EmuConfig.Cpu.Recompiler.vu1Overflow)
-#define CHECK_VU_EXTRA_OVERFLOW(vunum) (((vunum) == 0) ? EmuConfig.Cpu.Recompiler.vu0ExtraOverflow : EmuConfig.Cpu.Recompiler.vu1ExtraOverflow)
+#define CHECK_VU_EXTRA_OVERFLOW(vunum) (((vunum) == 0) ? EmuConfig.Cpu.Recompiler.vu0ExtraOverflow : EmuConfig.Cpu.Recompiler.vu1ExtraOverflow) // If enabled, Operands are clamped before being used in the VU recs
 #define CHECK_VU_SIGN_OVERFLOW(vunum) (((vunum) == 0) ? EmuConfig.Cpu.Recompiler.vu0SignOverflow : EmuConfig.Cpu.Recompiler.vu1SignOverflow)
-#define CHECK_VU_UNDERFLOW(vunum) (((vunum) == 0) ? EmuConfig.Cpu.Recompiler.vu0Underflow : EmuConfig.Cpu.Recompiler.vu1Underflow)
+#define CHECK_VU_EXACT(vunum) (((vunum) == 0) ? EmuConfig.Cpu.Recompiler.vu0ExactMode : EmuConfig.Cpu.Recompiler.vu1ExactMode) // GameDB vu0/vu1ClampMode 4: mode 3 plus the VU's own arithmetic and status flags -- the adder's guard mask, the divide unit's recurrence and the EFU's series, the multiplier's one-ULP deficit, and the FMAC's saturation ceiling with its MAC U and MAC O.
 
 #define CHECK_FPU_OVERFLOW (EmuConfig.Cpu.Recompiler.fpuOverflow)
 #define CHECK_FPU_EXTRA_OVERFLOW (EmuConfig.Cpu.Recompiler.fpuExtraOverflow) // If enabled, Operands are checked for infinities before being used in the FPU recs
 #define CHECK_FPU_EXTRA_FLAGS 1 // Always enabled now // Sets D/I flags on FPU instructions
-#define CHECK_FPU_FULL (EmuConfig.Cpu.Recompiler.fpuFullMode)
+#define CHECK_FPU_FULL (EmuConfig.Cpu.Recompiler.fpuFullMode) // GameDB eeClampMode >= 3: the EE FPU's arithmetic is iFPUd's, computed in double over a relocated FPR file. Below it the single-precision fast path in iFPU-arm64.cpp runs.
+#define CHECK_FPU_EXACT (EmuConfig.Cpu.Recompiler.fpuExactMode) // GameDB eeClampMode 4: mode 3 plus the rest of the EE multiplier's one-ULP deficit, at emitDefectiveFmul (iFPUd-arm64.cpp).
+#define CHECK_FPU_GUARDED (EmuConfig.Cpu.Recompiler.fpuGuardedAddSub) // If enabled (default), add/sub emulate the PS2 FPU's missing mantissa guard bits on the single-precision fast path. Disable only for EE-heavy titles confirmed not to need it.
 
 //------------ EE Recompiler defines - Comment to disable a recompiler ---------------
 

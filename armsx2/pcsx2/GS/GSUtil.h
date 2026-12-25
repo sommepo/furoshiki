@@ -20,7 +20,6 @@ public:
 	static const char* GetPrimClassName(u32 primclass);
 	static const char* GetMMAGName(u32 mmag);
 	static const char* GetMMINName(u32 mmin);
-	static const char* GetMTBAName(u32 mtba);
 	static const char* GetLCMName(u32 lcm);
 	static const char* GetSCANMSKName(u32 scanmsk);
 	static const char* GetDATMName(u32 datm);
@@ -41,6 +40,27 @@ public:
 	static u32 GetChannelMask(u32 spsm, u32 fbmsk);
 
 	static GSRendererType GetPreferredRenderer();
+
+	/// Whether Auto should resolve to Vulkan on this device, decided from the GL strings the app
+	/// probes at startup. Pure apart from the driver database it consults; the app pushes the
+	/// answer into g_gs_android_prefer_vk before the GS starts.
+	///
+	/// Only Android calls it, but it is NOT compiled behind __ANDROID__: everything it does is
+	/// portable, and gating it put the one decision nobody can observe in the field beyond the
+	/// reach of a desktop test. `platform_hints` is for those tests -- it names the SoC the way
+	/// the platform would, so a device can be pinned without running on it. Android leaves it
+	/// empty; the resolver reads the system properties itself there.
+	static bool AndroidAutoPrefersVulkan(std::string_view gl_vendor, std::string_view gl_renderer,
+		std::string_view gl_version, std::string_view platform_hints = std::string_view());
+
+	/// Whether malisx2, our Vulkan driver, drives the Mali-G<model_number>. Auto runs Vulkan on all of
+	/// these, on Arm's driver as well. Not for the Midgard parts: a T720 has the number of the G720.
+	static bool IsMalisx2Model(u16 model_number);
+
+	/// Why the last AndroidAutoPrefersVulkan answered the way it did, in words, for the log line
+	/// in GetPreferredRenderer. The decision happens at app startup, before the log file exists,
+	/// so the reason has to survive until there is somewhere to print it.
+	static const char* AndroidAutoRendererReason();
 
 	static constexpr GS_PRIM_CLASS GetPrimClass(u32 prim)
 	{
@@ -140,11 +160,6 @@ public:
 	BoundingOct Union(const BoundingOct& other) const
 	{
 		return { bbox0.runion(other.bbox0), bbox1.runion(other.bbox1) };
-	}
-
-	BoundingOct UnionSprite(GSVector4i pt0, GSVector4i pt1) const
-	{
-		return Union(FromSprite(pt0, pt1));
 	}
 
 	bool Intersects(const BoundingOct& other) const

@@ -173,12 +173,28 @@ extern void vu0ResetRegs();
 extern void vu0ExecMicro(u32 addr);
 extern void vu0Exec(VURegs* VU);
 extern void _vu0FinishMicro();
+extern void vu0SyncThin();
 extern void vu0Finish();
 
 // VU1
 extern void vu1Finish(bool add_cycles);
 extern void vu1ResetRegs();
 extern void vu1ExecMicro(u32 addr);
+// The program that the VU1 thread ran last is over for the EE too, and the EE gets the interrupts that the thread has left
+// for it. For when the thread is off and VPU_STAT is from a time when it was on.
+extern void vu1EndThreadProgram();
+// VPU_STAT came from a save state, which may have been saved with the VU1 thread on or off.
+extern void vu1StateLoaded();
+/// VU1 microprograms started since the VM began, with the VU1 thread or without: the game's own VU1 load, which the
+/// thread placement sampler reads once a window. Written by the EE thread only.
+extern u64 g_vu1_programs;
+/// VU1 cycles run by its microprograms, a running total, with the VU1 thread or without: VU1.cycle cannot be read
+/// for this, since the VU1 thread starts it at 0 for every program and without the thread it follows the EE's clock.
+/// Written by whichever thread runs VU1 programs (the VU1 thread, or the EE thread without it), never both at once.
+extern u64 g_vu1_cycles_run;
+/// Without the VU1 thread, adds the last program's length to g_vu1_cycles_run. Called just before vu1ExecMicro, once
+/// the previous program has finished; does nothing with the VU1 thread on, where the thread counts each program.
+extern void vu1CountProgramStart();
 extern void vu1Exec(VURegs* VU);
 extern void MTVUInterrupt();
 

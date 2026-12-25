@@ -892,6 +892,14 @@ void LookupPopup::PadSay() {
     }
 }
 
+bool LookupPopup::CopyChosen() {
+    if (web) {
+        web->Call(QStringLiteral("Reader.copy()"));
+        return true;
+    }
+    return false;
+}
+
 void LookupPopup::PadEntry(int step) {
     if (web) {
         ShowPad();
@@ -989,6 +997,9 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
 
         // A controller: the d-pad goes from entry to entry, and its buttons are marked.
         {QStringLiteral("choose"), true},
+        // The word and its definitions can be copied, and web links in them opened.
+        {QStringLiteral("copy"), true},
+        {QStringLiteral("links"), true},
         {QStringLiteral("pad"), PadInUse()},
         {QStringLiteral("keys"), PadKeysHeld()},
         {QStringLiteral("labels"),
@@ -1000,6 +1011,7 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
                      {QStringLiteral("forms"), tr("forms")},
                      {QStringLiteral("more"), tr("more")},
                      {QStringLiteral("dictionaries"), tr("Open dictionaries")},
+                     {QStringLiteral("copy"), tr("Copy")},
                      {QStringLiteral("back"), tr("Back")},
                      {QStringLiteral("say"), tr("Play audio")},
                      {QStringLiteral("noAudio"), tr("No recording")},
@@ -1188,6 +1200,12 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         emit DictionariesRequested();
     } else if (type == QStringLiteral("say")) {
         emit SayRequested(index);
+    } else if (type == QStringLiteral("copy")) {
+        if (const QString text = message.value(QStringLiteral("text")).toString(); !text.isEmpty()) {
+            emit CopyRequested(text);
+        }
+    } else if (type == QStringLiteral("open")) {
+        emit OpenRequested(message.value(QStringLiteral("address")).toString());
     } else if (type == QStringLiteral("lookup")) {
         const QString text = message.value(QStringLiteral("text")).toString();
         if (!text.isEmpty()) {

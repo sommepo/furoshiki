@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <cmath>
 #include <QGuiApplication>
-#include <QInputDialog>
 #include <QHash>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -24,24 +23,23 @@
 #include <QWheelEvent>
 #include "dictionary_panel.h"
 #include "paint_util.h"
+#include "panel_paint.h"
 #include "reader/qt/reduced_motion.h"
 
 namespace Home {
 namespace {
 
 // The panel's own measures, in the sheet's units (the page is 1280×720; the panel's place on it
-// is HomeWindow's, some 800×548).
-constexpr double ToolbarTall = 30;
-constexpr double ChipsTop = 46;
-constexpr double HeadTop0 = 78;
-constexpr double ListTop0 = 96;
-constexpr double BannerTall = 60;
-constexpr double RowTall = 25;
-constexpr double FootTall = 54;
+// is HomeWindow's, some 800×548). They grow with the menus' text.
+double ToolbarTall() { return U(30); }
+double ButtonTall() { return std::round(U(24)); }
+double RowTall() { return std::round(U(25)); }
+double FootTall() { return U(54); }
 constexpr double Bar = 10; ///< The scroll bar's room at the right
-constexpr double CheckWide = 26;
-constexpr double PlaceRight = 62;
-constexpr double TitleLeft = 74;
+double CheckWide() { return U(26); }
+double PlaceRight() { return U(62); }
+double TitleLeft() { return U(74); }
+double SwitchEdge() { return U(40); } ///< From the right: where a row's switch begins to take clicks
 
 QString Count(qint64 n) {
     return n <= 0 ? QString() : QLocale(QLocale::English).toString(n);
@@ -62,6 +60,9 @@ DictionaryPanel::DictionaryPanel(QWidget* parent, DictionaryShelf* shelf_) : QWi
         Filter();
         update();
     });
+    shelf->ask_replace = [this](const QList<DictionaryReplace>& found, ReplaceAnswer take) {
+        AskReplace(found, std::move(take));
+    };
     drag_tick.setInterval(15);
     connect(&drag_tick, &QTimer::timeout, this, [this] { DragStep(); });
     Reload();
@@ -101,7 +102,7 @@ void DictionaryPanel::BeginDrag() {
         }
     }
     const int row = RowAt(press_at.y());
-    drag_grab = row >= 0 ? press_at.y() - (ListTop() + (row - first) * RowTall) : RowTall / 2;
+    drag_grab = row >= 0 ? press_at.y() - (ListTop() + (row - first) * RowTall()) : RowTall() / 2;
     dragging = true;
     scroll_carry = 0;
     drag_last = QDateTime::currentMSecsSinceEpoch();
@@ -123,12 +124,12 @@ void DictionaryPanel::DragStep() {
     const double dt = std::clamp((now - drag_last) / 1000.0, 0.0, 0.1);
     drag_last = now;
     // Held within a row of either end, or past it, the list scrolls: faster the further in.
-    const double top = ListTop(), bottom = ListTop() + Rows() * RowTall;
+    const double top = ListTop(), bottom = ListTop() + Rows() * RowTall();
     double speed = 0;
-    if (drag_y < top + RowTall) {
-        speed = -(6 + 30 * std::min(1.5, (top + RowTall - drag_y) / RowTall));
-    } else if (drag_y > bottom - RowTall) {
-        speed = 6 + 30 * std::min(1.5, (drag_y - (bottom - RowTall)) / RowTall);
+    if (drag_y < top + RowTall()) {
+        speed = -(6 + 30 * std::min(1.5, (top + RowTall() - drag_y) / RowTall()));
+    } else if (drag_y > bottom - RowTall()) {
+        speed = 6 + 30 * std::min(1.5, (drag_y - (bottom - RowTall())) / RowTall());
     }
     const int most = std::max(0, DragSlots() - Rows());
     if (speed == 0 || (speed < 0 && first == 0) || (speed > 0 && first >= most)) {
@@ -145,8 +146,8 @@ void DictionaryPanel::DragStep() {
         }
     }
     // The slot under the middle of the row carried is where the gap is.
-    const double middle = drag_y - drag_grab + RowTall / 2;
-    rest_gap = std::clamp(first + static_cast<int>(std::floor((middle - top) / RowTall)), 0, static_cast<int>(drag_rest.size()));
+    const double middle = drag_y - drag_grab + RowTall() / 2;
+    rest_gap = std::clamp(first + static_cast<int>(std::floor((middle - top) / RowTall())), 0, static_cast<int>(drag_rest.size()));
     // The others ease to their places, a gap's height apart around it.
     const double ease = ReaderUi::ReducedMotion() ? 1 : 1 - std::exp(-dt / 0.05);
     for (int k = 0; k < drag_rest.size(); ++k) {
@@ -164,6 +165,9 @@ void DictionaryPanel::EndDrag(bool drop) {
     drag_tick.stop();
     const bool was = dragging;
     dragging = false;
+    if (was && say) {
+        say({}); // how to drop is over with the drag
+    }
     if (was && drop && rest_gap >= 0) {
         // Before the row that the gap is above, or after the last one.
         int gap = static_cast<int>(shown.size());
@@ -190,6 +194,8 @@ void DictionaryPanel::EndDrag(bool drop) {
 
 void DictionaryPanel::SetStyle(const Style& style_) {
     style = style_;
+    style.mono = GrownFont(style.mono, 10.5, 0.12);
+    style.head = GrownFont(style.head, 9, 0.14);
     QFont font = style.row;
     font.setPixelSize(std::max(1, static_cast<int>(std::lround(style.row.pixelSize() * style.scale))));
     search->setFont(font);
@@ -224,22 +230,33 @@ void DictionaryPanel::resizeEvent(QResizeEvent*) {
     PlaceSearch();
 }
 
-void DictionaryPanel::hideEvent(QHideEvent*) {
+void DictionaryPanel::hideEvent(QHideEvent* event) {
     if (dragging) {
         EndDrag(false);
     }
     if (moving) {
         EndMove(true);
     }
+    if (!event->spontaneous()) {
+        // The page is left: what was new has been seen, and its changes are not undone any more.
+        history.Clear();
+        if (!shelf->Work().busy) {
+            arrived.clear();
+        }
+    }
 }
 
-QString DictionaryPanel::UpdatesWord(bool short_words) {
-    return short_words ? QStringLiteral("UPDATES") : QStringLiteral("CHECK FOR UPDATES");
-}
+namespace {
+const QString UpdatesWord = QStringLiteral("CHECK FOR UPDATES"), UpdatesShort = QStringLiteral("UPDATES");
+const QString RecommendedWord = QStringLiteral("RECOMMENDED…");
+const QString FasterWord = QStringLiteral("FASTER IMPORTS"), AdvancedWord = QStringLiteral("ADVANCED");
+const QString ImportWord = QStringLiteral("IMPORT…"), SetupWord = QStringLiteral("SETUP…");
 
-QString DictionaryPanel::RecommendedWord(bool short_words) {
-    return short_words ? QStringLiteral("RECOMMENDED") : QStringLiteral("GET RECOMMENDED");
+bool Offered(DictionaryShelf* shelf) {
+    const QList<RecommendedEntry> list = shelf->Recommended();
+    return std::any_of(list.cbegin(), list.cend(), [](const RecommendedEntry& one) { return one.chosen; });
 }
+} // namespace
 
 void DictionaryPanel::PlaceSearch() {
     const double s = style.scale;
@@ -248,24 +265,25 @@ void DictionaryPanel::PlaceSearch() {
     if (shelf != nullptr && width() > 0) {
         const QFontMetricsF fm(style.mono);
         const QFontMetricsF small(style.mono_small);
-        double buttons = fm.horizontalAdvance(QStringLiteral("IMPORT…")) + 20 + 14
-                         + small.horizontalAdvance(QStringLiteral("FASTER IMPORTS")) + 36 + 14
-                         + small.horizontalAdvance(QStringLiteral("ADVANCED")) + 36
-                         + 14 + fm.horizontalAdvance(QStringLiteral("SETUP…")) + 20;
-        const bool recommended = !shelf->RecommendedMissing().isEmpty();
-        const auto with = [&](bool short_words) {
-            double all = buttons + 8 + fm.horizontalAdvance(UpdatesWord(short_words)) + 20;
-            if (recommended) {
-                all += 8 + fm.horizontalAdvance(RecommendedWord(short_words)) + 20;
-            }
-            return all;
+        const auto button = [&](const QString& text) { return fm.horizontalAdvance(text) + U(20); };
+        const auto toggle = [&](const QString& text) { return small.horizontalAdvance(text) + U(36); };
+        const bool recommended = Offered(shelf);
+        const auto with = [&](bool short_words, bool switches) {
+            return button(ImportWord) + 8 + button(SetupWord) + 14 + (switches ? toggle(FasterWord) + 14 + toggle(AdvancedWord) + 14 : 0) +
+                   (recommended ? button(RecommendedWord) + 8 : 0) + button(short_words ? UpdatesShort : UpdatesWord);
         };
-        // Short words where the full ones leave the search too little room.
-        tight = Width() - Bar - with(false) - 16.0 < 170.0;
-        wide = std::clamp(Width() - Bar - with(tight) - 16.0, 0.0, 320.0);
+        const double room = Width() - Bar - 16.0;
+        // Short words where the full ones leave the search too little room, then the switches on
+        // a line of their own.
+        tight = room - with(false, true) < 170.0;
+        wrapped = tight && room - with(true, true) < 140.0;
+        if (wrapped) {
+            tight = room - with(false, false) < U(170.0);
+        }
+        wide = std::clamp(room - with(tight, !wrapped), 0.0, U(320.0));
     }
     search->setVisible(wide >= 60.0);
-    search->setGeometry(QRectF(0, 0, wide * s, ToolbarTall * s).toRect());
+    search->setGeometry(QRectF(0, 0, wide * s, ToolbarTall() * s).toRect());
 }
 
 DictionaryPanel::Kind DictionaryPanel::KindOf(const DictionaryEntry& entry) {
@@ -339,8 +357,6 @@ void DictionaryPanel::Reload() {
         present.insert(entry.id);
     }
     if (prev_order_set != next_order_set) {
-        undo_order.clear();
-        undone = false;
         if (moving) {
             moving = false;
             moving_ids.clear();
@@ -352,13 +368,15 @@ void DictionaryPanel::Reload() {
         current = -1;
     }
     // An import: what was there when it began; each dictionary since then is NEW, the newest in
-    // hand and in sight, until its result is put away.
-    const bool busy = shelf->Work().busy;
+    // hand and in sight, until the next one or until the page is left.
+    const DictionaryWork work = shelf->Work();
     qint64 newest = -1;
-    if (busy && !importing) {
+    if (work.busy && !importing) {
         importing = true;
         before_import = present;
-        arrived.clear();
+        if (!work.checking && !work.doing.startsWith(QStringLiteral("Deleting"))) {
+            arrived.clear();
+        }
     } else if (importing) {
         for (const DictionaryEntry& entry : all) {
             if (!before_import.contains(entry.id) && !arrived.contains(entry.id)) {
@@ -366,13 +384,12 @@ void DictionaryPanel::Reload() {
                 newest = entry.id;
             }
         }
-        arrived.intersect(present);
-        if (!busy && shelf->LastImport().isEmpty()) {
+        if (!work.busy) {
             importing = false;
             before_import.clear();
-            arrived.clear();
         }
     }
+    arrived.intersect(present);
     Filter();
     if (newest >= 0 && !moving && marked.isEmpty()) {
         current = newest;
@@ -476,14 +493,14 @@ QList<qint64> DictionaryPanel::Order() const {
 }
 
 int DictionaryPanel::Rows() const {
-    return std::max(1, static_cast<int>((Height() - FootTall - ListTop()) / RowTall));
+    return std::max(1, static_cast<int>((Height() - FootTall() - ListTop()) / RowTall()));
 }
 
 int DictionaryPanel::RowAt(double y) const {
     if (y < ListTop()) {
         return -1;
     }
-    const int row = first + static_cast<int>((y - ListTop()) / RowTall);
+    const int row = first + static_cast<int>((y - ListTop()) / RowTall());
     return row < shown.size() && row < first + Rows() ? row : -1;
 }
 
@@ -497,16 +514,25 @@ void DictionaryPanel::Play(int which) const {
     }
 }
 
+bool DictionaryPanel::Empty() const {
+    return kind < 0 && !shelf->Work().busy && shelf->Problems().isEmpty() &&
+           std::all_of(all.cbegin(), all.cend(), [](const DictionaryEntry& entry) { return entry.names; });
+}
+
 double DictionaryPanel::Banner() const {
-    return shelf->Work().busy || !shelf->LastImport().isEmpty() ? BannerTall : 0;
+    return shelf->Work().busy || !shelf->Problems().isEmpty() ? U(60) : 0;
+}
+
+double DictionaryPanel::ChipsTop() const {
+    return ToolbarTall() + 16;
 }
 
 double DictionaryPanel::HeadTop() const {
-    return HeadTop0 + Banner();
+    return ChipsTop() + U(wrapped ? 60 : 32) + Banner();
 }
 
 double DictionaryPanel::ListTop() const {
-    return ListTop0 + Banner();
+    return HeadTop() + U(18);
 }
 
 void DictionaryPanel::Keep() {
@@ -617,22 +643,24 @@ void DictionaryPanel::Reordered(const QList<qint64>& order) {
     if (shelf->Work().busy) {
         return;
     }
-    undo_order = Order();
-    undone = false;
+    history.Changed(Order(), order);
     shelf->Reorder(order);
 }
 
 void DictionaryPanel::Undo() {
-    if (undo_order.isEmpty() || shelf->Work().busy) {
-        Play(3);
-        return;
+    const std::optional<QList<qint64>> before = shelf->Work().busy ? std::nullopt : history.Undo(Order());
+    Play(before ? 2 : 3);
+    if (before) {
+        shelf->Reorder(*before);
     }
-    // Undo again puts the change back: the two orders change places.
-    const QList<qint64> before = undo_order;
-    undo_order = Order();
-    undone = !undone;
-    Play(2);
-    shelf->Reorder(before);
+}
+
+void DictionaryPanel::Redo() {
+    const std::optional<QList<qint64>> after = shelf->Work().busy ? std::nullopt : history.Redo(Order());
+    Play(after ? 1 : 3);
+    if (after) {
+        shelf->Reorder(*after);
+    }
 }
 
 void DictionaryPanel::BeginMove() {
@@ -675,10 +703,7 @@ void DictionaryPanel::EndMove(bool keep) {
         shelf->Reorder(moving_from);
         Play(2);
     } else {
-        if (Order() != moving_from) {
-            undo_order = moving_from;
-            undone = false;
-        }
+        history.Changed(moving_from, Order());
         Play(1);
     }
     update();
@@ -784,23 +809,161 @@ void DictionaryPanel::DropAt(const QList<qint64>& ids, int gap) {
     }
 }
 
+void DictionaryPanel::Card(AskCard::Question question, std::function<void()> yes) {
+    if (entered) {
+        entered();
+    }
+    question.page = this;
+    AskCard::Open(parentWidget(), question, [yes = std::move(yes)](const QString&) {
+        if (yes) {
+            yes();
+        }
+    });
+}
+
 void DictionaryPanel::AskDelete(const QList<qint64>& ids) {
-    if (ids.isEmpty() || !ask || shelf->Work().busy) {
+    if (ids.isEmpty() || shelf->Work().busy) {
         Play(3);
         return;
     }
-    const DictionaryEntry* one = EntryOf(ids.first());
-    const QString title = ids.size() == 1 && one != nullptr ? QStringLiteral("DELETE %1?").arg(one->title.toUpper())
-                                                            : QStringLiteral("DELETE %1 DICTIONARIES?").arg(ids.size());
-    ask(title, {QStringLiteral("Cancel"), QStringLiteral("Delete")}, 0,
-        [this, ids](int index) {
-            if (index == 1) {
-                for (qint64 id : ids) {
-                    marked.remove(id);
-                }
-                shelf->Delete(ids);
+    QStringList names;
+    qint64 entries = 0;
+    for (const qint64 id : ids) {
+        if (const DictionaryEntry* entry = EntryOf(id)) {
+            names.append(entry->title);
+            entries += entry->terms + entry->metas + entry->kanji;
+        }
+    }
+    AskCard::Question question;
+    question.careful = true;
+    if (names.size() == 1) {
+        question.title = QStringLiteral("Delete %1?").arg(QuotedName(names.first()));
+        question.body = (entries == 1  ? QStringLiteral("Its entry will be removed from this computer.")
+                         : entries > 1 ? QStringLiteral("Its %1 entries will be removed from this computer.").arg(Count(entries))
+                                       : QStringLiteral("It will be removed from this computer.")) +
+                        QStringLiteral(" This can't be undone.");
+    } else {
+        question.title = QStringLiteral("Delete %1 dictionaries?").arg(names.size());
+        question.body = QStringLiteral("%1 will be removed from this computer. This can't be undone.").arg(QuotedNames(names));
+    }
+    question.accept = QStringLiteral("Delete");
+    Card(question, [this, ids] {
+        for (const qint64 id : ids) {
+            marked.remove(id);
+        }
+        shelf->Delete(ids);
+    });
+}
+
+void DictionaryPanel::AskRecommended() {
+    const QList<RecommendedEntry> offered = shelf->Recommended();
+    if (offered.isEmpty() || shelf->Work().busy) {
+        Play(3);
+        return;
+    }
+    AskCard::Question question;
+    question.title = QStringLiteral("Download recommended dictionaries?");
+    for (const RecommendedEntry& one : offered) {
+        question.options.append({one.name, QStringLiteral("%1 · %2 MB").arg(one.gives.toUpper()).arg(one.megabytes), one.chosen});
+    }
+    question.accept = QStringLiteral("Download");
+    question.chosen = [this, offered](const QList<bool>& chosen) {
+        QStringList names;
+        for (int i = 0; i < offered.size(); ++i) {
+            if (chosen.value(i)) {
+                names.append(offered[i].name);
             }
-        });
+        }
+        shelf->DownloadRecommended(names);
+    };
+    Card(question);
+}
+
+namespace {
+/// What the file brings, short enough to stand beside the title: "2024.1 → 2025.1", or for another
+/// edition the part of its title that is new, "→ [2026-12-24]".
+QString NewVersion(const DictionaryReplace& one) {
+    constexpr qsizetype Most = 24;
+    const QString arrow = QStringLiteral("→ ");
+    if (one.title != one.new_title) {
+        qsizetype same = 0;
+        while (same < std::min(one.title.size(), one.new_title.size()) && one.title[same] == one.new_title[same]) {
+            ++same;
+        }
+        const QString part = one.new_title.mid(one.new_title.left(same).lastIndexOf(QLatin1Char(' ')) + 1);
+        return part.size() <= Most ? arrow + part : QString();
+    }
+    if (one.new_revision.isEmpty() || one.new_revision.size() > Most) {
+        return {};
+    }
+    const QString both = one.revision + QLatin1Char(' ') + arrow + one.new_revision;
+    return one.revision.isEmpty() || both.size() > Most ? arrow + one.new_revision : both;
+}
+} // namespace
+
+void DictionaryPanel::AskReplace(const QList<DictionaryReplace>& found, ReplaceAnswer take) {
+    if (!isVisible()) {
+        take(std::nullopt); // nobody is there to ask: nothing is replaced
+        return;
+    }
+    const bool older = std::any_of(found.cbegin(), found.cend(), [](const DictionaryReplace& one) { return one.older; });
+    const bool editions = std::any_of(found.cbegin(), found.cend(), [](const DictionaryReplace& one) { return one.title != one.new_title; });
+    AskCard::Question question;
+    question.accept = QStringLiteral("Replace");
+    question.cancelled = [take] { take(std::nullopt); };
+    question.careful = older;
+    if (editions) {
+        question.others = {{QStringLiteral("Keep both"), [take] { take(QList<qint64>()); }}};
+    }
+    if (found.size() == 1) {
+        const DictionaryReplace& one = found.first();
+        question.title = QStringLiteral("Replace %1?").arg(QuotedName(one.title));
+        const QString what = editions ? QuotedName(one.new_title)
+                             : one.new_revision.isEmpty() ? QStringLiteral("The new file")
+                                                          : QStringLiteral("Version %1").arg(one.new_revision);
+        const QString of = editions || one.revision.isEmpty() ? QStringLiteral("it")
+                                                              : QStringLiteral("version %1").arg(one.revision);
+        question.body = (one.older ? QStringLiteral("This file is older than the installed one. ") : QString()) +
+                        QStringLiteral("%1 will replace %2 and keep its name and category. The old one stays until the new one is ready.").arg(what, of);
+        Card(question, [take, id = one.id] { take(QList<qint64>{id}); });
+        return;
+    }
+    question.title = QStringLiteral("Replace %1 dictionaries?").arg(found.size());
+    question.body = QStringLiteral("The new dictionaries will replace the old ones and keep their names and categories. Each old one stays until the new one is ready.");
+    constexpr qsizetype MostRows = 6;
+    if (found.size() > MostRows) {
+        // Too many for a switch each: the newer files replace, an older one never does unasked.
+        QStringList names;
+        QList<qint64> ids;
+        for (const DictionaryReplace& one : found) {
+            if (!one.older) {
+                names.append(one.title);
+                ids.append(one.id);
+            }
+        }
+        if (ids.isEmpty()) {
+            take(std::nullopt);
+            return;
+        }
+        question.title = QStringLiteral("Replace %1 dictionaries?").arg(ids.size());
+        question.body = QuotedNames(names) + QStringLiteral(". ") + question.body;
+        question.careful = false;
+        Card(question, [take, ids] { take(ids); });
+        return;
+    }
+    for (const DictionaryReplace& one : found) {
+        question.options.append({one.title, one.older ? QStringLiteral("OLDER FILE") : NewVersion(one).toUpper(), !one.older});
+    }
+    question.chosen = [take, found](const QList<bool>& chosen) {
+        QList<qint64> ids;
+        for (int i = 0; i < found.size(); ++i) {
+            if (chosen.value(i)) {
+                ids.append(found[i].id);
+            }
+        }
+        take(ids);
+    };
+    Card(question);
 }
 
 void DictionaryPanel::SetType(const QString& type) {
@@ -861,20 +1024,25 @@ void DictionaryPanel::AskOwn(qint64 id, bool css) {
     if (one == nullptr) {
         return;
     }
-    const QString title = one->title;
-    bool ok = false;
-    if (css) {
-        const QString text = QInputDialog::getMultiLineText(window(), QStringLiteral("Custom CSS"), title, one->own_css, &ok);
-        if (ok) {
-            shelf->SetOwnCss(id, text);
-        }
-    } else {
-        const QString text = QInputDialog::getText(window(), QStringLiteral("Name in the popup"), title, QLineEdit::Normal,
-                                                   one->own_name.isEmpty() ? title : one->own_name, &ok);
-        if (ok) {
-            shelf->SetOwnName(id, text);
-        }
+    AskCard::Question question;
+    question.title = css ? QStringLiteral("Custom CSS") : QStringLiteral("Name in the popup");
+    question.body = one->title;
+    question.field = css ? AskCard::Field::Lines : AskCard::Field::Line;
+    question.text = css ? one->own_css : one->own_name.isEmpty() ? one->title : one->own_name;
+    if (!css) {
+        question.hint = QStringLiteral("Leave blank to use the dictionary's own name");
     }
+    question.page = this;
+    if (entered) {
+        entered();
+    }
+    AskCard::Open(parentWidget(), question, [this, id, css, title = one->title](const QString& text) {
+        if (css) {
+            shelf->SetOwnCss(id, text);
+        } else {
+            shelf->SetOwnName(id, text.trimmed() == title ? QString() : text.trimmed());
+        }
+    });
 }
 
 void DictionaryPanel::AskReimport() {
@@ -1015,6 +1183,12 @@ void DictionaryPanel::Actions() {
     }
     add(QStringLiteral("Delete…"), [this, target] { QTimer::singleShot(0, this, [this, target] { AskDelete(target); }); });
     add(QStringLiteral("Select all shown"), [this] { MarkAll(true); });
+    if (history.CanUndo(Order())) {
+        add(QStringLiteral("Undo order change"), [this] { Undo(); });
+    }
+    if (history.CanRedo(Order())) {
+        add(QStringLiteral("Redo order change"), [this] { Redo(); });
+    }
     add(QStringLiteral("Sort by popup category…"), [this] { QTimer::singleShot(0, this, [this] { SortByKind(); }); });
     if (!marked.isEmpty()) {
         add(QStringLiteral("Deselect all"), [this] { MarkAll(false); });
@@ -1040,16 +1214,48 @@ bool DictionaryPanel::Key(int key) {
     if (moving) {
         return MoveKey(key);
     }
+    if (Empty()) {
+        switch (key) {
+        case Qt::Key_Left:
+        case Qt::Key_Right:
+            if (const int to = key == Qt::Key_Left && Offered(shelf) ? 0 : 1; to != empty_at) {
+                empty_at = to;
+                Play(0);
+                update();
+            }
+            return true;
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+        case Qt::Key_Space:
+            PressEmpty(empty_at);
+            return true;
+        case Qt::Key_I:
+            PressEmpty(1);
+            return true;
+        case Qt::Key_Up:
+        case Qt::Key_Down:
+            return true;
+        default:
+            return false;
+        }
+    }
     int at = -1;
     for (int i = 0; i < shown.size(); ++i) {
         at = all[shown[i]].id == current ? i : at;
     }
     switch (key) {
+    case Qt::Key_Y:
+        if (ctrl) {
+            Redo();
+        }
+        return true;
     case Qt::Key_M:
         BeginMove();
         return true;
     case Qt::Key_Z:
-        if (ctrl) {
+        if (ctrl && shift) {
+            Redo();
+        } else if (ctrl) {
             Undo();
         }
         return true;
@@ -1139,8 +1345,8 @@ bool DictionaryPanel::Key(int key) {
             Play(2);
             return true;
         }
-        if (!shelf->Work().busy && !shelf->LastImport().isEmpty()) {
-            shelf->ClearProblems(); // the import's result put away, as its OK
+        if (!shelf->Work().busy && !shelf->Problems().isEmpty()) {
+            shelf->ClearProblems(); // what the import could not take put away, as its CLOSE
             Play(2);
             return true;
         }
@@ -1168,6 +1374,13 @@ QList<QPair<QString, int>> DictionaryPanel::KeyHints() const {
                 {QStringLiteral("ENTER DONE"), Qt::Key_Return},
                 {QStringLiteral("ESC CANCEL"), Qt::Key_Escape}};
     }
+    if (Empty()) {
+        return {{QStringLiteral("←"), Qt::Key_Left},
+                {QStringLiteral("→ CHOOSE"), Qt::Key_Right},
+                {QStringLiteral("ENTER SELECT"), Qt::Key_Return},
+                {QStringLiteral("I IMPORT"), Qt::Key_I},
+                {QStringLiteral("ESC SECTIONS"), Qt::Key_Escape}};
+    }
     return {{QStringLiteral("↑"), Qt::Key_Up},
             {QStringLiteral("↓ ROW"), Qt::Key_Down},
             {QStringLiteral("SPACE MARK"), Qt::Key_Space},
@@ -1178,6 +1391,16 @@ QList<QPair<QString, int>> DictionaryPanel::KeyHints() const {
             {QStringLiteral("/ SEARCH"), Qt::Key_Slash},
             {QStringLiteral("I IMPORT"), Qt::Key_I},
             {marked.isEmpty() ? QStringLiteral("ESC SECTIONS") : QStringLiteral("ESC UNMARK"), Qt::Key_Escape}};
+}
+
+void DictionaryPanel::PressEmpty(int which) {
+    if (which == 0 && Offered(shelf)) {
+        Play(1);
+        shelf->DownloadRecommended();
+    } else if (import_ask) {
+        Play(1);
+        import_ask();
+    }
 }
 
 void DictionaryPanel::Search(const QString& text) {
@@ -1276,8 +1499,8 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
     hits.clear();
     const auto button = [&](double x_right, double y, const QString& text, bool strong, bool enabled, std::function<void()> act) {
         // A word in a box: the page's buttons (strong: the accent's). Returns its left edge.
-        const double wide = QFontMetricsF(style.mono).horizontalAdvance(text) + 20;
-        const QRectF box(x_right - wide, y, wide, 24);
+        const double wide = QFontMetricsF(style.mono).horizontalAdvance(text) + U(20);
+        const QRectF box(x_right - wide, y, wide, ButtonTall());
         const bool over = enabled && hover_hit == hits.size();
         if (strong && enabled) {
             p.fillRect(box, over ? style.ink : style.accent);
@@ -1286,23 +1509,19 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             p.setBrush(over ? QBrush(Faded(style.ink, 0.08)) : QBrush(Qt::NoBrush));
             p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
         }
-        Put(p, style.mono, box.center().x(), y + 16, text,
-            strong && enabled ? style.ground : enabled ? style.ink : Faded(style.muted, 0.6), 2);
+        Put(p, style.mono, box.center().x(), Middle(style.mono, box.center().y()), text,
+            strong && enabled ? (over ? style.ground : OnAccent(style)) : enabled ? style.ink : Faded(style.muted, 0.6), 2);
         hits.append({box, enabled ? std::move(act) : std::function<void()>()});
         return box.left();
     };
     const auto toggle = [&](double x_right, double y, const QString& text, bool on, bool enabled, std::function<void()> act) {
         // A word and a small switch, as a row's: the page's own settings. Returns its left edge.
-        const double wide = QFontMetricsF(style.mono_small).horizontalAdvance(text) + 36;
-        const QRectF box(x_right - wide, y, wide, 24);
+        const double wide = QFontMetricsF(style.mono_small).horizontalAdvance(text) + U(36);
+        const QRectF box(x_right - wide, y, wide, ButtonTall());
         const bool over = enabled && hover_hit == hits.size();
-        Put(p, style.mono_small, box.left(), y + 16, text, !enabled ? Faded(style.muted, 0.6) : over || on ? style.ink : style.muted);
-        const QRectF pill(box.right() - 28, y + 5.5, 28, 13);
-        p.setPen(Qt::NoPen);
-        p.setBrush(on ? (enabled ? style.accent : Faded(style.accent, 0.5)) : Faded(style.muted, 0.35));
-        p.drawRoundedRect(pill, 6.5, 6.5);
-        p.setBrush(on ? style.ground : style.ink);
-        p.drawEllipse(QPointF(on ? pill.right() - 6.5 : pill.left() + 6.5, pill.center().y()), 4.5, 4.5);
+        Put(p, style.mono_small, box.left(), Middle(style.mono_small, box.center().y()), text,
+            !enabled ? Faded(style.muted, 0.6) : over || on ? style.ink : style.muted);
+        PaintSwitch(p, QRectF(box.right() - U(SwitchWide), box.center().y() - U(SwitchTall) / 2, U(SwitchWide), U(SwitchTall)), on, style, enabled);
         hits.append({box.adjusted(-4, 0, 4, 0), enabled ? std::move(act) : std::function<void()>()});
         return box.left();
     };
@@ -1315,22 +1534,24 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
         if (on) {
             p.fillRect(QRectF(x, y + 5, wide, 2), style.accent);
         }
-        hits.append({QRectF(x - 6, y - 14, wide + 12, 24), std::move(act)});
-        return wide + 18;
+        hits.append({QRectF(x - 6, y - U(14), wide + 12, U(24)), std::move(act)});
+        return wide + U(18);
     };
 
-    // The toolbar: the search (a line of its own, placed by PlaceSearch), import and Jitendex.
+    // The toolbar: the search (a line of its own, placed by PlaceSearch) and what is done to all of them.
     const DictionaryWork work = shelf->Work();
     const bool editable = !work.busy && !moving;
+    const bool empty = Empty();
+    const double bar_y = (ToolbarTall() - ButtonTall()) / 2;
     double x = right;
-    x = button(x, 3, QStringLiteral("IMPORT…"), true, editable, [this] {
+    x = button(x, bar_y, ImportWord, true, editable, [this] {
             Play(1);
             if (import_ask) {
                 import_ask();
             }
         }) - 8;
     // The whole setup as a file, for another device or a fresh install (dictionary_setup.h).
-    x = button(x, 3, QStringLiteral("SETUP…"), false, editable, [this] {
+    x = button(x, bar_y, SetupWord, false, editable, [this] {
             Play(1);
             if (!ask || !setup_file) {
                 return;
@@ -1352,30 +1573,42 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
                     });
             });
         }) - 14;
-    {
-        // Compact toolbar toggles: several dictionaries imported at once (dictionaries/faster_imports,
-        // on by default), and the advanced columns and filters. Sorting by type is triggered by
-        // clicking the TYPE column header.
-        const bool faster = shelf->FasterImports();
-        x = toggle(x, 3, QStringLiteral("FASTER IMPORTS"), faster, editable, [this, faster] {
-                Play(1);
-                shelf->SetFasterImports(!faster);
-                update();
-            }) - 14;
-        const bool categories = shelf->ShowCategories();
-        x = toggle(x, 3, QStringLiteral("ADVANCED"), categories, !moving, [this, categories] {
-                Play(1);
-                shelf->SetShowCategories(!categories);
-                if (categories) {
-                    cards.clear();
-                }
-                update();
-            }) - 14;
-    }
-    if (!shelf->RecommendedMissing().isEmpty()) {
-        x = button(x, 3, RecommendedWord(tight), false, editable, [this] {
+    // The page's own switches: several dictionaries imported at once, and the advanced columns and
+    // filters. Beside the buttons, or under the filters where large text leaves no room.
+    const auto switches = [&](double from, double y, bool from_left) {
+        const bool faster = shelf->FasterImports(), categories = shelf->ShowCategories();
+        const auto flip_faster = [this, faster] {
             Play(1);
-            shelf->DownloadRecommended();
+            shelf->SetFasterImports(!faster);
+            update();
+        };
+        const auto flip_categories = [this, categories] {
+            Play(1);
+            shelf->SetShowCategories(!categories);
+            if (categories) {
+                cards.clear();
+            }
+            Filter();
+            update();
+        };
+        if (from_left) {
+            const auto wide = [&](const QString& text) { return QFontMetricsF(style.mono_small).horizontalAdvance(text) + U(36); };
+            toggle(from + wide(AdvancedWord), y, AdvancedWord, categories, !moving, flip_categories);
+            toggle(from + wide(AdvancedWord) + U(24) + wide(FasterWord), y, FasterWord, faster, editable, flip_faster);
+            return from;
+        }
+        const double left = toggle(from, y, FasterWord, faster, editable, flip_faster) - 14;
+        return toggle(left, y, AdvancedWord, categories, !moving, flip_categories) - 14;
+    };
+    if (!wrapped) {
+        x = switches(x, bar_y, false);
+    } else if (!empty) {
+        switches(0, ChipsTop() + U(27), true);
+    }
+    if (Offered(shelf)) {
+        x = button(x, bar_y, RecommendedWord, false, editable, [this] {
+            Play(1);
+            AskRecommended();
         }) - 8;
     }
     // Update check / apply button. Always visible: checks for newer revisions on updatable
@@ -1387,7 +1620,7 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
         if (found == 0 && updates_open) {
             updates_open = false;
         }
-        button(x, 3, found > 0 ? QStringLiteral("UPDATE %1").arg(found) : UpdatesWord(tight), found > 0, editable,
+        button(x, bar_y, found > 0 ? QStringLiteral("UPDATE %1").arg(found) : tight ? UpdatesShort : UpdatesWord, found > 0, editable,
                [this, found] {
                    Play(1);
                    if (found > 0) {
@@ -1415,11 +1648,16 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             on_count += entry.enabled ? 1 : 0;
         }
     }
+    if (empty) {
+        PaintEmpty(p, per_kind[Names]);
+        return;
+    }
+    const double chips = ChipsTop() + U(12), chips_right = wrapped ? ChipsTop() + U(27) + ButtonTall() / 2 + QFontMetricsF(style.mono_small).capHeight() / 2 : chips;
     x = 0;
-    x += chip(x, ChipsTop + 12, QStringLiteral("ALL"), others, kind < 0, [this] { ChooseKind({}); Play(0); });
+    x += chip(x, chips, QStringLiteral("ALL"), others, kind < 0, [this] { ChooseKind({}); Play(0); });
     for (int k = 0; k < KindCount; ++k) {
         if (per_kind[k] > 0 || kind == k) {
-            x += chip(x, ChipsTop + 12, KindName(static_cast<Kind>(k)).toUpper(), per_kind[k], kind == k,
+            x += chip(x, chips, KindName(static_cast<Kind>(k)).toUpper(), per_kind[k], kind == k,
                       [this, k] { ChooseKind(KindName(static_cast<Kind>(k))); Play(0); });
         }
     }
@@ -1436,21 +1674,21 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             }
         }
         const QFontMetricsF metrics(style.mono_small);
-        const double room = right - metrics.horizontalAdvance(QStringLiteral("ANY ON OFF")) - 60 - x;
+        const double room = right - (wrapped ? 0 : metrics.horizontalAdvance(QStringLiteral("ANY ON OFF")) + U(60)) - x;
         double full = 14;
         for (int c = 0; c < 3; ++c) {
             if (per_cards[c] > 0 || cards == QLatin1String(keys[c])) {
-                full += metrics.horizontalAdvance(QStringLiteral("%1 %2").arg(QLatin1String(words[c])).arg(per_cards[c])) + 18;
+                full += metrics.horizontalAdvance(QStringLiteral("%1 %2").arg(QLatin1String(words[c])).arg(per_cards[c])) + U(18);
             }
         }
         if (full > 14) {
-            p.fillRect(QRectF(x - 3, ChipsTop + 2, 1, 12), style.rule);
+            p.fillRect(QRectF(x - 3, ChipsTop() + U(2), 1, U(12)), style.rule);
             x += 12;
         }
         for (int c = 0; c < 3; ++c) {
             const QString key = QLatin1String(keys[c]);
             if (per_cards[c] > 0 || cards == key) {
-                x += chip(x, ChipsTop + 12, QLatin1String(full <= room ? words[c] : brief[c]), per_cards[c], cards == key, [this, key] {
+                x += chip(x, chips, QLatin1String(full <= room ? words[c] : brief[c]), per_cards[c], cards == key, [this, key] {
                     cards = cards == key ? QString() : key;
                     first = 0;
                     Filter();
@@ -1462,7 +1700,7 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
     }
     {
         const QFontMetricsF metrics(style.mono_small);
-        double sx = right - metrics.horizontalAdvance(QStringLiteral("ANY ON OFF")) - 36;
+        double sx = right - metrics.horizontalAdvance(QStringLiteral("ANYONOFF")) - 2 * U(18) - 2;
         const auto set_state = [this](State to) {
             return [this, to] {
                 state = to;
@@ -1472,28 +1710,29 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
                 update();
             };
         };
-        sx += chip(sx, ChipsTop + 12, QStringLiteral("ANY"), -1, state == AnyState, set_state(AnyState));
-        sx += chip(sx, ChipsTop + 12, QStringLiteral("ON"), -1, state == OnOnly, set_state(OnOnly));
-        chip(sx, ChipsTop + 12, QStringLiteral("OFF"), -1, state == OffOnly, set_state(OffOnly));
+        sx += chip(sx, chips_right, QStringLiteral("ANY"), -1, state == AnyState, set_state(AnyState));
+        sx += chip(sx, chips_right, QStringLiteral("ON"), -1, state == OnOnly, set_state(OnOnly));
+        chip(sx, chips_right, QStringLiteral("OFF"), -1, state == OffOnly, set_state(OffOnly));
     }
 
-    // The import box: how far it is and the dictionary coming in, with a bar that fills; then the
-    // result, kept until it is put away (OK, ×, Esc), so that an import is never missed.
+    // The import box: how far it is and the dictionary coming in, with a bar that fills. What came
+    // in is said in the page's line; only what could not be taken stays here until it is put away.
     if (Banner() > 0) {
-        const QRectF box(0, HeadTop0 - 4, right, BannerTall - 10);
+        const QRectF box(0, HeadTop() - Banner() - 4, right, Banner() - 10);
         const QStringList problems = shelf->Problems();
         const bool trouble = !work.busy && !problems.isEmpty();
-        p.fillRect(box, Faded(trouble ? style.ink : style.accent, 0.10));
-        p.fillRect(QRectF(box.left(), box.top(), 3, box.height()), trouble ? style.ink : style.accent);
+        p.fillRect(box, Faded(trouble ? style.accent : style.ink, trouble ? 0.10 : 0.06));
+        p.fillRect(QRectF(box.left(), box.top(), 3, box.height()), style.accent);
         double bx = right - 8;
         QString head, line;
         if (work.busy) {
             const bool deleting = work.doing.startsWith(QStringLiteral("Deleting"));
             const bool indexing = work.doing.startsWith(QStringLiteral("Indexing"));
+            const bool reading = work.doing.startsWith(QStringLiteral("Reading"));
             const bool downloading = work.doing.startsWith(QStringLiteral("Downloading"));
             const bool can_cancel = !deleting && !indexing;
             if (can_cancel) {
-                bx = button(bx, box.top() + 8, QStringLiteral("CANCEL"), false, true, [this] {
+                bx = button(bx, box.top() + U(8), QStringLiteral("CANCEL"), false, true, [this] {
                          Play(2);
                          shelf->Cancel();
                      }) - 12;
@@ -1509,6 +1748,8 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
                 head = QStringLiteral("DELETING");
             } else if (indexing) {
                 head = QStringLiteral("INDEXING");
+            } else if (reading) {
+                head = QStringLiteral("READING FILES");
             } else if (downloading) {
                 head = QStringLiteral("DOWNLOADING");
             } else {
@@ -1522,8 +1763,15 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
                                             : QStringLiteral(" · %1 / %2 %3").arg(work.done).arg(work.total).arg(work.unit);
             }
             line = work.doing;
-            if (line.startsWith(QStringLiteral("Importing "))) {
-                line = line.mid(10);
+            // The box's own word says what is done to it.
+            for (const char* const word : {"Importing ", "Downloading ", "Deleting "}) {
+                if (line.startsWith(QLatin1String(word))) {
+                    line = line.mid(static_cast<int>(qstrlen(word)));
+                    break;
+                }
+            }
+            if (work.checking || indexing || reading) {
+                line.clear();
             }
             // The whole import's share done: the files before this one, and this one's part.
             const double part = work.total > 0 ? std::clamp(static_cast<double>(work.done) / work.total, 0.0, 1.0) : 0.0;
@@ -1532,13 +1780,14 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             p.fillRect(track, Faded(style.rule, 0.7));
             p.fillRect(QRectF(track.left(), track.top(), track.width() * share, track.height()), style.accent);
         } else {
-            bx = button(bx, box.top() + 13, QStringLiteral("OK"), true, true, [this] {
+            const double by = box.center().y() - ButtonTall() / 2;
+            bx = button(bx, by, QStringLiteral("CLOSE"), false, true, [this] {
                      problems_open = false;
                      shelf->ClearProblems();
                      Play(2);
                  }) - 8;
             if (!problems.isEmpty()) {
-                bx = button(bx, box.top() + 13, problems_open ? QStringLiteral("HIDE DETAILS") : QStringLiteral("DETAILS"), false, true, [this] {
+                bx = button(bx, by, problems_open ? QStringLiteral("HIDE DETAILS") : QStringLiteral("DETAILS"), false, true, [this] {
                          Play(1);
                          problems_open = !problems_open;
                          update();
@@ -1546,48 +1795,56 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             }
             const QString last = shelf->LastImport();
             const bool updated = last.startsWith(QStringLiteral("Updated")) || last.startsWith(QStringLiteral("No dictionaries updated"));
-            head = updated ? (trouble ? QStringLiteral("UPDATE FINISHED WITH ERRORS") : QStringLiteral("UPDATE FINISHED"))
-                   : trouble ? QStringLiteral("IMPORT FINISHED WITH ERRORS") : QStringLiteral("IMPORT FINISHED");
-            if (!updated && !arrived.isEmpty()) {
-                head += QStringLiteral(" · NEW ITEMS HIGHLIGHTED");
-            }
+            head = updated ? QStringLiteral("UPDATE FINISHED WITH ERRORS") : QStringLiteral("IMPORT FINISHED WITH ERRORS");
             line = shelf->LastImport();
         }
-        Put(p, style.mono_small, box.left() + 14, box.top() + 16, Fit(head, style.mono_small, bx - 28), trouble ? style.ink : style.accent);
-        Put(p, style.row, box.left() + 14, box.top() + 36, Fit(line, style.row, bx - 28), style.ink);
+        Put(p, style.mono_small, box.left() + 14, box.top() + U(16), Fit(head, style.mono_small, bx - 28), trouble ? SmallAccent(style) : style.muted);
+        Put(p, style.row, box.left() + 14, box.top() + U(36), Fit(line, style.row, bx - 28), style.ink);
     }
 
     // The columns' heads.
     // LANGUAGE and COLLAPSIBLE are columns only with ADVANCED on (CardsUsed).
     const bool cards_column = CardsUsed();
-    const double kind_left = right - (cards_column ? 470 : 300), language_left = kind_left + 78, fold_left = kind_left + 190;
-    const double entries_right = right - 120, pictures_right = right - 52, switch_left = right - 34;
+    const QFontMetricsF small_metrics(style.mono_small), head_metrics(style.head);
+    const double switch_left = right - U(34), pictures_right = right - U(52);
+    const auto column = [&](double least, const char* head_word, const QString& widest) {
+        return std::max({least, head_metrics.horizontalAdvance(QLatin1String(head_word) + QStringLiteral(" ↓")) + 14, small_metrics.horizontalAdvance(widest) + 14});
+    };
+    const double entries_wide = column(68, "ENTRIES", QStringLiteral("9,999,999"));
+    const double kind_wide = column(78, "POPUP", QStringLiteral("FREQUENCY"));
+    const double language_wide = column(112, "LANGUAGE", QStringLiteral("MONOLINGUAL")), fold_wide = column(92, "COLLAPSIBLE", QStringLiteral("COLLAPSED"));
+    const double settings_wide = std::max(cards_column ? 350.0 : 180.0, entries_wide + kind_wide + (cards_column ? language_wide + fold_wide : 0));
+    // Large text with the advanced columns: the titles before the count of pictures.
+    const bool pictures_column = pictures_right - column(68, "PICTURES", QString()) - settings_wide - TitleLeft() >= 230;
+    const double entries_right = pictures_column ? pictures_right - column(68, "PICTURES", QString()) : pictures_right;
+    const double kind_left = entries_right - settings_wide, language_left = kind_left + kind_wide, fold_left = language_left + language_wide;
     const bool every = !shown.isEmpty() && std::all_of(shown.begin(), shown.end(), [this](int i) { return marked.contains(all[i].id); });
     {
-        const QRectF box(7, HeadTop() + 3, 11, 11);
-        p.setPen(QPen(every ? style.accent : style.muted, 1.2));
-        p.setBrush(every ? QBrush(style.accent) : QBrush(Qt::NoBrush));
-        p.drawRect(box);
+        const QRectF box(7, HeadTop() + U(9) - U(5.5), U(11), U(11));
+        PaintMark(p, box, every, style.muted, style);
         hits.append({box.adjusted(-6, -6, 6, 6), [this, every] { MarkAll(!every); Play(1); }});
         // Each head sorts the list by its column (# is the order a lookup goes in); the one it is
         // sorted by is in ink, an arrow beside it saying which way.
+        const double head_base = Middle(style.head, HeadTop() + U(9));
         const auto head_cell = [&](double x, const QString& text, SortColumn column, int align) {
             const bool over = hover_hit == hits.size(), on = sort_by == column;
             const QString said = on && column != ByPlace ? text + (sort_down ? QStringLiteral(" ↓") : QStringLiteral(" ↑")) : text;
             const double wide = QFontMetricsF(style.head).horizontalAdvance(said);
             const double from = align == 1 ? x - wide : x;
-            Put(p, style.head, x, HeadTop() + 13, said, on || over ? style.ink : style.muted, align);
-            hits.append({QRectF(from - 4, HeadTop(), wide + 8, 18), [this, column] { SortBy(column); }});
+            Put(p, style.head, x, head_base, said, on || over ? style.ink : style.muted, align);
+            hits.append({QRectF(from - 4, HeadTop(), wide + 8, U(18)), [this, column] { SortBy(column); }});
         };
-        head_cell(PlaceRight, QStringLiteral("#"), ByPlace, 1);
-        head_cell(TitleLeft, QStringLiteral("TITLE"), ByTitle, 0);
+        head_cell(PlaceRight(), QStringLiteral("#"), ByPlace, 1);
+        head_cell(TitleLeft(), QStringLiteral("TITLE"), ByTitle, 0);
         head_cell(kind_left, QStringLiteral("POPUP"), ByKind, 0);
         if (cards_column) {
             head_cell(language_left, QStringLiteral("LANGUAGE"), ByCards, 0);
             head_cell(fold_left, QStringLiteral("COLLAPSIBLE"), ByFold, 0);
         }
         head_cell(entries_right, QStringLiteral("ENTRIES"), ByEntries, 1);
-        head_cell(pictures_right, QStringLiteral("PICTURES"), ByPictures, 1);
+        if (pictures_column) {
+            head_cell(pictures_right, QStringLiteral("PICTURES"), ByPictures, 1);
+        }
         head_cell(right, QStringLiteral("ON"), ByOn, 1);
     }
     p.fillRect(QRectF(0, ListTop() - 1, right, 1), style.rule);
@@ -1595,23 +1852,23 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
     // The rows.
     const int rows = Rows();
     p.save();
-    p.setClipRect(QRectF(0, ListTop(), W, rows * RowTall));
+    p.setClipRect(QRectF(0, ListTop(), W, rows * RowTall()));
     // One row at `top`: `lifted`, the one carried by a drag, over the others with its grip.
     const auto draw_row = [&](const DictionaryEntry& entry, double top, bool hovered, bool lifted) {
-        const double base = top + 17;
+        const double centre = top + RowTall() / 2 - 0.5, base = Middle(style.row, centre), small_base = Middle(style.mono_small, centre);
         const bool is_marked = marked.contains(entry.id), here = entry.id == current;
         if (lifted) {
             // Lifted: the page's ground under it, a shadow below and the accent round it.
-            p.fillRect(QRectF(3, top + 4, right - 2, RowTall), Faded(QColor(0, 0, 0), 0.28));
-            p.fillRect(QRectF(0, top, right, RowTall - 1), style.raised.alpha() > 0 ? style.raised : style.ground);
-            p.fillRect(QRectF(0, top, right, RowTall - 1), Faded(style.accent, 0.14));
+            p.fillRect(QRectF(3, top + 4, right - 2, RowTall()), Faded(QColor(0, 0, 0), 0.28));
+            p.fillRect(QRectF(0, top, right, RowTall() - 1), style.raised.alpha() > 0 ? style.raised : style.ground);
+            p.fillRect(QRectF(0, top, right, RowTall() - 1), Faded(style.accent, 0.14));
             p.setPen(QPen(style.accent, 1.5));
             p.setBrush(Qt::NoBrush);
-            p.drawRect(QRectF(0.75, top + 0.75, right - 1.5, RowTall - 2.5));
+            p.drawRect(QRectF(0.75, top + 0.75, right - 1.5, RowTall() - 2.5));
         } else if (is_marked) {
-            p.fillRect(QRectF(0, top, right, RowTall - 1), Faded(style.accent, 0.16));
+            p.fillRect(QRectF(0, top, right, RowTall() - 1), Faded(style.accent, 0.16));
         } else if (hovered) {
-            p.fillRect(QRectF(0, top, right, RowTall - 1), Faded(style.ink, 0.05));
+            p.fillRect(QRectF(0, top, right, RowTall() - 1), Faded(style.ink, 0.05));
         }
         if ((hovered || lifted) && !entry.names && !moving && sort_by == ByPlace) {
             // The grip: two columns of three dots, where a drag takes the row.
@@ -1619,7 +1876,7 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             p.setBrush(lifted ? style.accent : Faded(style.muted, 0.9));
             for (int gx = 0; gx < 2; ++gx) {
                 for (int gy = 0; gy < 3; ++gy) {
-                    p.drawEllipse(QPointF(31 + gx * 4.5, top + 8 + gy * 4.5), 1.2, 1.2);
+                    p.drawEllipse(QPointF(U(31) + gx * 4.5, centre - 4.5 + gy * 4.5), 1.2, 1.2);
                 }
             }
         }
@@ -1627,32 +1884,20 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             // Being moved: lifted out of the list, an outline in the accent.
             p.setPen(QPen(style.accent, 1.5));
             p.setBrush(QBrush(Faded(style.accent, 0.12)));
-            p.drawRect(QRectF(1, top + 1, right - 2, RowTall - 3));
+            p.drawRect(QRectF(1, top + 1, right - 2, RowTall() - 3));
         }
         if (here) {
-            p.fillRect(QRectF(0, top, 3, RowTall - 1), active ? style.accent : Faded(style.accent, 0.35));
+            PaintRowBar(p, top, RowTall() - 1, active, style);
         }
-        const QRectF check(7, top + 7, 11, 11);
-        p.setPen(QPen(is_marked ? style.accent : Faded(style.muted, 0.8), 1.2));
-        p.setBrush(is_marked ? QBrush(style.accent) : QBrush(Qt::NoBrush));
-        p.drawRect(check);
-        if (is_marked) {
-            QPainterPath tick;
-            tick.moveTo(check.left() + 2.5, check.center().y());
-            tick.lineTo(check.left() + 4.8, check.bottom() - 2.5);
-            tick.lineTo(check.right() - 2, check.top() + 2.5);
-            p.setPen(QPen(style.ground, 1.6));
-            p.setBrush(Qt::NoBrush);
-            p.drawPath(tick);
-        }
+        PaintMark(p, QRectF(7, centre - U(5.5), U(11), U(11)), is_marked, Faded(style.muted, 0.8), style);
         const QColor ink = entry.enabled ? (here || is_marked ? style.ink : Faded(style.ink, 0.86)) : Faded(style.muted, 0.75);
         if (places.contains(entry.id)) {
-            Put(p, style.mono_small, PlaceRight, base, QString::number(places.value(entry.id)), style.muted, 1);
+            Put(p, style.mono_small, PlaceRight(), small_base, QString::number(places.value(entry.id)), style.muted, 1);
         }
         const bool fresh = arrived.contains(entry.id);
-        Put(p, style.row, TitleLeft, base, Fit(entry.title, style.row, kind_left - TitleLeft - (fresh ? 54 : 14)), ink);
+        Put(p, style.row, TitleLeft(), base, Fit(entry.title, style.row, kind_left - TitleLeft() - (fresh ? 28 + small_metrics.horizontalAdvance(QStringLiteral("NEW")) : 14)), ink);
         if (fresh) {
-            Put(p, style.mono_small, kind_left - 12, base, QStringLiteral("NEW"), style.accent, 1);
+            Put(p, style.mono_small, kind_left - 12, small_base, QStringLiteral("NEW"), SmallAccent(style), 1);
         }
         // A click on a row's type or card category sets it: for that row, or for every marked
         // row when it is one of them (many dictionaries at once: mark them, click one's cell).
@@ -1661,7 +1906,7 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             current = id;
             return marked.contains(id) ? Target() : QList<qint64>{id};
         };
-        const bool in_sight = !dragging && top >= ListTop() - 1 && top + RowTall <= ListTop() + Rows() * RowTall + 1;
+        const bool in_sight = !dragging && top >= ListTop() - 1 && top + RowTall() <= ListTop() + Rows() * RowTall() + 1;
         // When multiple rows are marked, hovering a cell in one marked row highlights the same
         // column across all marked rows to show that clicking edits them together.
         const bool many = is_marked && marked.size() > 1;
@@ -1670,13 +1915,13 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
                               std::function<void()> act) {
             const bool over = can && hover_hit == hits.size();
             const bool lit = can && (over || (many && hover_column == column));
-            const QRectF area(left - 4, top + 2, std::max(cell_metrics.horizontalAdvance(text), least) + 8, RowTall - 4);
+            const QRectF area(left - 4, top + 2, std::max(cell_metrics.horizontalAdvance(text), least) + 8, RowTall() - 4);
             if (lit && many && hover_column == column) {
                 p.setPen(QPen(Faded(style.accent, 0.75), 1));
                 p.setBrush(QBrush(Faded(style.accent, 0.14)));
                 p.drawRoundedRect(area.adjusted(0.5, 1.5, -0.5, -1.5), 3, 3);
             }
-            Put(p, style.mono_small, left, base, text, lit ? style.ink : colour);
+            Put(p, style.mono_small, left, small_base, text, lit ? style.ink : colour);
             if (can) {
                 hits.append({area, std::move(act), column, id});
             }
@@ -1692,79 +1937,77 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
                  QTimer::singleShot(0, this, [this, target] { AskType(target); });
              });
         if (cards_column && entry.terms > 0) {
-            // Anki card category cell: accent color for explicit overrides, muted for automatic
+            // Anki card category cell: ink for a choice made here, muted for automatic
             // title-based detection, and an en-dash when unassigned.
             const QString on_cards = entry.category.isEmpty() ? QStringLiteral("–")
                                      : entry.category == QStringLiteral("exclude") ? QStringLiteral("NO CARDS") : entry.category.toUpper();
             cell(language_left, 60, on_cards,
                  chosen_colour(entry.category_chosen && !entry.category.isEmpty(),
-                               entry.category == QStringLiteral("exclude") ? style.ink : style.accent),
+                               style.ink),
                  LanguageColumn, editable && in_sight && !covered && !CardsTarget({id}).isEmpty(), [this, cell_target] {
                      const QList<qint64> target = cell_target();
                      QTimer::singleShot(0, this, [this, target] { AskCards(target); });
                  });
         }
         if (cards_column && !TypeTarget({id}).isEmpty()) {
-            // Whether its entries stand collapsed in the popup: AUTO muted, a choice in the accent.
+            // Whether its entries stand collapsed in the popup: AUTO muted, a choice in ink.
             const QString fold = entry.fold == QStringLiteral("open")     ? QStringLiteral("EXPANDED")
                                  : entry.fold == QStringLiteral("folded") ? QStringLiteral("COLLAPSED")
                                                                           : QStringLiteral("AUTO");
-            cell(fold_left, 60, fold, chosen_colour(!entry.fold.isEmpty(), style.accent), CollapsibleColumn, editable && in_sight && !covered,
+            cell(fold_left, 60, fold, chosen_colour(!entry.fold.isEmpty(), style.ink), CollapsibleColumn, editable && in_sight && !covered,
                  [this, cell_target] {
                      const QList<qint64> target = cell_target();
                      QTimer::singleShot(0, this, [this, target] { AskFold(target); });
                  });
         }
-        Put(p, style.mono_small, entries_right, base, Count(entry.terms + entry.metas + entry.kanji), entry.enabled ? style.ink : Faded(style.muted, 0.7), 1);
-        Put(p, style.mono_small, pictures_right, base, Count(entry.media), entry.enabled ? style.ink : Faded(style.muted, 0.7), 1);
+        Put(p, style.mono_small, entries_right, small_base, Count(entry.terms + entry.metas + entry.kanji), entry.enabled ? style.ink : Faded(style.muted, 0.7), 1);
+        if (pictures_column) {
+            Put(p, style.mono_small, pictures_right, small_base, Count(entry.media), entry.enabled ? style.ink : Faded(style.muted, 0.7), 1);
+        }
         // On or off: a small switch, which a click flips.
-        const QRectF pill(switch_left, top + 6, 28, 13);
+        const QRectF pill(switch_left, centre - U(SwitchTall) / 2, U(SwitchWide), U(SwitchTall));
         if (many && hover_column == SwitchColumn) {
             p.setPen(QPen(Faded(style.accent, 0.75), 1));
             p.setBrush(QBrush(Faded(style.accent, 0.14)));
-            p.drawRoundedRect(pill.adjusted(-3, -3, 3, 3), 9.5, 9.5);
+            p.drawRoundedRect(pill.adjusted(-3, -3, 3, 3), pill.height() / 2 + 3, pill.height() / 2 + 3);
         }
-        p.setPen(Qt::NoPen);
-        p.setBrush(entry.enabled ? style.accent : Faded(style.muted, 0.35));
-        p.drawRoundedRect(pill, 6.5, 6.5);
-        p.setBrush(entry.enabled ? style.ground : style.ink);
-        p.drawEllipse(QPointF(entry.enabled ? pill.right() - 6.5 : pill.left() + 6.5, pill.center().y()), 4.5, 4.5);
+        PaintSwitch(p, pill, entry.enabled, style);
         if (!lifted) {
-            p.fillRect(QRectF(0, top + RowTall - 1, right, 1), Faded(style.rule, 0.45));
+            p.fillRect(QRectF(0, top + RowTall() - 1, right, 1), Faded(style.rule, 0.45));
         }
     };
     if (!dragging) {
         for (int i = first; i < std::min<int>(shown.size(), first + rows); ++i) {
-            draw_row(all[shown[i]], ListTop() + (i - first) * RowTall, i == hover_row, false);
+            draw_row(all[shown[i]], ListTop() + (i - first) * RowTall(), i == hover_row, false);
         }
     } else {
         // Dragging: the others at their sliding places, the gap where the rows will land, and
         // the rows carried under the pointer.
-        const double gap_top = ListTop() + (rest_gap - first) * RowTall;
+        const double gap_top = ListTop() + (rest_gap - first) * RowTall();
         p.setPen(QPen(Faded(style.accent, 0.7), 1, Qt::DashLine));
         p.setBrush(QBrush(Faded(style.accent, 0.07)));
-        p.drawRect(QRectF(0.5, gap_top + 0.5, right - 1, RowTall - 2));
+        p.drawRect(QRectF(0.5, gap_top + 0.5, right - 1, RowTall() - 2));
         for (qint64 id : drag_rest) {
             const double at = slide.value(id);
             if (at < first - 1 || at > first + rows + 1) {
                 continue;
             }
             if (const DictionaryEntry* entry = EntryOf(id)) {
-                draw_row(*entry, ListTop() + (at - first) * RowTall, false, false);
+                draw_row(*entry, ListTop() + (at - first) * RowTall(), false, false);
             }
         }
         const DictionaryEntry* carried = EntryOf(press_id);
         if (carried != nullptr) {
-            const double top = std::clamp(drag_y - drag_grab, ListTop() - RowTall / 2, ListTop() + rows * RowTall - RowTall / 2);
+            const double top = std::clamp(drag_y - drag_grab, ListTop() - RowTall() / 2, ListTop() + rows * RowTall() - RowTall() / 2);
             if (drag_ids.size() > 1) {
                 // More than one: a second card behind the first, and how many.
-                p.fillRect(QRectF(6, top + 5, right - 6, RowTall - 1), Faded(style.accent, 0.25));
+                p.fillRect(QRectF(6, top + 5, right - 6, RowTall() - 1), Faded(style.accent, 0.25));
             }
             p.save();
             p.setClipping(false);
             draw_row(*carried, top, false, true);
             if (drag_ids.size() > 1) {
-                Put(p, style.mono_small, kind_left - 12, top + 17, QStringLiteral("+%1").arg(drag_ids.size() - 1), style.accent, 1);
+                Put(p, style.mono_small, kind_left - 12, Middle(style.mono_small, top + RowTall() / 2), QStringLiteral("+%1").arg(drag_ids.size() - 1), SmallAccent(style), 1);
             }
             p.restore();
         }
@@ -1772,22 +2015,17 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
     p.restore();
     if (shown.isEmpty()) {
         const bool none_installed = others == 0 && kind < 0 && state == AnyState && search->text().trimmed().isEmpty();
-        // An earlier version's dictionary file is no longer read: with it still there and
-        // nothing installed, the page says why it is empty.
-        const bool older = none_installed && !work.busy && QFileInfo::exists(SharedFolder() + QStringLiteral("/reader_dict.db"));
-        const QString empty = none_installed
-                                  ? (work.busy ? QStringLiteral("Dictionaries will appear here as they are imported.")
-                                     : older   ? QStringLiteral("No dictionaries yet\nDictionaries from an older version must be re-imported.")
-                                               : QStringLiteral("No dictionaries yet"))
-                                  : QStringLiteral("No matching dictionaries");
+        const QString said = !none_installed ? QStringLiteral("No matching dictionaries")
+                             : work.busy     ? QStringLiteral("Dictionaries will appear here as they are imported.")
+                                             : QStringLiteral("No dictionaries yet");
         p.setFont(style.row);
         p.setPen(style.muted);
-        p.drawText(QRectF(TitleLeft, ListTop() + 14, std::max(120.0, right - TitleLeft), 80),
-                   Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, empty);
+        p.drawText(QRectF(TitleLeft(), ListTop() + 14, std::max(120.0, right - TitleLeft()), 80),
+                   Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, said);
     }
     // Where the list stands in its rows.
     if (shown.size() > rows) {
-        const QRectF track(W - 3, ListTop(), 2, rows * RowTall);
+        const QRectF track(W - 3, ListTop(), 2, rows * RowTall());
         p.fillRect(track, Faded(style.rule, 0.6));
         p.fillRect(QRectF(track.left() - 0.5, track.top() + track.height() * first / shown.size(), 3,
                           track.height() * rows / shown.size()),
@@ -1795,18 +2033,20 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
     }
 
     // The foot: what is marked and what can be done to it, or the work in progress; the counts.
-    const double foot = H - FootTall + 10;
+    const double foot = H - FootTall() + 10;
+    const double foot_1 = foot + ButtonTall() / 2 + QFontMetricsF(style.mono_small).capHeight() / 2, foot_2 = foot + U(36);
     p.fillRect(QRectF(0, foot - 6, right, 1), style.rule);
+    double counts_wide = 0;
     {
         const QString counts = QStringLiteral("%1 · %2 ON · %3 SHOWN")
                                    .arg(others == 1 ? QStringLiteral("1 DICTIONARY") : QStringLiteral("%1 DICTIONARIES").arg(others))
                                    .arg(on_count)
                                    .arg(shown.size());
-        Put(p, style.mono_small, right, foot + 36, counts, style.muted, 1);
+        counts_wide = Put(p, style.mono_small, right, foot_2, counts, style.muted, 1);
     }
     if (work.busy) {
         // The banner above the list says it all; the foot waits.
-        Put(p, style.mono_small, 0, foot + 16, QStringLiteral("PLEASE WAIT WHILE THIS FINISHES"), style.muted);
+        Put(p, style.mono_small, 0, foot_1, QStringLiteral("PLEASE WAIT WHILE THIS FINISHES"), style.muted);
     } else {
         const QList<qint64> target = Target();
         const int n = static_cast<int>(target.size());
@@ -1816,10 +2056,10 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             // Moving: what the keys do, and the two ways out.
             double mx = button(right, foot, QStringLiteral("CANCEL"), false, true, [this] { EndMove(false); }) - 4;
             mx = button(mx, foot, QStringLiteral("DONE"), true, true, [this] { EndMove(true); }) - 12;
-            Put(p, style.mono_small, 0, foot + 16,
+            Put(p, style.mono_small, 0, foot_1,
                 Fit(QStringLiteral("MOVING %1 · ↑ ↓ MOVE · PGUP/PGDN JUMP 10 · HOME/END TOP/BOTTOM").arg(moving_ids.size()),
                     style.mono_small, mx),
-                style.accent);
+                style.ink);
             return;
         }
         // Show footer batch-action buttons only while rows are marked, keeping only actions not
@@ -1830,6 +2070,10 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             bx = button(bx, foot, QStringLiteral("MOVE…"), false, have, [this] { BeginMove(); }) - 6;
             bx = button(bx, foot, QStringLiteral("OFF"), false, have, [this] { Switch(Target(), false); }) - 4;
             bx = button(bx, foot, QStringLiteral("ON"), false, have, [this] { Switch(Target(), true); }) - 12;
+        } else if (const bool back = history.CanUndo(Order()), forward = history.CanRedo(Order()); back || forward) {
+            // Each change of the order since the page was opened, back and forward again.
+            bx = button(bx, foot, QStringLiteral("REDO"), false, forward, [this] { Redo(); }) - 6;
+            bx = button(bx, foot, QStringLiteral("UNDO"), false, back, [this] { Undo(); }) - 12;
         }
         QString said;
         if (!marked.isEmpty()) {
@@ -1843,10 +2087,10 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
         } else if (const DictionaryEntry* here = EntryOf(current)) {
             said = here->title;
         }
-        Put(p, marked.isEmpty() ? style.row : style.mono_small, 0, foot + 16, Fit(said, marked.isEmpty() ? style.row : style.mono_small, bx),
-            marked.isEmpty() ? style.muted : style.accent);
+        const QFont& said_font = marked.isEmpty() ? style.row : style.mono_small;
+        Put(p, said_font, 0, Middle(said_font, foot + ButtonTall() / 2), Fit(said, said_font, bx), marked.isEmpty() ? style.muted : style.ink);
         // Summary of the focused dictionary: author, revision, card category, and click-to-copy marker.
-        if (const DictionaryEntry* here = EntryOf(current); here != nullptr && marked.isEmpty() && undo_order.isEmpty()) {
+        if (const DictionaryEntry* here = EntryOf(current); here != nullptr && marked.isEmpty()) {
             QStringList parts;
             if (CardsUsed() && !here->category.isEmpty()) {
                 parts.append((here->category == QStringLiteral("exclude") ? QStringLiteral("NEVER ON CARDS")
@@ -1860,18 +2104,19 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
                 parts.append(here->revision.toUpper());
             }
             const QString& marker = here->marker;
-            const double room = right - 250;
+            const double room = right - counts_wide - 20;
             const QString marker_said = marker.isEmpty() ? QString() : QStringLiteral("{%1}").arg(marker);
             const double marker_wide = marker.isEmpty() ? 0 : std::min(room * 0.6, QFontMetricsF(style.mono_small).horizontalAdvance(marker_said));
             double lx = 0;
             if (!parts.isEmpty()) {
                 const QString said_parts = parts.join(QStringLiteral(" · ")) + (marker.isEmpty() ? QString() : QStringLiteral(" · "));
-                lx = Put(p, style.mono_small, 0, foot + 36, Fit(said_parts, style.mono_small, room - marker_wide), style.muted);
+                lx = Put(p, style.mono_small, 0, foot_2, Fit(said_parts, style.mono_small, room - marker_wide), style.muted);
             }
             if (!marker.isEmpty()) {
                 const bool over = hover_hit == hits.size();
-                const double wide = Put(p, style.mono_small, lx, foot + 36, Fit(marker_said, style.mono_small, marker_wide + 1), over ? style.ink : style.accent);
-                hits.append({QRectF(lx - 4, foot + 24, wide + 8, 16), [this, marker_said] {
+                const double wide = Put(p, style.mono_small, lx, foot_2, Fit(marker_said, style.mono_small, marker_wide + 1), over ? style.ink : style.muted);
+                p.fillRect(QRectF(lx, foot_2 + 3, wide, 1), over ? style.ink : Faded(style.muted, 0.5));
+                hits.append({QRectF(lx - 4, foot_2 - U(12), wide + 8, U(16)), [this, marker_said] {
                                  QGuiApplication::clipboard()->setText(marker_said);
                                  Play(1);
                                  if (say) {
@@ -1880,30 +2125,22 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
                              }});
             }
         }
-        // The order changed: its way back, until the next change (Ctrl+Z too).
-        if (!undo_order.isEmpty()) {
-            const bool over = hover_hit == hits.size();
-            const double lx = Put(p, style.mono_small, 0, foot + 36, undone ? QStringLiteral("ORDER RESTORED · ") : QStringLiteral("ORDER CHANGED · "), style.muted);
-            const double wide = Put(p, style.mono_small, lx, foot + 36, undone ? QStringLiteral("REDO") : QStringLiteral("UNDO"), over ? style.ink : style.accent);
-            p.fillRect(QRectF(lx, foot + 39, wide, 1), over ? style.ink : style.accent);
-            hits.append({QRectF(lx - 4, foot + 24, wide + 8, 16), [this] { Undo(); }});
-        }
     }
     if (problems_open && !shelf->Problems().isEmpty()) {
         // What could not be imported, each in full: over the list, until put away.
         const QStringList problems = shelf->Problems();
-        const QRectF box(0, ListTop() - 2, right, Rows() * RowTall + 2);
+        const QRectF box(0, ListTop() - 2, right, Rows() * RowTall() + 2);
         p.fillRect(box, style.raised.alpha() > 0 ? style.raised : style.ground);
         p.setPen(QPen(style.rule, 1));
         p.setBrush(QBrush(Qt::NoBrush));
         p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
-        Put(p, style.head, 16, box.top() + 22, problems.size() == 1 ? QStringLiteral("1 DICTIONARY COULDN'T BE IMPORTED")
+        Put(p, style.head, 16, box.top() + U(22), problems.size() == 1 ? QStringLiteral("1 DICTIONARY COULDN'T BE IMPORTED")
                                                                     : QStringLiteral("%1 DICTIONARIES COULDN'T BE IMPORTED").arg(problems.size()),
             style.muted);
         button(box.right() - 12, box.top() + 8, QStringLiteral("CLOSE"), false, true, [this] { Play(2); problems_open = false; update(); });
         p.setFont(style.mono_small);
         p.setPen(style.ink);
-        double y = box.top() + 44;
+        double y = box.top() + U(44);
         for (int idx = 0; idx < problems.size(); ++idx) {
             const double reserve = idx + 1 < problems.size() ? 24 : 8;
             const QRectF room(16, y, box.width() - 32, box.bottom() - y - reserve);
@@ -1919,12 +2156,12 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
         // Preview what will be updated and its revisions before downloading or replacing anything.
         const QList<DictionaryUpdate> pending = shelf->PendingUpdates();
         const QStringList lines = DictionarySetup::UpdatePreviewLines(pending);
-        const QRectF box(0, ListTop() - 2, right, Rows() * RowTall + 2);
+        const QRectF box(0, ListTop() - 2, right, Rows() * RowTall() + 2);
         p.fillRect(box, style.raised.alpha() > 0 ? style.raised : style.ground);
         p.setPen(QPen(style.rule, 1));
         p.setBrush(QBrush(Qt::NoBrush));
         p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
-        Put(p, style.head, 16, box.top() + 22,
+        Put(p, style.head, 16, box.top() + U(22),
             pending.size() == 1 ? QStringLiteral("1 DICTIONARY UPDATE")
                                 : QStringLiteral("%1 DICTIONARY UPDATES").arg(pending.size()),
             style.muted);
@@ -1940,7 +2177,7 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
         });
         p.setFont(style.mono_small);
         p.setPen(style.ink);
-        double y = box.top() + 44;
+        double y = box.top() + U(44);
         for (int idx = 0; idx < lines.size(); ++idx) {
             const double reserve = idx + 1 < lines.size() ? 24 : 8;
             const QRectF room(16, y, box.width() - 32, box.bottom() - y - reserve);
@@ -1952,6 +2189,73 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             p.drawText(room, Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, lines[idx], &used);
             y = used.bottom() + 10;
         }
+    }
+}
+
+void DictionaryPanel::PaintEmpty(QPainter& p, int names) {
+    // Nothing to look words up in: what would do it, and the two ways to get it.
+    const double left = 0, wide = std::min(560.0 * Grown(), Width() - Bar);
+    double y = ToolbarTall() + 54;
+    QFont title = style.row, text = style.row;
+    title.setPixelSize(static_cast<int>(std::lround(MenuText::Px(19))));
+    text.setPixelSize(static_cast<int>(std::lround(MenuText::Px(14))));
+    y += QFontMetricsF(title).ascent();
+    Put(p, title, left, y, QStringLiteral("No dictionaries yet"), style.ink);
+    y += QFontMetricsF(title).descent() + 8;
+    const QList<RecommendedEntry> offered = shelf->Recommended();
+    QStringList said;
+    int megabytes = 0;
+    for (const RecommendedEntry& one : offered) {
+        said.append(QStringLiteral("%1 (%2)").arg(one.name, one.gives.toLower()));
+        megabytes += one.chosen ? one.megabytes : 0;
+    }
+    QString body = QStringLiteral("Add a dictionary to look up words.");
+    if (said.size() > 1) {
+        const QString last = said.takeLast();
+        body += QStringLiteral(" %1 and %2 are free.").arg(said.join(QStringLiteral(", ")), last);
+    }
+    // An earlier version's dictionary file is no longer read: with it still there, the page says
+    // why it is empty.
+    if (QFileInfo::exists(SharedFolder() + QStringLiteral("/reader_dict.db"))) {
+        body += QStringLiteral(" Dictionaries from an older version must be imported again.");
+    }
+    p.setFont(text);
+    p.setPen(style.muted);
+    QRectF used;
+    p.drawText(QRectF(left, y, wide, 200), Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, body, &used);
+    y = used.bottom() + 16;
+    const double tall = std::round(U(34));
+    double x = left;
+    const auto button = [&](int which, const QString& text, bool strong) {
+        const QRectF box(x, y, QFontMetricsF(style.mono).horizontalAdvance(text) + U(32), tall);
+        const bool over = hover_hit == hits.size(), here = active && empty_at == which;
+        if (strong) {
+            p.fillRect(box, over ? style.ink : style.accent);
+        } else {
+            p.setPen(QPen(over ? style.ink : style.rule, 1));
+            p.setBrush(over ? QBrush(Faded(style.ink, 0.08)) : QBrush(Qt::NoBrush));
+            p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
+        }
+        if (here) {
+            p.setPen(QPen(style.ink, 1.25));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(strong ? box.adjusted(3, 3, -3, -3) : box.adjusted(0.6, 0.6, -0.6, -0.6)); // inside: the panel ends at its left
+        }
+        Put(p, style.mono, box.center().x(), Middle(style.mono, box.center().y()), text, !strong ? style.ink : over ? style.ground : OnAccent(style), 2);
+        hits.append({box, [this, which] { PressEmpty(which); }});
+        x = box.right() + 12;
+    };
+    if (megabytes > 0) {
+        button(0, QStringLiteral("DOWNLOAD ALL (%1 MB)").arg(megabytes), true);
+    }
+    button(1, ImportWord, megabytes == 0);
+    if (names > 0) {
+        // The names dictionaries that games installed are kept by the program; they stay in reach.
+        const QString said_names = QStringLiteral("NAMES %1").arg(names);
+        const double base = ChipsTop() + U(12);
+        const bool over = hover_hit == hits.size();
+        const double wide_names = Put(p, style.mono_small, 0, base, said_names, over ? style.ink : style.muted);
+        hits.append({QRectF(-6, base - U(14), wide_names + 12, U(24)), [this] { ChooseKind(KindName(Names)); Play(0); }});
     }
 }
 
@@ -1984,16 +2288,16 @@ void DictionaryPanel::mousePressEvent(QMouseEvent* event) {
             return;
         }
     }
-    if ((problems_open || updates_open) && at.y() >= ListTop() - 2 && at.y() < ListTop() + Rows() * RowTall) {
+    if ((problems_open || updates_open) && at.y() >= ListTop() - 2 && at.y() < ListTop() + Rows() * RowTall()) {
         return; // the details' box is over the rows
     }
     const int row = RowAt(at.y());
-    if (row < 0) {
+    if (row < 0 || Empty()) {
         return;
     }
     const DictionaryEntry& entry = all[shown[row]];
     const double right = Width() - Bar;
-    if (at.x() >= right - 40) {
+    if (at.x() >= right - SwitchEdge()) {
         // The switch: this one, or every marked one with it.
         const QList<qint64> ids = marked.contains(entry.id) ? Target() : QList<qint64>{entry.id};
         current = entry.id;
@@ -2001,7 +2305,7 @@ void DictionaryPanel::mousePressEvent(QMouseEvent* event) {
         return;
     }
     const Qt::KeyboardModifiers held = event->modifiers();
-    if (at.x() < CheckWide || (held & Qt::ControlModifier)) {
+    if (at.x() < CheckWide() || (held & Qt::ControlModifier)) {
         ToggleMark(entry.id);
         current = entry.id;
         Play(1);
@@ -2054,7 +2358,7 @@ void DictionaryPanel::mouseMoveEvent(QMouseEvent* event) {
     // A row can be taken and dragged: an open hand over it (a pointing one over its check box, its
     // switch and the cells a click sets), and none over a names dictionary.
     const double right = Width() - Bar;
-    const bool grabbable = row >= 0 && over < 0 && at.x() >= CheckWide && at.x() < right - 40 && !moving &&
+    const bool grabbable = row >= 0 && over < 0 && at.x() >= CheckWide() && at.x() < right - SwitchEdge() && !moving &&
                            !all[shown[row]].names && !shelf->Work().busy;
     const Qt::CursorShape shape = grabbable ? Qt::OpenHandCursor : over >= 0 || row >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor;
     if (cursor().shape() != shape) {
@@ -2065,7 +2369,7 @@ void DictionaryPanel::mouseMoveEvent(QMouseEvent* event) {
     if (marked.size() > 1 && !moving) {
         if (over >= 0 && hits[over].column >= 0 && marked.contains(hits[over].id)) {
             column = hits[over].column;
-        } else if (over < 0 && row >= 0 && at.x() >= right - 40 && marked.contains(all[shown[row]].id)) {
+        } else if (over < 0 && row >= 0 && at.x() >= right - SwitchEdge() && marked.contains(all[shown[row]].id)) {
             column = SwitchColumn;
         }
     }
@@ -2098,7 +2402,7 @@ void DictionaryPanel::mouseDoubleClickEvent(QMouseEvent* event) {
     }
     const QPointF at = Sheet(event->position());
     const double right = Width() - Bar;
-    if (at.x() >= CheckWide && at.x() < right - 40 && RowAt(at.y()) >= 0) {
+    if (at.x() >= CheckWide() && at.x() < right - SwitchEdge() && RowAt(at.y()) >= 0) {
         Actions();
     }
 }

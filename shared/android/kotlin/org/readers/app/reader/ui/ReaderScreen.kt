@@ -32,6 +32,14 @@ abstract class ReaderScreen : AppCompatActivity() {
 
     protected abstract val titleRes: Int
 
+    /** A screen opened from one that shows the page's places shows them too. */
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun startActivityForResult(intent: android.content.Intent, requestCode: Int, options: Bundle?) {
+        if (this.intent.getBooleanExtra(EXTRA_FROM_PAGE, false) && intent.component?.packageName == packageName) intent.putExtra(EXTRA_FROM_PAGE, true)
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
     private val openDialogs = ArrayList<android.app.Dialog>()
     private val openSheets = ArrayList<ReaderSheet>()
 
@@ -49,8 +57,7 @@ abstract class ReaderScreen : AppCompatActivity() {
         return dialog
     }
 
-    protected fun showDialog(builder: com.google.android.material.dialog.MaterialAlertDialogBuilder): androidx.appcompat.app.AlertDialog =
-        showDialog(builder.create())
+    protected fun showDialog(builder: SheetBuilder): ReaderSheet = showSheet(builder.create())
 
     /** Shows [sheet], resizes it on configuration changes and dismisses it in [onDestroy]. */
     protected fun showSheet(sheet: ReaderSheet): ReaderSheet {
@@ -92,13 +99,13 @@ abstract class ReaderScreen : AppCompatActivity() {
             setTitle(titleRes)
             setNavigationIcon(R.drawable.ic_reader_x_back)
             setNavigationContentDescription(R.string.reader_back)
-            setNavigationOnClickListener { finish() }
+            setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
         }
         root.addView(toolbar, LinearLayout.LayoutParams(MATCH, WRAP))
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(content, LinearLayout.LayoutParams(MATCH, 0, 1f))
         // The console's own dressing of the page, where it has one (ConsoleLook).
-        ConsoleLook.dressScreen(this, root, toolbar) { finish() }
+        ConsoleLook.dressScreen(this, root, toolbar) { onBackPressedDispatcher.onBackPressed() }
         setContentView(root)
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
@@ -149,6 +156,9 @@ abstract class ReaderScreen : AppCompatActivity() {
     }
 
     companion object {
+        /** The screen was opened from the app's home page. */
+        const val EXTRA_FROM_PAGE = "from_page"
+
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
     }

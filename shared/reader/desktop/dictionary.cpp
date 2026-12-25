@@ -25,8 +25,10 @@ class Library {};
 #include <QFileInfo>
 #include "reader/desktop/dictionary.h"
 #include "reader/desktop/japanese_text.h"
+#include "reader/desktop/scan_text.h"
 #include "reader/desktop/text_line.h"
 #include "reader/lookup/spellings.h"
+#include "reader/lookup/word_split.h"
 
 namespace ReaderApp {
 
@@ -976,22 +978,25 @@ QString FormatNumber(double value) {
     return QString::number(value, 'g', 15);
 }
 
-QList<Frequency> Frequencies(const QList<TermMeta>& meta, const QString& reading) {
-    QList<Frequency> out;
+/// A frequency row, read once for all the readings of its spelling.
+struct FrequencyRow {
+    /// The reading it is for, in hiragana; empty: every reading.
+    QString reading;
+    Frequency frequency;
+};
+
+QList<FrequencyRow> FrequencyRows(const QList<TermMeta>& meta) {
+    QList<FrequencyRow> out;
     for (const TermMeta& m : meta) {
         if (m.mode != QStringLiteral("freq")) {
             continue;
         }
         QJsonValue value = ParseValue(m.data);
+        QString for_reading;
         if (value.isObject() && value.toObject().contains(QStringLiteral("frequency"))) {
             // {reading, frequency}: only for the matching reading.
             const QJsonObject object = value.toObject();
-            const QString for_reading = object.value(QStringLiteral("reading")).toString();
-            if (!reading.isEmpty() && !for_reading.isEmpty() &&
-                JapaneseText::KatakanaToHiragana(for_reading) !=
-                    JapaneseText::KatakanaToHiragana(reading)) {
-                continue;
-            }
+            for_reading = JapaneseText::KatakanaToHiragana(object.value(QStringLiteral("reading")).toString());
             value = object.value(QStringLiteral("frequency"));
         }
         std::optional<double> number;
@@ -1021,8 +1026,20 @@ QList<Frequency> Frequencies(const QList<TermMeta>& meta, const QString& reading
         if (display.isEmpty()) {
             continue;
         }
-        out.append(Frequency{m.dictionary, display, number,
-                             m.frequency_mode != QStringLiteral("occurrence-based")});
+        out.append(FrequencyRow{for_reading, Frequency{m.dictionary, display, number,
+                                                       m.frequency_mode != QStringLiteral("occurrence-based")}});
+    }
+    return out;
+}
+
+/// The figures for one reading of the spelling that `rows` are for.
+QList<Frequency> Frequencies(const QList<FrequencyRow>& rows, const QString& reading) {
+    const QString wanted = JapaneseText::KatakanaToHiragana(reading);
+    QList<Frequency> out;
+    for (const FrequencyRow& row : rows) {
+        if (wanted.isEmpty() || row.reading.isEmpty() || row.reading == wanted) {
+            out.append(row.frequency);
+        }
     }
     return out;
 }
@@ -1078,9 +1095,10 @@ QList<PitchAccent> Pitches(const QList<TermMeta>& meta, const QString& reading) 
 }
 
 /// How many rank-based frequency dictionaries rank a spelling, whichever of its readings.
-int RankingLists(const QList<TermMeta>& meta) {
+int RankingLists(const QList<FrequencyRow>& rows) {
     QSet<QString> lists;
-    for (const Frequency& frequency : Frequencies(meta, QString())) {
+    for (const FrequencyRow& row : rows) {
+        const Frequency& frequency = row.frequency;
         if (frequency.rank_based && frequency.value && *frequency.value > 0) {
             lists.insert(frequency.dictionary);
         }
@@ -1152,7 +1170,7 @@ struct Headword {
 } // namespace
 
 QList<LookupResult> DictionaryLookup::Lookup(const QString& text, int max_results,
-                                             const QString& game) {
+                                             const QString& game, bool with_glossaries) {
     const QString scan = Scannable(text);
     if (scan.isEmpty()) {
         return {};
@@ -1264,13 +1282,17 @@ QList<LookupResult> DictionaryLookup::Lookup(const QString& text, int max_result
     for (const TermMeta& meta : database.FindMeta(expressions)) {
         metas[meta.expression].append(meta);
     }
+    QHash<QString, QList<FrequencyRow>> rows_of;
+    for (auto it = metas.constBegin(); it != metas.constEnd(); ++it) {
+        rows_of.insert(it.key(), FrequencyRows(it.value()));
+    }
     if (sort_by_frequency) {
         QHash<QString, int> lists;
-        for (auto it = metas.constBegin(); it != metas.constEnd(); ++it) {
+        for (auto it = rows_of.constBegin(); it != rows_of.constEnd(); ++it) {
             lists.insert(it.key(), RankingLists(it.value()));
         }
         for (Headword& headword : confirmed) {
-            headword.rank = OrderRank(Frequencies(metas.value(headword.expression), headword.reading),
+            headword.rank = OrderRank(Frequencies(rows_of.value(headword.expression), headword.reading),
                                       lists.value(headword.expression));
         }
     }
@@ -1331,10 +1353,13 @@ QList<LookupResult> DictionaryLookup::Lookup(const QString& text, int max_result
             text.left(std::min<qsizetype>(headword.source_length, text.size()));
         result.reasons = headword.reasons;
         result.entries = headword.entries;
-        result.frequencies = Frequencies(meta, headword.reading);
+        result.frequencies = Frequencies(rows_of.value(headword.expression), headword.reading);
         result.pitches =
             Pitches(meta, headword.reading.isEmpty() ? headword.expression : headword.reading);
         out.append(result);
+    }
+    if (!with_glossaries) {
+        return out;
     }
     QList<TermEntry*> kept;
     for (LookupResult& result : out) {
@@ -1381,6 +1406,178 @@ std::optional<qint64> DictionaryLookup::ShownRank(const QList<Frequency>& freque
         sum += 1.0 / rank;
     }
     return std::max<qint64>(1, static_cast<qint64>(std::llround(smallest.size() / sum)));
+}
+
+std::optional<qint64> DictionaryLookup::KanaRank(const QList<Frequency>& frequencies) {
+    QList<Frequency> kana;
+    for (const Frequency& frequency : frequencies) {
+        if (frequency.display.contains(QChar(ReaderLookup::KanaRankMark))) {
+            kana.append(frequency);
+        }
+    }
+    return ShownRank(kana);
+}
+
+namespace {
+
+std::u16string_view View(const QString& string) {
+    return {reinterpret_cast<const char16_t*>(string.utf16()), static_cast<std::size_t>(string.size())};
+}
+
+/// Words found in a line, each with its place and length there.
+struct InLine {
+    int offset{};
+    int length{};
+    LookupResult result;
+};
+
+/// Adds what a lookup at `offset` found, without the words of the same length that are there already.
+void AddFound(std::vector<InLine>& found, int offset, const ScanText::Replaced& scanned, const QList<LookupResult>& results) {
+    std::vector<std::size_t> had;
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        if (found[i].offset == offset) {
+            had.push_back(i);
+        }
+    }
+    for (const LookupResult& result : results) {
+        const int length = scanned.SourceLength(static_cast<int>(result.matched_text.size()));
+        if (std::none_of(had.begin(), had.end(), [&](std::size_t i) {
+                return found[i].length == length && found[i].result.expression == result.expression &&
+                       found[i].result.reading == result.reading;
+            })) {
+            found.push_back({offset, length, result});
+        }
+    }
+}
+
+/// Brings `matches`, the same for the shared rules, up to date with `found`, whose strings they refer to.
+const std::vector<ReaderLookup::SplitMatch>& Update(std::vector<ReaderLookup::SplitMatch>& matches, const std::vector<InLine>& found) {
+    matches.reserve(found.size());
+    for (std::size_t i = matches.size(); i < found.size(); ++i) {
+        const InLine& each = found[i];
+        const LookupResult& result = each.result;
+        matches.push_back({
+            .offset = each.offset,
+            .length = each.length,
+            .expression = View(result.expression),
+            .reading = View(result.reading.isEmpty() ? result.expression : result.reading),
+            .rank = DictionaryLookup::ShownRank(result.frequencies).value_or(0),
+            .kana_rank = DictionaryLookup::KanaRank(result.frequencies).value_or(0),
+            .inflections = static_cast<int>(result.reasons.size()),
+            .scored = std::any_of(result.entries.begin(), result.entries.end(), [](const TermEntry& entry) { return entry.score > 0; }),
+            .scoped = std::any_of(result.entries.begin(), result.entries.end(), [](const TermEntry& entry) { return entry.scoped; }),
+        });
+    }
+    return matches;
+}
+
+std::vector<ReaderLookup::Token> TokensOf(const QString& text) {
+    const ReaderLookup::Tokenizer* tokenizer = ReaderLookup::Tokenizer::BuiltIn();
+    return tokenizer != nullptr ? tokenizer->Read(View(text)) : std::vector<ReaderLookup::Token>{};
+}
+
+} // namespace
+
+QList<LookupResult> DictionaryLookup::LookupInLine(const TextLine& line, int offset, const ScanText::Replaced& scanned,
+                                                   int longest, int max_results, const QString& game) {
+    constexpr int All = std::numeric_limits<int>::max();
+    std::vector<InLine> found;
+    std::vector<ReaderLookup::SplitMatch> matches;
+    AddFound(found, offset, scanned, Lookup(scanned.text, All, game, false));
+    if (found.empty()) {
+        return {};
+    }
+    // No word goes from one answer of a choice into the next.
+    QString text = line.text;
+    if (line.IsChoice()) {
+        text.replace(u'\n', u' ');
+    }
+    const std::vector<ReaderLookup::Token> tokens = TokensOf(text);
+    for (const ReaderLookup::SplitPlace& place : ReaderLookup::PlacesLeft(tokens, Update(matches, found), offset)) {
+        if (place.offset != offset || place.length == 0) {
+            continue;
+        }
+        int units = 0;
+        while (units < scanned.text.size() && scanned.SourceLength(units + 1) <= place.length) {
+            ++units;
+        }
+        AddFound(found, offset, scanned, Lookup(scanned.text.left(units), All, game, false));
+    }
+    QList<LookupResult> out;
+    QList<LookupResult> others;
+    for (const int index : ReaderLookup::OrderMatches(View(text), Update(matches, found), tokens)) {
+        const InLine& each = found[static_cast<std::size_t>(index)];
+        // A length chosen by hand comes first.
+        (longest > 0 && each.length < longest ? others : out).append(each.result);
+    }
+    out += others;
+    if (out.size() > max_results) {
+        out.resize(max_results);
+    }
+    QList<TermEntry*> kept;
+    for (LookupResult& result : out) {
+        for (TermEntry& entry : result.entries) {
+            kept.append(&entry);
+        }
+    }
+    database.ReadGlossaries(kept);
+    return out;
+}
+
+QList<LineWord> DictionaryLookup::LineWords(const QString& text, int from, const QString& game) {
+    const int size = static_cast<int>(text.size());
+    from = std::max(from, 0);
+    std::vector<bool> readable(static_cast<std::size_t>(size));
+    for (int offset = from; offset < size; ++offset) {
+        const bool pair = text.at(offset).isHighSurrogate() && offset + 1 < size;
+        readable[static_cast<std::size_t>(offset)] =
+            pair ? QChar::isLetterOrNumber(QChar::surrogateToUcs4(text.at(offset), text.at(offset + 1)))
+                 : text.at(offset).isLetterOrNumber();
+    }
+    std::vector<InLine> found;
+    std::vector<ReaderLookup::SplitMatch> matches;
+    std::vector<ReaderLookup::Token> tokens;
+    if (database.HasEnabledDictionaries()) {
+        const auto look_up = [&](int offset, int length) {
+            if (readable[static_cast<std::size_t>(offset)]) {
+                // Without line breaks, as a pointer's lookup: a match's length is in the line's characters.
+                const ScanText::Replaced scanned = ScanText::ForLookup(text.mid(offset, length > 0 ? length : MaxScanLength + 8), {});
+                AddFound(found, offset, scanned, Lookup(scanned.text.left(MaxScanLength), std::numeric_limits<int>::max(), game, false));
+            }
+        };
+        tokens = TokensOf(text);
+        for (const int offset : ReaderLookup::PlacesToLookUp(tokens, size, from)) {
+            look_up(offset, 0);
+        }
+        for (const ReaderLookup::SplitPlace& place : ReaderLookup::PlacesLeft(tokens, Update(matches, found), from)) {
+            look_up(place.offset, place.length);
+        }
+    }
+
+    Update(matches, found);
+    // Of the words that cover a stretch, the first that a popup lists.
+    QHash<std::pair<int, int>, int> first;
+    for (const int index : ReaderLookup::OrderMatches(View(text), matches, tokens)) {
+        const std::pair<int, int> stretch{matches[static_cast<std::size_t>(index)].offset, matches[static_cast<std::size_t>(index)].length};
+        if (!first.contains(stretch)) {
+            first.insert(stretch, index);
+        }
+    }
+    QList<LineWord> words;
+    for (const ReaderLookup::SplitSpan& span : ReaderLookup::SplitWords(View(text), matches, readable, from, tokens)) {
+        const auto index = first.constFind({span.first, span.last - span.first + 1});
+        words.append({span.first, span.last, index == first.constEnd() ? LookupResult{} : found[static_cast<std::size_t>(*index)].result});
+    }
+    QList<TermEntry*> kept;
+    for (LineWord& word : words) {
+        for (TermEntry& entry : word.head.entries) {
+            kept.append(&entry);
+        }
+    }
+    if (!kept.isEmpty()) {
+        database.ReadGlossaries(kept);
+    }
+    return words;
 }
 
 QList<LookupResult> DictionaryLookup::FilterWholeMatch(const QList<LookupResult>& results,

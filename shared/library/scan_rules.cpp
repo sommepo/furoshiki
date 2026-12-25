@@ -27,6 +27,7 @@ const std::vector<std::pair<std::string, Types>>& Table() {
         {"lucifen", {"exe"}},
         {"kirikiri", {"exe"}},
         {"nscripter", {"exe"}},
+        {"catsystem2", {"exe"}},
     };
     return table;
 }

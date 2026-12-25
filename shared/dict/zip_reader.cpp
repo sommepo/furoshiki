@@ -7,6 +7,10 @@
 #include <cstring>
 #include <limits>
 #include <zlib.h>
+#ifdef READER_LIBDEFLATE
+#include <libdeflate.h>
+#include <memory>
+#endif
 
 namespace Dict {
 
@@ -36,11 +40,11 @@ constexpr std::uint32_t LocalSignature = 0x04034b50;
 bool ZipArchive::Open(const std::string& path, std::string& error) {
     entries.clear();
     by_name.clear();
+    MappedFile::NewRead();
     if (!file.Open(path)) {
         error = "Couldn't open the file";
         return false;
     }
-    const std::uint8_t* base = file.Data();
     const std::uint64_t size = file.Size();
     if (size < 22) {
         error = "This file isn't a zip file";
@@ -49,8 +53,10 @@ bool ZipArchive::Open(const std::string& path, std::string& error) {
     // The end record is the last thing in the file, before a comment of at most 64 kB.
     std::uint64_t end = std::numeric_limits<std::uint64_t>::max();
     const std::uint64_t lowest = size > 22 + 65535 ? size - 22 - 65535 : 0;
+    const std::uint8_t* tail = file.At(lowest, static_cast<std::size_t>(size - lowest));
     for (std::uint64_t at = size - 22 + 1; at-- > lowest;) {
-        if (U32(base + at) == EndSignature && at + 22 + U16(base + at + 20) == size) {
+        const std::uint8_t* record = tail + (at - lowest);
+        if (U32(record) == EndSignature && at + 22 + U16(record + 20) == size) {
             end = at;
             break;
         }
@@ -59,17 +65,20 @@ bool ZipArchive::Open(const std::string& path, std::string& error) {
         error = "This file isn't a complete zip file (it may not have finished downloading)";
         return false;
     }
-    std::uint64_t count = U16(base + end + 10);
+    const std::uint8_t* last = tail + (end - lowest);
+    std::uint64_t count = U16(last + 10);
     bool count_is_whole = false; // the 16-bit count of an archive without a ZIP64 record may have wrapped
-    std::uint64_t directory_size = U32(base + end + 12);
-    std::uint64_t directory = U32(base + end + 16);
-    if (end >= 20 && U32(base + end - 20) == End64LocatorSignature) {
-        const std::uint64_t end64 = U64(base + end - 20 + 8);
-        if (end64 <= size && size - end64 >= 56 && U32(base + end64) == End64Signature) {
-            count = U64(base + end64 + 32);
+    std::uint64_t directory_size = U32(last + 12);
+    std::uint64_t directory = U32(last + 16);
+    const std::uint8_t* locator = end >= 20 ? file.At(end - 20, 20) : nullptr;
+    if (locator != nullptr && U32(locator) == End64LocatorSignature) {
+        const std::uint64_t end64 = U64(locator + 8);
+        const std::uint8_t* whole = end64 <= size && size - end64 >= 56 ? file.At(end64, 56) : nullptr;
+        if (whole != nullptr && U32(whole) == End64Signature) {
+            count = U64(whole + 32);
             count_is_whole = true;
-            directory_size = U64(base + end64 + 40);
-            directory = U64(base + end64 + 48);
+            directory_size = U64(whole + 40);
+            directory = U64(whole + 48);
         }
     }
     if (directory > size || directory_size > size - directory) {
@@ -77,8 +86,10 @@ bool ZipArchive::Open(const std::string& path, std::string& error) {
         return false;
     }
     entries.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(count, 1u << 22)));
-    std::uint64_t at = directory;
-    const std::uint64_t stop = directory + directory_size;
+    // Offsets in the directory from here on.
+    const std::uint8_t* base = file.At(directory, static_cast<std::size_t>(directory_size));
+    std::uint64_t at = 0;
+    const std::uint64_t stop = directory_size;
     std::uint64_t records = 0; // every record of the directory, folders too
     while (stop - at >= 46 && U32(base + at) == CentralSignature) {
         const std::uint8_t* h = base + at;
@@ -145,6 +156,27 @@ const ZipArchive::Entry* ZipArchive::Find(const std::string& name) const {
     return found != by_name.end() ? &entries[found->second] : nullptr;
 }
 
+void ZipArchive::Ahead(const std::vector<std::string>& names) const {
+    constexpr std::uint64_t Most = 32 * 1024 * 1024;
+    // A local header is 30 bytes, the name and an extra field, which is a few dozen bytes long.
+    constexpr std::uint64_t HeaderRoom = 512;
+    std::uint64_t from = std::numeric_limits<std::uint64_t>::max();
+    std::uint64_t to = 0;
+    std::uint64_t used = 0;
+    for (const std::string& name : names) {
+        if (const Entry* entry = Find(name);
+            entry != nullptr && entry->header_offset <= file.Size() && entry->compressed_size <= Most) {
+            const std::uint64_t whole = entry->compressed_size + entry->name.size() + HeaderRoom;
+            from = std::min(from, entry->header_offset);
+            to = std::max(to, std::min<std::uint64_t>(file.Size(), entry->header_offset + whole));
+            used += whole;
+        }
+    }
+    // Entries spread over the archive are read one by one, as they are without this.
+    const bool together = to > from && to - from <= Most && to - from <= 2 * used;
+    file.Ahead(together ? from : 0, together ? static_cast<std::size_t>(to - from) : 0);
+}
+
 bool ZipArchive::ChecksumMatches(const Entry& entry, const std::string& bytes) {
     // zlib counts in 32 bits: a large entry goes through in pieces.
     uLong crc = crc32(0L, Z_NULL, 0);
@@ -158,12 +190,15 @@ bool ZipArchive::ChecksumMatches(const Entry& entry, const std::string& bytes) {
 
 bool ZipArchive::Read(const Entry& entry, std::string& out) const {
     out.clear();
+    MappedFile::NewRead();
     const std::uint64_t size = file.Size();
-    if (entry.header_offset > size || size - entry.header_offset < 30 ||
-        U32(file.Data() + entry.header_offset) != LocalSignature) {
+    if (entry.header_offset > size || size - entry.header_offset < 30) {
         return false;
     }
-    const std::uint8_t* h = file.Data() + entry.header_offset;
+    const std::uint8_t* h = file.At(entry.header_offset, 30);
+    if (U32(h) != LocalSignature) {
+        return false;
+    }
     const std::uint64_t local_rest = static_cast<std::uint64_t>(U16(h + 26)) + U16(h + 28);
     if (local_rest > size - entry.header_offset - 30) {
         return false;
@@ -175,7 +210,7 @@ bool ZipArchive::Read(const Entry& entry, std::string& out) const {
     constexpr std::uint64_t MaxEntryBytes = 2ull * 1024 * 1024 * 1024;
     const std::uint64_t max_allowed =
         std::min<std::uint64_t>(MaxEntryBytes, std::numeric_limits<std::size_t>::max());
-    const std::uint8_t* data = file.Data() + data_at;
+    const std::uint8_t* data = file.At(data_at, static_cast<std::size_t>(entry.compressed_size));
     if (entry.method == 0) {
         if (entry.compressed_size > max_allowed) {
             return false;
@@ -191,6 +226,17 @@ bool ZipArchive::Read(const Entry& entry, std::string& out) const {
         return false;
     }
     out.resize(static_cast<std::size_t>(entry.size));
+#ifdef READER_LIBDEFLATE
+    // The same rule as below, with a library that is faster and needs the whole entry at once.
+    const std::unique_ptr<libdeflate_decompressor, decltype(&libdeflate_free_decompressor)> inflater(
+        libdeflate_alloc_decompressor(), &libdeflate_free_decompressor);
+    const bool inflated = inflater && libdeflate_deflate_decompress(inflater.get(), data, static_cast<std::size_t>(entry.compressed_size),
+                                                                    out.data(), out.size(), nullptr) == LIBDEFLATE_SUCCESS;
+    if (!inflated) {
+        out.clear();
+    }
+    return inflated;
+#else
     z_stream stream{};
     if (inflateInit2(&stream, -MAX_WBITS) != Z_OK) {
         out.clear();
@@ -247,6 +293,7 @@ bool ZipArchive::Read(const Entry& entry, std::string& out) const {
         out.clear();
     }
     return whole;
+#endif
 }
 
 } // namespace Dict

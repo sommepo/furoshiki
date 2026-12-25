@@ -105,19 +105,13 @@ private:
 			return false;
 		}
 
-		m_file_cache = std::make_unique_for_overwrite<u8[]>(m_file_cache_size);
-		if (FileSystem::FSeek64(m_file, 0, SEEK_SET) != 0 ||
-			FileSystem::ReadFileWithPartialProgress(
-				m_file, m_file_cache.get(), m_file_cache_size, progress,
-				(startSize * 100) / finalSize,
-				((startSize + m_file_cache_size) * 100) / finalSize,
-				error) != static_cast<size_t>(m_file_cache_size))
+		m_file_cache = CDVDPrecache::ReadFile(m_file, static_cast<u64>(m_file_cache_size), progress,
+			static_cast<u64>(startSize), static_cast<u64>(finalSize), error);
+		if (!m_file_cache)
 		{
-			m_file_cache.reset();
 			// Precache failed, continue using file
 			// Restore file position incase it's used for subsequent reads
 			FileSystem::FSeek64(m_file, m_file_cache_pos, SEEK_SET);
-			Error::SetStringView(error, "Failed to read part of the file.");
 			return false;
 		}
 
@@ -272,11 +266,20 @@ static chd_file* OpenCHD(const std::string& filename, FileSystem::ManagedCFilePt
 	// Have to do *.* and filter on the extension manually because Linux is case sensitive.
 	chd_file* parent_chd = nullptr;
 	const std::string parent_dir(Path::GetDirectory(filename));
+	// SAF document IDs are opaque (and may contain encoded slashes). Neither
+	// GetDirectory() nor an OS directory iterator can find their siblings.
+	bool content_uri = false;
+#if defined(__ANDROID__)
+	content_uri = filename.starts_with("content://");
+#endif
 	const std::unique_lock hash_cache_lock(s_chd_hash_cache_mutex);
 
 	// Memoize which hashes came from what files, to avoid reading them repeatedly.
 	for (auto it = s_chd_hash_cache.begin(); it != s_chd_hash_cache.end(); ++it)
 	{
+		// Ordinary path directory comparisons do not describe a SAF directory.
+		if (content_uri)
+			break;
 		if (!StringUtil::compareNoCase(parent_dir, Path::GetDirectory(it->first)))
 			continue;
 
@@ -297,7 +300,7 @@ static chd_file* OpenCHD(const std::string& filename, FileSystem::ManagedCFilePt
 			if (parent_chd)
 			{
 				Console.WriteLn(
-					fmt::format("Using parent CHD '{}' from cache for '{}'.", Path::GetFileName(filename_to_open), Path::GetFileName(filename)));
+					fmt::format("Using parent CHD '{}' from cache for '{}'.", Path::GetDisplayFileName(filename_to_open), Path::GetDisplayFileName(filename)));
 			}
 		}
 
@@ -308,11 +311,26 @@ static chd_file* OpenCHD(const std::string& filename, FileSystem::ManagedCFilePt
 	{
 		// Look for files in the same directory as the chd.
 		FileSystem::FindResultsArray parent_files;
-		FileSystem::FindFiles(
-			parent_dir.c_str(), "*.*", FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES | FILESYSTEM_FIND_KEEP_ARRAY, &parent_files);
+#if defined(__ANDROID__)
+		if (content_uri)
+		{
+			for (std::string& sibling : FileSystem::FindContentChdSiblings(filename.c_str()))
+			{
+				FILESYSTEM_FIND_DATA fd{};
+				fd.FileName = std::move(sibling);
+				parent_files.push_back(std::move(fd));
+			}
+		}
+		else
+#endif
+		{
+			FileSystem::FindFiles(
+				parent_dir.c_str(), "*.*", FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES | FILESYSTEM_FIND_KEEP_ARRAY, &parent_files);
+		}
 		for (FILESYSTEM_FIND_DATA& fd : parent_files)
 		{
-			if (!StringUtil::EndsWithNoCase(Path::GetExtension(fd.FileName), "chd"))
+			// The Android bridge already filters by the document's display name.
+			if (!content_uri && !StringUtil::EndsWithNoCase(Path::GetExtension(fd.FileName), "chd"))
 				continue;
 
 			// Re-check the header, it might have changed since we last opened.
@@ -321,12 +339,15 @@ static chd_file* OpenCHD(const std::string& filename, FileSystem::ManagedCFilePt
 			if (!parent_fp || chd_read_header_file(parent_fp.get(), &parent_header) != CHDERR_NONE)
 				continue;
 
-			// Don't duplicate in the cache. But update it, in case the file changed.
-			auto cache_it = std::find_if(s_chd_hash_cache.begin(), s_chd_hash_cache.end(), [&fd](const auto& it) { return it.first == fd.FileName; });
-			if (cache_it != s_chd_hash_cache.end())
-				std::memcpy(&cache_it->second, &parent_header, sizeof(parent_header));
-			else
-				s_chd_hash_cache.emplace_back(fd.FileName, parent_header);
+			if (!content_uri)
+			{
+				// Don't duplicate in the cache. But update it, in case the file changed.
+				auto cache_it = std::find_if(s_chd_hash_cache.begin(), s_chd_hash_cache.end(), [&fd](const auto& it) { return it.first == fd.FileName; });
+				if (cache_it != s_chd_hash_cache.end())
+					std::memcpy(&cache_it->second, &parent_header, sizeof(parent_header));
+				else
+					s_chd_hash_cache.emplace_back(fd.FileName, parent_header);
+			}
 
 			if (!IsHeaderParentCHD(header, parent_header))
 				continue;
@@ -335,7 +356,7 @@ static chd_file* OpenCHD(const std::string& filename, FileSystem::ManagedCFilePt
 			parent_chd = OpenCHD(fd.FileName, std::move(parent_fp), error, recursion_level + 1);
 			if (parent_chd)
 			{
-				Console.WriteLn(fmt::format("Using parent CHD '{}' for '{}'.", Path::GetFileName(fd.FileName), Path::GetFileName(filename)));
+				Console.WriteLn(fmt::format("Using parent CHD '{}' for '{}'.", Path::GetDisplayFileName(fd.FileName), Path::GetDisplayFileName(filename)));
 				break;
 			}
 		}
@@ -403,7 +424,7 @@ bool ChdFileReader::Open2(std::string filename, Error* error)
 bool ChdFileReader::Precache2(ProgressCallback* progress, Error* error)
 {
 	ChdCoreFileWrapper* fileWrapper = ChdCoreFileWrapper::FromCoreFile(chd_core_file(ChdFile));
-	if (!CheckAvailableMemoryForPrecaching(fileWrapper->GetPrecacheSize(), error))
+	if (!CDVDPrecache::CheckSize(fileWrapper->GetPrecacheSize(), error))
 		return false;
 
 	return fileWrapper->Precache(progress, error);
@@ -433,7 +454,8 @@ int ChdFileReader::ReadChunk(void* dst, s64 chunkID)
 	chd_error error = chd_read(ChdFile, chunkID, dst);
 	if (error != CHDERR_NONE)
 	{
-		Console.Error("CDVD: chd_read returned error: %s", chd_error_string(error));
+		if (IsNewFailure(chunkID))
+			Console.Error("CDVD: chd_read returned error: %s", chd_error_string(error));
 		return 0;
 	}
 

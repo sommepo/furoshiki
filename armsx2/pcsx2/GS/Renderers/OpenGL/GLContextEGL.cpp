@@ -17,6 +17,30 @@
 static DynamicLibrary s_egl_library;
 static std::atomic_uint32_t s_egl_refcount = 0;
 
+// ANGLE integration (ported from sashkinbro/EmuCoreX): when the app wants to run the
+// OpenGL renderer through ANGLE's GLES-on-Vulkan translation (Android only, driven by
+// the AndroidUseAngleOpenGL setting), the Kotlin side sets ARMSX2_ANGLE_EGL_LIBRARY to
+// the absolute path of the bundled libEGL_angle.so before the GS thread opens. When it's
+// present we load ANGLE's EGL instead of the system libEGL; ANGLE's libEGL then pulls in
+// libGLESv2_angle.so from the same native-lib dir. Inert (returns false) when the env var
+// is unset, so the default path is untouched.
+static bool TryLoadEGLFromOverride(Error* error)
+{
+#ifdef __ANDROID__
+	const char* egl_override = std::getenv("ARMSX2_ANGLE_EGL_LIBRARY");
+	if (!egl_override || !egl_override[0])
+		return false;
+
+	Console.WriteLnFmt("Loading ANGLE EGL from override {}...", egl_override);
+	if (s_egl_library.Open(egl_override, error))
+		return true;
+
+	Console.ErrorFmt("Failed to load ANGLE EGL from {}: {}", egl_override, error->GetDescription());
+#endif
+
+	return false;
+}
+
 static bool LoadEGL()
 {
 	// We're not going to be calling this from multiple threads concurrently.
@@ -25,10 +49,13 @@ static bool LoadEGL()
 	{
 		pxAssert(!s_egl_library.IsOpen());
 
+		Error error;
+		if (TryLoadEGLFromOverride(&error))
+			return true;
+
 		std::string egl_libname = DynamicLibrary::GetVersionedFilename("libEGL");
 		Console.WriteLnFmt("Loading EGL from {}...", egl_libname);
 
-		Error error;
 		if (!s_egl_library.Open(egl_libname.c_str(), &error))
 		{
 			// Try versioned.
@@ -89,6 +116,84 @@ std::unique_ptr<GLContext> GLContextEGL::Create(const WindowInfo& wi, std::span<
 	return context;
 }
 
+bool GLContextEGL::CaptureCurrentContext(EGLDisplay* display, EGLContext* context, bool* is_gles)
+{
+	// Runs on: the frontend's video thread, from context_reset, and before any
+	// GLContextEGL exists - so EGL has to be brought up by hand here, and stays
+	// up: the handles handed back outlive this call, and a frontend that cycles
+	// its context re-captures without reloading.
+	static bool s_capture_holds_egl = false;
+	if (!s_capture_holds_egl && !LoadEGL())
+	{
+		UnloadEGL(); // LoadEGL() counts the attempt even when it fails
+		return false;
+	}
+	const bool release_on_failure = !s_capture_holds_egl;
+	const auto fail = [&release_on_failure]() {
+		if (release_on_failure)
+			UnloadEGL();
+		return false;
+	};
+
+	Error load_error;
+	if (!LoadGLADEGL(EGL_NO_DISPLAY, &load_error))
+	{
+		Console.WarningFmt("EGL: {}", load_error.GetDescription());
+		return fail();
+	}
+
+	EGLDisplay current_display = eglGetCurrentDisplay();
+	EGLContext current_context = eglGetCurrentContext();
+	if (current_display == EGL_NO_DISPLAY || current_context == EGL_NO_CONTEXT)
+		return fail(); // nothing wrong here: the caller's context is a GLX or WGL one
+
+	// Re-load against the real display, so display extensions (surfaceless
+	// contexts in particular) are known before a context is created from it.
+	if (!LoadGLADEGL(current_display, &load_error))
+	{
+		Console.WarningFmt("EGL: {}", load_error.GetDescription());
+		return fail();
+	}
+
+	// Which API the frontend's context speaks decides which one ours has to:
+	// a context can only share objects with one of the same client type.
+	EGLint client_type = EGL_OPENGL_API;
+	if (!eglQueryContext(current_display, current_context, EGL_CONTEXT_CLIENT_TYPE, &client_type))
+	{
+		Console.WarningFmt("eglQueryContext(EGL_CONTEXT_CLIENT_TYPE) failed: 0x{:x}; assuming desktop GL.",
+			eglGetError());
+		client_type = EGL_OPENGL_API;
+	}
+
+	s_capture_holds_egl = true;
+	*display = current_display;
+	*context = current_context;
+	*is_gles = (client_type == EGL_OPENGL_ES_API);
+	return true;
+}
+
+std::unique_ptr<GLContext> GLContextEGL::CreateShared(const WindowInfo& wi, EGLDisplay display,
+	EGLContext share_context, std::span<const Version> versions_to_try, Error* error)
+{
+	std::unique_ptr<GLContextEGL> context = std::make_unique<GLContextEGL>(wi);
+	context->m_display = display;
+
+	// Made current on the calling thread, which is the GS thread that renders
+	// through it - and the thread GLAD is loaded on, right after this returns.
+	for (const Version& cv : versions_to_try)
+	{
+		if (context->CreateContextAndSurface(cv, share_context, true))
+		{
+			Console.WriteLnFmt("EGL: Created a shared {}.{} {} context for the GS thread.",
+				cv.major_version, cv.minor_version, (cv.profile == Profile::ES) ? "ES" : "Core");
+			return context;
+		}
+	}
+
+	Error::SetStringView(error, "Failed to create any shared EGL context version");
+	return nullptr;
+}
+
 bool GLContextEGL::Initialize(std::span<const Version> versions_to_try, Error* error)
 {
 	if (!LoadGLADEGL(EGL_NO_DISPLAY, error))
@@ -135,13 +240,18 @@ EGLNativeWindowType GLContextEGL::GetNativeWindow(EGLConfig config)
 
 bool GLContextEGL::SetDisplay()
 {
+#if defined(__ANDROID__)
+	// Android has no Mesa platform-display path, so bind the default display up front.
+	// On desktop this is a no-op so GetPlatformDisplay() below stays authoritative and
+	// the canonical Initialize() path (no eglGetDisplay pre-step, no extra abort gate)
+	// is preserved byte-for-byte.
 	m_display = eglGetDisplay(static_cast<EGLNativeDisplayType>(m_wi.display_connection));
 	if (!m_display)
 	{
 		Console.Error("eglGetDisplay() failed: %d", eglGetError());
 		return false;
 	}
-
+#endif
 	return true;
 }
 
@@ -546,6 +656,21 @@ bool GLContextEGL::CreateContext(const Version& version, EGLContext share_contex
 	}
 
 	Console.WriteLn("eglCreateContext() succeeded for version %u.%u", version.major_version, version.minor_version);
+
+	// Restore the canonical negative-swap-interval (tear-control) capability probe; the
+	// Android GLES port had dropped it, silently forcing SupportsNegativeSwapInterval()
+	// false on desktop EGL. eglGetConfigAttrib works on all platforms, so no guard needed.
+	EGLint min_swap_interval, max_swap_interval;
+	m_supports_negative_swap_interval = false;
+	if (eglGetConfigAttrib(m_display, config.value(), EGL_MIN_SWAP_INTERVAL, &min_swap_interval) &&
+		eglGetConfigAttrib(m_display, config.value(), EGL_MAX_SWAP_INTERVAL, &max_swap_interval))
+	{
+		DEV_LOG("EGL_MIN_SWAP_INTERVAL = {}", min_swap_interval);
+		DEV_LOG("EGL_MAX_SWAP_INTERVAL = {}", max_swap_interval);
+		m_supports_negative_swap_interval = (min_swap_interval <= -1);
+	}
+
+	INFO_LOG("Negative swap interval/tear-control is {}supported", m_supports_negative_swap_interval ? "" : "NOT ");
 
 	m_config = config.value();
 	m_version = version;

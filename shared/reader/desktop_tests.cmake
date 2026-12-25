@@ -18,7 +18,7 @@ FetchContent_MakeAvailable(reader_catch2)
 find_package(Threads REQUIRED)
 
 set(READER_DESKTOP_TEST_SOURCES)
-foreach(name anki anki_index card_builder catalog crt_test deinflector dict_engine dictionary
+foreach(name anki anki_index card_builder card_fields catalog crt_test deinflector dict_engine dictionary
 		discord_presence explain glossary hook_description_test json_file media next_choice_test popup_model
 		progress_test release_compare scan_text screen_text script_index stats steam_bridge text
 		word_audio)

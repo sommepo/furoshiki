@@ -137,7 +137,7 @@ private:
     [[nodiscard]] QString ServiceAddress() const;
     bool Save(const Lines::Sources& changed_sources, bool titles);
     void PaintGames(QPainter& p, const Button& button, const Chip& chip);
-    void PaintEngines(QPainter& p, const Button& button, const std::function<void(const QRectF&, bool)>& check);
+    void PaintEngines(QPainter& p, const Button& button);
     void Play(int which) const;
     [[nodiscard]] int ListRows() const;
     [[nodiscard]] double FootTall() const;

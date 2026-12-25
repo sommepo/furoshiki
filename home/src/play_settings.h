@@ -17,6 +17,7 @@
 //     "consoles": { "ps1": { "picture.resolution": "3" } },
 //     "games": { "ps1": { "SLPS-01645": { "ps1.true_color": "1" } } } }
 
+#include <functional>
 #include <optional>
 #include <QJsonObject>
 #include <QList>
@@ -25,6 +26,10 @@
 #include <QStringList>
 
 namespace Home {
+
+/// `now` moved by `steps` whole steps within its ends. From between two steps it goes to the next
+/// one on that side, so that neither is passed over.
+[[nodiscard]] double Stepped(double now, int steps, double step, double low, double high);
 
 /// A setting a core understands, as the pages show it (cores/reader_core.h,
 /// reader_core_setting, copied out of the core).
@@ -44,6 +49,11 @@ struct PlaySetting {
     QStringList choice_labels;
     /// Its group on a console's page ("Graphics": cores/setting_groups.json), or empty.
     QString group;
+    /// The smallest number above `low` that does anything (the popup's width: 0 is the style's own,
+    /// then 280 and up); 0: every step does.
+    double least{};
+    /// The core takes it when a game starts, not while one runs (READER_CORE_SETTING_AT_START).
+    bool at_start{};
 
     /// One every console has (a key without its console's name in front).
     [[nodiscard]] bool Common() const;
@@ -53,6 +63,8 @@ struct PlaySetting {
     /// A value moved by so many steps: a switch flipped, a choice the next or the one before,
     /// a number by its step within its ends.
     [[nodiscard]] QString Moved(const QString& value, int steps) const;
+    /// A typed number as it is kept: the nearest one allowed.
+    [[nodiscard]] double Nearest(double typed) const;
     /// The value as a page shows it ("ON", "3×", "4:3").
     [[nodiscard]] QString Shown(const QString& value) const;
     /// The same in its own case, for a window ("Yomitan dark", "Count and first seen",
@@ -61,12 +73,13 @@ struct PlaySetting {
 };
 
 /// A console the program has a core for, and what that core understands.
-/// A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI, Lucifen, KiriKiri, NScripter), not a
+/// A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI, Lucifen, KiriKiri, NScripter, CatSystem2), not a
 /// console's: its games are PC games, shown under PC; the engine is a detail of the core and of
 /// each game.
 [[nodiscard]] inline bool IsPcEngine(const QString& key) {
     return key == QLatin1String("system4") || key == QLatin1String("bgi") || key == QLatin1String("lucifen") ||
-           key == QLatin1String("kirikiri") || key == QLatin1String("nscripter");
+           key == QLatin1String("kirikiri") || key == QLatin1String("nscripter") ||
+           key == QLatin1String("catsystem2");
 }
 
 /// The system a PC engine core's games are listed under: each engine has its own place in the
@@ -77,6 +90,7 @@ struct PlaySetting {
            : key == QLatin1String("lucifen") ? QStringLiteral("Lucifen")
            : key == QLatin1String("kirikiri") ? QStringLiteral("KiriKiri")
            : key == QLatin1String("nscripter") ? QStringLiteral("NScripter")
+           : key == QLatin1String("catsystem2") ? QStringLiteral("CatSystem2")
                                            : QString();
 }
 
@@ -84,7 +98,7 @@ struct PlaySetting {
 [[nodiscard]] inline bool IsPcSystem(const QString& system) {
     return system == QLatin1String("PC") || system == QLatin1String("System 4") || system == QLatin1String("BGI") ||
            system == QLatin1String("Lucifen") || system == QLatin1String("KiriKiri") ||
-           system == QLatin1String("NScripter");
+           system == QLatin1String("NScripter") || system == QLatin1String("CatSystem2");
 }
 
 struct PlayConsole {
@@ -179,11 +193,17 @@ public:
      *   replaced only once that copy exists.
      */
     bool Save();
+    /// Hears the end of every Save: true when the file was written.
+    void SetSaved(std::function<void(bool written)> heard) {
+        saved = std::move(heard);
+    }
     [[nodiscard]] const QString& File() const {
         return file;
     }
 
 private:
+    bool Write();
+    std::function<void(bool)> saved;
     /// A change made while the file's own settings are unknown, to be made again on them.
     struct Change {
         enum class Kind { Set, Folders, OldAppsRead } kind = Kind::Set;

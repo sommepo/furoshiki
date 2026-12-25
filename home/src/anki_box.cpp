@@ -28,6 +28,7 @@
 #include "reader/qt/reader_media.h"
 #include "reader/qt/reader_session.h"
 #include "paint_util.h"
+#include "panel_paint.h"
 
 namespace Home {
 
@@ -557,7 +558,8 @@ namespace {
 /// Why a waiting card is not sent by itself.
 QString WhyWaiting(const QString& refused, bool missing_picture, bool missing_clip) {
     if (!refused.isEmpty()) {
-        return QStringLiteral("Anki error: ") + refused;
+        // Furoshiki's own sentences name Anki already; what Anki itself said gets the label.
+        return refused.contains(QStringLiteral("Anki")) ? refused : QStringLiteral("Anki error: ") + refused;
     }
     return missing_picture && missing_clip ? QStringLiteral("Screenshot and audio are no longer available")
            : missing_picture               ? QStringLiteral("Screenshot is no longer available")
@@ -900,11 +902,7 @@ void AnkiBox::paintEvent(QPaintEvent*) {
         const bool over = lit();
         Put(p, style.mono_small, box.left(), y + 16, text, over || on ? style.ink : style.muted);
         const QRectF pill(box.right() - 28, y + 5.5, 28, 13);
-        p.setPen(Qt::NoPen);
-        p.setBrush(on ? style.accent : Faded(style.muted, 0.35));
-        p.drawRoundedRect(pill, 6.5, 6.5);
-        p.setBrush(on ? paper : style.ink);
-        p.drawEllipse(QPointF(on ? pill.right() - 6.5 : pill.left() + 6.5, pill.center().y()), 4.5, 4.5);
+        PaintSwitch(p, pill, on, style);
         if (over && keys_on) {
             p.setPen(QPen(style.ink, 1));
             p.setBrush(Qt::NoBrush);

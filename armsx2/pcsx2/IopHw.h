@@ -311,8 +311,10 @@ enum IopEventId
 	IopEvt_CdvdSectorReady,
 	IopEvt_DEV9,
 	IopEvt_USB,
-	IopEvt_DmaMDECin,	// PS1 MDEC IN  DMA channel 0 deferred completion
-	IopEvt_DmaMDECout,	// PS1 MDEC OUT DMA channel 1 deferred completion
+	// Arcade boards only: never scheduled by a console. Kept after the console's events so
+	// the bit and cycle slots a savestate records keep their meaning.
+	IopEvt_Dma8,
+	IopEvt_SIO2,
 };
 
 extern void PSX_INT( IopEventId n, s32 ecycle);

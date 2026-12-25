@@ -7,10 +7,14 @@
 
 #include <cstdio>
 #include <ctime>
+#include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+class FolderMemoryCard;
 
 struct McdSizeInfo
 {
@@ -37,17 +41,19 @@ extern bool FileMcd_IsMultitapSlot(uint slot);
 extern std::string FileMcd_GetDefaultName(uint slot);
 
 uint FileMcd_ConvertToSlot(uint port, uint slot);
+#ifndef _WIN32
+void FileMcd_ValidateSlots(Pcsx2Config& config, std::string_view directory, std::string_view serial);
+#endif
 void FileMcd_SetType();
 void FileMcd_EmuOpen();
 void FileMcd_EmuClose();
+// Write out everything buffered for the open cards without closing them, so a host that is about
+// to lose the process does not lose the writes that have not reached the file system yet.
+void FileMcd_Flush();
 void FileMcd_CancelEject();
 void FileMcd_Reopen(std::string new_serial);
 void FileMcd_Swap();
-// Switch the file-backed memcards between PS2-mode (8MB .ps2) and PS1-mode
-// (128KB .mcr). Called from HwWrite.cpp at SBUS_F240-bit-19 (PS1 mode entry)
-// to remap each slot to a PS1-format file alongside the PS2 file. Resetting
-// to PS2 mode happens automatically on VM restart (FileMcd_EmuOpen).
-void FileMcd_SetPS1Mode(bool ps1_mode);
+bool FileMcd_IsAutoEjecting();
 s32 FileMcd_IsPresent(uint port, uint slot);
 void FileMcd_GetSizeInfo(uint port, uint slot, McdSizeInfo* outways);
 bool FileMcd_IsPSX(uint port, uint slot);
@@ -62,6 +68,7 @@ std::vector<AvailableMcdInfo> FileMcd_GetAvailableCards(bool include_in_use_card
 std::optional<AvailableMcdInfo> FileMcd_GetCardInfo(const std::string_view name);
 bool FileMcd_IsMemoryCardFormatted(const std::string& path);
 bool FileMcd_IsMemoryCardFormatted(std::FILE* fp);
+bool FileMcd_CopyToFolder(FolderMemoryCard& target, std::span<const u8> source, const std::function<void(u32)>& progress);
 bool FileMcd_CreateNewCard(const std::string_view name, MemoryCardType type, MemoryCardFileType file_type);
 bool FileMcd_RenameCard(const std::string_view name, const std::string_view new_name);
 bool FileMcd_DeleteCard(const std::string_view name);

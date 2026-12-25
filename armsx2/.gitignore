@@ -135,8 +135,8 @@ ARMSX2/.kotlin/
 
 # Reader fork: this machine's own files, and the links the build script makes.
 /private/
+/build-core-android/
 # A profile's data made from its game (tools/reader/private-data.sh copies it in for a build).
-ARMSX2/app/src/main/assets/reader/profiles/*.charset
-ARMSX2/app/src/main/cpp/3rdparty/shaderc/third_party/SPIRV-Headers
-ARMSX2/app/src/main/cpp/3rdparty/shaderc/third_party/SPIRV-Tools
-ARMSX2/local.properties
+/reader/profiles/*.charset
+/platforms/android/app/src/main/cpp/3rdparty/shaderc/third_party/SPIRV-Headers
+/platforms/android/app/src/main/cpp/3rdparty/shaderc/third_party/SPIRV-Tools

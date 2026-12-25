@@ -13,6 +13,13 @@
 
 #include "common/HashCombine.h"
 
+#ifdef __ANDROID__
+#include "GS/GSRemotePlay.h"
+#include <memory>
+#endif
+
+#include <array>
+
 class GLContext;
 
 class GSDepthStencilOGL
@@ -128,12 +135,23 @@ public:
 	{
 		PSSelector ps;
 		VSSelector vs;
-		u8 pad[3];
+		u8 pad[14];
 
-		__fi bool operator==(const ProgramSelector& p) const { return BitEqual(*this, p); }
-		__fi bool operator!=(const ProgramSelector& p) const { return !BitEqual(*this, p); }
+		// Compare ONLY the meaningful key fields, matching ProgramSelectorHash above
+		// (which hashes {vs.key, ps.key_hi, ps.key_lo}). BitEqual() memcmp'd all 32 bytes
+		// including this struct's uninitialized trailing/alignment padding, so two
+		// logically-identical selectors landed in the same hash bucket yet failed ==,
+		// making m_programs.find() miss every time. Result: the same shaders recompiled
+		// every frame (issue #243 — Jackie Chan Adventures: 142 unique shaders, 41k+
+		// recompiles, GS-thread pegged). Field compare is hash-consistent and padding-proof.
+		__fi bool operator==(const ProgramSelector& p) const
+		{
+			return vs.key == p.vs.key && ps.key_hi == p.ps.key_hi && ps.key_lo == p.ps.key_lo;
+		}
+		__fi bool operator!=(const ProgramSelector& p) const { return !(*this == p); }
 	};
 	static_assert(sizeof(ProgramSelector) == 32, "Program selector is 32 bytes");
+	static_assert(offsetof(ProgramSelector, pad) + sizeof(ProgramSelector::pad) == sizeof(ProgramSelector));
 
 	struct ProgramSelectorHash
 	{
@@ -147,6 +165,7 @@ public:
 
 private:
 	static constexpr u8 NUM_TIMESTAMP_QUERIES = 5;
+	static constexpr u8 NUM_PIPELINE_STATISTICS_QUERIES = 5;
 
 	std::unique_ptr<GLContext> m_gl_context;
 
@@ -155,10 +174,23 @@ private:
 	struct
 	{
 		bool buggy_pbo              : 1; ///< Avoid PBOs and just use glTextureSubImage2D with immediate data
-		bool broken_blend_coherency : 1; ///< Issue on Nvidia GPUs where some blend modes don't seem to be properly coherent, see comment in RenderHW
+		bool broken_blend_coherency : 1; ///< Issue on Nvidia GPUs where some blend modes don't seem to be properly coherent, see comment in DoRenderHW
 	} m_bugs;
 
 	bool m_disable_download_pbo = false;
+	// Adreno: read prior depth for SW-Z feedback via the coherent ARM depth-stencil
+	// fetch (gl_LastFragDepthARM) instead of the incoherent depth sampler, when the
+	// GL_ARM_shader_framebuffer_fetch_depth_stencil extension is present.
+	bool m_arm_depth_fetch = false;
+
+	// Libretro: there is no window to present into, so the present pass draws
+	// into one of these instead and hands it to the frontend. Rotated rather
+	// than reused, because the blit the frontend issues from its own context is
+	// not ordered against the GS thread's next frame.
+	static constexpr u32 kLibretroBackbuffers = 3;
+	std::array<std::unique_ptr<GSTextureOGL>, kLibretroBackbuffers> m_libretro_bb;
+	u32 m_libretro_bb_idx = 0;
+	bool m_rgba16_unorm_hw_blend = false;
 
 	GLuint m_fbo = 0; // frame buffer container
 	GLuint m_fbo_read = 0; // frame buffer container only for reading
@@ -255,6 +287,15 @@ private:
 	bool m_timestamp_query_started = false;
 	bool m_gpu_timing_enabled = false;
 
+	std::array<std::array<GLuint, 2>, NUM_PIPELINE_STATISTICS_QUERIES> m_pipeline_statistics_queries = {};
+	GPUPipelineStatistics m_accumulated_gpu_pipeline_statistics = {};
+	u8 m_read_pipeline_statistics_query = 0;
+	u8 m_write_pipeline_statistics_query = 0;
+	u8 m_waiting_pipeline_statistics_queries = 0;
+	bool m_pipeline_statistics_query_started = false;
+	bool m_gpu_pipeline_statistics_enabled = false;
+	bool m_gpu_pipeline_statistics_supported = false;
+
 	GSHWDrawConfig::VSConstantBuffer m_vs_cb_cache;
 	GSHWDrawConfig::PSConstantBuffer m_ps_cb_cache;
 	GSHWDrawConfig::VSPushConstants m_vs_pc_cache;
@@ -272,13 +313,40 @@ private:
 	void PopTimestampQuery();
 	void KickTimestampQuery();
 
-	GSTexture* CreateSurface(GSTexture::Type type, int width, int height, int levels, GSTexture::Format format) override;
+	void CreatePipelineStatisticsQueries();
+	void DestroyPipelineStatisticsQueries();
+	void PopPipelineStatisticsQuery();
+	void KickPipelineStatisticsQuery();
 
-	void DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, GSVector4* dRect, const GSRegPMODE& PMODE, const GSRegEXTBUF& EXTBUF, u32 c, const Filter filter) override;
+	GSTexture* CreateSurface(GSTexture::Usage usage, int width, int height, int levels, GSTexture::Format format) override;
+
+	void DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, GSVector4* dRect, const MergeTopBand* top_band, const GSRegPMODE& PMODE, const GSRegEXTBUF& EXTBUF, u32 c, const Filter filter) override;
 	void DoInterlace(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, ShaderInterlace shader, Filter filter, const InterlaceConstantBuffer& cb) override;
 
 	bool CompileFXAAProgram();
 	void DoFXAA(GSTexture* sTex, GSTexture* dTex) override;
+
+	bool DoApplyShaderChain(GSTexture* sTex, GSTexture* dTex) override;
+
+	/// librashader filter chain state. The handle is void* rather than
+	/// libra_gl_filter_chain_t so this header doesn't need librashader.h — that header
+	/// only exists when the Rust toolchain built the lib (ARMSX2_HAS_LIBRASHADER).
+	/// The chain is rebuilt only when the preset path changes: creating it compiles the
+	/// whole slang chain, while the per-frame call is just draw submission.
+	void* m_shader_chain = nullptr;
+	std::string m_shader_chain_preset;
+	bool m_shader_chain_failed = false;
+	size_t m_shader_frame_count = 0;
+	/// Last parameter-override generation pushed into m_shader_chain. Zeroed whenever the
+	/// chain is (re)created, because a new chain starts at the preset's initial values and
+	/// has to be re-fed regardless of whether the store changed.
+	u64 m_shader_param_generation = 0;
+	void DestroyShaderChain();
+	void ReleaseShaderChain() override { DestroyShaderChain(); }
+	void ApplyShaderChainParams();
+	/// The chain binds its own program/VAO/FBO/textures and does not put them back, so
+	/// GLState's cache would go stale behind our back. Re-pushes what it clobbers.
+	void RestoreGLStateAfterShaderChain();
 
 	bool CompileShadeBoostProgram();
 	void DoShadeBoost(GSTexture* sTex, GSTexture* dTex, const float params[4]) override;
@@ -330,14 +398,19 @@ public:
 	bool SupportsExclusiveFullscreen() const override;
 	void DestroySurface() override;
 	std::string GetDriverInfo() const override;
+	void CollectDriverReport(GSDriverReport::BackendReport& out) const override;
 
 	void SetVSyncMode(GSVSyncMode mode, bool allow_present_throttle) override;
 
-	PresentResult BeginPresent(bool frame_skip) override;
+	PresentResult DoBeginPresent(bool frame_skip) override;
 	void EndPresent() override;
 
 	bool SetGPUTimingEnabled(bool enabled) override;
+	void SetGameIdentity(const std::string& serial, u32 crc) override;
 	float GetAndResetAccumulatedGPUTime() override;
+
+	bool SetGPUPipelineStatisticsEnabled(bool enabled) override;
+	GPUPipelineStatistics GetAndResetAccumulatedGPUPipelineStatistics() override;
 
 	// Helpers and utility draws.
 	void DrawPrimitive();
@@ -353,7 +426,7 @@ public:
 
 	GSTexture* InitPrimDateTexture(GSTexture* rt, const GSVector4i& area, SetDATM datm);
 
-	void CopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY) override;
+	void DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY) override;
 
 	void PushDebugGroup(const char* fmt, ...) override;
 	void PopDebugGroup() override;
@@ -364,15 +437,15 @@ public:
 
 	void DoStretchRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, const GLProgram& ps, Filter filter);
 	void DoStretchRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, const GLProgram& ps, bool alpha_blend, OMColorMaskSelector cms, Filter filter);
-	void PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, PresentShader shader, float shaderTime, Filter filter) override;
-	void UpdateCLUTTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, GSTexture* dTex, u32 dOffset, u32 dSize) override;
-	void ConvertToIndexedTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, u32 SBW, u32 SPSM, GSTexture* dTex, u32 DBW, u32 DPSM) override;
-	void FilteredDownsampleTexture(GSTexture* sTex, GSTexture* dTex, u32 downsample_factor, const GSVector2i& clamp_min, const GSVector4& dRect) override;
+	void PresentRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect, PresentShader shader, Filter filter) override;
+	void DoUpdateCLUTTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, GSTexture* dTex, u32 dOffset, u32 dSize) override;
+	void DoConvertToIndexedTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, u32 SBW, u32 SPSM, GSTexture* dTex, u32 DBW, u32 DPSM) override;
+	void DoFilteredDownsampleTexture(GSTexture* sTex, GSTexture* dTex, u32 downsample_factor, const GSVector2i& clamp_min, const GSVector4& dRect) override;
 
-	void DrawMultiStretchRects(const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader) override;
+	void DoDrawMultiStretchRects(const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader) override;
 	void DoMultiStretchRects(const MultiStretchRect* rects, u32 num_rects, const GSVector2& ds);
 
-	void RenderHW(GSHWDrawConfig& config) override;
+	void DoRenderHW(GSHWDrawConfig& config) override;
 	void FeedbackCopyAndBind(const GSHWDrawConfig& config,
 		GSTexture* rt, GSTexture* rt_clone, GSTexture* ds, GSTexture* ds_clone, const GSVector4i& copyarea);
 	void FeedbackCopyAndBind(const GSHWDrawConfig& config,
@@ -395,7 +468,6 @@ public:
 
 	void PSSetShaderResource(int i, GSTexture* sr);
 	void PSSetSamplerState(GLuint ss);
-	void ClearSamplerCache() override;
 
 	void OMSetDepthStencilState(GSDepthStencilOGL* dss);
 	void OMSetBlendState(bool enable = false, GLenum src_factor = GL_ONE, GLenum dst_factor = GL_ZERO, GLenum op = GL_FUNC_ADD,
@@ -421,4 +493,52 @@ public:
 	void SetupOM(OMDepthStencilSelector dssel);
 	GLuint GetSamplerID(PSSamplerSelector ssel);
 	GLuint GetPaletteSamplerID();
+
+#ifdef __ANDROID__
+	// Remote play (GSRemotePlay.h). GS thread, apart from what the ring publishes.
+public:
+	void RemotePlayVSync(GSTexture* src, const GSVector4& src_uv, const GSVector4& area) override;
+
+private:
+	/// A slot's shared buffer, bound to a texture of this context through an EGLImage.
+	struct RemotePlayHardware
+	{
+		AHardwareBuffer* buffer = nullptr;
+		void* image = nullptr; // EGLImageKHR
+		GLuint texture = 0;
+		u32 width = 0;
+		u32 height = 0;
+	};
+
+	/// A slot's readback: the pixel buffer the frame is read into, its fence, and the copy the app reads.
+	struct RemotePlayReadback
+	{
+		GLuint pbo = 0;
+		GLsync fence = nullptr;
+		std::unique_ptr<u8[]> data;
+		u32 size = 0;
+	};
+
+	void RemotePlayFinishReadbacks();
+	bool RemotePlayCreateHardware(RemotePlayHardware& hardware, u32 width, u32 height);
+	void RemotePlayDestroyHardware(RemotePlayHardware& hardware);
+	void RemotePlayRelease();
+	static bool RemotePlayIsDone(void* context, u32 index);
+
+	GSRemotePlay::Ring m_rp_ring;
+	std::array<RemotePlayHardware, 4> m_rp_hardware{};
+	std::array<RemotePlayReadback, 4> m_rp_readback{};
+
+	/// Per slot: the native fence that signals once its hardware frame is in, or -1.
+	std::array<int, 4> m_rp_fence_fds{-1, -1, -1, -1};
+
+	/// The stream's frame, drawn from the game's at the stream's size; each slot gets a copy.
+	std::unique_ptr<GSTexture> m_rp_frame;
+
+	GLuint m_rp_read_fbo = 0;
+	GLuint m_rp_draw_fbo = 0;
+	u32 m_rp_seq = 0;
+	bool m_rp_published = false;
+	bool m_rp_hardware_failed = false;
+#endif
 };

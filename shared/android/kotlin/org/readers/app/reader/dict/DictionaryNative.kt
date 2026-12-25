@@ -40,6 +40,8 @@ internal object DictionaryNative {
     @JvmStatic external fun hasEnabled(handle: Long): Boolean
     @JvmStatic external fun setEnabled(handle: Long, ids: LongArray, enabled: Boolean)
     @JvmStatic external fun setOrder(handle: Long, ids: LongArray)
+    /** Puts the dictionary `id` where `oldId` is, with its enabled state, and removes `oldId`; false when that could not be saved. */
+    @JvmStatic external fun takePlace(handle: Long, id: Long, oldId: Long): Boolean
     @JvmStatic external fun delete(handle: Long, ids: LongArray)
     @JvmStatic external fun compact(handle: Long)
     @JvmStatic external fun uncovered(handle: Long): Int

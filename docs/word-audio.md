@@ -26,7 +26,7 @@ The Local Audio Server add-on produces two database layouts, and Furoshiki reads
 
 ## Setting up on Windows, Linux, and Steam Deck
 
-1. Open **Settings › Popup › More › Word audio › Offline word audio**.
+1. Open **Settings › Popup › Word audio › Offline word audio**.
 2. Choose `android.db` or `entries.db` in the file picker.
 3. Furoshiki verifies the database and reports how many recordings it lists (for example `Offline word audio on: 250,000 recordings`).
 4. To switch files or turn it off later, open **Offline word audio** again and pick *Choose file…* or *Turn off*.
@@ -36,13 +36,13 @@ The Local Audio Server add-on produces two database layouts, and Furoshiki reads
 Furoshiki needs *Allow file access* (granted during first-run Setup) so it can read `android.db` directly in place without copying it.
 
 1. Copy `android.db` to a folder on internal storage or an SD card (such as `Download/android.db`).
-2. Open **Settings › Popup › More › Offline word audio**.
+2. Open **Settings › Popup › Word audio › Offline word audio**.
 3. In the system file picker, browse to the file through **internal storage or your SD card** rather than picking it from *Recent* or a cloud provider, so Android gives Furoshiki the file's real path on the device.
 4. Once selected, the row shows the file name and recording count (for example `android.db · 250,000 recordings`). Tap the row again at any time to choose another file or turn it off.
 
 ## Playback and Anki cards
 
-- Under **Settings › Popup › More › Word audio › Source** on desktop (or **Settings › Popup › More › Word audio** on Android), choose *Speaker button* (click or tap the speaker icon, press `Ctrl+P` on desktop, or `L3` on a controller), *Auto-play on lookup*, or *Off*.
+- Under **Settings › Popup › Word audio › Play** on desktop (or **Settings › Popup › Word audio › Word audio** on Android), choose *Speaker button* (click or tap the speaker icon, or press `Ctrl+P` on desktop or `L3` on a controller), *Auto-play on lookup*, or *Off*.
 - To attach word audio to Anki cards, include `{word-audio}` in a card field under **Settings › Anki › Anki setup**. It can be combined with line audio in the same field (for example `{audio}{word-audio}`).
 - When several recordings match the same word and reading inside the database, Furoshiki prefers them in the add-on's default order: `nhk16`, `shinmeikai8`, `forvo`, `jpod`, `jpod_alternate`, and `ozk5`.
 - If you also want a custom online or local HTTP fallback when a word is missing from the database, add one URL per line under *Audio sources* using `{term}` and `{reading}` (for example `http://127.0.0.1:8770/?term={term}&reading={reading}`).

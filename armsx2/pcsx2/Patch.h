@@ -22,6 +22,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class EEMemoryInterface;
@@ -59,6 +60,16 @@ namespace Patch
 	{
 		CPU_EE,
 		CPU_IOP
+	};
+
+	// Which CPU's lines an ApplyPatches pass writes. A pass for one CPU skips the other's lines and
+	// never touches the other's memory interface. ApplyVsyncPatches uses it to apply the IOP lines
+	// separately from the EE lines.
+	enum class patch_cpu_filter : u8
+	{
+		Both,
+		EEOnly,
+		IOPOnly,
 	};
 
 	enum patch_data_type : u8
@@ -155,6 +166,10 @@ namespace Patch
 
 	extern std::vector<PatchInfo> GetPatchInfo(const std::string_view serial, u32 crc, bool cheats, bool showAllCRCS, u32* num_unlabelled_patches);
 
+	/// The pnach files in patches.zip whose names start with prefix, ignoring case, as (name, text). Never
+	/// the ones in the patches folder. Can be called from any thread.
+	extern std::vector<std::pair<std::string, std::string>> GetBundledPnachFiles(const std::string_view prefix);
+
 	/// Returns the path to a new cheat/patch pnach for the specified serial and CRC.
 	extern std::string GetPnachFilename(const std::string_view serial, u32 crc, bool cheats);
 
@@ -174,8 +189,14 @@ namespace Patch
 	/// being recompiled.
 	extern void ApplyBootPatches();
 
-	/// Apply all loaded patches that should be applied during vsync.
+	/// Apply all loaded patches that should be applied during vsync: the ones that write EE
+	/// memory, then the ones that write IOP memory.
 	extern void ApplyVsyncPatches();
+
+	/// The two halves of ApplyVsyncPatches. The IOP half is a separate call because it has to run
+	/// where IOP memory is owned (IopBridge::ApplyVsyncPatches).
+	extern void ApplyVsyncPatchesEE();
+	extern void ApplyVsyncPatchesIOP();
 
 	/// Apply the patches from the provided list which have place values that
 	/// match the one specified.
@@ -183,12 +204,14 @@ namespace Patch
 		const std::vector<const PatchCommand*>& patches,
 		patch_place_type place,
 		EEMemoryInterface& ee,
-		IOPMemoryInterface& iop);
+		IOPMemoryInterface& iop,
+		patch_cpu_filter filter = patch_cpu_filter::Both);
 	extern void ApplyPatches(
 		const std::vector<const PatchCommand*>& patches,
 		patch_place_type place,
 		MemoryInterface& ee,
-		MemoryInterface& iop);
+		MemoryInterface& iop,
+		patch_cpu_filter filter = patch_cpu_filter::Both);
 
 	// Get the total counts of the active game patches.
 	extern u32 GetActiveGameDBPatchesCount();

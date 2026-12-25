@@ -9,24 +9,28 @@
 
 /**
  * The rows of such a page, in `list`. A row is {key, title, value, inside, kind}, where kind is
- * undefined (a value), 'slider' (share, 0 to 1), 'box' (on) or 'colours' (colours, at). `on` has what
- * a finger does: take(at) on a row, slide(at, share, keep) on a slider, colour(at, index) on a swatch.
+ * undefined (it does something at once), 'list' or 'nest' (`open`), 'number' (`number`: value, low,
+ * high, step, said), 'box' (on) or 'colours' (colours, at). `on` has what a finger does: take(at) on
+ * a row, number(at, value, keep) on a number, colour(at, index) on a swatch.
  * Returns the function that draws them, with the row in hand.
  */
 function sideRows(list, on) {
-  let rows = [], dragging = false;
+  let rows = [];
 
   function made(row, at) {
     const item = document.createElement('li');
     item.dataset.key = row.key;
     item.dataset.kind = row.kind || '';
     item.classList.toggle('inside', !!row.inside);
-    item.setAttribute('role', row.kind === 'box' ? 'checkbox' : 'button');
+    item.setAttribute('role', row.kind === 'box' ? 'switch' : 'button');
     const name = document.createElement('span'), value = document.createElement('span');
     name.className = 'side-name';
     name.textContent = row.title;
-    value.className = row.kind === 'box' ? 'side-value side-box' : 'side-value';
+    value.className = 'side-value';
     item.append(name, value);
+    if (row.kind === 'box') item.append(squareSwitch(row.on));
+    if (row.kind === 'list' || row.kind === 'nest') item.insertAdjacentHTML('beforeend', SIGNS.list);
+    if (row.kind === 'number') item.append(stepper({...row.number, live: value => on.number(at, value, false), write: value => on.number(at, value, true)}, row.title));
     if (row.kind === 'colours') {
       const line = document.createElement('span');
       line.className = 'side-colours';
@@ -39,21 +43,6 @@ function sideRows(list, on) {
       item.append(line);
     }
     item.onclick = () => on.take(at);
-    if (row.kind !== 'slider') return item;
-    const line = document.createElement('span');
-    line.className = 'side-line';
-    line.append(document.createElement('i'));
-    item.append(line);
-    const follow = (event, keep) => {
-      const box = line.getBoundingClientRect();
-      on.slide(at, Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)), keep);
-    };
-    line.onclick = event => event.stopPropagation();
-    line.onpointerdown = event => { dragging = true; line.setPointerCapture(event.pointerId); follow(event, false); };
-    line.onpointermove = event => { if (dragging) follow(event, false); };
-    line.onpointerup = event => { if (dragging) { dragging = false; follow(event, true); } };
-    // Taken by the page's scrolling: the slider stays where it was dragged to.
-    line.onpointercancel = () => { if (dragging) { dragging = false; on.slide(at, rows[at].share, true); } };
     return item;
   }
 
@@ -70,9 +59,13 @@ function sideRows(list, on) {
       const item = list.children[at];
       item.classList.toggle('on', at === held);
       item.querySelector('.side-name').textContent = row.title;
-      item.querySelector('.side-value').textContent = row.kind === 'box' ? '' : row.value || '';
-      if (row.kind === 'box') item.setAttribute('aria-checked', !!row.on);
-      if (row.kind === 'slider') item.querySelector('.side-line i').style.width = row.share * 100 + '%';
+      item.querySelector('.side-value').textContent = row.kind === 'box' || row.kind === 'number' ? '' : row.value || '';
+      if (row.kind === 'box') {
+        item.setAttribute('aria-checked', !!row.on);
+        item.querySelector('.square-switch').classList.toggle('on', !!row.on);
+      }
+      if (row.kind === 'nest') item.setAttribute('aria-expanded', !!row.open);
+      if (row.kind === 'number') item.querySelector('.stepper').renew(row.number.value);
       if (row.kind === 'colours') {
         const line = item.querySelector('.side-colours');
         while (line.children.length > row.colours.length) line.lastChild.remove();

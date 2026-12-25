@@ -11,6 +11,7 @@
 #include "Patch.h"
 #include "R3000A.h"
 #include "R5900OpcodeTables.h"
+#include "R5900IssueModel.h"
 #include "VMManager.h"
 #include "vtlb.h"
 #include "x86/BaseblockEx.h"
@@ -55,6 +56,7 @@ alignas(16) static u32 hwLUT[_64kb];
 static __fi u32 HWADDR(u32 mem) { return hwLUT[mem >> 16] + mem; }
 
 u32 s_nBlockCycles = 0; // cycles of current block recompiling
+static R5900::Issue::State s_x86Issue; // the issue model's path in the block being compiled
 bool s_nBlockInterlocked = false; // Block is VU0 interlocked
 u32 pc; // recompiler pc
 int g_branch; // set for branch
@@ -121,6 +123,120 @@ static void pauseAAA()
 
 #ifdef DUMP_BLOCKS
 static ZydisFormatterFunc s_old_print_address;
+static ZydisFormatterFunc s_old_print_disp;
+
+static bool Address2Symbol(u64 address, SmallString &buf)
+{
+
+#define A(x) ((u64)(x))
+
+	if (address >= A(eeMem->Main) && address < A(eeMem->Scratch))
+	{
+		buf.append_format("eeMem+0x{:08X}", static_cast<u32>(address - A(eeMem->Main)));
+	}
+	else if (address >= A(eeMem->Scratch) && address < A(eeMem->ROM))
+	{
+
+		buf.append_format("eeScratchpad+0x{:08X}", static_cast<u32>(address - A(eeMem->Scratch)));
+	}
+	else if (address >= A(&cpuRegs.GPR) && address < A(&cpuRegs.HI))
+	{
+		const u32 offset = static_cast<u32>(address - A(&cpuRegs)) % 16u;
+		if (offset != 0)
+			buf.append_format("cpuRegs.GPR.{}+{}", GPR_REG[static_cast<u32>(address - A(&cpuRegs)) / 16u], offset);
+		else
+			buf.append_format("cpuRegs.GPR.{}", GPR_REG[static_cast<u32>(address - A(&cpuRegs)) / 16u]);
+	}
+	else if (address >= A(&cpuRegs.HI) && address < A(&cpuRegs.CP0))
+	{
+		const u32 offset = static_cast<u32>(address - A(&cpuRegs.HI)) % 16u;
+		if (offset != 0)
+			buf.append_format("cpuRegs.{}+{}", (address >= A(&cpuRegs.LO) ? "LO" : "HI"), offset);
+		else
+			buf.append_format("cpuRegs.{}", (address >= A(&cpuRegs.LO) ? "LO" : "HI"));
+	}
+	else if (address == A(&cpuRegs.pc))
+	{
+		buf.append_format("cpuRegs.pc");
+	}
+	else if (address == A(&cpuRegs.cycle))
+	{
+		buf.append_format("cpuRegs.cycle");
+	}
+	else if (address == A(&cpuRegs.nextEventCycle))
+	{
+		buf.append_format("cpuRegs.nextEventCycle");
+	}
+	else if (address >= A(fpuRegs.fpr) && address < A(fpuRegs.fprc))
+	{
+		buf.append_format("fpuRegs.f{:02}", static_cast<u32>(address - A(fpuRegs.fpr)) / 4u);
+	}
+	else if (address >= A(&VU0.VF[0]) && address < A(&VU0.VI[0]))
+	{
+		const u32 offset = static_cast<u32>(address - A(&VU0.VF[0])) % 16u;
+		if (offset != 0)
+			buf.append_format("VU0.VF[{:02}]+{}", static_cast<u32>(address - A(&VU0.VF[0])) / 16u, offset);
+		else
+			buf.append_format("VU0.VF[{:02}]", static_cast<u32>(address - A(&VU0.VF[0])) / 16u);
+	}
+	else if (address >= A(&VU0.VI[0]) && address < A(&VU0.ACC))
+	{
+		const u32 offset = static_cast<u32>(address - A(&VU0.VI[0])) % 16u;
+		const u32 vi = static_cast<u32>(address - A(&VU0.VI[0])) / 16u;
+		if (offset != 0)
+			buf.append_format("VU0.{}+{}", COP2_REG_CTL[vi], offset);
+		else
+			buf.append_format("VU0.{}", COP2_REG_CTL[vi]);
+	}
+	else if (address >= A(&VU0.ACC) && address < A(&VU0.q))
+	{
+		const u32 offset = static_cast<u32>(address - A(&VU0.ACC));
+		if (offset != 0)
+			buf.append_format("VU0.ACC+{}", offset);
+		else
+			buf.append("VU0.ACC");
+	}
+	else if (address >= A(&VU0.q) && address < A(&VU0.idx))
+	{
+		const u32 offset = static_cast<u32>(address - A(&VU0.q)) % 16u;
+		const char* reg = (address >= A(&VU0.p)) ? "p" : "q";
+		if (offset != 0)
+			buf.append_format("VU0.{}+{}", reg, offset);
+		else
+			buf.append_format("VU0.{}", reg);
+	}
+	else
+	{
+		return false;
+	}
+
+#undef A
+
+	return true;
+}
+
+static ZyanStatus ZydisFormatterPrintDisplacement(const ZydisFormatter* formatter,
+	ZydisFormatterBuffer* buffer, ZydisFormatterContext* context)
+{
+	u64 address = (u64)R5900_TEXTPTR + context->operand->mem.disp.value;
+	bool did_print = false;
+	SmallString buf;
+
+	// hardcoded RTEXTPTR
+	if (context->operand->mem.base == ZYDIS_REGISTER_RBX) {
+		did_print = Address2Symbol(address, buf);
+	}
+
+	if (did_print)
+	{
+		ZYAN_CHECK(ZydisFormatterBufferAppend(buffer, ZYDIS_TOKEN_SYMBOL));
+		ZyanString* string;
+		ZYAN_CHECK(ZydisFormatterBufferGetString(buffer, &string));
+		return ZyanStringAppendFormat(string, "-%s+&%s", "R5900_TEXTPTR", buf.c_str());
+	}
+
+	return s_old_print_disp(formatter, buffer, context);
+}
 
 static ZyanStatus ZydisFormatterPrintAddressAbsolute(const ZydisFormatter* formatter,
 	ZydisFormatterBuffer* buffer, ZydisFormatterContext* context)
@@ -129,94 +245,17 @@ static ZyanStatus ZydisFormatterPrintAddressAbsolute(const ZydisFormatter* forma
 	ZYAN_CHECK(ZydisCalcAbsoluteAddress(context->instruction, context->operand,
 		context->runtime_address, &address));
 
-	char buf[128];
-	u32 len = 0;
+	bool did_print = false;
+	SmallString buf;
 
-#define A(x) ((u64)(x))
+	did_print = Address2Symbol(address, buf);
 
-	if (address >= A(eeMem->Main) && address < A(eeMem->Scratch))
-	{
-		len = snprintf(buf, sizeof(buf), "eeMem+0x%08X", static_cast<u32>(address - A(eeMem->Main)));
-	}
-	else if (address >= A(eeMem->Scratch) && address < A(eeMem->ROM))
-	{
-		len = snprintf(buf, sizeof(buf), "eeScratchpad+0x%08X", static_cast<u32>(address - A(eeMem->Scratch)));
-	}
-	else if (address >= A(&cpuRegs.GPR) && address < A(&cpuRegs.HI))
-	{
-		const u32 offset = static_cast<u32>(address - A(&cpuRegs)) % 16u;
-		if (offset != 0)
-			len = snprintf(buf, sizeof(buf), "cpuRegs.GPR.%s+%u", GPR_REG[static_cast<u32>(address - A(&cpuRegs)) / 16u], offset);
-		else
-			len = snprintf(buf, sizeof(buf), "cpuRegs.GPR.%s", GPR_REG[static_cast<u32>(address - A(&cpuRegs)) / 16u]);
-	}
-	else if (address >= A(&cpuRegs.HI) && address < A(&cpuRegs.CP0))
-	{
-		const u32 offset = static_cast<u32>(address - A(&cpuRegs.HI)) % 16u;
-		if (offset != 0)
-			len = snprintf(buf, sizeof(buf), "cpuRegs.%s+%u", (address >= A(&cpuRegs.LO) ? "LO" : "HI"), offset);
-		else
-			len = snprintf(buf, sizeof(buf), "cpuRegs.%s", (address >= A(&cpuRegs.LO) ? "LO" : "HI"));
-	}
-	else if (address == A(&cpuRegs.pc))
-	{
-		len = snprintf(buf, sizeof(buf), "cpuRegs.pc");
-	}
-	else if (address == A(&cpuRegs.cycle))
-	{
-		len = snprintf(buf, sizeof(buf), "cpuRegs.cycle");
-	}
-	else if (address == A(&cpuRegs.nextEventCycle))
-	{
-		len = snprintf(buf, sizeof(buf), "cpuRegs.nextEventCycle");
-	}
-	else if (address >= A(fpuRegs.fpr) && address < A(fpuRegs.fprc))
-	{
-		len = snprintf(buf, sizeof(buf), "fpuRegs.f%02u", static_cast<u32>(address - A(fpuRegs.fpr)) / 4u);
-	}
-	else if (address >= A(&VU0.VF[0]) && address < A(&VU0.VI[0]))
-	{
-		const u32 offset = static_cast<u32>(address - A(&VU0.VF[0])) % 16u;
-		if (offset != 0)
-			len = snprintf(buf, sizeof(buf), "VU0.VF[%02u]+%u", static_cast<u32>(address - A(&VU0.VF[0])) / 16u, offset);
-		else
-			len = snprintf(buf, sizeof(buf), "VU0.VF[%02u]", static_cast<u32>(address - A(&VU0.VF[0])) / 16u);
-	}
-	else if (address >= A(&VU0.VI[0]) && address < A(&VU0.ACC))
-	{
-		const u32 offset = static_cast<u32>(address - A(&VU0.VI[0])) % 16u;
-		const u32 vi = static_cast<u32>(address - A(&VU0.VI[0])) / 16u;
-		if (offset != 0)
-			len = snprintf(buf, sizeof(buf), "VU0.%s+%u", COP2_REG_CTL[vi], offset);
-		else
-			len = snprintf(buf, sizeof(buf), "VU0.%s", COP2_REG_CTL[vi]);
-	}
-	else if (address >= A(&VU0.ACC) && address < A(&VU0.q))
-	{
-		const u32 offset = static_cast<u32>(address - A(&VU0.ACC));
-		if (offset != 0)
-			len = snprintf(buf, sizeof(buf), "VU0.ACC+%u", offset);
-		else
-			len = snprintf(buf, sizeof(buf), "VU0.ACC");
-	}
-	else if (address >= A(&VU0.q) && address < A(&VU0.idx))
-	{
-		const u32 offset = static_cast<u32>(address - A(&VU0.q)) % 16u;
-		const char* reg = (address >= A(&VU0.p)) ? "p" : "q";
-		if (offset != 0)
-			len = snprintf(buf, sizeof(buf), "VU0.%s+%u", reg, offset);
-		else
-			len = snprintf(buf, sizeof(buf), "VU0.%s", reg);
-	}
-
-#undef A
-
-	if (len > 0)
+	if (did_print)
 	{
 		ZYAN_CHECK(ZydisFormatterBufferAppend(buffer, ZYDIS_TOKEN_SYMBOL));
 		ZyanString* string;
 		ZYAN_CHECK(ZydisFormatterBufferGetString(buffer, &string));
-		return ZyanStringAppendFormat(string, "&%s", buf);
+		return ZyanStringAppendFormat(string, "&%s", buf.c_str());
 	}
 
 	return s_old_print_address(formatter, buffer, context);
@@ -1504,7 +1543,8 @@ void dynarecCheckBreakpoint()
 		auto cond = CBreakPoints::GetBreakPointCondition(BREAKPOINT_EE, pc);
 		if (cond == NULL || cond->Evaluate())
 		{
-			hit = true;
+			if(CBreakPoints::HandleBreakpointHit(BREAKPOINT_EE, pc))
+				hit = true;
 		}
 	}
 	//check breakpoint in delay slot
@@ -1512,7 +1552,8 @@ void dynarecCheckBreakpoint()
 	{
 		auto cond = CBreakPoints::GetBreakPointCondition(BREAKPOINT_EE, pc + 4);
 		if (cond == NULL || cond->Evaluate())
-			hit = true;
+			if(CBreakPoints::HandleBreakpointHit(BREAKPOINT_EE, pc + 4))
+				hit = true;
 	}
 
 	if (!hit)
@@ -1525,15 +1566,13 @@ void dynarecCheckBreakpoint()
 
 void dynarecMemcheck(size_t i)
 {
-	const u32 op = memRead32(cpuRegs.pc);
-	const OPCODE& opcode = GetInstruction(op);
 	if (CBreakPoints::CheckSkipFirst(BREAKPOINT_EE, pc) != 0)
 	{
 		CBreakPoints::ClearSkipFirst(BREAKPOINT_EE);
 		return;
 	}
 
-	auto mc = CBreakPoints::GetMemChecks(BREAKPOINT_EE)[i];
+	const auto mc = CBreakPoints::GetMemChecks(BREAKPOINT_EE)[i];
 
 	if (mc.hasCond)
 	{
@@ -1541,13 +1580,8 @@ void dynarecMemcheck(size_t i)
 			return;
 	}
 
-	if (mc.result & MEMCHECK_LOG)
-	{
-		if (opcode.flags & IS_STORE)
-			DevCon.WriteLn("Hit store breakpoint @0x%x", cpuRegs.pc);
-		else
-			DevCon.WriteLn("Hit load breakpoint @0x%x", cpuRegs.pc);
-	}
+	if (!CBreakPoints::HandleMemCheckHit(BREAKPOINT_EE, mc.start, mc.end))
+		return;
 
 	CBreakPoints::SetBreakpointTriggered(true, BREAKPOINT_EE);
 	VMManager::SetPaused(true);
@@ -1559,7 +1593,8 @@ void recMemcheck(u32 op, u32 bits, bool store)
 	iFlushCall(FLUSH_EVERYTHING | FLUSH_PC);
 
 	// compute accessed address
-	_eeMoveGPRtoR(ecx, (op >> 21) & 0x1F);
+	// Do not cache reg, we'll call outside jit here
+	_eeMoveGPRtoR(ecx, (op >> 21) & 0x1F, false);
 	if (static_cast<s16>(op) != 0)
 		xADD(ecx, static_cast<s16>(op));
 	if (bits == 128)
@@ -1573,7 +1608,7 @@ void recMemcheck(u32 op, u32 bits, bool store)
 	// ecx = access address
 	// edx = access address+size
 
-	auto checks = CBreakPoints::GetMemChecks(BREAKPOINT_EE);
+	const auto checks = CBreakPoints::GetMemChecks(BREAKPOINT_EE);
 	for (size_t i = 0; i < checks.size(); i++)
 	{
 		if (checks[i].result == 0)
@@ -1738,7 +1773,6 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 	const OPCODE& opcode = GetCurrentInstruction();
 
 	//pxAssert( !(g_pCurInstInfo->info & EEINSTINFO_NOREC) );
-	//Console.Warning("opcode name = %s, it's cycles = %d\n",opcode.Name,opcode.cycles);
 	// if this instruction is a jump or a branch, exit right away
 	if (delayslot)
 	{
@@ -1802,18 +1836,11 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 			return;
 		}
 	}
-	// Check for NOP
-	if (cpuRegs.code == 0x00000000)
-	{
-		// Note: Tests on a ps2 suggested more like 5 cycles for a NOP. But there's many factors in this..
-		s_nBlockCycles += 9 * (2 - ((cpuRegs.CP0.n.Config >> 18) & 0x1));
-	}
-	else
-	{
-		//If the COP0 DIE bit is disabled, cycles should be doubled.
-		s_nBlockCycles += opcode.cycles * (2 - ((cpuRegs.CP0.n.Config >> 18) & 0x1));
+	// What the instruction adds to its path under the issue model; doubled with
+	// dual issue off. This recompiler charges no exit constants.
+	s_nBlockCycles += 8 * R5900::Issue::Step(s_x86Issue, delayslot ? pc : pc - 4, cpuRegs.code) * (2 - ((cpuRegs.CP0.n.Config >> 18) & 0x1));
+	if (cpuRegs.code != 0x00000000)
 		opcode.recompile();
-	}
 
 	if (!swapped_delay_slot)
 	{
@@ -1870,7 +1897,7 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 
 				else if (COP2IsQOP(cpuRegs.code))
 				{
-					Console.Warning("Possible incorrect Q value used in COP2. If the game is broken, please report to https://github.com/pcsx2/pcsx2.");
+					Console.Warning("Possible incorrect Q value used in COP2. If the game is broken, please report to https://github.com/ARMSX2/ARMSX2.");
 					for (u32 i = s_pCurBlockEx->startpc; i < s_nEndBlock; i += 4)
 					{
 						std::string disasm = "";
@@ -1896,7 +1923,7 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 					if ((_Rd_ == 16 && s & 1) || (_Rd_ == 17 && s & 2) || (_Rd_ == 18 && s & 4))
 					{
 						std::string disasm;
-						Console.Warning("Possible old value used in COP2 code. If the game is broken, please report to https://github.com/pcsx2/pcsx2.");
+						Console.Warning("Possible old value used in COP2 code. If the game is broken, please report to https://github.com/ARMSX2/ARMSX2.");
 						for (u32 i = s_pCurBlockEx->startpc; i < s_nEndBlock; i += 4)
 						{
 							disasm = "";
@@ -2226,6 +2253,7 @@ static void recRecompile(const u32 startpc)
 
 	// reset recomp state variables
 	s_nBlockCycles = 0;
+	R5900::Issue::Reset(s_x86Issue);
 	s_nBlockInterlocked = false;
 	pc = startpc;
 	g_cpuHasConstReg = g_cpuFlushedConstReg = 1;
@@ -2562,6 +2590,8 @@ StartRecomp:
 
 	s_old_print_address = (ZydisFormatterFunc)&ZydisFormatterPrintAddressAbsolute;
 	ZydisFormatterSetHook(&disas_formatter, ZYDIS_FORMATTER_FUNC_PRINT_ADDRESS_ABS, (const void**)&s_old_print_address);
+	s_old_print_disp = (ZydisFormatterFunc)&ZydisFormatterPrintDisplacement;
+	ZydisFormatterSetHook(&disas_formatter, ZYDIS_FORMATTER_FUNC_PRINT_DISP, (const void**)&s_old_print_disp);
 
 #if 0
 	const bool dump_block = (startpc == 0x00000000);
@@ -2648,7 +2678,7 @@ StartRecomp:
 			if ((oldBlock->startpc + oldBlock->size * 4) <= HWADDR(startpc))
 				break;
 
-			if (memcmp(&recRAMCopy[oldBlock->startpc / 4], PSM(oldBlock->startpc),
+			if (memcmp(&recRAMCopy[oldBlock->startpc], PSM(oldBlock->startpc),
 					oldBlock->size * 4))
 			{
 				recClear(startpc, (pc - startpc) / 4);
@@ -2658,7 +2688,7 @@ StartRecomp:
 			}
 		}
 
-		memcpy(&recRAMCopy[HWADDR(startpc) / 4], PSM(startpc), pc - startpc);
+		memcpy(&recRAMCopy[HWADDR(startpc)], PSM(startpc), pc - startpc);
 	}
 
 	s_pCurBlock->SetFnptr((uptr)recPtr);

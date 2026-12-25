@@ -183,27 +183,38 @@
         <item name="isLightTheme">false</item>
     </style>
 
-    <!-- The reader's settings rows as the home page's rows (layout/shelf_preference). -->
+    <!-- The reader's settings rows as the home page's rows (layout/shelf_preference), each with
+         the sign of what a tap does: an arrow right opens a screen, an arrow down a list or a box. A number
+         (NumberRow) and "Reset this page" set their own. -->
     <style name="Furoshiki.PreferenceTheme" parent="PreferenceThemeOverlay">
         <item name="preferenceStyle">@style/Furoshiki.Preference</item>
+        <item name="preferenceScreenStyle">@style/Furoshiki.Preference.Screen</item>
+        <item name="preferenceCategoryStyle">@style/Furoshiki.Preference.Category</item>
         <item name="switchPreferenceCompatStyle">@style/Furoshiki.Preference.Switch</item>
         <item name="dialogPreferenceStyle">@style/Furoshiki.Preference.Dialog</item>
         <item name="editTextPreferenceStyle">@style/Furoshiki.Preference.EditText</item>
-        <item name="seekBarPreferenceStyle">@style/Furoshiki.Preference.SeekBar</item>
     </style>
     <style name="Furoshiki.Preference" parent="Preference.Material">
         <item name="android:layout">@layout/shelf_preference</item>
+        <item name="android:widgetLayout">@layout/reader_row_open</item>
+    </style>
+    <style name="Furoshiki.Preference.Screen" parent="Preference.PreferenceScreen.Material">
+        <item name="android:layout">@layout/shelf_preference</item>
+        <item name="android:widgetLayout">@layout/reader_row_open</item>
+    </style>
+    <style name="Furoshiki.Preference.Category" parent="Preference.Category.Material">
+        <item name="android:layout">@layout/shelf_preference_category</item>
     </style>
     <style name="Furoshiki.Preference.Switch" parent="Preference.SwitchPreferenceCompat.Material">
         <item name="android:layout">@layout/shelf_preference</item>
+        <item name="android:widgetLayout">@layout/reader_row_switch</item>
     </style>
     <style name="Furoshiki.Preference.Dialog" parent="Preference.DialogPreference.Material">
         <item name="android:layout">@layout/shelf_preference</item>
+        <item name="android:widgetLayout">@layout/reader_row_list</item>
     </style>
     <style name="Furoshiki.Preference.EditText" parent="Preference.DialogPreference.EditTextPreference.Material">
         <item name="android:layout">@layout/shelf_preference</item>
-    </style>
-    <style name="Furoshiki.Preference.SeekBar" parent="Preference.SeekBarPreference.Material">
-        <item name="android:layout">@layout/shelf_preference_seekbar</item>
+        <item name="android:widgetLayout">@layout/reader_row_list</item>
     </style>
 </resources>

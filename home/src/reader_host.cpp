@@ -666,6 +666,7 @@ bool Shortcut(int key) {
         {'d', QStringLiteral("reader_sentence_card")},
         {'h', QStringLiteral("reader_backlog")},
         {'p', QStringLiteral("reader_say_word")},
+        {'c', QStringLiteral("reader_copy")},
     };
     const auto action = actions.find(key);
     if (action == actions.end() || g_controller == nullptr || !GameInFront()) {

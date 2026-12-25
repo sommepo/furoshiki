@@ -1,18 +1,29 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "reader/core/emulator.h" // Reader fork
 #include "SPU2/spu2.h"
 #include "SPU2/defs.h"
 #include "SPU2/Debug.h"
 #include "SPU2/Dma.h"
 #include "Host/AudioStream.h"
 #include "Host.h"
-#include "GS/GSCapture.h"
 #include "MTGS.h"
 #include "R3000A.h"
+#include "IopThread/IopThreadVm.h"
+#include "IopThread/OwnerAsserts.h"
+#include "Common.h"
+#include "common/ARCADE.h"
 #include "VMManager.h"
+#include "GS/GSRemotePlay.h"
 
 #include "common/Error.h"
+
+#include <atomic>
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+#include "SPU2/spu2_neon.h"
+#endif
 
 const StereoOut32 StereoOut32::Empty(0, 0);
 
@@ -26,21 +37,27 @@ namespace SPU2
 
 u64 lClocks = 0;
 
-static bool s_audio_capture_active = false;
 static bool s_psxmode = false;
 static bool s_output_muted = false;
+static bool s_swap_channels = false;
 
 static std::unique_ptr<AudioStream> s_output_stream;
-static std::array<AudioStream::SampleType, AudioStream::CHUNK_SIZE * 2> s_current_chunk;
+// The host's refresh against the game's own rate while the limiter is synced to it, else 1.0. Taken from the CPU
+// thread's state while it holds the IOP, when the stream is made and when the target speed changes.
+static float s_host_rate = 1.0f;
+static std::array<float, AudioStream::CHUNK_SIZE * 2> s_current_chunk;
 static u32 s_current_chunk_pos;
 static u32 s_standard_volume = 0;
 static u32 s_fast_forward_volume = 0;
+
+static bool OutputShouldPause(bool vm_paused);
 
 float DCFilterIn[2], DCFilterOut[2];
 
 u32 SPU2::GetConsoleSampleRate()
 {
-	return s_psxmode ? PSX_SAMPLE_RATE : SAMPLE_RATE;
+	// One sample every 768 IOP cycles: 48 kHz on a console, more on an arcade System 256 (PCSX2x6).
+	return s_psxmode ? PSX_SAMPLE_RATE : (Arcade::IsActive() ? (PSXCLK / 768) : SAMPLE_RATE);
 }
 
 // --------------------------------------------------------------------------------------
@@ -50,6 +67,7 @@ u32 SPU2::GetConsoleSampleRate()
 
 void SPU2readDMA4Mem(u16* pMem, u32 size) // size now in 16bit units
 {
+	IOP_SIDE_ASSERT();
 	TimeUpdate(psxRegs.cycle);
 
 	SPU2::FileLog("[%10d] SPU2 readDMA4Mem size %x\n", Cycles, size << 1);
@@ -58,6 +76,7 @@ void SPU2readDMA4Mem(u16* pMem, u32 size) // size now in 16bit units
 
 void SPU2writeDMA4Mem(u16* pMem, u32 size) // size now in 16bit units
 {
+	IOP_SIDE_ASSERT();
 	TimeUpdate(psxRegs.cycle);
 
 	SPU2::FileLog("[%10d] SPU2 writeDMA4Mem size %x at address %x\n", Cycles, size << 1, Cores[0].TSA);
@@ -85,6 +104,7 @@ void SPU2interruptDMA7()
 
 void SPU2readDMA7Mem(u16* pMem, u32 size)
 {
+	IOP_SIDE_ASSERT();
 	TimeUpdate(psxRegs.cycle);
 
 	SPU2::FileLog("[%10d] SPU2 readDMA7Mem size %x\n", Cycles, size << 1);
@@ -93,6 +113,7 @@ void SPU2readDMA7Mem(u16* pMem, u32 size)
 
 void SPU2writeDMA7Mem(u16* pMem, u32 size)
 {
+	IOP_SIDE_ASSERT();
 	TimeUpdate(psxRegs.cycle);
 
 	SPU2::FileLog("[%10d] SPU2 writeDMA7Mem size %x at address %x\n", Cycles, size << 1, Cores[1].TSA);
@@ -100,8 +121,15 @@ void SPU2writeDMA7Mem(u16* pMem, u32 size)
 	Cores[1].DoDMAwrite(pMem, size);
 }
 
+AudioStream* SPU2::GetOutputStream()
+{
+	return s_output_stream.get();
+}
+
 void SPU2::CreateOutputStream()
 {
+	// The stream the IOP thread writes is replaced: the CPU thread holds the IOP.
+	IOP_SIDE_ASSERT();
 	// Initialize volume and mute settings on new session.
 	if (!s_output_stream)
 	{
@@ -129,8 +157,9 @@ void SPU2::CreateOutputStream()
 	}
 
 	SPU2::UpdateOutputVolume();
+	s_host_rate = VMManager::IsTargetSpeedAdjustedToHost() ? VMManager::GetTargetSpeed() : 1.0f;
 	s_output_stream->SetNominalRate(GetNominalRate());
-	s_output_stream->SetPaused(VMManager::GetState() == VMState::Paused);
+	s_output_stream->SetPaused(OutputShouldPause(VMManager::GetState() == VMState::Paused));
 }
 
 void SPU2::UpdateSampleRate()
@@ -139,33 +168,43 @@ void SPU2::UpdateSampleRate()
 		return;
 
 	CreateOutputStream();
-
-	// Can't be capturing when the sample rate changes.
-	if (IsAudioCaptureActive())
-	{
-		MTGS::RunOnGSThread(&GSEndCapture);
-		MTGS::WaitGS(false, false, false);
-	}
 }
 
 u32 SPU2::GetOutputVolume()
 {
-	return s_output_stream->GetOutputVolume();
+	return s_output_stream ? s_output_stream->GetOutputVolume() : 0;
+}
+
+static bool StandardVolumeNow()
+{
+	return SPU2::UsesStandardVolume(VMManager::GetLimiterMode(), VMManager::GetTargetSpeed());
 }
 
 void SPU2::SetOutputVolume(u32 volume)
 {
-	s_output_stream->SetOutputVolume(volume);
+	// The Android JNI setters call this from their own thread with no hold. That race is accepted;
+	// this assert reports it in a Devel build running Lockstep.
+	IOP_SIDE_ASSERT();
+	if (StandardVolumeNow())
+		s_standard_volume = volume;
+	else
+		s_fast_forward_volume = volume;
+
+	if (s_output_stream)
+		SPU2::UpdateOutputVolume();
 }
 
 float SPU2::GetNominalRate()
 {
-	// Adjust nominal rate when syncing to host.
-	return VMManager::IsTargetSpeedAdjustedToHost() ? VMManager::GetTargetSpeed() : 1.0f;
+	// Adjust nominal rate when syncing to host, or while the panel lock runs the game at the panel's rate (the two
+	// never meet). The IOP side calls this once a chunk: the lock's rate is an atomic.
+	return s_host_rate * VMManager::GetFollowedRate();
 }
 
 bool SPU2::SetOutputMuted(const bool muted)
 {
+	// See SetOutputVolume.
+	IOP_SIDE_ASSERT();
 	// User setting takes precedence. Unmute not guaranteed by design.
 	if (!s_output_stream || (!muted && EmuConfig.SPU2.OutputMuted))
 		return false;
@@ -186,10 +225,20 @@ bool SPU2::IsOutputMuted()
 	return s_output_muted;
 }
 
+void SPU2::SetSwapChannels(bool swap)
+{
+	s_swap_channels = swap;
+}
+
+bool SPU2::IsSwapChannels()
+{
+	return s_swap_channels;
+}
+
 void SPU2::UpdateOutputVolume()
 {
 	s_output_stream->SetOutputVolume(s_output_muted ?
-										 0 : (VMManager::GetTargetSpeed() == 1.0f ?
+										 0 : (StandardVolumeNow() ?
 										 	s_standard_volume : s_fast_forward_volume));
 }
 
@@ -197,26 +246,58 @@ void SPU2::SaveOutputVolume()
 {
 	if (!s_output_muted)
 	{
-		if (VMManager::GetTargetSpeed() == 1.0f)
-			s_standard_volume = s_output_stream->GetOutputVolume();
+		if (StandardVolumeNow())
+			s_standard_volume = GetOutputVolume();
 		else
-			s_fast_forward_volume = s_output_stream->GetOutputVolume();
+			s_fast_forward_volume = GetOutputVolume();
 	}
+}
+
+// Settings-apply parks the VM (commitSettings / live GS) and the pause edge
+// would otherwise pause the output device. A heavy gamefix can park for
+// seconds; pausing a low-latency Android stream that long lets the OS reclaim
+// it, and the recovery raced the resume so audio stayed dead until a manual
+// menu resume. When this is set, the pause/resume edges are skipped and the
+// stream is left running (silence-on-underrun) for the duration of the park.
+static std::atomic<bool> s_output_pause_suppressed{false};
+
+// The app is not visible. Suppression keeps the device warm for a quick resume, but no one resumes
+// a game they cannot see, and a running stream keeps Android's audio mixer holding a wakelock that
+// drains the battery. While this is set, a paused VM pauses its output, suppressed or not.
+static std::atomic<bool> s_output_backgrounded{false};
+
+static bool OutputShouldPause(bool vm_paused)
+{
+	return vm_paused && (!s_output_pause_suppressed.load() || s_output_backgrounded.load());
 }
 
 void SPU2::SetOutputPaused(bool paused)
 {
-	s_output_stream->SetPaused(paused);
+	IOP_SIDE_ASSERT();
+	// Both edges follow the same rule. While suppressed in the foreground the stream stays
+	// running, so the resume edge finds it running and does nothing; after the background has
+	// paused it, the resume edge starts it again.
+	s_output_stream->SetPaused(OutputShouldPause(paused));
 }
 
-void SPU2::SetAudioCaptureActive(bool active)
+void SPU2::SetOutputPauseSuppressed(bool suppressed)
 {
-	s_audio_capture_active = active;
+	s_output_pause_suppressed = suppressed;
 }
 
-bool SPU2::IsAudioCaptureActive()
+void SPU2::SetOutputBackgrounded(bool backgrounded)
 {
-	return s_audio_capture_active;
+	s_output_backgrounded = backgrounded;
+}
+
+void SPU2::UpdateOutputPaused()
+{
+	// Called on the CPU thread (the Android backgrounding hook posts it there), which touches the stream the IOP
+	// thread writes, so it holds the IOP itself: nothing else calls it.
+	IopThread::VmHold iop_hold(IopThread::HoldKind::Emulation);
+	const VMState state = VMManager::GetState();
+	if (s_output_stream && (state == VMState::Running || state == VMState::Paused))
+		s_output_stream->SetPaused(OutputShouldPause(state == VMState::Paused));
 }
 
 void SPU2::InternalReset(bool psxmode)
@@ -224,6 +305,20 @@ void SPU2::InternalReset(bool psxmode)
 	spu2Mix = MULTI_ISA_SELECT(spu2Mix);
 	ReverbDownsample = MULTI_ISA_SELECT(ReverbDownsample);
 	ReverbUpsample = MULTI_ISA_SELECT(ReverbUpsample);
+
+	// Stereo L<->R output swap (opt-in, default off). Read fresh on every reset so
+	// toggling the setting live also survives a game reboot / cold start.
+	s_swap_channels = Host::GetBaseBoolSettingValue("SPU2/Output", "SwapChannels", false);
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+	// Optional NEON reverb FIR (opt-in, default off). Overrides the Multi-ISA
+	// scalar reverb resamplers assigned just above. Read fresh on every reset so
+	// toggling the setting and rebooting switches backends.
+	if (Host::GetBaseBoolSettingValue("SPU2", "NeonReverbSIMD", false))
+	{
+		SPU2::RegisterNEONBackend();
+	}
+#endif
 
 	s_current_chunk_pos = 0;
 	s_psxmode = psxmode;
@@ -233,11 +328,13 @@ void SPU2::InternalReset(bool psxmode)
 		memset(_spu2mem, 0, 0x200000);
 		memset(_spu2mem + 0x2800, 7, 0x10); // from BIOS reversal. Locks the voices so they don't run free.
 		memset(_spu2mem + 0xe870, 7, 0x10); // Loop which gets left over by the BIOS, Megaman X7 relies on it being there.
+		memset(pcm_cache_data, 0, sizeof(pcm_cache_data)); // Samples decoded from what the memory held before.
 
 		memset(DCFilterIn, 0, sizeof(DCFilterIn));
 		memset(DCFilterOut, 0, sizeof(DCFilterOut));
 
 		Spdif.Info = 0; // Reset IRQ Status if it got set in a previously run game
+		ClearIrqCallDMA();
 
 		Cores[0].Init(0);
 		Cores[1].Init(1);
@@ -250,8 +347,16 @@ void SPU2::Reset(bool psxmode)
 	UpdateSampleRate();
 }
 
+void SPU2::OnVolumeSlotChanged()
+{
+	IOP_SIDE_ASSERT();
+	if (s_output_stream)
+		UpdateOutputVolume();
+}
+
 void SPU2::OnTargetSpeedChanged()
 {
+	IOP_SIDE_ASSERT();
 	if (!s_output_stream)
 		return;
 
@@ -261,22 +366,12 @@ void SPU2::OnTargetSpeedChanged()
 		s_current_chunk_pos = 0;
 	}
 
+	s_host_rate = VMManager::IsTargetSpeedAdjustedToHost() ? VMManager::GetTargetSpeed() : 1.0f;
 	s_output_stream->SetNominalRate(GetNominalRate());
 
-	// Flipped save as speed has already changed.
-	if (!s_output_muted)
-	{
-		if (VMManager::GetTargetSpeed() == 1.0f)
-		{
-			s_fast_forward_volume = s_output_stream->GetOutputVolume();
-			s_output_stream->SetOutputVolume(s_standard_volume);
-		}
-		else
-		{
-			s_standard_volume = s_output_stream->GetOutputVolume();
-			s_output_stream->SetOutputVolume(s_fast_forward_volume);
-		}
-	}
+	// SetOutputVolume already remembers each volume. A change between two fast
+	// speeds must not save the fast volume over the normal one.
+	UpdateOutputVolume();
 }
 
 bool SPU2::Open()
@@ -326,6 +421,7 @@ bool SPU2::IsRunningPSXMode()
 
 void SPU2::CheckForConfigChanges(const Pcsx2Config& old_config)
 {
+	IOP_SIDE_ASSERT();
 	const Pcsx2Config::SPU2Options& opts = EmuConfig.SPU2;
 	const Pcsx2Config::SPU2Options& old_opts = old_config.SPU2;
 
@@ -376,11 +472,14 @@ void SPU2::CheckForConfigChanges(const Pcsx2Config& old_config)
 
 void SPU2async()
 {
+	IOP_SIDE_ASSERT();
 	TimeUpdate(psxRegs.cycle);
 }
 
 u16 SPU2read(u32 rmem)
 {
+	IOP_SIDE_ASSERT();
+
 	u16 ret = 0xDEAD;
 	u32 core = 0;
 	const u32 mem = rmem & 0xFFFF;
@@ -433,6 +532,8 @@ u16 SPU2read(u32 rmem)
 
 void SPU2write(u32 rmem, u16 value)
 {
+	IOP_SIDE_ASSERT();
+
 	// Note: Reverb/Effects are very sensitive to having precise update timings.
 	// If the SPU2 isn't in in sync with the IOP, samples can end up playing at rather
 	// incorrect pitches and loop lengths.
@@ -523,9 +624,19 @@ __forceinline void spu2Output(StereoOut32 out)
 	{
 		s_current_chunk_pos = 0;
 
-		s_output_stream->WriteChunk(s_current_chunk.data());
+		// Remote play: the same sound for the friend's device, which plays it at 48 kHz, so only at
+		// that rate (an arcade board's runs faster).
+		if (GSRemotePlay::g_audio_on.load(std::memory_order_relaxed) &&
+			SPU2::GetConsoleSampleRate() == GSRemotePlay::AUDIO_SAMPLE_RATE) [[unlikely]]
+		{
+			GSRemotePlay::PushAudio(s_current_chunk.data(), AudioStream::CHUNK_SIZE);
+		}
 
-		if (SPU2::IsAudioCaptureActive()) [[unlikely]]
-			GSCapture::DeliverAudioPacket(s_current_chunk.data());
+		// The panel lock publishes its rate from the CPU thread; the stream takes it here, on its producer's side.
+		if (const float rate = SPU2::GetNominalRate(); rate != s_output_stream->GetNominalTempo())
+			s_output_stream->SetNominalRate(rate);
+		s_output_stream->WriteChunk(s_current_chunk.data());
+		// Reader fork: what the game plays is kept for a while, for the audio of a card.
+		Reader::Emu::OnAudioFloat(s_current_chunk.data(), s_current_chunk.size() / 2);
 	}
 }

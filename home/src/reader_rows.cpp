@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <QLocale>
 #include <QList>
@@ -230,12 +231,12 @@ QString Value(const Settings& settings, const QString& name) {
         if (now == QStringLiteral("0") && entry->name == QStringLiteral("Close after")) {
             return QStringLiteral("NEVER");
         }
-        if (entry->key == Settings::KeyReadMinReviews && now == QStringLiteral("0")) {
-            return QStringLiteral("OFF");
+        if (entry->key == Settings::KeyReadMinReviews) {
+            return now == QStringLiteral("0") ? QStringLiteral("OFF") : now == QStringLiteral("1") ? QStringLiteral("ONCE") : now + QStringLiteral(" TIMES");
         }
         if (entry->key == Settings::KeyReadSkipRank || entry->key == Settings::KeyReadStepSkipRank) {
-            // A rank: "1,000", and no rank at all is off.
-            return now == QStringLiteral("0") ? QStringLiteral("OFF") : QLocale(QLocale::English).toString(now.toInt());
+            // A rank: the 1,000 most common words, and no rank at all is off.
+            return now == QStringLiteral("0") ? QStringLiteral("OFF") : QStringLiteral("TOP ") + QLocale(QLocale::English).toString(now.toInt());
         }
         return entry->unit.isEmpty() ? now : entry->unit == QStringLiteral("%") ? now + entry->unit : now + QLatin1Char(' ') + entry->unit;
     case Entry::Chosen:
@@ -260,8 +261,7 @@ bool Step(Settings& settings, const QString& name, int step) {
         settings.SetValue(entry->key, now != QStringLiteral("1"));
         break;
     case Entry::Number: {
-        const int value = now.toInt() / entry->step * entry->step + step * entry->step;
-        settings.SetValue(entry->key, std::clamp(value, entry->low, entry->high));
+        settings.SetValue(entry->key, static_cast<int>(std::lround(Home::Stepped(now.toDouble(), step, entry->step, entry->low, entry->high))));
         break;
     }
     case Entry::Chosen: {
@@ -340,10 +340,23 @@ bool SetNumber(Settings& settings, const QString& name, int value) {
     return true;
 }
 
-bool IsTyped(const QString& name) {
+std::optional<Range> RangeOf(const Settings& settings, const QString& name) {
     const Entry* entry = Find(name);
-    return entry != nullptr && entry->kind == Entry::Number &&
-           (entry->key == Settings::KeyReadSkipRank || entry->key == Settings::KeyReadStepSkipRank);
+    if (entry == nullptr || entry->kind != Entry::Number) {
+        return std::nullopt;
+    }
+    static const QHash<QString, QString> units{{QStringLiteral("%"), QStringLiteral(" per cent")},
+                                               {QStringLiteral("s"), QStringLiteral(" seconds")},
+                                               {QStringLiteral("ms"), QStringLiteral(" milliseconds")},
+                                               {QStringLiteral("px"), QStringLiteral(" pixels")},
+                                               {QStringLiteral("lines"), QStringLiteral(" lines")}};
+    QString more = units.value(entry->unit.trimmed().toLower());
+    if (entry->name == QStringLiteral("Close after")) {
+        more += QStringLiteral(", 0 for never");
+    } else if (entry->key == Settings::KeyReadSkipRank || entry->key == Settings::KeyReadStepSkipRank || entry->key == Settings::KeyReadMinReviews) {
+        more += QStringLiteral(", 0 for off");
+    }
+    return Range{entry->now(settings).toInt(), entry->low, entry->high, entry->step, more};
 }
 
 bool IsNumber(const QString& name) {

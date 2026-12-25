@@ -15,7 +15,6 @@ public:
 	enum class Layout : u32
 	{
 		Undefined,
-		Preinitialized,
 		ColorAttachment,
 		DepthStencilAttachment,
 		ShaderReadOnly,
@@ -27,31 +26,41 @@ public:
 		FeedbackLoop,
 		ReadWriteImage,
 		ComputeReadWriteImage,
+		// SHADER_READ_ONLY_OPTIMAL, same as ShaderReadOnly -- what differs is the STAGE the read
+		// happens in. ShaderReadOnly scopes its barriers to the fragment stage, so an image a
+		// COMPUTE shader samples through it is ordered against nothing: neither is the write that
+		// filled it made visible to the dispatch, nor is the dispatch's read ordered before whatever
+		// overwrites the image next. Anything a compute shader samples uses this instead.
+		ComputeReadOnly,
 		General,
 		Count
 	};
 
 	~GSTextureVK() override;
 
-	static std::unique_ptr<GSTextureVK> Create(Type type, Format format, int width, int height, int levels);
+	static std::unique_ptr<GSTextureVK> Create(Usage usage, Format format, int width, int height, int levels);
 	static std::unique_ptr<GSTextureVK> Adopt(
-		VkImage image, Type type, Format format, int width, int height, int levels, VkFormat vk_format);
+		VkImage image, Usage usage, Format format, int width, int height, int levels, VkFormat vk_format);
 
 	void Destroy(bool defer);
 
 	__fi VkImage GetImage() const { return m_image; }
 	__fi VkImageView GetView() const { return m_view; }
+	/// A view of a depth-stencil image's stencil aspect, for sampling it as unsigned integers. Made on
+	/// first use; VK_NULL_HANDLE if the image has no stencil aspect or the view cannot be made.
+	VkImageView GetStencilView();
 	__fi Layout GetLayout() const { return m_layout; }
-	virtual bool IsUnorderedAccess() const override { return GetLayout() == Layout::ReadWriteImage; }
+	bool IsShaderWriteMode() const override { return GetLayout() == Layout::ReadWriteImage; }
 
 	__fi VkFormat GetVkFormat() const { return m_vk_format; }
+	__fi bool HasStencilAspect() const { return m_vk_format == VK_FORMAT_D32_SFLOAT_S8_UINT; }
 
 	VkImageLayout GetVkLayout() const;
 
 	void* GetNativeHandle() const override;
 
-	bool Update(const GSVector4i& r, const void* data, int pitch, int layer = 0) override;
-	bool Map(GSMap& m, const GSVector4i* r = NULL, int layer = 0) override;
+	bool DoUpdate(const GSVector4i& r, const void* data, int pitch, int layer = 0) override;
+	bool DoMap(GSMap& m, const GSVector4i* r, int layer) override;
 	void Unmap() override;
 	void GenerateMipmap() override;
 
@@ -72,31 +81,54 @@ public:
 	void TransitionSubresourcesToLayout(
 		VkCommandBuffer command_buffer, int start_level, int num_levels, Layout old_layout, Layout new_layout);
 
-	static VkFramebuffer CreateNullFramebuffer();
+	static VkFramebuffer CreateNullFramebuffer(u32 w, u32 h);
 
 	/// Framebuffers are lazily allocated.
 	VkFramebuffer GetFramebuffer(bool feedback_loop);
 
 	VkFramebuffer GetLinkedFramebuffer(GSTextureVK* depth_texture, bool feedback_loop_color, bool feedback_loop_depth);
 
+	/// Moves the texture to a new image the driver lays out without framebuffer compression
+	/// (VK_EXT_image_compression_control), copying what it holds. The GSTextureVK keeps its
+	/// identity, so the texture cache and the pool are unaffected; the old image, view and
+	/// framebuffers are destroyed once the GPU is done with them. Ends the render pass. Returns false,
+	/// leaving the texture as it was, if the new image cannot be made. See GSDeviceVK::DoRenderHW.
+	bool MakeUncompressed();
+	__fi bool IsUncompressed() const { return m_uncompressed; }
+
+	/// Swaps images with another depth texture that differs only in a stencil aspect; the format and
+	/// usage go with the image (stencil_on_request).
+	bool SwapStencilImage(GSTextureVK* other);
+
 	// Call when the texture is bound to the pipeline, or read from in a copy.
 	__fi void SetUseFenceCounter(u64 counter) { m_use_fence_counter = counter; }
 
 private:
-	GSTextureVK(Type type, Format format, int width, int height, int levels, VkImage image, VmaAllocation allocation,
+	GSTextureVK(Usage usage, Format format, int width, int height, int levels, VkImage image, VmaAllocation allocation,
 		VkImageView view, VkFormat vk_format);
+
+	static bool AllocateImage(Usage usage, Format format, VkFormat vk_format, int width, int height, int levels,
+		bool uncompressed, VkImage* out_image, VmaAllocation* out_allocation, VkImageView* out_view);
+	void DestroyFramebuffers(bool defer);
+	void SwapImages(GSTextureVK* other);
 
 	VkCommandBuffer GetCommandBufferForUpdate();
 	void CopyTextureDataForUpload(void* dst, const void* src, u32 pitch, u32 upload_pitch, u32 height) const;
 	VkBuffer AllocateUploadStagingBuffer(const void* data, u32 pitch, u32 upload_pitch, u32 height) const;
 	void UpdateFromBuffer(VkCommandBuffer cmdbuf, int level, u32 x, u32 y, u32 width, u32 height, u32 buffer_height,
 		u32 row_length, VkBuffer buffer, u32 buffer_offset);
+	/// Copies a rectangle written at `buffer_offset` of `buffer` into the texture and leaves it ready to sample.
+	void FinishUpload(const GSVector4i& r, int level, u32 upload_pitch, VkBuffer buffer, u32 buffer_offset);
 
 	VkImage m_image = VK_NULL_HANDLE;
 	VmaAllocation m_allocation = VK_NULL_HANDLE;
 	VkImageView m_view = VK_NULL_HANDLE;
+	VkImageView m_stencil_view = VK_NULL_HANDLE;
 	VkFormat m_vk_format = VK_FORMAT_UNDEFINED;
 	Layout m_layout = Layout::Undefined;
+
+	// Created (or recreated by MakeUncompressed) with compression disabled.
+	bool m_uncompressed = false;
 
 	// Contains the fence counter when the texture was last used.
 	// When this matches the current fence counter, the texture was used this command buffer.
@@ -117,13 +149,14 @@ public:
 
 	static std::unique_ptr<GSDownloadTextureVK> Create(u32 width, u32 height, GSTexture::Format format);
 
-	void CopyFromTexture(
+	void DoCopyFromTexture(
 		const GSVector4i& drc, GSTexture* stex, const GSVector4i& src, u32 src_level, bool use_transfer_pitch) override;
 
 	bool Map(const GSVector4i& read_rc) override;
 	void Unmap() override;
 
 	void Flush() override;
+	bool Poll() override;
 
 #ifdef PCSX2_DEVBUILD
 	void SetDebugName(std::string_view name) override;

@@ -65,6 +65,10 @@ constexpr qreal RoomBelow = 0.35;
 
 } // namespace
 
+qint64 PresentedLine::MenuId(const QString& window) {
+    return -2 - static_cast<qint64>(qHash(window, 0) & 0xffffffffU);
+}
+
 std::optional<PresentedLine> PresentedLine::Join(const QList<PresentedLine>& lines) {
     if (lines.isEmpty()) {
         return std::nullopt;
@@ -412,65 +416,10 @@ int UnitsAt(const QString& text, int offset) {
     return text.at(offset).isHighSurrogate() && offset + 1 < text.size() ? 2 : 1;
 }
 
-/// Something to read: a letter or a digit, of any script (a kanji, a kana, the long vowel mark).
-bool Readable(const QString& text, int offset) {
-    if (UnitsAt(text, offset) == 2) {
-        return QChar::isLetterOrNumber(QChar::surrogateToUcs4(text.at(offset), text.at(offset + 1)));
-    }
-    return text.at(offset).isLetterOrNumber();
-}
-
 bool Drawn(const Word& word) {
     return !word.place.isNull();
 }
-
-bool Hiragana(QChar character) {
-    return character >= QChar(0x3041) && character <= QChar(0x309F);
-}
-
-/// Whether the two kana matched at `offset` are a particle and the start of the next word: 命がかかっている
-/// is が and かかっている, though がか is a word too. Only after a noun's last character (a letter
-/// that is no hiragana), only where the word after the particle ends at least two characters
-/// further than the pair, and never for the pairs that are commonly read together there.
-bool ParticleAlone(const QString& text, int offset, int length, const std::function<int(int, int)>& match) {
-    static const QString particles = QStringLiteral("がはをにでともへの");
-    static const QStringList together{
-        QStringLiteral("には"), QStringLiteral("にも"), QStringLiteral("にて"), QStringLiteral("では"),
-        QStringLiteral("でも"), QStringLiteral("です"), QStringLiteral("とは"), QStringLiteral("とも"),
-        QStringLiteral("とか"), QStringLiteral("との"), QStringLiteral("のは"), QStringLiteral("のが"),
-        QStringLiteral("のを"), QStringLiteral("のに"), QStringLiteral("ので"), QStringLiteral("のも"),
-        QStringLiteral("への"), QStringLiteral("もの"), QStringLiteral("がち"), QStringLiteral("のみ")};
-    if (length != 2 || offset < 1 || offset + 2 >= text.size() || !particles.contains(text.at(offset)) ||
-        !Hiragana(text.at(offset + 1)) || Hiragana(text.at(offset - 1)) ||
-        !(text.at(offset - 1).isLetter() || text.at(offset - 1).isLowSurrogate()) ||
-        together.contains(text.mid(offset, 2))) {
-        return false;
-    }
-    return match(offset + 1, 0) >= 3;
-}
 } // namespace
-
-QList<Span> Words(const QString& text, const std::function<int(int offset, int most)>& match, int from) {
-    QList<Span> words;
-    int offset = std::max(0, from);
-    while (offset < text.size()) {
-        if (!Readable(text, offset)) {
-            offset += UnitsAt(text, offset);
-            continue;
-        }
-        int length = match ? match(offset, 0) : 0;
-        if (match && ParticleAlone(text, offset, length, match)) {
-            length = std::min(match(offset, 1), 1);
-        }
-        length = std::clamp(length, 0, static_cast<int>(text.size()) - offset);
-        if (length <= 0) {
-            length = UnitsAt(text, offset);
-        }
-        words.append({offset, offset + length - 1});
-        offset += length;
-    }
-    return words;
-}
 
 bool New(bool not_in_anki, std::optional<qint64> rank, int skip_rank) {
     if (!not_in_anki) {

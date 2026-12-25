@@ -18,6 +18,7 @@
 #include <QTcpSocket>
 #include <QUrl>
 #include <QRegularExpression>
+#include "anki/refusals.h"
 #include "reader/desktop/anki.h"
 #include "reader/desktop/card_builder.h"
 #include "reader/desktop/word_audio.h"
@@ -77,6 +78,22 @@ bool WaitForBytes(QTcpSocket& socket, qsizetype count, QElapsedTimer& timer, int
 }
 
 } // namespace
+
+QString RefusalAdviceText(const QString& said, const QString& deck, const QString& note_type) {
+    const Anki::Advice advice = Anki::RefusalAdvice(said.toStdString(), deck.toStdString(), note_type.toStdString());
+    const QString name = QString::fromStdString(advice.name);
+    switch (advice.kind) {
+    case Anki::Refusal::MissingDeck:
+        return QStringLiteral("The deck %1 isn't in Anki. Choose another in Anki setup.").arg(name);
+    case Anki::Refusal::MissingNoteType:
+        return QStringLiteral("The note type %1 isn't in Anki. Choose another in Anki setup.").arg(name);
+    case Anki::Refusal::EmptyFirstField:
+        return QStringLiteral("Anki needs text in the note type's first field. Set it in Anki setup.");
+    case Anki::Refusal::Other:
+        break;
+    }
+    return {};
+}
 
 QString AnkiSearch::Escape(const QString& text) {
     QString out;

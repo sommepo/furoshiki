@@ -38,9 +38,11 @@ if [ -z "${READER_HOME_CORES:-}" ]; then
                "$root/../vita3k/build-core/bin/reader_core_vita3k.so" \
                "$root/../xsystem4-upstream/build-core/out/reader_core_xsystem4.so" \
                "$root/../xsystem4/build-core/out/reader_core_xsystem4_rancex.so" \
+               "$root/../xsystem4-dohna/build-core/out/reader_core_xsystem4_dohna.so" \
                "$root/../lucifen/build-core/out/reader_core_lucifen.so" \
                "$root/../kirikiri/build-core/out/reader_core_kirikiri.so" \
                "$root/../nscripter/build-core/out/reader_core_nscripter.so" \
+               "$root/../catsystem2/build-core/out/reader_core_catsystem2.so" \
                "$root/../openbgi/build-core/out/reader_core_openbgi.so"; do
     [ -f "$built" ] && ln -sfn "$(realpath "$built")" "$cores/$(basename "$built")"
   done
@@ -51,9 +53,11 @@ if [ -z "${READER_HOME_CORES:-}" ]; then
   # Vita3K's data and built-in shaders in vita3k beside its core.
   [ -e "$cores/reader_core_vita3k.so" ] && ln -sfn "$(realpath "$root/../vita3k/build-core/bin/vita3k")" "$cores/vita3k"
   # The System 4 cores' shaders and fonts in a folder named after each, beside it: xsystem4 is
-  # the main xsystem4 project's (xsystem4-upstream/), xsystem4_rancex the Rance X fork's (xsystem4/).
+  # the main xsystem4 project's (xsystem4-upstream/), xsystem4_rancex the Rance X fork's (xsystem4/),
+  # xsystem4_dohna Dohna Dohna's (xsystem4-dohna/).
   [ -e "$cores/reader_core_xsystem4.so" ] && ln -sfn "$(realpath "$root/../xsystem4-upstream/build-core/out/xsystem4")" "$cores/xsystem4"
   [ -e "$cores/reader_core_xsystem4_rancex.so" ] && ln -sfn "$(realpath "$root/../xsystem4/build-core/out/xsystem4_rancex")" "$cores/xsystem4_rancex"
+  [ -e "$cores/reader_core_xsystem4_dohna.so" ] && ln -sfn "$(realpath "$root/../xsystem4-dohna/build-core/out/xsystem4_dohna")" "$cores/xsystem4_dohna"
 fi
 # READER_HOME_PUBLIC=1 (or HOME_PUBLIC=1): the published build (build-desktop-public), as build-desktop.sh names it.
 public="${READER_HOME_PUBLIC:-${HOME_PUBLIC:-0}}"

@@ -7,6 +7,16 @@
 
 #if defined(VERTEX_SHADER)
 
+#ifndef VS_EXPAND_NONE
+#define VS_EXPAND_NONE 0
+#define VS_EXPAND_POINT 1
+#define VS_EXPAND_LINE 2
+#define VS_EXPAND_SPRITE 3
+#define VS_EXPAND_LINE_AA1 4
+#define VS_EXPAND_TRIANGLE_AA1 5
+#define VS_EXPAND_LINE_RULE 6
+#endif
+
 layout(std140, set = 0, binding = 0) uniform cb0
 {
 	vec2 VertexScale;
@@ -15,7 +25,7 @@ layout(std140, set = 0, binding = 0) uniform cb0
 	vec2 TextureOffset;
 	vec2 PointSize;
 	uint MaxDepth;
-	uint pad_cb0;
+	float LineAA1Width;
 };
 
 layout(location = 0) out VSOutput
@@ -28,9 +38,20 @@ layout(location = 0) out VSOutput
 	#else
 		flat vec4 c;
 	#endif
+
+	float inv_cov; // We use the inverse to make it simpler to interpolate.
+	flat uint interior; // 1 for triangle interior; 0 for edge;
 } vsOut;
 
-#if VS_EXPAND == 0
+#if VS_EXPAND == VS_EXPAND_LINE_RULE
+// For the pixel program's line rule (PS_LINE_RULE): the line's record, and the pixel's major and
+// minor coordinate relative to the line's first pixel.
+layout(location = 5) flat out uvec4 vsLineRec0;
+layout(location = 6) flat out uvec4 vsLineRec1;
+layout(location = 7) out vec2 vsLinePixel;
+#endif
+
+#if VS_EXPAND == VS_EXPAND_NONE
 
 layout(location = 0) in vec2 a_st;
 layout(location = 1) in uvec4 a_c;
@@ -55,6 +76,12 @@ void main()
 	gl_Position.z *= exp2(-32.0f);		// integer->float depth
 	gl_Position.y = -gl_Position.y;
 
+#if GPU_PROFILE_MALI
+	// Mali HW bug (PPSSPP EQUAL_WZ_CORRUPTS_DEPTH): clip-space z == w corrupts the
+	// depth buffer after the perspective divide. Nudge z off w. No-op off Mali.
+	if (gl_Position.z == gl_Position.w) gl_Position.z *= 0.999999f;
+#endif
+
 	#if VS_TME
 		vec2 uv = a_uv - TextureOffset;
 		vec2 st = a_st - TextureOffset;
@@ -72,6 +99,10 @@ void main()
 
 		// Float coords
 		vsOut.t.xy = st;
+		#if VS_SPRITE_EDGE_CLAMP
+			// An FST sprite's ST carries its far-edge sample limit, normalised like the UV.
+			vsOut.t.xy = st * TextureScale;
+		#endif
 		vsOut.t.w = a_q;
 	#else
 		vsOut.t = vec4(0.0f, 0.0f, 0.0f, 1.0f);
@@ -99,17 +130,29 @@ struct RawVertex
 	uint FOG;
 };
 
+layout(push_constant) uniform cb2
+{
+	uint BaseVertex;
+	uint BaseIndex;
+	uint pad_cb2_0;
+	uint pad_cb2_1;
+};
+
 layout(std140, set = 0, binding = 2) readonly buffer VertexBuffer {
 	RawVertex vertex_buffer[];
 };
 
-layout(push_constant) uniform VSPushConstants
-{
-	uint base_vertex;
-	uint base_index;
-	uint pad0_vs_pc;
-	uint pad1_vs_pc;
-} vs_pc;
+#if VS_EXPAND == VS_EXPAND_LINE_RULE
+// The same buffer as words, for the line rule's record, which is not floats.
+layout(std430, set = 0, binding = 2) readonly buffer VertexWords {
+	uvec4 vertex_words[];
+};
+#endif
+
+// Warning: use std430 instead of std140 so that the ints are tightly packed.
+layout(std430, set = 0, binding = 3) readonly buffer IndexBuffer {
+	uint index_buffer[];
+};
 
 struct ProcessedVertex
 {
@@ -119,23 +162,21 @@ struct ProcessedVertex
 	vec4 c;
 };
 
-ProcessedVertex load_vertex(uint index)
+uint load_index(uint _i)
 {
-	RawVertex rvtx = vertex_buffer[vs_pc.base_vertex + index];
+	uint i = _i + BaseIndex;
+	// i is even => load lower 16 bits; i odd => load upper 16 bits.
+	// uint shift = (i & 1u) << 4u;
+	uint shift = (i & 1u) != 0u ? 16u : 0u;
+	return (index_buffer[i >> 1u] >> shift) & 0xFFFFu;
+}
 
-	vec2 a_st = rvtx.ST;
-	uvec4 a_c = uvec4(bitfieldExtract(rvtx.RGBA, 0, 8), bitfieldExtract(rvtx.RGBA, 8, 8),
-	                  bitfieldExtract(rvtx.RGBA, 16, 8), bitfieldExtract(rvtx.RGBA, 24, 8));
-	float a_q = rvtx.Q;
-	uvec2 a_p = uvec2(bitfieldExtract(rvtx.XY, 0, 16), bitfieldExtract(rvtx.XY, 16, 16));
-	uint a_z = rvtx.Z;
-	uvec2 a_uv = uvec2(bitfieldExtract(rvtx.UV, 0, 16), bitfieldExtract(rvtx.UV, 16, 16));
-	vec4 a_f = unpackUnorm4x8(rvtx.FOG);
-
+// a_z is the GS's integer depth, already clamped to MaxDepth, as a float.
+ProcessedVertex process_vertex(vec2 a_st, uvec4 a_c, float a_q, uvec2 a_p, float a_z, vec2 a_uv, vec4 a_f)
+{
 	ProcessedVertex vtx;
 
-	uint z = min(a_z, MaxDepth);
-	vtx.p = vec4(a_p, float(z), 1.0f) - vec4(0.05f, 0.05f, 0, 0);
+	vtx.p = vec4(a_p, a_z, 1.0f) - vec4(0.05f, 0.05f, 0, 0);
 	vtx.p.xy = vtx.p.xy * vec2(VertexScale.x, -VertexScale.y) - vec2(VertexOffset.x, -VertexOffset.y);
 	vtx.p.z *= exp2(-32.0f);		// integer->float depth
 	vtx.p.y = -vtx.p.y;
@@ -152,6 +193,9 @@ ProcessedVertex load_vertex(uint index)
 		#endif
 
 		vtx.t.xy = st;
+		#if VS_SPRITE_EDGE_CLAMP
+			vtx.t.xy = st * TextureScale;
+		#endif
 		vtx.t.w = a_q;
 	#else
 		vtx.t = vec4(0.0f, 0.0f, 0.0f, 1.0f);
@@ -162,6 +206,22 @@ ProcessedVertex load_vertex(uint index)
 	vtx.t.z = a_f.r;
 
 	return vtx;
+}
+
+ProcessedVertex load_vertex(uint index)
+{
+	RawVertex rvtx = vertex_buffer[BaseVertex + index];
+
+	vec2 a_st = rvtx.ST;
+	uvec4 a_c = uvec4(bitfieldExtract(rvtx.RGBA, 0, 8), bitfieldExtract(rvtx.RGBA, 8, 8),
+	                  bitfieldExtract(rvtx.RGBA, 16, 8), bitfieldExtract(rvtx.RGBA, 24, 8));
+	float a_q = rvtx.Q;
+	uvec2 a_p = uvec2(bitfieldExtract(rvtx.XY, 0, 16), bitfieldExtract(rvtx.XY, 16, 16));
+	uint a_z = min(rvtx.Z, MaxDepth);
+	uvec2 a_uv = uvec2(bitfieldExtract(rvtx.UV, 0, 16), bitfieldExtract(rvtx.UV, 16, 16));
+	vec4 a_f = unpackUnorm4x8(rvtx.FOG);
+
+	return process_vertex(a_st, a_c, a_q, a_p, float(a_z), vec2(a_uv), a_f);
 }
 
 // Convert XY from NDC to GS pixel coordinates (i.e. 1.0 = 1 GS pixel).
@@ -199,6 +259,39 @@ vec2 get_aa1_triangle_expand_dir(ProcessedVertex v0, ProcessedVertex v1, Process
 	}
 
 	return line_expand;
+}
+
+// The console's UV sprite ramp (GSCoordinateWalk.h, GSSpriteRampBias): a texel-coordinate sprite walks
+// U (V) a hair below the exact coordinate from its second pixel on, on an axis where the coordinate
+// ascends by a whole number of sixteenths of a texel per pixel and the sprite's own pixel extent is not a
+// power of two. Where every sample point is on the sixteenth grid (the seed too), that hair reads the same
+// texel and the same 4-bit bilinear weight as a sixteenth, so the pixel shader lowers the coordinate by
+// a sixteenth. Off the grid the hair changes nothing, so the axis is left alone.
+//
+// Returns the value this corner carries in ST: the distance in pixels from halfway between the
+// sprite's first and second sampled pixel, so it interpolates to above zero exactly where the pixel
+// shader lowers the coordinate. -65536 on an axis that does not ramp. Positions and coordinates are the
+// raw 12.4 values; an XYOFFSET with a fractional pixel part would move the first pixel, which this ignores.
+//
+// The divisibility tests use no integer division, which GPUs without a divider expand into a long
+// sequence. step is du * 16 / dp rounded through a float divide; it is the step in sixteenths per pixel
+// exactly when it multiplies back to du * 16. Every operand is below 2^20 and so exact in a float, and a
+// quotient below 2^20 that is off by under 8 ulp still rounds to the whole number. The first sample lies
+// (first - p0) sixteenths of a pixel past p0, so its coordinate is on the sixteenth grid when
+// (first - p0) * step is a multiple of 16.
+float sprite_ramp_mark(uint pa, uint pb, uint ua, uint ub, uint corner)
+{
+	int p0 = int(min(pa, pb));
+	int p1 = int(max(pa, pb));
+	int du = pa <= pb ? int(ub) - int(ua) : int(ua) - int(ub);
+	int dp = p1 - p0;
+	// The first sampled pixel and the sampled extent, both in 12.4. The extent test is non-zero when the
+	// pixel count is neither zero nor a power of two.
+	int first = (p0 + 15) & ~15;
+	int extent = ((p1 + 15) & ~15) - first;
+	int step = int(float(du << 4) / float(dp) + 0.5f);
+	bool ramps = du > 0 && step * dp == (du << 4) && (extent & (extent - 1)) != 0 && (((first - p0) * step) & 15) == 0;
+	return ramps ? (float(int(corner) - first) / 16.0f - 0.5f) : -65536.0f;
 }
 
 mat2 get_inverse(mat2 mat, float det)
@@ -273,46 +366,51 @@ void main()
 	ProcessedVertex vtx;
 	uint vid = uint(gl_VertexIndex);
 
-#if VS_EXPAND == 1 // Point
+#if VS_EXPAND == VS_EXPAND_POINT
 
 	vtx = load_vertex(vid >> 2);
 
-	vtx.p.x += ((vid & 1u) != 0u) ? PointSize.x : 0.0f; 
+	vtx.p.x += ((vid & 1u) != 0u) ? PointSize.x : 0.0f;
 	vtx.p.y += ((vid & 2u) != 0u) ? PointSize.y : 0.0f;
 
-#elif VS_EXPAND == 2 // Line
+#elif (VS_EXPAND == VS_EXPAND_LINE) || (VS_EXPAND == VS_EXPAND_LINE_AA1)
 
 	uint vid_base = vid >> 2;
 
 	bool is_bottom = (vid & 2u) != 0u;
 	bool is_right = (vid & 1u) != 0u;
-#ifdef VS_PROVOKING_VERTEX_LAST
-	uint vid_other = is_bottom ? vid_base - 1 : vid_base + 1;
-#else
-	uint vid_other = is_bottom ? vid_base + 1 : vid_base - 1;
-#endif
-	
+	// Lines reach here as index pairs (a, a + 1) whatever the provoking vertex is; a provoking-first
+	// device gets its flat colours fixed on the CPU, not its indices reordered.
+	// vid_base counts from the draw's first vertex, BaseVertex is where that sits in the ring. No index
+	// names the bottom corner of vertex 0 or the top corner of the last vertex, but a GPU that shades
+	// every slot of the index range runs them, so neither read may leave the buffer: vertex 0 reads
+	// itself (vid_base - 1 would wrap to 2^32 - 1 when BaseVertex is 0), and the host leaves one vertex
+	// of ring slack after the draw for the last one.
+	uint vid_other = is_bottom ? max(vid_base, 1u) - 1u : vid_base + 1u;
+
 	vtx = load_vertex(vid_base);
 	ProcessedVertex other = load_vertex(vid_other);
 
 	// Use bottom minus top for delta regardless of which vertex we are expanding.
 	vec2 line_delta = is_bottom ? (vtx.p.xy - other.p.xy) : (other.p.xy - vtx.p.xy);
 	vec2 line_vector = normalize(line_delta / VertexScale);
-#if VS_EXPAND == VS_EXPAND_LINE
 	vec2 line_expand = vec2(line_vector.y, -line_vector.x);
-#elif VS_EXPAND == VS_EXPAND_LINE_AA1
-	// Expand in y direction for shallow lines and x direction for steep lines.
-	vec2 line_expand = abs(line_vector.x) >= abs(line_vector.y) ? vec2(0.0f, 2.0f) : vec2(2.0f, 0.0f);
+#if VS_EXPAND == VS_EXPAND_LINE_AA1
+	line_expand *= 2.0f * LineAA1Width;
 #endif
 	vec2 line_width = (line_expand * PointSize) / 2;
 	vec2 offset = is_right ? line_width : -line_width;
 	vtx.p.xy += offset;
 
+#if VS_EXPAND == VS_EXPAND_LINE_AA1
+	vsOut.inv_cov = is_right ? 1.0f : -1.0f;
+#endif
+
 	// Lines will be run as (0 1 2) (1 2 3)
 	// This means that both triangles will have a point based off the top line point as their first point
 	// So we don't have to do anything for !IIP
 
-#elif VS_EXPAND == 3 // Sprite
+#elif VS_EXPAND == VS_EXPAND_SPRITE
 
 	// Sprite points are always in pairs
 	uint vid_base = vid >> 1;
@@ -333,6 +431,45 @@ void main()
 	vtx.t.y = is_bottom ? lt.t.y : vtx.t.y;
 	vtx.ti.yw = is_bottom ? lt.ti.yw : vtx.ti.yw;
 
+	#if VS_SPRITE_RAMP
+		// An FST sprite does not use ST, so it carries the ramp marks (sprite_ramp_mark, PS_SPRITE_RAMP).
+		{
+			RawVertex r_lt = vertex_buffer[BaseVertex + vid_lt];
+			RawVertex r_rb = vertex_buffer[BaseVertex + vid_rb];
+			uvec2 p_lt = uvec2(bitfieldExtract(r_lt.XY, 0, 16), bitfieldExtract(r_lt.XY, 16, 16));
+			uvec2 p_rb = uvec2(bitfieldExtract(r_rb.XY, 0, 16), bitfieldExtract(r_rb.XY, 16, 16));
+			uvec2 uv_lt = uvec2(bitfieldExtract(r_lt.UV, 0, 16), bitfieldExtract(r_lt.UV, 16, 16));
+			uvec2 uv_rb = uvec2(bitfieldExtract(r_rb.UV, 0, 16), bitfieldExtract(r_rb.UV, 16, 16));
+			vtx.t.x = sprite_ramp_mark(p_lt.x, p_rb.x, uv_lt.x, uv_rb.x, is_right ? p_lt.x : p_rb.x);
+			vtx.t.y = sprite_ramp_mark(p_lt.y, p_rb.y, uv_lt.y, uv_rb.y, is_bottom ? p_lt.y : p_rb.y);
+		}
+	#endif
+
+#elif VS_EXPAND == VS_EXPAND_LINE_RULE
+
+	// One quad a line, three slots a line (GSLineRuns::ConvertQuads): the line's values at the quad's
+	// low and high major-axis edge, then the record. Bit 0 of the corner takes the high X, bit 1 the
+	// high Y; the values come from the major-axis edge the corner is on.
+	uint slot = BaseVertex + (vid >> 2) * 3u;
+	RawVertex lo = vertex_buffer[slot];
+	RawVertex hi = vertex_buffer[slot + 1u];
+	vsLineRec0 = vertex_words[(slot + 2u) * 2u];
+	vsLineRec1 = vertex_words[(slot + 2u) * 2u + 1u];
+
+	bool high_x = (vid & 1u) != 0u;
+	bool high_y = (vid & 2u) != 0u;
+	bool x_major = (vsLineRec0.y & 0x10000u) != 0u;
+	bool major_hi = x_major ? high_x : high_y;
+	bool minor_hi = x_major ? high_y : high_x;
+	RawVertex e = major_hi ? hi : lo;
+	uvec2 a_p = uvec2(bitfieldExtract(high_x ? hi.XY : lo.XY, 0, 16), bitfieldExtract(high_y ? hi.XY : lo.XY, 16, 16));
+	// Z, U and V ride unclamped as floats in the Z, RGBA and FOG words. Z can leave the depth range
+	// past the line's ends, where the pipeline clamps it rather than clipping the quad.
+	float a_z = min(uintBitsToFloat(e.Z), float(MaxDepth));
+	vtx = process_vertex(e.ST, uvec4(0u), e.Q, a_p, a_z, uintBitsToFloat(uvec2(e.RGBA, e.FOG)), vec4(0.0f));
+	vsLinePixel = vec2(float(bitfieldExtract(int(major_hi ? hi.UV : lo.UV), 0, 16)),
+	                   float(bitfieldExtract(int(minor_hi ? hi.UV : lo.UV), 16, 16)));
+
 #elif VS_EXPAND == VS_EXPAND_TRIANGLE_AA1
 
 	// Triangles with AA1 are expanded as follows:
@@ -344,34 +481,34 @@ void main()
 	// - Vertices 27-32: Second corner cap (2 triangles).
 	// - Vertices 33-38: Third corner cap (2 triangles).
 
-	uint prim_id = vid / 39;
-	uint prim_offset = vid - 39 * prim_id; // range: 0-38
-	bool interior = prim_offset < 3;
-	bool edge = 3 <= prim_offset && prim_offset < 21;
+	uint prim_id = vid / 39u;
+	uint prim_offset = vid - 39u * prim_id; // range: 0-38
+	bool interior = prim_offset < 3u;
+	bool edge = 3u <= prim_offset && prim_offset < 21u;
 
 	if (interior)
 	{
-		vtx = load_vertex(load_index(3 * prim_id + prim_offset));
+		vtx = load_vertex(load_index(3u * prim_id + prim_offset));
 		vsOut.inv_cov = 0.0f; // Full coverage
-		vsOut.interior = 1;
+		vsOut.interior = 1u;
 	}
 	else if (edge)
 	{
 		// Vertex indices for this edge. We need all 3 for determining exterior/interior.
-		uint prim_offset_edges = prim_offset - 3; // range: 0-17
-		uint i0 = prim_offset_edges / 6;
-		uint i1 = (i0 >= 2) ? i0 - 2 : i0 + 1;
-		uint i2 = (i0 >= 1) ? i0 - 1 : i0 + 2;
-		uint edge_offset = prim_offset_edges - 6 * i0; // range: 0-5
+		uint prim_offset_edges = prim_offset - 3u; // range: 0-17
+		uint i0 = prim_offset_edges / 6u;
+		uint i1 = (i0 >= 2u) ? i0 - 2u : i0 + 1u;
+		uint i2 = (i0 >= 1u) ? i0 - 1u : i0 + 2u;
+		uint edge_offset = prim_offset_edges - 6u * i0; // range: 0-5
 
 		// Note: order of top/bottom, inside/outside is arbitrary,
 		// as long as it assembles into two triangles forming a quad.
-		bool is_bottom = (2 <= edge_offset) && (edge_offset <= 4);
-		bool is_outside = (edge_offset & 1) != 0;
+		bool is_bottom = (2u <= edge_offset) && (edge_offset <= 4u);
+		bool is_outside = (edge_offset & 1u) != 0u;
 
-		vtx = load_vertex(load_index(3 * prim_id + (is_bottom ? i1 : i0)));
-		ProcessedVertex other = load_vertex(load_index(3 * prim_id + (is_bottom ? i0 : i1)));
-		ProcessedVertex opposite = load_vertex(load_index(3 * prim_id + i2));
+		vtx = load_vertex(load_index(3u * prim_id + (is_bottom ? i1 : i0)));
+		ProcessedVertex other = load_vertex(load_index(3u * prim_id + (is_bottom ? i0 : i1)));
+		ProcessedVertex opposite = load_vertex(load_index(3u * prim_id + i2));
 
 		mat2 pos_deltas = get_xy_deltas_unscaled(vtx, other, opposite);
 
@@ -382,25 +519,25 @@ void main()
 
 		vsOut.inv_cov = is_outside ? 1.0f : 0.0f; // No coverage on outside, otherwise full.
 
-		vsOut.interior = 0;
+		vsOut.interior = 0u;
 	}
 	else // Corner cap
 	{
 		// Vertex indices for this cap. We need all 3 for determining exterior/interior.
-		uint prim_offset_cap = prim_offset - 21; // range: 0-8
-		uint i0 = prim_offset_cap / 6;
-		uint i1 = (i0 >= 2) ? i0 - 2 : i0 + 1;
-		uint i2 = (i0 >= 1) ? i0 - 1 : i0 + 2;
-		uint cap_offset = prim_offset_cap - 6 * i0; // range: 0-5
+		uint prim_offset_cap = prim_offset - 21u; // range: 0-8
+		uint i0 = prim_offset_cap / 6u;
+		uint i1 = (i0 >= 2u) ? i0 - 2u : i0 + 1u;
+		uint i2 = (i0 >= 1u) ? i0 - 1u : i0 + 2u;
+		uint cap_offset = prim_offset_cap - 6u * i0; // range: 0-5
 
-		bool is_near_corner = cap_offset == 0 || cap_offset == 3;
-		bool is_far_corner = cap_offset == 2 || cap_offset == 5;
-		bool is_first_tri = cap_offset < 3;
+		bool is_near_corner = cap_offset == 0u || cap_offset == 3u;
+		bool is_far_corner = cap_offset == 2u || cap_offset == 5u;
+		bool is_first_tri = cap_offset < 3u;
 
 		// First triangle is on the side of vertex i1 and second is on the side of vertex i2.
-		vtx = load_vertex(load_index(3 * prim_id + i0));
-		ProcessedVertex other = load_vertex(load_index(3 * prim_id + (is_first_tri ? i1 : i2)));
-		ProcessedVertex opposite = load_vertex(load_index(3 * prim_id + (is_first_tri ? i2 : i1)));
+		vtx = load_vertex(load_index(3u * prim_id + i0));
+		ProcessedVertex other = load_vertex(load_index(3u * prim_id + (is_first_tri ? i1 : i2)));
+		ProcessedVertex opposite = load_vertex(load_index(3u * prim_id + (is_first_tri ? i2 : i1)));
 
 		mat2 pos_deltas = get_xy_deltas_unscaled(vtx, other, opposite);
 
@@ -426,7 +563,7 @@ void main()
 
 		vsOut.inv_cov = is_near_corner ? 0.0f : 1.0f; // Full coverage at near corner, otherwise none.
 	
-		vsOut.interior = 0;
+		vsOut.interior = 0u;
 
 		#if !VS_IIP
 			// Get the provoking vertex color (last vertex in VK)
@@ -437,6 +574,10 @@ void main()
 #endif
 
 	gl_Position = vtx.p;
+#if GPU_PROFILE_MALI
+	// Mali EQUAL_WZ_CORRUPTS_DEPTH nudge (VS_EXPAND path); see the direct path above.
+	if (gl_Position.z == gl_Position.w) gl_Position.z *= 0.999999f;
+#endif
 	vsOut.t = vtx.t;
 	vsOut.ti = vtx.ti;
 	vsOut.c = vtx.c;
@@ -456,18 +597,6 @@ void main()
 #define SHUFFLE_WRITE 2
 #define SHUFFLE_READWRITE 3
 
-#ifndef VS_TME
-#define VS_TME 1
-#define VS_FST 1
-#endif
-
-#ifndef GS_IIP
-#define GS_IIP 0
-#define GS_PRIM 3
-#define GS_POINT 0
-#define GS_LINE 0
-#endif
-
 #ifndef ZTST_GEQUAL
 #define ZTST_GEQUAL 2
 #define ZTST_GREATER 3
@@ -479,6 +608,7 @@ void main()
 #define AFAIL_ZB_ONLY 2
 #define AFAIL_RGB_ONLY 3
 #define AFAIL_RGB_ONLY_DSB 4
+#define AFAIL_RGB_ONLY_SW_Z 5
 #endif
 
 #ifndef PS_ATST_NONE
@@ -502,73 +632,17 @@ void main()
 #define PS_ROV_DEPTH_READ_ONLY 2
 #endif
 
-#ifndef PS_FST
-#define PS_FST 0
-#define PS_WMS 0
-#define PS_WMT 0
-#define PS_ADJS 0
-#define PS_ADJT 0
-#define PS_FMT FMT_32
-#define PS_AEM 0
-#define PS_TFX 0
-#define PS_TCC 1
-#define PS_ATST 1
-#define PS_AFAIL 0
-#define PS_FOG 0
-#define PS_BLEND_HW 0
-#define PS_A_MASKED 0
-#define PS_FBA 0
-#define PS_FBMASK 0
-#define PS_LTF 1
-#define PS_TCOFFSETHACK 0
-#define PS_SHUFFLE 0
-#define PS_SHUFFLE_SAME 0
-#define PS_PROCESS_BA 0
-#define PS_PROCESS_RG 0
-#define PS_SHUFFLE_ACROSS 0
-#define PS_WRITE_RG 0
-#define PS_READ16_SRC 0
-#define PS_DST_FMT 0
-#define PS_DEPTH_FMT 0
-#define PS_PAL_FMT 0
-#define PS_CHANNEL_FETCH 0
-#define PS_TALES_OF_ABYSS_HLE 0
-#define PS_URBAN_CHAOS_HLE 0
-#define PS_COLCLIP_HW 0
-#define PS_COLCLIP 0
-#define PS_BLEND_A 0
-#define PS_BLEND_B 0
-#define PS_BLEND_C 0
-#define PS_BLEND_D 0
-#define PS_FIXED_ONE_A 0
-#define PS_PABE 0
-#define PS_DITHER 0
-#define PS_DITHER_ADJUST 0
-#define PS_ZCLAMP 0
-#define PS_ZFLOOR 0
-#define PS_ZWRITE 0
-#define PS_SCANMSK 0
-#define PS_AUTOMATIC_LOD 0
-#define PS_MANUAL_LOD 0
-#define PS_TEX_IS_FB 0
-#define PS_NO_COLOR 0
-#define PS_NO_COLOR1 0
-#define PS_DATE 0
-#define PS_TEX_IS_FB 0
-#define PS_ROV_COLOR 0
-#define PS_ROV_DEPTH 0
-#endif
-
 #define SW_BLEND (PS_BLEND_A || PS_BLEND_B || PS_BLEND_D)
 #define SW_BLEND_NEEDS_RT (SW_BLEND && (PS_BLEND_A == 1 || PS_BLEND_B == 1 || PS_BLEND_C == 1 || PS_BLEND_D == 1))
 #define SW_AD_TO_HW (PS_BLEND_C == 1 && PS_A_MASKED)
-#define AFAIL_NEEDS_RT (PS_AFAIL == AFAIL_ZB_ONLY || PS_AFAIL == AFAIL_RGB_ONLY)
-#define AFAIL_NEEDS_DEPTH (PS_AFAIL == AFAIL_FB_ONLY || PS_AFAIL == AFAIL_RGB_ONLY)
+#define AFAIL_NEEDS_RT (PS_AFAIL == AFAIL_ZB_ONLY || PS_AFAIL == AFAIL_RGB_ONLY || PS_AFAIL == AFAIL_RGB_ONLY_SW_Z)
+#define AFAIL_NEEDS_DEPTH (PS_AFAIL == AFAIL_FB_ONLY || PS_AFAIL == AFAIL_RGB_ONLY_SW_Z)
 #define ZTST_NEEDS_DEPTH (PS_ZTST == ZTST_GEQUAL || PS_ZTST == ZTST_GREATER)
+#define AA1_NEEDS_DEPTH (PS_AA1 == PS_AA1_TRIANGLE_SW_Z)
 
 #define PS_FEEDBACK_LOOP_IS_NEEDED_RT (PS_TEX_IS_FB == 1 || AFAIL_NEEDS_RT || PS_FBMASK || SW_BLEND_NEEDS_RT || SW_AD_TO_HW || (PS_DATE >= 5))
 #define PS_FEEDBACK_LOOP_IS_NEEDED_DEPTH (AFAIL_NEEDS_DEPTH || ZTST_NEEDS_DEPTH || AA1_NEEDS_DEPTH)
-#define ZWRITE (PS_ZCLAMP || PS_ZFLOOR || SW_DEPTH || PS_FEEDBACK_LOOP_IS_NEEDED_DEPTH)
+#define ZWRITE (PS_ZCLAMP || PS_ZFLOOR || PS_FEEDBACK_LOOP_IS_NEEDED_DEPTH)
 
 #define PS_RETURN_COLOR_ROV (!PS_NO_COLOR && PS_ROV_COLOR)
 #define PS_RETURN_COLOR (!PS_NO_COLOR && !PS_ROV_COLOR)
@@ -598,6 +672,13 @@ layout(std140, set = 0, binding = 1) uniform cb1
 	mat4 DitherMatrix;
 	float ScaledScaleFactor;
 	float RcpScaleFactor;
+	float RtScaleFactor; // the render target's scale; ScaledScaleFactor is the texture's
+	float _pad1_cb1;
+	float LineCovScale;
+	uint SubstituteAlphaKeep;
+	uint SubstituteAlphaValue;
+	uint DitherPhase;
+	vec4 NativeTexelGrid;
 };
 
 layout(location = 0) in VSOutput
@@ -609,7 +690,19 @@ layout(location = 0) in VSOutput
 	#else
 		flat vec4 c;
 	#endif
+	float inv_cov; // We use the inverse to make it simpler to interpolate.
+	flat uint interior; // 1 for triangle interior; 0 for edge;
 } vsIn;
+
+#if PS_LINE_RULE
+layout(location = 5) flat in uvec4 vsLineRec0;
+layout(location = 6) flat in uvec4 vsLineRec1;
+layout(location = 7) in vec2 vsLinePixel;
+
+// The pixel's colour (0 to 255) and fog (0 to 255) by the line rule, set by line_rule().
+vec4 line_c;
+float line_f;
+#endif
 
 #if PS_RETURN_COLOR
 	#if !PS_NO_COLOR1
@@ -670,13 +763,181 @@ layout(set = 1, binding = 1) uniform texture2D Palette;
 layout(set = 1, binding = 3) uniform texture2D PrimMinTexture;
 #endif
 
-#if PS_ZWRITE && !PS_FEEDBACK_LOOP_IS_NEEDED_DEPTH
-// depth_less would allow conservative early-Z, but floor(z*2^32)*2^-32 can exceed z
-// due to float32 rounding, violating the depth_less contract and silently culling geometry.
-out float gl_FragDepth;
+#if ZWRITE && !PS_FEEDBACK_LOOP_IS_NEEDED_DEPTH
+// The depth written is never above gl_FragCoord.z, so the depth test may run before the
+// shader and again after it. The Z floor, floor(z * 2^32) * 2^-32, is exact in float32:
+// both multiplies only change the exponent (z * 2^32 is at most 2^32, and the floored
+// value is 0 or at least 1, so neither product leaves the normal range), and floor
+// returns a representable integer no greater than its argument. The Z clamp is a min().
+// The PS2 depth tests are GEQUAL and GREATER, under which a lower depth never turns a
+// failing fragment into a passing one.
+layout(depth_less) out float gl_FragDepth;
 #endif
 
 #if NEEDS_TEX
+
+#if (PS_AUTOMATIC_LOD != 1) && (PS_MANUAL_LOD == 1)
+float manual_lod(float uv_w)
+{
+	// FIXME add LOD: K - ( LOG2(Q) * (1 << L))
+	float K = LODParams.x;
+	float L = LODParams.y;
+	float bias = LODParams.z;
+	float max_lod = LODParams.w;
+
+	float gs_lod = K - log2(abs(uv_w)) * L;
+	// FIXME max useful ?
+	//return max(min(gs_lod, max_lod) - bias, 0.0f);
+	return min(gs_lod, max_lod) - bias;
+}
+#endif
+
+#if PS_ANISOTROPIC_FILTERING > 1
+vec4 sample_c_af(vec2 uv, float uv_w)
+{
+	// HW sampler will reject bad UVs, match that here.
+	uv = (any(isnan(uv)) || any(isinf(uv))) ? vec2(0.0f, 0.0f) : uv;
+
+	// Large floating point values risk NaN/Inf values.
+	// Above this value floats lose decimal precision, so seems a resonable limit for UVs.
+	uv = clamp(uv, -8388608.0f, 8388608.0f);
+
+	// Below taken from https://microsoft.github.io/DirectX-Specs/d3d/archive/D3D11_3_FunctionalSpec.htm#7.18.11%20LOD%20Calculations
+	// And https://registry.khronos.org/OpenGL/extensions/EXT/EXT_texture_filter_anisotropic.txt
+	// With guidance from https://pema.dev/2025/05/09/mipmaps-too-much-detail/ 
+#if DRIVER_NO_IMAGE_QUERY
+	// For drivers that can't use textureSize(): WH.zw is the TEX0 size at this scale, and the bound texture
+	// differs from it by the factors sample_c() maps uv with.
+	vec2 sz = WH.zw;
+	#if PS_ADJS
+		sz.x /= STRange.z;
+	#else
+		sz.x /= STScale.x;
+	#endif
+	#if PS_ADJT
+		sz.y /= STRange.w;
+	#else
+		sz.y /= STScale.y;
+	#endif
+#else
+	vec2 sz = textureSize(Texture, 0);
+#endif
+	vec2 dX = dFdx(uv) * sz;
+	vec2 dY = dFdy(uv) * sz;
+
+	float length_x = length(dX);
+	float length_y = length(dY);
+
+	// Calculate Ellipse Transform
+	bool d_zero = length_x < 0.001f || length_y < 0.001f;
+	float f = (dX.x * dY.y - dX.y * dY.x);
+	bool d_par = f < 0.001f;
+	bool d_per = dot(dX, dY) < 0.001f;
+	bool d_inf_nan = any(isinf(dX)) || any(isinf(dY)) || any(isnan(dX)) || any(isnan(dY));
+
+	if (!(d_zero || d_par || d_per || d_inf_nan))
+	{
+		float A = dX.y * dX.y + dY.y * dY.y;
+		float B = -2 * (dX.x * dX.y + dY.x * dY.y);
+		float C = dX.x * dX.x + dY.x * dY.x;
+		float f = (dX.x * dY.y - dY.x * dX.y);
+		float F = f * f;
+
+		float p = A - C;
+		float q = A + C;
+		float t = sqrt(p * p + B * B);
+
+		float signB = sign(B);
+		float denom_plus  = t * (q + t);
+		float denom_minus = t * (q - t);
+
+		float sqrtA = sqrt(F * (t + p));
+		float sqrtB = sqrt(F * (t - p));
+
+		float inv_sqrt_denom_plus  = inversesqrt(denom_plus);
+		float inv_sqrt_denom_minus = inversesqrt(denom_minus);
+
+		vec2 new_dX = vec2(
+			sqrtA * inv_sqrt_denom_plus,
+			sqrtB * inv_sqrt_denom_plus * signB
+		);
+
+		vec2 new_dY = vec2(
+			sqrtB * inv_sqrt_denom_minus * -signB,
+			sqrtA * inv_sqrt_denom_minus
+		);
+
+		d_inf_nan = any(isinf(new_dX)) || any(isinf(new_dY)) || any(isnan(new_dX)) || any(isnan(new_dY));
+		if (!d_inf_nan)
+		{
+			dX = new_dX;
+			dY = new_dY;
+			length_x = length(dX);
+			length_y = length(dY);
+		}
+	}
+
+	// Compute AF values
+	bool is_major_x = length_x > length_y;
+	float length_major = is_major_x ? length_x : length_y;
+	float length_minor = is_major_x ? length_y : length_x;
+
+	float aniso_ratio;
+	float length_lod;
+	vec2 aniso_line;
+	if (length_major <= 1.0f)
+	{
+		// A zero length_major would result in NaN Lod and break sampling.
+		// A small length_major would result in aniso_ratio getting clamped to 1.
+		// Perform isotropic filtering instead.
+		aniso_ratio = 1.0f;
+		length_lod = length_major;
+		aniso_line = vec2(0.0f, 0.0f);
+	}
+	else
+	{
+		vec2 aniso_line_dir = is_major_x ? dX : dY;
+
+		aniso_ratio = min(length_major / length_minor, PS_ANISOTROPIC_FILTERING);
+		length_lod = length_major / aniso_ratio;
+
+		// clamp to top Lod
+		if (length_lod < 1.0f)
+			aniso_ratio = max(1.0f, aniso_ratio * length_lod);
+
+		aniso_ratio = round(aniso_ratio);
+
+		aniso_line = aniso_line_dir * 0.5f * (1.0f / sz);
+	}
+
+#if PS_AUTOMATIC_LOD == 1
+	float lod = log2(length_lod);
+#elif PS_MANUAL_LOD == 1
+	float lod = manual_lod(uv_w);
+#else
+	float lod = 0.0f; // No Lod
+#endif
+
+	vec4 colour;
+	if (aniso_ratio == 1.0f)
+		colour = textureLod(Texture, uv, lod);
+	else
+	{
+		vec4 num = vec4(0.0f, 0.0f, 0.0f, 0.0f);
+		vec2 segment = (2.0f * aniso_line) / aniso_ratio;
+		for (int i = 0; i < aniso_ratio; i++)
+		{
+			vec2 d = -aniso_line + (0.5f + i) * segment;	
+			vec2 uv_sample = uv + d;
+			vec4 sample_colour = textureLod(Texture, uv_sample, lod);
+			num += sample_colour;
+		}
+
+		colour = num / aniso_ratio;
+	}
+	return colour;
+}
+#endif
 
 vec4 sample_c(vec2 uv)
 {
@@ -701,21 +962,12 @@ vec4 sample_c(vec2 uv)
 	#endif
 #endif
 
-#if PS_AUTOMATIC_LOD == 1
+#if PS_ANISOTROPIC_FILTERING > 1
+	return sample_c_af(uv, vsIn.t.w);
+#elif PS_AUTOMATIC_LOD == 1
 	return texture(Texture, uv);
 #elif PS_MANUAL_LOD == 1
-	// FIXME add LOD: K - ( LOG2(Q) * (1 << L))
-	float K = LODParams.x;
-	float L = LODParams.y;
-	float bias = LODParams.z;
-	float max_lod = LODParams.w;
-
-	float gs_lod = K - log2(abs(vsIn.t.w)) * L;
-	// FIXME max useful ?
-	//float lod = max(min(gs_lod, max_lod) - bias, 0.0f);
-	float lod = min(gs_lod, max_lod) - bias;
-
-	return textureLod(Texture, uv, lod);
+	return textureLod(Texture, uv, manual_lod(vsIn.t.w));
 #else
 	return textureLod(Texture, uv, 0); // No lod
 #endif
@@ -757,7 +1009,7 @@ vec4 clamp_wrap_uv(vec4 uv)
 			// textures. Fixes Xenosaga's hair issue.
 			uv = fract(uv);
 			#endif
-			uv = vec4((uvec4(uv * tex_size) & floatBitsToUint(MinMax.xyxy)) | floatBitsToUint(MinMax.zwzw)) / tex_size;
+			uv = vec4(gpu_bitwise_and(uvec4(uv * tex_size), floatBitsToUint(MinMax.xyxy)) | floatBitsToUint(MinMax.zwzw)) / tex_size;
 		}
 		#endif
 	}
@@ -780,7 +1032,7 @@ vec4 clamp_wrap_uv(vec4 uv)
 			#if PS_FST == 0
 			uv.xz = fract(uv.xz);
 			#endif
-			uv.xz = vec2((uvec2(uv.xz * tex_size.xx) & floatBitsToUint(MinMax.xx)) | floatBitsToUint(MinMax.zz)) / tex_size.xx;
+			uv.xz = vec2(gpu_bitwise_and(uvec2(uv.xz * tex_size.xx), floatBitsToUint(MinMax.xx)) | floatBitsToUint(MinMax.zz)) / tex_size.xx;
 		}
 		#endif
 		#if PS_REGION_RECT == 1 && PS_WMT == 0
@@ -800,7 +1052,7 @@ vec4 clamp_wrap_uv(vec4 uv)
 			#if PS_FST == 0
 			uv.yw = fract(uv.yw);
 			#endif
-			uv.yw = vec2((uvec2(uv.yw * tex_size.yy) & floatBitsToUint(MinMax.yy)) | floatBitsToUint(MinMax.ww)) / tex_size.yy;
+			uv.yw = vec2(gpu_bitwise_and(uvec2(uv.yw * tex_size.yy), floatBitsToUint(MinMax.yy)) | floatBitsToUint(MinMax.ww)) / tex_size.yy;
 		}
 		#endif
 	}
@@ -836,7 +1088,7 @@ uvec4 sample_4_index(vec4 uv)
 	c.w = sample_c(uv.zw).a;
 
 	// Denormalize value
-			
+
 #if PS_RTA_SRC_CORRECTION
 	uvec4 i = uvec4(round(c * 128.25f));
 #else
@@ -947,7 +1199,10 @@ vec4 sample_depth(vec2 st, ivec2 pos)
 		uv_f = clamp(uv_f + STRange.xy, STRange.xy, STRange.zw);
 	#endif
 
-	ivec2 uv = ivec2(uv_f);
+	ivec2 uv = (PS_DEPTH_AT_PIXEL != 0) ? pos : ivec2(uv_f);
+	#if PS_DEPTH_AT_PIXEL && PS_REGION_RECT
+		uv += ivec2(STRange.xy);
+	#endif
 	vec4 t = vec4(0.0f);
 
 	#if (PS_TALES_OF_ABYSS_HLE == 1)
@@ -1140,7 +1395,7 @@ vec4 sample_color(vec2 st)
 		#if (PS_AEM_FMT == FMT_24)
 			c[i].a = (PS_AEM == 0 || any(bvec3(c[i].rgb))) ? TA.x : 0.0f;
 		#elif (PS_AEM_FMT == FMT_16)
-			c[i].a = (c[i].a >= 0.5) ? TA.y : ((PS_AEM == 0 || any(bvec3(ivec3(c[i].rgb * 255.0f) & ivec3(0xF8)))) ? TA.x : 0.0f);
+			c[i].a = (c[i].a >= 0.5) ? TA.y : ((PS_AEM == 0 || any(bvec3(gpu_bitwise_and(ivec3(c[i].rgb * 255.0f), ivec3(0xF8))))) ? TA.x : 0.0f);
 		#endif
 	}
 
@@ -1156,7 +1411,13 @@ vec4 sample_color(vec2 st)
 #if PS_AEM_FMT == FMT_32 && PS_PAL_FMT == 0 && PS_RTA_SRC_CORRECTION
 	t.a = t.a * (128.5f / 255.0f);
 #endif
-	return trunc(t * 255.0f + 0.05f);
+	t = trunc(t * 255.0f + 0.05f);
+#if PS_REPLACEMENT_ALPHA_SNAP
+	// A pack texture's opaque alpha, which ASTC moves off 0x80 (GSReplacementAlphaSnap.h).
+	if (abs(t.a - 128.0f) <= 8.0f)
+		t.a = 128.0f;
+#endif
+	return t;
 }
 
 #endif // NEEDS_TEX
@@ -1219,13 +1480,19 @@ bool atst(vec4 C)
 #endif
 }
 
-vec4 fog(vec4 c, float f)
+// f255 is the GS's 8-bit fog value.
+vec4 fog255(vec4 c, float f255)
 {
 	#if PS_FOG
-		c.rgb = trunc(mix(FogColor, c.rgb, (f * 255.0f) / 256.0f));
+		c.rgb = trunc(mix(FogColor, c.rgb, f255 / 256.0f));
 	#endif
 
 	return c;
+}
+
+vec4 fog(vec4 c, float f)
+{
+	return fog255(c, f * 255.0f);
 }
 
 vec4 ps_color()
@@ -1236,6 +1503,44 @@ vec4 ps_color()
 #else
 	vec2 st = vsIn.ti.xy;
 	vec2 st_int = vsIn.ti.zw;
+#endif
+
+#if PS_SPRITE_RAMP
+	// Past the sprite's first column/row on a ramping axis, a sixteenth of a texel low (sprite_ramp_mark).
+	// ST is the TEX0-normalised coordinate (TextureScale = 1/16 / WH.xy), ST_int the raw 12.4 one.
+	{
+		vec2 ramp = vec2(greaterThan(vsIn.t.xy, vec2(0.0f)));
+		st -= ramp / (16.0f * WH.xy);
+		st_int -= ramp;
+	}
+#endif
+
+#if PS_NATIVE_TEXEL_GRID
+	// A sprite that MINIFIES a GS-memory texture under a nearest sampler reads the texel its NATIVE
+	// pixel read, not the one this device pixel's own sample point lands on. The console samples a
+	// sprite once per pixel, so at two source texels per native pixel it never displays the texels
+	// in between, and at 2x those unreachable texels land on every second device column. See
+	// GSNativeTexelGridPolicy.h for the whole rule.
+	//
+	// NativeTexelGrid.xy is the source step per NATIVE pixel in these same coordinates -- zero on
+	// an axis that does not minify, which makes that axis' term vanish -- and .z is the scale. The
+	// convention is the integer pixel index, not the fragment centre: a device pixel samples where
+	// native coordinate pixel/scale samples, and its owner native pixel sampled at the floor of
+	// that. Hence floor the coordinate first, and divide rather than multiply by a reciprocal,
+	// which can land a hair under an integer where the divide is exact.
+	vec2 native_here = floor(gl_FragCoord.xy) / NativeTexelGrid.z;
+	st += NativeTexelGrid.xy * (floor(native_here) - native_here);
+#endif
+
+#if PS_SPRITE_EDGE_CLAMP
+	// No device pixel of a snapped sprite samples past what its last native pixel sampled
+	// (vsIn.t.xy, per sprite). The limit is on the far side, which is above the coordinate
+	// where it grows with the screen axis and below it where it shrinks.
+	{
+		vec2 limit = vsIn.t.xy;
+		st.x = (dFdx(vsIn.ti.x) >= 0.0f) ? min(st.x, limit.x) : max(st.x, limit.x);
+		st.y = (dFdy(vsIn.ti.y) >= 0.0f) ? min(st.y, limit.y) : max(st.y, limit.y);
+	}
 #endif
 
 #if !NEEDS_TEX
@@ -1271,26 +1576,53 @@ vec4 ps_color()
 			T.b = float((denorm_c_before.g << 1) & 0xF8u);
 			T.a = float(denorm_c_before.g & 0x80u);
 		#endif
-		
-		T.a = ((T.a >= 127.5f) ? TA.y : ((PS_AEM == 0 || any(bvec3(ivec3(T.rgb) & ivec3(0xF8)))) ? TA.x : 0.0f)) * 255.0f;
+
+		T.a = ((T.a >= 127.5f) ? TA.y : ((PS_AEM == 0 || any(bvec3(gpu_bitwise_and(ivec3(T.rgb), ivec3(0xF8))))) ? TA.x : 0.0f)) * 255.0f;
 	#endif
-	
+
+#if PS_LINE_RULE
+	vec4 C = tfx(T, line_c);
+
+	C = fog255(C, line_f);
+#else
 	vec4 C = tfx(T, vsIn.c);
 
 	C = fog(C, vsIn.t.z);
+#endif
 
 	return C;
 }
 
+// The masked-write road turns the colour into integers before merging the destination in, and it
+// does that on all four channels, not only the masked ones. So a draw carrying an FBMSK writes a
+// truncated colour where the same draw without one leaves it fractional and lets the output stage
+// round to nearest. PS_QUANTIZE_COLOR runs the same step for a draw whose mask was dropped as a
+// no-op, so losing the mask does not also change the rounding. One definition, so the two roads
+// cannot drift apart.
+uvec4 quantize_color(vec4 C)
+{
+	return uvec4(C);
+}
+
+// PS_SUBSTITUTE_ALPHA: the alpha framebuffer mask this draw carried held back bits the render
+// target is known to hold at a fixed value on every pixel, so the merge's answer on those bits is
+// that value whatever the shader computed. Writing it directly is the same byte the masked road
+// would have produced, out of one AND and one OR against constants, with no destination read.
 void ps_fbmask(inout vec4 C)
 {
 	#if PS_FBMASK
-		#if PS_COLCLIP_HW == 1
-			vec4 RT = trunc(sample_from_rt() * 65535.0f);
-		#else
-			vec4 RT = trunc(sample_from_rt() * 255.0f + 0.1f);
+		float multi_rgb = PS_COLCLIP_HW != 0 ? 65535.0f : 255.0f;
+		float multi_a = PS_RTA_CORRECTION != 0 ? 128.0f : 255.0f;
+		vec4 RT = sample_from_rt();
+		RT.rgb = trunc(RT.rgb * multi_rgb + 0.1f);
+		RT.a = round(RT.a * multi_a);
+		C = vec4(gpu_bitwise_and(quantize_color(C), ~FbMask) | gpu_bitwise_and(uvec4(RT), FbMask));
+	#elif PS_QUANTIZE_COLOR || PS_SUBSTITUTE_ALPHA
+		uvec4 Cq = quantize_color(C);
+		#if PS_SUBSTITUTE_ALPHA
+			Cq.a = (Cq.a & SubstituteAlphaKeep) | SubstituteAlphaValue;
 		#endif
-		C = vec4((uvec4(C) & ~FbMask) | (uvec4(RT) & FbMask));
+		C = vec4(Cq);
 	#endif
 }
 
@@ -1302,11 +1634,23 @@ void ps_dither(inout vec3 C, float As)
 		#if PS_DITHER == 2
 			fpos = ivec2(gl_FragCoord.xy);
 		#else
-			fpos = ivec2(gl_FragCoord.xy * RcpScaleFactor);
+			// The dither matrix indexes by NATIVE pixel, so reduce the device pixel to the one
+			// that owns it on both axes -- same fix and same reasoning as the SCANMSK test below:
+			// floor before dividing, because gl_FragCoord is coord + 0.5, and a true divide by S
+			// (the RENDER TARGET's scale: the texture's, in ScaledScaleFactor, is 1 for a texture read
+			// from GS memory) rather than a reciprocal multiply, which can land a hair under an integer
+			// where the divide is exact.
+			// DitherPhase then rotates the matrix under that index. At a fractional S some native
+			// pixels own one more device pixel than their neighbours, so their matrix entry covers
+			// more of the screen than the others; the phase decides which entries those are, and
+			// the CPU picks the quietest. It is zero at every whole S, where no cell is wider.
+			const float dither_scale = RtScaleFactor;
+			fpos = ivec2(floor(gl_FragCoord.xy) / dither_scale)
+			     + ivec2(DitherPhase & 3u, (DitherPhase >> 2) & 3u);
 		#endif
 
-		float value = DitherMatrix[fpos.y & 3][fpos.x & 3];
-		
+		float value = gpu_matrix_element(DitherMatrix, fpos.y & 3, fpos.x & 3);
+
 		// The idea here is we add on the dither amount adjusted by the alpha before it goes to the hw blend
 		// so after the alpha blend the resulting value should be the same as (Cs - Cd) * As + Cd + Dither.
 		#if PS_DITHER_ADJUST
@@ -1318,7 +1662,7 @@ void ps_dither(inout vec3 C, float As)
 
 			value *= Alpha > 0.0f ? min(1.0f / Alpha, 1.0f) : 1.0f;
 		#endif
-		
+
 		#if PS_ROUND_INV
 			C -= value;
 		#else
@@ -1331,7 +1675,7 @@ void ps_color_clamp_wrap(inout vec3 C)
 {
 	// When dithering the bottom 3 bits become meaningless and cause lines in the picture
 	// so we need to limit the color depth on dithered items
-#if SW_BLEND || (PS_DITHER > 0 && PS_DITHER < 3) || PS_FBMASK
+#if SW_BLEND || (PS_DITHER > 0 && PS_DITHER < 3) || PS_FBMASK || PS_QUANTIZE_COLOR || PS_SUBSTITUTE_ALPHA
 
 #if PS_DST_FMT == FMT_16 && PS_BLEND_MIX == 0 && PS_ROUND_INV
 	C += 7.0f; // Need to round up, not down since the shader will invert
@@ -1351,13 +1695,13 @@ void ps_color_clamp_wrap(inout vec3 C)
 	// GPU: Color = 1/255, Alpha = 255/255 * 255/128 => output 1.9921875
 #if PS_DST_FMT == FMT_16 && PS_DITHER != 3 && (PS_BLEND_MIX == 0 || PS_DITHER > 0)
 	// In 16 bits format, only 5 bits of colors are used. It impacts shadows computation of Castlevania
-	C = vec3(ivec3(C) & ivec3(0xF8));
+	C = vec3(gpu_bitwise_and(ivec3(C), ivec3(0xF8)));
 #elif PS_COLCLIP == 1 || PS_COLCLIP_HW == 1
-	C = vec3(ivec3(C) & ivec3(0xFF));
+	C = vec3(gpu_bitwise_and(ivec3(C), ivec3(0xFF)));
 #endif
 
 #elif PS_DST_FMT == FMT_16 && PS_DITHER != 3 && PS_BLEND_MIX == 0 && PS_BLEND_HW == 0
-	C = vec3(ivec3(C) & ivec3(0xF8));
+	C = vec3(gpu_bitwise_and(ivec3(C), ivec3(0xF8)));
 #endif
 }
 
@@ -1380,20 +1724,26 @@ void ps_blend(inout vec4 Color, inout vec4 As_rgba)
 			As_rgba.rgb = vec3(1.0f);
 		#endif
 
-		#if PS_FEEDBACK_LOOP_IS_NEEDED_RT
+		#if SW_BLEND_NEEDS_RT
 			vec4 RT = sample_from_rt();
+			#if PS_COLCLIP_HW
+				float color_multi = 65535.0f;
+			#else
+				float color_multi = 255.0f;
+			#endif
+			#if PS_RTA_CORRECTION
+				float alpha_multi = 128.0f;
+			#else
+				float alpha_multi = 255.0f;
+			#endif
+			RT.rgb = trunc(RT.rgb * color_multi + 0.1f);
+			RT.a = trunc(RT.a * alpha_multi + 0.1f);
 		#else
 			// Not used, but we define it to make the selection below simpler.
 			vec4 RT = vec4(0.0f);
 		#endif
 
-		#if PS_RTA_CORRECTION
-			float Ad = trunc(RT.a * 128.0f + 0.1f) / 128.0f;
-		#else
-			float Ad = trunc(RT.a * 255.0f + 0.1f) / 128.0f;
-		#endif
-		
-		#if PS_SHUFFLE && PS_FEEDBACK_LOOP_IS_NEEDED_RT
+		#if PS_SHUFFLE && SW_BLEND_NEEDS_RT
 			uvec4 denorm_rt = uvec4(RT);
 			#if (PS_PROCESS_BA & SHUFFLE_WRITE)
 				RT.r = float((denorm_rt.b << 3) & 0xF8u);
@@ -1408,13 +1758,9 @@ void ps_blend(inout vec4 Color, inout vec4 As_rgba)
 			#endif
 		#endif
 
-			// Let the compiler do its jobs !
-			#if PS_COLCLIP_HW == 1
-			vec3 Cd = trunc(RT.rgb * 65535.0f);
-			#else
-			vec3 Cd = trunc(RT.rgb * 255.0f + 0.1f);
-			#endif
-			vec3 Cs = Color.rgb;
+		float Ad = RT.a / 128.0f;
+		vec3 Cd = RT.rgb;
+		vec3 Cs = Color.rgb;
 
 		#if PS_BLEND_A == 0
 			vec3 A = Cs;
@@ -1551,14 +1897,152 @@ layout(pixel_interlock_ordered) in;
 layout(early_fragment_tests) in;
 #endif
 
+#if PS_LINE_RULE
+// The GS line rule (GSLineRuns::ConvertQuads, which writes the record, and GSLineWalk.h): whether
+// the walk lights this pixel of the line's quad, and the colour, fog and AA1 coverage GSLineRuns
+// gives it, in 32-bit integers.
+//
+// At step n along the major axis (n = 0 at the first pixel) after j moves along the minor axis the
+// walk's decision value is D0 + 32 (n dmin - j den), and the walk keeps it in [-16 den, 16 den). So
+// the pixel (n, j) is lit when 0 <= n <= N and 0 <= n dmin - j den - Plo < den. |n dmin - j den|
+// stays under 2^30 for any line with 16-bit GS coordinates, so nothing overflows.
+//
+// Colour and fog: c0 + floor((c1 - c0) k / den), clamped, k = kf + 16 n the pixel's offset from
+// the first vertex along the major axis in 1/16 pixel, the sign of the delta folded in. The
+// numerator stays under 2^24 in magnitude, so the float quotient is within one of the true one and
+// one correction step makes it exact.
+//
+// AA1 (GSLineWalk::WalkAA1): each step lights its own pixel and the neighbour on the side its
+// decision value D = D0 + 32 (n dmin - j den) leans to, D >= 0 the + side. The coverage is the
+// software renderer's float arithmetic, 0xffff * |D / (32 den)| truncated; the own pixel carries
+// 0xffff minus it. It replaces the alpha with ABE off, or with ABE on where the alpha is 128.
+
+int line_floor_div(int num, int den, float rcp)
+{
+	int q = int(floor(float(num) * rcp));
+	int r = num - q * den;
+	if (r < 0)
+		q -= 1;
+	else if (r >= den)
+		q += 1;
+	return q;
+}
+
+// fl(65535 * fl(a / b)) truncated, 0 <= a <= b / 2, b < 2^21. fl(a / b) must be correctly
+// rounded, and the GPU's float division need not be (Vulkan allows 2.5 ULP). So the float
+// quotient gives a 24-bit mantissa m at scale 2^-k, and the residual r = a 2^k - m b corrects m
+// to floor(a 2^k / b): both products are near 2^45, but r is a few b at most, well inside 32 bits,
+// so the wrapping 32-bit arithmetic gives it exactly. Then m is rounded to nearest, ties to even,
+// by comparing 2r with b. With b < 2^21, a / b is a power of two or more than 8 ULP from one, so a
+// quotient a few ULP off is in the right binade, or just under an exact power of two, where m
+// comes out 2^24 with no remainder: m never needs renormalising.
+int line_aa1_cov(uint a, uint b)
+{
+	if (a == 0u)
+		return 0;
+	int ib = int(b);
+	float rb = 1.0f / float(b);
+	int ex;
+	float f = frexp(float(a) * rb, ex);
+	int k = 24 - ex;
+	uint m = uint(ldexp(f, 24));
+	int r = int(((k < 32) ? (a << uint(k)) : 0u) - m * b);
+	int c = int(floor(float(r) * rb));
+	m += uint(c);
+	r -= c * ib;
+	if (r < 0)
+	{
+		m -= 1u;
+		r += ib;
+	}
+	else if (r >= ib)
+	{
+		m += 1u;
+		r -= ib;
+	}
+	if (2 * r > ib || (2 * r == ib && (m & 1u) != 0u))
+		m += 1u;
+	return clamp(int(65535.0f * ldexp(float(m), -k)), 0, 65535);
+}
+
+bool line_rule()
+{
+	uvec4 r0 = vsLineRec0;
+	uvec4 r1 = vsLineRec1;
+	ivec2 rel = ivec2(floor(vsLinePixel + 0.5f)); // major, minor from the first pixel
+	uint w1 = r0.y;
+	int n = ((w1 & 0x20000u) != 0u) ? -rel.x : rel.x;
+	if (uint(n) > (w1 & 0xffffu))
+		return false;
+	int den = int(r1.x & 0xffffu);
+	int plo = int(r0.z);
+	int base = n * int(r0.w) - rel.y * den - plo;
+	int cov = -1;
+	if ((w1 & 0x40000u) != 0u)
+	{
+		int d0 = int(r1.w);
+		bool own = uint(base) < uint(den);
+		if (!own)
+		{
+			if (uint(base + den) < uint(den) && d0 + 32 * (base + den + plo) >= 0)
+				base += den;
+			else if (uint(base - den) < uint(den) && d0 + 32 * (base - den + plo) < 0)
+				base -= den;
+			else
+				return false;
+		}
+		int D = d0 + 32 * (base + plo);
+		int c = line_aa1_cov(uint(abs(D)), uint(32 * den));
+		cov = own ? 0xffff - c : c;
+	}
+	else if (uint(base) >= uint(den))
+	{
+		return false;
+	}
+
+	int K = (int(w1) >> 24) + 16 * n;
+	float rcp = 1.0f / float(den);
+	uint rgba = 0u;
+	for (int c = 0; c < 32; c += 8)
+	{
+		int a = int((r1.y >> c) & 255u);
+		int b = int((r1.z >> c) & 255u);
+		rgba |= uint(clamp(a + line_floor_div((b - a) * K, den, rcp), 0, 255)) << c;
+	}
+	if (cov >= 0 && ((w1 & 0x80000u) == 0u || (rgba >> 24) == 128u))
+		rgba = (rgba & 0x00ffffffu) | (uint(cov >> 9) << 24);
+	int fa = int((r1.x >> 16) & 255u);
+	int fb = int(r1.x >> 24);
+	line_c = vec4(uvec4(rgba & 255u, (rgba >> 8) & 255u, (rgba >> 16) & 255u, rgba >> 24));
+	line_f = float(clamp(fa + line_floor_div((fb - fa) * K, den, rcp), 0, 255));
+	return true;
+}
+#endif
+
 #if PS_ROV_COLOR || PS_ROV_DEPTH
-#define DISCARD rov_discard = true
+	#define DISCARD { rov_discard_color = true; rov_discard_depth = true; }
+	#define DISCARD_COLOR rov_discard_color = true
+	#define DISCARD_DEPTH rov_discard_depth = true
 #else
-#define DISCARD discard
+	#define DISCARD discard
+	#define DISCARD_COLOR o_col0 = sample_from_rt()
+	#define DISCARD_DEPTH input_z = sample_from_depth()
 #endif
 
 void main()
 {
+#if PS_LINE_RULE
+	// A pixel the rule does not light is discarded at once, unless the texture sample takes implicit
+	// derivatives (PS_AUTOMATIC_LOD): they are undefined once a neighbour in the 2x2 block has been
+	// discarded, and most of a line's quad is not lit. Then it is discarded after the sample.
+	#if PS_AUTOMATIC_LOD == 1
+		bool line_lit = line_rule();
+	#else
+		if (!line_rule())
+			discard;
+	#endif
+#endif
+
 	float input_z = gl_FragCoord.z;
 
 	// Must floor before depth testing.
@@ -1579,7 +2063,8 @@ void main()
 #endif
 
 #if PS_ROV_COLOR || PS_ROV_DEPTH
-	bool rov_discard = gl_HelperInvocation;
+	bool rov_discard_color = gl_HelperInvocation;
+	bool rov_discard_depth = gl_HelperInvocation;
 #endif
 
 #if PS_ZTST == ZTST_GEQUAL
@@ -1591,8 +2076,15 @@ void main()
 #endif
 
 #if PS_SCANMSK & 2
-	// fail depth test on prohibited lines
-	if ((int(gl_FragCoord.y) & 1) == (PS_SCANMSK & 1))
+	// fail depth test on prohibited lines. SCANMSK masks NATIVE scanlines, so reduce the device row
+	// to the line that owns it -- floor(row / S) -- before the parity test. Two traps, both silent:
+	// gl_FragCoord.y is row + 0.5, and at a fractional scale that half puts some rows in the line
+	// above their owner; and a multiply by RcpScaleFactor can land a hair under an integer where
+	// row / S is exactly integral. S is RtScaleFactor, the render target's
+	// scale: ScaledScaleFactor is the texture's, which is 1 for a texture read from GS memory.
+	// (The dither path above uses the same floor-then-divide fix.)
+	const float scanmsk_scale = RtScaleFactor;
+	if ((int(floor(gl_FragCoord.y) / scanmsk_scale) & 1) == (PS_SCANMSK & 1))
 		DISCARD;
 #endif
 #if PS_DATE >= 5
@@ -1638,10 +2130,26 @@ void main()
 
 	vec4 C = ps_color();
 
-#if PS_FIXED_ONE_A
-	// AA1 draws use a fixed alpha of 1.0 (128 in PS2 units). Apply before the
-	// alpha test so that the test sees the final output alpha, not the
-	// texture/vertex alpha.
+#if PS_LINE_RULE && PS_AUTOMATIC_LOD == 1
+	if (!line_lit)
+		DISCARD;
+#endif
+
+#if PS_AA1
+	#if PS_AA1 == PS_AA1_LINE
+		// Blur only outer part of the line by scaling coverage.
+		float cov = clamp(LineCovScale * (1.0f - abs(vsIn.inv_cov)), 0.0f, 1.0f);
+	#else
+		float cov = clamp(1.0f - abs(vsIn.inv_cov), 0.0f, 1.0f);
+	#endif
+	#if PS_ABE
+		if (floor(C.a) == 128.0f) // The coverage is only used if the fragment alpha is 128.
+			C.a = 128.0f * cov;
+	#else
+		C.a = 128.0f * cov;
+	#endif
+#elif PS_FIXED_ONE_A
+	// AA (Fixed one) will output a coverage of 1.0 as alpha
 	C.a = 128.0f;
 #endif
 
@@ -1653,7 +2161,13 @@ void main()
 	}
 #endif
 
-#if SW_AD_TO_HW
+#if PS_AF_IN_SRC1
+	// This driver ignores the blend constant, so the fixed blend factor rides the second output
+	// instead. Af is AFIX/128, the same number vkCmdSetBlendConstants would have carried, and the
+	// blend unit multiplies by it the same way either road. Only set when nothing else claims the
+	// second output -- see GSBlendConstantPolicy.h.
+	vec4 alpha_blend = vec4(Af);
+#elif SW_AD_TO_HW
 	#if PS_RTA_CORRECTION
 		vec4 RT = trunc(sample_from_rt() * 128.0f + 0.1f);
 	#else
@@ -1744,7 +2258,11 @@ void main()
 
 	// Output color scaling
 	#if !PS_NO_COLOR
-		#if PS_RTA_CORRECTION
+		#if PS_BLEND_FACTOR_IN_ALPHA
+			// No dual-source blend unit here. Nothing is keeping this pass's alpha, so hand the
+			// blend factor to fixed-function SRC_ALPHA through it instead of a second output.
+			o_col0.a = alpha_blend.a;
+		#elif PS_RTA_CORRECTION
 			o_col0.a = C.a / 128.0f;
 		#else
 			o_col0.a = C.a / 255.0f;
@@ -1758,20 +2276,29 @@ void main()
 			o_col1 = alpha_blend;
 		#endif
 
+		#if PS_STENCIL_COUNTER && !PS_NO_COLOR1
+			// Alpha stencil counter (GSFastStencilShadow.h): new A = (Ad * Av) >> 7 with a flat Av of
+			// 127 or 130. The blend unit computes Ad * o_col0.a + Ad * o_col1.a (source DST_ALPHA,
+			// destination SRC1_ALPHA). The factors are whole 8-bit values because a fixed-point blend
+			// unit keeps 8 bits: up is Ad * (1 + 3/255), down is Ad * 252/255, and 128 or 129 leave Ad
+			// alone. RGB is kept by its blend factors.
+			o_col0 = vec4(0.0f, 0.0f, 0.0f, (vsIn.c.a > 129.5f) ? (3.0f / 255.0f) : 0.0f);
+			o_col1 = vec4((vsIn.c.a < 127.5f) ? (252.0f / 255.0f) : 1.0f);
+		#endif
+
 		// Alpha test with feedback
-		#if (PS_AFAIL == AFAIL_FB_ONLY) && PS_FEEDBACK_LOOP_IS_NEEDED_DEPTH && PS_ZWRITE
+		#if PS_AFAIL == AFAIL_FB_ONLY
 			if (!atst_pass)
-				input_z = sample_from_depth();
+				DISCARD_DEPTH;
 		#elif PS_AFAIL == AFAIL_ZB_ONLY
 			if (!atst_pass)
-				o_col0 = sample_from_rt();
-		#elif (PS_AFAIL == AFAIL_RGB_ONLY) 
+				DISCARD_COLOR;
+		#elif (PS_AFAIL == AFAIL_RGB_ONLY || PS_AFAIL == AFAIL_RGB_ONLY_SW_Z)
 			if (!atst_pass)
 			{
-			#if PS_FEEDBACK_LOOP_IS_NEEDED_RT
-				o_col0.a = sample_from_rt().a;
+				o_col0.a = sample_from_rt().a; // discard alpha
 			#if PS_AFAIL == AFAIL_RGB_ONLY_SW_Z
-				input_z = sample_from_depth();
+				DISCARD_DEPTH;
 			#endif
 			}
 		#endif
@@ -1783,24 +2310,21 @@ void main()
 	
 	#if PS_AA1 == PS_AA1_TRIANGLE_SW_Z
 		if (!bool(vsIn.interior))
-			input_z = sample_from_depth(); // No depth update for triangle edges.
+			DISCARD_DEPTH; // No depth update for triangle edges.
 	#endif
 	
 	// Writing back color (result already written to o_col0 for non-ROV)
 	#if PS_RETURN_COLOR_ROV
-		bvec4 discard_channels = bvec4(uvec4(rov_discard) | uvec4(equal(FbMask, uvec4(0xFFu))));
-		o_col0 = mix(o_col0, sample_from_rt(), discard_channels);
-
-		imageStore(RtImageRov, ivec2(gl_FragCoord.xy), o_col0);
+		if (!rov_discard_color)
+			imageStore(RtImageRov, ivec2(gl_FragCoord.xy), o_col0);
 	#endif
 	
 	// Writing back depth
 	#if PS_RETURN_DEPTH
 		gl_FragDepth = input_z;
 	#elif PS_RETURN_DEPTH_ROV
-		input_z = rov_discard ? sample_from_depth() : input_z;
-
-		imageStore(DepthImageRov, ivec2(gl_FragCoord.xy), vec4(input_z, 0, 0, 1.0f));
+		if (!rov_discard_depth)
+			imageStore(DepthImageRov, ivec2(gl_FragCoord.xy), vec4(input_z, 0, 0, 1.0f));
 	#endif
 
 	#if PS_ROV_COLOR || PS_ROV_DEPTH

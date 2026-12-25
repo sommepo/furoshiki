@@ -45,6 +45,7 @@ const char* ScriptListOf(const char* key) {
         {"lucifen", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/lucifen/index.json"},
         {"kirikiri", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/kirikiri/index.json"},
         {"nscripter", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/nscripter/index.json"},
+        {"catsystem2", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/catsystem2/index.json"},
         {"bgi", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/bgi/index.json"},
         {"switch", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/switch/index.json"},
     };
@@ -336,10 +337,11 @@ bool CoreSession::Grab(uint32_t what, GrabDone done) {
 
 uint32_t CoreSession::Features() const {
     uint32_t features = Home::Features(*core.info);
-    // A PC game engine's core (System 4, BGI, Lucifen, KiriKiri, NScripter) cannot put a game back from a savestate: the
+    // A PC game engine's core (System 4, BGI, Lucifen, KiriKiri, NScripter, CatSystem2) cannot put a game back from a savestate: the
     // menus offer none, and a game is never resumed from one.
     const std::string_view key = core.info->key != nullptr ? core.info->key : "";
-    if (key == "system4" || key == "bgi" || key == "lucifen" || key == "kirikiri" || key == "nscripter") {
+    if (key == "system4" || key == "bgi" || key == "lucifen" || key == "kirikiri" || key == "nscripter" ||
+        key == "catsystem2") {
         features &= ~static_cast<uint32_t>(READER_CORE_HAS_STATES);
     }
     return features;

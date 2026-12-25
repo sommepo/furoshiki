@@ -9,7 +9,7 @@
 'use strict';
 
 (() => {
-  const SIZE = {low: 70, high: 160, step: 5}, OPACITY = {low: 30, high: 100, step: 5};
+  const SIZE = {low: 60, high: 200, step: 5}, OPACITY = {low: 30, high: 100, step: 5};
   const WIDTH = 400, GAP = 6; // LookupLayer.kt has the same
   const COLOURS = [['ground', 'Background', 'grounds'], ['text', 'Text', 'texts'], ['highlight', 'Highlight', 'highlights']];
   const BUTTON = {BACK: 4, UP: 19, DOWN: 20, LEFT: 21, RIGHT: 22, A: 96, B: 97, L1: 102, R1: 103, L2: 104, R2: 105, R3: 107, START: 108};
@@ -39,20 +39,19 @@
 
   function rowsNow() {
     const now = it.state, offered = now.offered, font = offered.fonts.find(one => one.id === (now.custom.font || '')) || offered.fonts[0];
-    const slider = (key, title, value, range) => ({key, title, value: value + '%', kind: 'slider', range, now: value, inside: true,
-      share: Math.max(0, Math.min(1, (value - range.low) / (range.high - range.low)))});
+    const number = (key, title, value, range) => ({key, title, kind: 'number', inside: true, number: {...range, value, said: shown => shown + '%'}});
     const rows = [
-      {key: 'scope', title: 'Settings for', value: target().name},
-      {key: 'style', title: 'Style', value: style().name + (style().changed ? ' · custom' : '')},
-      {key: 'customise', title: 'Customise', value: it.custom ? '▴' : '▾'},
+      {key: 'scope', title: 'Settings for', value: target().name, kind: 'list'},
+      {key: 'style', title: 'Style', value: style().name + (style().changed ? ' · custom' : ''), kind: 'list'},
+      {key: 'customise', title: 'Customise', kind: 'nest', open: it.custom},
     ];
     if (it.custom) {
-      rows.push({key: 'font', title: 'Font', value: font.name, inside: true}, slider('scale', 'Text size', now.scale, SIZE));
+      rows.push({key: 'font', title: 'Font', value: font.name, kind: 'list', inside: true}, number('scale', 'Text size', now.scale, SIZE));
       for (const [key, title, list] of COLOURS) {
         const at = colourAt(key, offered[list]);
         rows.push({key, title, value: offered[list][at].name, kind: 'colours', at, colours: offered[list].map(one => one.shown), inside: true});
       }
-      rows.push(slider('opacity', 'Opacity', now.opacity, OPACITY));
+      rows.push(number('opacity', 'Opacity', now.opacity, OPACITY));
       if (Object.keys(now.custom).length) rows.push({key: 'reset', title: 'Reset ' + style().name, inside: true});
     }
     if (document.body.classList.contains('pad')) rows.push({key: 'try', title: 'Test with controller', kind: 'box', on: it.trying});
@@ -66,11 +65,7 @@
 
   const show = sideRows($('popup-rows'), {
     take(at) { if (it.trying) setTrying(false); it.at = at; draw(); take(); },
-    slide(at, share, keep) {
-      it.at = at;
-      const {key, range} = it.rows[at];
-      number(key, range.low + Math.round(share * (range.high - range.low) / range.step) * range.step, keep);
-    },
+    number(at, value, keep) { it.at = at; change(it.rows[at].key, value, keep); },
     colour(at, index) { it.at = at; colour(it.rows[at].key, index); },
   });
 
@@ -82,7 +77,7 @@
     popup();
   }
 
-  function number(key, value, keep) {
+  function change(key, value, keep) {
     if (keep) { set(key, value); return; }
     it.state[key] = value;
     if (key === 'opacity') it.state.look.opacity = value;
@@ -126,9 +121,9 @@
     else if (row.key === 'font') {
       const fonts = it.state.offered.fonts;
       set('font', turned(fonts, fonts.findIndex(one => one.id === (it.state.custom.font || ''))).id);
-    } else if (row.kind === 'slider') {
-      const next = Math.max(row.range.low, Math.min(row.range.high, (Math.round(row.now / row.range.step) + by) * row.range.step));
-      if (next !== row.now) set(row.key, next);
+    } else if (row.kind === 'number') {
+      const next = numberStep(row.number, row.number.value, by > 0);
+      if (next !== row.number.value) set(row.key, next);
     } else if (row.kind === 'colours') colour(row.key, row.at + by);
     else if (row.kind === 'box') take();
   }
@@ -145,6 +140,7 @@
       const fonts = it.state.offered.fonts;
       pick(row.title, fonts.map(one => one.name), fonts.findIndex(one => one.id === (it.state.custom.font || '')), at => set('font', fonts[at].id));
     } else if (row.key === 'reset' || row.key === 'clear') set(row.key);
+    else if (row.kind === 'number') $('popup-rows').children[it.at]?.querySelector('.stepper-value')?.click();
     else if (row.key === 'try') setTrying(!it.trying);
     else if (row.key === 'another') another();
     else if (row.key === 'nsfw') setNsfw(!it.nsfw);
@@ -388,6 +384,8 @@
     frame = null;
     $('popup-shot').removeAttribute('src');
     rebuild();
+    // Opened from the native Popup page: back to it.
+    if (state.fromPopup) { state.fromPopup = false; host.open('settings:POPUP'); }
   }
 
   addEventListener('resize', () => requestAnimationFrame(() => place()));

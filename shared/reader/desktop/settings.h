@@ -69,7 +69,13 @@ public:
     /// Returns whether `key` has an explicitly saved value (not the default), and removes it.
     [[nodiscard]] bool Has(const QString& key) const;
     void Remove(const QString& key);
-    void Sync();
+    /// Writes what is not in the files yet. False when a file could not be written: the values stay
+    /// until the program closes, and the next Sync tries again.
+    bool Sync();
+    /// Called by a Sync that could not write.
+    void SetNotSaved(std::function<void()> heard) {
+        not_saved = std::move(heard);
+    }
 
     // ---- Text in the game's picture ----
     /// Words in the game's own text can be clicked, where the game's profile says where it is.
@@ -562,6 +568,7 @@ private:
 
     Layered layered;
     LayeredWrite layered_write;
+    std::function<void()> not_saved;
     std::unique_ptr<QSettings> settings;
     /// The settings every reader app shares; null when this app keeps all its own.
     std::unique_ptr<QSettings> shared;

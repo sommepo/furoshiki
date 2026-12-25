@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PinePacket.h"
 #include "GS.h"
 #include "Gif_Unit.h"
 #include "MTVU.h"
-#include "VU1Fingerprint.h"
 #include "VUmicro.h"
 #include "Vif_Dma.h"
 #include "Vif_Dynarec.h"
@@ -42,7 +42,10 @@ __ri void vifExecQueue(int idx)
 	if (!idx)
 		vu0ExecMicro(vif0.queued_pc);
 	else
+	{
+		vu1CountProgramStart();
 		vu1ExecMicro(vif1.queued_pc);
+	}
 
 	// Hack for Wakeboarding Unleashed, game runs a VU program in parallel with a VIF unpack list.
 	// The start of the VU program clears the VU memory, while VIF populates it from behind, so we need to get the clear out of the way.
@@ -155,6 +158,8 @@ __fi int _vifCode_Direct(int pass, const u8* data, bool isDirectHL)
 		const char* name = isDirectHL ? "DirectHL" : "Direct";
 		const GIF_TRANSFER_TYPE tranType = isDirectHL ? GIF_TRANS_DIRECTHL : GIF_TRANS_DIRECT;
 		const uint size = std::min(vif1.vifpacketsize, vif1.tag.size) * 4; // Get size in bytes
+		if (PinePacket::Active()) [[unlikely]]
+			PinePacket::Direct(vif1Regs.code, vif1.tag.size);
 		const uint ret = gifUnit.TransferGSPacketData(tranType, (u8*)data, size);
 
 		vif1.tag.size -= ret / 4; // Convert to u32's
@@ -316,6 +321,8 @@ static __fi void _vifCode_MPG(int idx, u32 addr, const u32* data, int size)
 	pxAssert(VUx.Micro);
 
 	vifExecQueue(idx);
+	if (idx && PinePacket::Active()) [[unlikely]]
+		PinePacket::Upload(data, size * 4, vif1Regs.code, addr, 0, true);
 
 	if (idx && THREAD_VU1)
 	{
@@ -332,9 +339,6 @@ static __fi void _vifCode_MPG(int idx, u32 addr, const u32* data, int size)
 			vu1Thread.WriteMicroMem(addr, (u8*)data, size * 4);
 			vifX.tag.addr += size * 4;
 		}
-		// MTVU path: fingerprint observation happens on the VU thread side
-		// in MTVU.cpp::MTVU_VU_WRITE_MICRO so the cache invalidation lands
-		// in the same thread that runs the dispatcher.
 		return;
 	}
 
@@ -350,13 +354,12 @@ static __fi void _vifCode_MPG(int idx, u32 addr, const u32* data, int size)
 		memcpy(VUx.Micro + addr, data, vuMemSize - addr);
 		size -= (vuMemSize - addr) / 4;
 		data += (vuMemSize - addr) / 4;
+		// The rest wraps to address 0 and replaces code there too.
+		if (!idx)
+			CpuVU0->Clear(0, size * 4);
+		else
+			CpuVU1->Clear(0, size * 4);
 		memcpy(VUx.Micro, data, size * 4);
-
-		if (idx)
-		{
-			VU1Fingerprint::OnUpload(1, addr, VUx.Micro + addr, vuMemSize - addr);
-			VU1Fingerprint::OnUpload(1, 0, VUx.Micro, size * 4);
-		}
 
 		vifX.tag.addr = size * 4;
 	}
@@ -371,9 +374,6 @@ static __fi void _vifCode_MPG(int idx, u32 addr, const u32* data, int size)
 		else
 			CpuVU1->Clear(addr, size * 4);
 		memcpy(VUx.Micro + addr, data, size * 4); //from tests, memcpy is 1fps faster on Grandia 3 than memcpy
-
-		if (idx)
-			VU1Fingerprint::OnUpload(1, addr, VUx.Micro + addr, size * 4);
 
 		vifX.tag.addr += size * 4;
 	}
@@ -468,15 +468,17 @@ vifOp(vifCode_MSCALF)
 	{
 		vifXRegs.stat.VGW = false;
 		vifFlush(idx);
-		if ([[maybe_unused]] const u32 a = gifUnit.checkPaths(1, 1, 0))
+		const u32 gif_busy = gifUnit.checkPaths(1, 1, 0);
+		if (gif_busy)
 		{
-			GUNIT_WARN("Vif MSCALF: Stall! [%d,%d]", !!(a & 1), !!(a & 2));
-			vif1Regs.stat.VGW = true;
+			GUNIT_WARN("Vif MSCALF: Stall! [%d,%d]", !!(gif_busy & 1), !!(gif_busy & 2));
+			if (idx) // only VIF1 has VGW, and the GIF wakes only VIF1. VIF0 tries again by itself.
+				vif1Regs.stat.VGW = true;
 			vifX.vifstalled.enabled = VifStallEnable(vifXch);
 			vifX.vifstalled.value = VIF_TIMING_BREAK;
 		}
 
-		if (vifX.waitforvu || vif1Regs.stat.VGW)
+		if (vifX.waitforvu || gif_busy)
 		{
 			CPU_SET_DMASTALL(idx ? vif1InternalIrq() : DMAC_VIF0, true);
 			return 0;
@@ -603,30 +605,72 @@ vifOp(vifCode_Offset)
 	return 1;
 }
 
+// STROW and STCOL data lands in the register two words at a time, as on the
+// console: words 0 and 1 once both have arrived, then 2 and 3. A word whose
+// partner is still to come (the data split across DMA transfers) waits in the
+// partial-transfer buffer, which no unpack is using while the VIF is inside a
+// STROW or STCOL, and is not visible. NUM reads 1 until all four words are in.
 template <int idx>
-static __fi int _vifCode_STColRow(const u32* data, u32* pmem2)
+static __fi int _vifCode_STColRow(const u32* data, u32* reg, bool row)
 {
 	vifStruct& vifX = GetVifX;
+	nVifStruct& v = nVif[idx];
+	u32* const held = reinterpret_cast<u32*>(v.buffer);
 
 	const int ret = std::min(4 - vifX.tag.addr, vifX.vifpacketsize);
 	pxAssume(vifX.tag.addr < 4);
 	pxAssume(ret > 0);
 
-	switch (ret)
+	if (ret == 4) [[likely]] // all four words in this transfer
 	{
-		case 4:
-			pmem2[3] = data[3];
-			[[fallthrough]];
-		case 3:
-			pmem2[2] = data[2];
-			[[fallthrough]];
-		case 2:
-			pmem2[1] = data[1];
-			[[fallthrough]];
-		case 1:
-			pmem2[0] = data[0];
-			break;
-			jNO_DEFAULT
+		std::memcpy(reg, data, 16);
+		if (idx && THREAD_VU1)
+		{
+			if (row)
+				vu1Thread.WriteRow(vifX);
+			else
+				vu1Thread.WriteCol(vifX);
+		}
+		vifX.tag.addr = 4;
+		vifX.tag.size = 0;
+		vifX.pass = 0;
+		vifX.cmd = 0;
+		vifXRegs.num = 0;
+		return 4;
+	}
+
+	const int first = vifX.tag.addr;
+	const int end = first + ret;
+
+	for (int n = first; n < end; n++)
+	{
+		if (!(n & 1))
+			continue;
+		// The pair's first word arrived in an earlier transfer and waited. A
+		// save state from a build that wrote each word as it arrived has no
+		// held word (bSize 0); the register already has it.
+		const u32 w0 = (n != first) ? data[n - 1 - first] : (v.bSize == 4) ? held[0] : reg[n - 1];
+		reg[n - 1] = w0;
+		reg[n] = data[n - first];
+		// Under MTVU the VU1 thread holds VIF1's rows, which a difference-mode
+		// unpack queued before this STROW may still move: the pair goes to it as
+		// a ring item, after that unpack, and changes only these two words.
+		if (idx && THREAD_VU1)
+		{
+			if (row)
+				vu1Thread.WriteRowPair(n - 1, reg[n - 1], reg[n]);
+			else
+				vu1Thread.WriteCol(vifX);
+		}
+	}
+	if (end & 1)
+	{
+		held[0] = data[ret - 1];
+		v.bSize = 4;
+	}
+	else
+	{
+		v.bSize = 0;
 	}
 
 	vifX.tag.addr += ret;
@@ -635,9 +679,8 @@ static __fi int _vifCode_STColRow(const u32* data, u32* pmem2)
 	{
 		vifX.pass = 0;
 		vifX.cmd = 0;
+		vifXRegs.num = 0;
 	}
-
-
 
 	return ret;
 }
@@ -650,14 +693,12 @@ vifOp(vifCode_STCol)
 		vifX.tag.addr = 0;
 		vifX.tag.size = 4;
 		vifX.pass = 1;
+		vifXRegs.num = 1;
 		return 1;
 	}
 	pass2
 	{
-		const u32 ret = _vifCode_STColRow<idx>(data, &vifX.MaskCol._u32[vifX.tag.addr]);
-		if (idx && vifX.tag.size == 0)
-			vu1Thread.WriteCol(vifX);
-		return ret;
+		return _vifCode_STColRow<idx>(data, vifX.MaskCol._u32, false);
 	}
 	pass3 { VifCodeLog("STCol"); }
 	return 0;
@@ -671,14 +712,12 @@ vifOp(vifCode_STRow)
 		vifX.tag.addr = 0;
 		vifX.tag.size = 4;
 		vifX.pass = 1;
+		vifXRegs.num = 1;
 		return 1;
 	}
 	pass2
 	{
-		const u32 ret = _vifCode_STColRow<idx>(data, &vifX.MaskRow._u32[vifX.tag.addr]);
-		if (idx && vifX.tag.size == 0)
-			vu1Thread.WriteRow(vifX);
-		return ret;
+		return _vifCode_STColRow<idx>(data, vifX.MaskRow._u32, true);
 	}
 	pass3 { VifCodeLog("STRow"); }
 	return 1;
@@ -751,7 +790,7 @@ vifOp(vifCode_Unpack)
 	}
 	pass2
 	{
-		return nVifUnpack<idx>((u8*)data);
+		return nVifUnpack<idx, false>((u8*)data);
 	}
 	pass3
 	{
@@ -769,6 +808,17 @@ vifOp(vifCode_Unpack)
 			vifRegs.cycle.cl, vifRegs.cycle.wl, (vifXRegs.code >> 16) & 0xff);
 	}
 	return 0;
+}
+
+// V3 reads past its data (its W lane): the same as UNPACK, through the
+// instance of nVifUnpack that carries the words after the data.
+vifOp(vifCode_UnpackV3)
+{
+	pass2
+	{
+		return nVifUnpack<idx, true>((u8*)data);
+	}
+	return vifCode_Unpack<idx>(pass, data);
 }
 
 //------------------------------------------------------------------
@@ -791,9 +841,9 @@ alignas(16) FnType_VifCmdHandler* const vifCmdHandler[2][128] =
 		vifCode_Direct<0>  , vifCode_DirectHL<0>, vifCode_Null<0>	, vifCode_Null<0>   , vifCode_Null<0>	, vifCode_Null<0>   , vifCode_Null<0>    , vifCode_Null<0>,   /*0x50*/
 		vifCode_Null<0>	   , vifCode_Null<0>	, vifCode_Null<0>	, vifCode_Null<0>   , vifCode_Null<0>   , vifCode_Null<0>   , vifCode_Null<0>    , vifCode_Null<0>,   /*0x58*/
 		vifCode_Unpack<0>  , vifCode_Unpack<0>  , vifCode_Unpack<0>	, vifCode_Unpack<0> , vifCode_Unpack<0> , vifCode_Unpack<0> , vifCode_Unpack<0>  , vifCode_Null<0>,   /*0x60*/
-		vifCode_Unpack<0>  , vifCode_Unpack<0>  , vifCode_Unpack<0>	, vifCode_Unpack<0> , vifCode_Unpack<0> , vifCode_Unpack<0> , vifCode_Unpack<0>  , vifCode_Unpack<0>, /*0x68*/
+		vifCode_UnpackV3<0>  , vifCode_UnpackV3<0>  , vifCode_UnpackV3<0>	, vifCode_UnpackV3<0> , vifCode_Unpack<0> , vifCode_Unpack<0> , vifCode_Unpack<0>  , vifCode_Unpack<0>, /*0x68*/
 		vifCode_Unpack<0>  , vifCode_Unpack<0>  , vifCode_Unpack<0>	, vifCode_Unpack<0> , vifCode_Unpack<0> , vifCode_Unpack<0> , vifCode_Unpack<0>  , vifCode_Null<0>,   /*0x70*/
-		vifCode_Unpack<0>  , vifCode_Unpack<0>  , vifCode_Unpack<0>	, vifCode_Null<0>   , vifCode_Unpack<0> , vifCode_Unpack<0> , vifCode_Unpack<0>  , vifCode_Unpack<0>  /*0x78*/
+		vifCode_UnpackV3<0>  , vifCode_UnpackV3<0>  , vifCode_UnpackV3<0>	, vifCode_Null<0>   , vifCode_Unpack<0> , vifCode_Unpack<0> , vifCode_Unpack<0>  , vifCode_Unpack<0>  /*0x78*/
 	},
 	{
 		vifCode_Nop<1>     , vifCode_STCycl<1>  , vifCode_Offset<1>	, vifCode_Base<1>   , vifCode_ITop<1>   , vifCode_STMod<1>  , vifCode_MskPath3<1>, vifCode_Mark<1>,   /*0x00*/
@@ -809,8 +859,8 @@ alignas(16) FnType_VifCmdHandler* const vifCmdHandler[2][128] =
 		vifCode_Direct<1>  , vifCode_DirectHL<1>, vifCode_Null<1>	, vifCode_Null<1>   , vifCode_Null<1>	, vifCode_Null<1>   , vifCode_Null<1>    , vifCode_Null<1>,   /*0x50*/
 		vifCode_Null<1>	   , vifCode_Null<1>	, vifCode_Null<1>	, vifCode_Null<1>   , vifCode_Null<1>   , vifCode_Null<1>   , vifCode_Null<1>    , vifCode_Null<1>,   /*0x58*/
 		vifCode_Unpack<1>  , vifCode_Unpack<1>  , vifCode_Unpack<1>	, vifCode_Unpack<1> , vifCode_Unpack<1> , vifCode_Unpack<1> , vifCode_Unpack<1>  , vifCode_Null<1>,   /*0x60*/
-		vifCode_Unpack<1>  , vifCode_Unpack<1>  , vifCode_Unpack<1>	, vifCode_Unpack<1> , vifCode_Unpack<1> , vifCode_Unpack<1> , vifCode_Unpack<1>  , vifCode_Unpack<1>, /*0x68*/
+		vifCode_UnpackV3<1>  , vifCode_UnpackV3<1>  , vifCode_UnpackV3<1>	, vifCode_UnpackV3<1> , vifCode_Unpack<1> , vifCode_Unpack<1> , vifCode_Unpack<1>  , vifCode_Unpack<1>, /*0x68*/
 		vifCode_Unpack<1>  , vifCode_Unpack<1>  , vifCode_Unpack<1>	, vifCode_Unpack<1> , vifCode_Unpack<1> , vifCode_Unpack<1> , vifCode_Unpack<1>  , vifCode_Null<1>,   /*0x70*/
-		vifCode_Unpack<1>  , vifCode_Unpack<1>  , vifCode_Unpack<1>	, vifCode_Null<1>   , vifCode_Unpack<1> , vifCode_Unpack<1> , vifCode_Unpack<1>  , vifCode_Unpack<1>  /*0x78*/
+		vifCode_UnpackV3<1>  , vifCode_UnpackV3<1>  , vifCode_UnpackV3<1>	, vifCode_Null<1>   , vifCode_Unpack<1> , vifCode_Unpack<1> , vifCode_Unpack<1>  , vifCode_Unpack<1>  /*0x78*/
 	}
 };

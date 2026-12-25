@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <optional>
 #include <QString>
 #include <QStringList>
 
@@ -31,10 +32,14 @@ bool Step(ReaderApp::ReaderSettings& settings, const QString& name, int step);
 /// default value. Both return false for unknown row names.
 [[nodiscard]] bool IsSet(const ReaderApp::ReaderSettings& settings, const QString& name);
 bool Reset(ReaderApp::ReaderSettings& settings, const QString& name);
-/// True if the row is numeric (adjusted with arrow keys rather than Enter).
+/// True if the row is numeric (Enter asks for it to be typed).
 [[nodiscard]] bool IsNumber(const QString& name);
-/// A number row whose value can also be typed (Enter asks for it).
-[[nodiscard]] bool IsTyped(const QString& name);
+/// What a number row is set to and its ends; empty for another row.
+struct Range {
+    int now{}, low{}, high{}, step{1};
+    QString more; ///< Its unit and what 0 stands for, after the range (" seconds, 0 for never")
+};
+[[nodiscard]] std::optional<Range> RangeOf(const ReaderApp::ReaderSettings& settings, const QString& name);
 /// Sets a number row to `value`, kept within the row's ends.
 bool SetNumber(ReaderApp::ReaderSettings& settings, const QString& name, int value);
 /// All supported row names, for tests.

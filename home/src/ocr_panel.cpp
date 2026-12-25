@@ -15,12 +15,14 @@
 #include <QTimer>
 #include <QUrl>
 #include <QWheelEvent>
+#include "ask_card.h"
 #include "library.h"
 #include "ocr_engines.h"
 #include "ocr_service.h"
 #include "ocr_local.h"
 #include "ocr_panel.h"
 #include "paint_util.h"
+#include "panel_paint.h"
 
 namespace Home {
 namespace {
@@ -442,30 +444,31 @@ void OcrPanel::AskRemove(const QString& id) {
     for (const GameRow& one : games) {
         row = one.id == id ? &one : row;
     }
-    if (row == nullptr || !ask) {
+    if (row == nullptr) {
         Play(3);
         return;
     }
     Play(1);
     const bool window = row->window;
     const QString name = row->title;
-    ask(QStringLiteral("Remove %1 from OCR?").arg(name), {QStringLiteral("Remove"), QStringLiteral("Cancel")}, 1,
-        [this, id, window, name](int chosen) {
-            if (chosen != 0) {
-                return;
-            }
-            Lines::Sources now = Lines::Load(SharedFolder());
-            const bool gone = window ? Lines::Remove(now, id) : Lines::RemoveGame(now, id);
-            if (!gone) {
-                Play(3);
-                return;
-            }
-            if (Save(now, window) && say) {
-                say(QStringLiteral("Removed %1 from OCR").arg(name));
-            }
-        },
-        window ? QStringLiteral("This also removes it from the library. Reading statistics are kept.")
-               : QStringLiteral("Saved text areas will be cleared. The game stays in the library."));
+    AskCard::Question question;
+    question.careful = true;
+    question.title = QStringLiteral("Remove %1 from OCR?").arg(QuotedName(name));
+    question.body = window ? QStringLiteral("It will also be removed from the library. Reading statistics will be kept.")
+                           : QStringLiteral("Its text areas will be cleared. The game will stay in the library.");
+    question.accept = QStringLiteral("Remove");
+    question.page = this;
+    AskCard::Open(parentWidget(), question, [this, id, window, name](const QString&) {
+        Lines::Sources now = Lines::Load(SharedFolder());
+        const bool gone = window ? Lines::Remove(now, id) : Lines::RemoveGame(now, id);
+        if (!gone) {
+            Play(3);
+            return;
+        }
+        if (Save(now, window) && say) {
+            say(QStringLiteral("Removed %1 from OCR").arg(name));
+        }
+    });
 }
 
 void OcrPanel::SetAuto(bool on) {
@@ -772,7 +775,7 @@ void OcrPanel::CancelDownload() {
 void OcrPanel::AskRemoveEngine(Engine engine) {
     const bool there = engine == Vocr ? vocr.installed : engine == ScreenAi ? screen_ai.installed : engine == OneOcr ? one_ocr_installed
                                                                            : engine == BuiltIn ? builtin.installed : false;
-    if (!there || download || !ask) {
+    if (!there || download) {
         Play(3);
         return;
     }
@@ -785,23 +788,24 @@ void OcrPanel::AskRemoveEngine(Engine engine) {
     } else if (InUse(engine)) {
         note = engine == OneOcr ? QStringLiteral("OCR will stop working until OneOCR is set up again.") : QStringLiteral("OCR will stop working until it is downloaded again.");
     }
-    ask(QStringLiteral("Remove %1?").arg(name), {QStringLiteral("Remove"), QStringLiteral("Cancel")}, 1,
-        [this, id, name](int chosen) {
-            if (chosen != 0) {
-                return;
-            }
-            QString error;
-            const bool removed = OcrEngines::Remove(id, &error);
-            LocalOcr::Reset();
-            Reload();
-            if (say) {
-                say(removed ? QStringLiteral("Removed %1").arg(name) : error);
-            }
-            if (changed) {
-                changed(false);
-            }
-        },
-        note);
+    AskCard::Question question;
+    question.careful = true;
+    question.title = QStringLiteral("Remove %1?").arg(name);
+    question.body = note;
+    question.accept = QStringLiteral("Remove");
+    question.page = this;
+    AskCard::Open(parentWidget(), question, [this, id, name](const QString&) {
+        QString error;
+        const bool removed = OcrEngines::Remove(id, &error);
+        LocalOcr::Reset();
+        Reload();
+        if (say) {
+            say(removed ? QStringLiteral("Removed %1").arg(name) : error);
+        }
+        if (changed) {
+            changed(false);
+        }
+    });
 }
 
 void OcrPanel::ChooseServiceEngine() {
@@ -1005,7 +1009,7 @@ void OcrPanel::paintEvent(QPaintEvent*) {
             p.setBrush(over ? QBrush(Faded(style.ink, 0.08)) : QBrush(Qt::NoBrush));
             p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
         }
-        Put(p, style.mono, box.center().x(), y + 16, text, strong && enabled ? style.ground : enabled ? style.ink : Faded(style.muted, 0.6), 2);
+        Put(p, style.mono, box.center().x(), y + 16, text, strong && enabled ? (over ? style.ground : OnAccent(style)) : enabled ? style.ink : Faded(style.muted, 0.6), 2);
         hits.append({box, enabled ? std::move(act) : std::function<void()>()});
         return box.left();
     };
@@ -1019,30 +1023,15 @@ void OcrPanel::paintEvent(QPaintEvent*) {
         hits.append({QRectF(x - 6, y - 14, wide + 12, 24), std::move(act)});
         return wide + 16;
     };
-    const auto check = [&](const QRectF& box, bool on) {
-        p.setPen(QPen(on ? style.accent : Faded(style.muted, 0.8), 1.2));
-        p.setBrush(on ? QBrush(style.accent) : QBrush(Qt::NoBrush));
-        p.drawRect(box);
-        if (on) {
-            QPainterPath tick;
-            tick.moveTo(box.left() + 2.5, box.center().y());
-            tick.lineTo(box.left() + 4.8, box.bottom() - 2.5);
-            tick.lineTo(box.right() - 2, box.top() + 2.5);
-            p.setPen(QPen(style.ground, 1.6));
-            p.setBrush(QBrush(Qt::NoBrush));
-            p.drawPath(tick);
-        }
-    };
-
     // The toolbar: on the Games tab, whether a game with no game script is read by OCR.
     if (tab == Games) {
         const QString said = QStringLiteral("AUTO-OCR UNSCRIPTED GAMES");
         const double wide = QFontMetricsF(style.mono_small).horizontalAdvance(said);
         const bool over = hover_hit == hits.size();
-        const QRectF box(right - wide - 19, 9, 11, 11);
-        check(box, sources.ocr.auto_games);
-        Put(p, style.mono_small, right, 19, said, over ? style.ink : style.muted, 1);
-        hits.append({QRectF(box.left() - 6, 2, wide + 25, 26), [this] { SetAuto(!sources.ocr.auto_games); }});
+        const QRectF pill(right - SwitchWide, 15 - SwitchTall / 2, SwitchWide, SwitchTall);
+        PaintSwitch(p, pill, sources.ocr.auto_games, style);
+        Put(p, style.mono_small, pill.left() - 8, 19, said, over || sources.ocr.auto_games ? style.ink : style.muted, 1);
+        hits.append({QRectF(pill.left() - wide - 14, 2, wide + SwitchWide + 18, 26), [this] { SetAuto(!sources.ocr.auto_games); }});
     }
 
     // The tabs, a strip of boxes as the Saves page's.
@@ -1071,7 +1060,7 @@ void OcrPanel::paintEvent(QPaintEvent*) {
     if (tab == Games) {
         PaintGames(p, button, chip);
     } else {
-        PaintEngines(p, button, check);
+        PaintEngines(p, button);
     }
 }
 
@@ -1122,7 +1111,7 @@ void OcrPanel::PaintGames(QPainter& p, const Button& button, const Chip& chip) {
             p.fillRect(QRectF(0, top, right, RowTall - 1), Faded(style.ink, 0.05));
         }
         if (here) {
-            p.fillRect(QRectF(0, top, 3, RowTall - 1), active ? style.accent : Faded(style.accent, 0.35));
+            PaintRowBar(p, top, RowTall - 1, active, style);
         }
         // The front of its box, small, where the library has one.
         const QRectF thumb(9, top + 3, 18, RowTall - 7);
@@ -1142,13 +1131,9 @@ void OcrPanel::PaintGames(QPainter& p, const Button& button, const Chip& chip) {
         Put(p, style.mono_small, area_left, base, AreasSaid(row.area, row.more), lower ? style.muted : style.ink);
         if (!row.window) {
             // The game's switch: a click flips it.
-            const QString said = row.on ? QStringLiteral("ON") : QStringLiteral("OFF");
-            const bool over = hover_hit == hits.size();
-            const double wide = Put(p, style.mono_small, ocr_right, base, said, row.on || over ? style.ink : style.muted, 1);
-            if (over) {
-                p.fillRect(QRectF(ocr_right - wide, base + 4, wide, 1), style.accent);
-            }
-            hits.append({QRectF(ocr_right - wide - 10, top, wide + 14, RowTall - 1), [this, id = row.id, on = row.on] {
+            const QRectF pill(ocr_right - SwitchWide, top + (RowTall - 1 - SwitchTall) / 2, SwitchWide, SwitchTall);
+            PaintSwitch(p, pill, row.on, style);
+            hits.append({QRectF(pill.left() - 10, top, SwitchWide + 14, RowTall - 1), [this, id = row.id, on = row.on] {
                              current = id;
                              SetOn(id, !on);
                          }});
@@ -1218,7 +1203,7 @@ void OcrPanel::PaintGames(QPainter& p, const Button& button, const Chip& chip) {
                                                          : QStringLiteral("%1 isn't downloaded yet: games can't be read").arg(name);
         const QString said = Fit((offered ? missing : why).toUpper(), style.mono_small, bx - 12);
         const bool over = offered && hover_hit == hits.size();
-        const double wide = Put(p, style.mono_small, 0, foot + 16, said, over ? style.ink : style.accent);
+        const double wide = Put(p, style.mono_small, 0, foot + 16, said, over ? style.ink : SmallAccent(style));
         if (offered) {
             hits.append({QRectF(-4, foot, wide + 8, 24), [this] {
                              ChooseTab(Engines);
@@ -1229,8 +1214,7 @@ void OcrPanel::PaintGames(QPainter& p, const Button& button, const Chip& chip) {
     }
 }
 
-void OcrPanel::PaintEngines(QPainter& p, const Button& button, const std::function<void(const QRectF&, bool)>& check) {
-    Q_UNUSED(check);
+void OcrPanel::PaintEngines(QPainter& p, const Button& button) {
     const double W = Width(), H = Height();
     const double right = W - Bar;
 
@@ -1269,7 +1253,7 @@ void OcrPanel::PaintEngines(QPainter& p, const Button& button, const std::functi
             p.fillRect(QRectF(0, top, right, RowTall - 1), Faded(style.ink, 0.05));
         }
         if (here) {
-            p.fillRect(QRectF(0, top, 3, RowTall - 1), active ? style.accent : Faded(style.accent, 0.35));
+            PaintRowBar(p, top, RowTall - 1, active, style);
         }
         // Which one OCR reads with: one of them, as a choice of one.
         {
@@ -1298,7 +1282,7 @@ void OcrPanel::PaintEngines(QPainter& p, const Button& button, const std::functi
         // A state that keeps OCR from reading is the accent's; the rest are plain.
         const QString state = EngineState(engine);
         const bool blocked = used && !Ready(engine);
-        Put(p, style.mono_small, state_left, base, Fit(state, style.mono_small, right - state_left), blocked ? style.accent : style.ink);
+        Put(p, style.mono_small, state_left, base, Fit(state, style.mono_small, right - state_left), blocked ? SmallAccent(style) : style.ink);
         p.fillRect(QRectF(0, top + RowTall - 1, right, 1), Faded(style.rule, 0.45));
     }
 

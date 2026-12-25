@@ -43,11 +43,11 @@ object Places {
     )
 
     /**
-     * A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI, Lucifen, KiriKiri, NScripter), not a
+     * A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI, Lucifen, KiriKiri, NScripter, CatSystem2), not a
      * console's: its games are PC games, each engine with its own place in the game lists.
      */
     fun isPcEngine(key: String): Boolean = key == "system4" || key == "bgi" || key == "lucifen" || key == "kirikiri" ||
-        key == "nscripter"
+        key == "nscripter" || key == "catsystem2"
 
     /** The engine a PC engine core plays, as a game's details say it ("System 4"); empty for a console. */
     val ENGINES: Map<String, String> = mapOf(
@@ -56,6 +56,7 @@ object Places {
         "lucifen" to "Lucifen",
         "kirikiri" to "KiriKiri",
         "nscripter" to "NScripter",
+        "catsystem2" to "CatSystem2",
     )
 
     fun shortName(key: String): String = NAMES[key]?.first ?: extraCore(key)?.shortName?.ifEmpty { key } ?: key
@@ -228,6 +229,15 @@ object Places {
 
     /** Whether [folder] has a file anywhere in it: folders alone, however many, are not saves. */
     fun holdsFiles(folder: File): Boolean = folder.isDirectory && folder.walkTopDown().any { it.isFile }
+
+    /**
+     * The core that plays the game at [path]: [key]'s own, except for a game that another engine
+     * build of the same console plays (Dohna Dohna, which the main System 4 core does not run).
+     */
+    fun coreFor(key: String, path: String): String? {
+        return CORES[key]
+    }
+
 
     fun corePath(context: Context, file: String): String {
         // A core installed into the app's own files folder (cores/<id>/, as downloaded cores will

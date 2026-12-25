@@ -956,9 +956,7 @@ void HomeWindow::WizardFolder(const QString& console, const QString& title) {
     if (w.found_new) {
         folders.append(chosen);
         play->SetFolders(console, folders);
-        if (!play->Save()) {
-            Say(QStringLiteral("Couldn't save settings to %1").arg(play->File()));
-        }
+        play->Save();
     }
     if (console_folders_changed) {
         console_folders_changed(console); // looked through now; its games show as they are found
@@ -1899,7 +1897,7 @@ void HomeWindow::PaintWizard(QPainter& p) {
             PutReadBy(p, value, ShelfLeft + 16, y, line.mark, ReadColour(line.mark), l.muted, false);
             Put(p, name_face, ShelfLeft + 48, y, Paint::Fit(line.title, name_face, table_width - 48 - 400), on ? l.ink : Mix(Faded(l.ink, 0.62), l.ink, lit));
             Put(p, tiny, ShelfLeft + table_width - 380, y - 1, Paint::Fit(line.side, tiny, 240), l.muted);
-            Put(p, tiny, ShelfLeft + table_width, y - 1, line.state, line.mark == ReadBy::None ? l.accent : line.new_one ? l.ink : l.muted, 1);
+            Put(p, tiny, ShelfLeft + table_width, y - 1, line.state, line.mark == ReadBy::None ? SmallAccent(ColoursOf(l)) : line.new_one ? l.ink : l.muted, 1);
             p.fillRect(QRectF(ShelfLeft, y + 12, table_width, 1), l.rule);
             shelf_hits.append({QRectF(ShelfLeft, y - 22, table_width, 34), 21, i});
             y += 34;

@@ -174,15 +174,6 @@ extern bool iopEventTestIsActive;
 // Branching status used when throwing exceptions.
 extern bool iopIsDelaySlot;
 
-// IOP_SHADOW_VERIFY hooks (defined in R3000AInterpreter.cpp). The flag is
-// non-static so iop_shadow_verify can suppress doBranch's iopEventTest call
-// during replay. Both symbols exist unconditionally so the JIT can emit BLs
-// to the helper without #ifdef gymnastics in this header.
-extern bool iopShadowSuppressEventTest;
-extern void psxInterpReplayBlock(u32 endpc, u32 maxInstructions);
-extern void psxInterpExecuteOne();
-extern void iopExecuteOneInst();
-
 // --------------------------------------------------------------------------------------
 //  R3000Acpu
 // --------------------------------------------------------------------------------------
@@ -202,9 +193,37 @@ extern R3000Acpu psxRec;
 extern void psxReset();
 extern void psxException(u32 code, u32 step);
 extern void iopEventTest();
+// Single IOP interpreter step (execI wrapper); consumed by the arm64 IOP recompiler's
+// interpreter-fallback path. Defined in R3000AInterpreter.cpp.
+extern void iopExecuteOneInst();
 
 int psxIsBreakpointNeeded(u32 addr);
 int psxIsMemcheckNeeded(u32 pc);
+
+// The slot is probed at its branch, before a recompiler can move it.
+constexpr bool IOPHasDelaySlot(u32 op)
+{
+	switch (op >> 26)
+	{
+		case 0: return (op & 63) == 8 || (op & 63) == 9; // JR, JALR
+		case 1: return ((op >> 16) & 0xe) == 0; // BLTZ, BGEZ and their link forms
+		default: return (op >> 26) >= 2 && (op >> 26) <= 7;
+	}
+}
+
+constexpr u32 IOPAccessSize(u32 op)
+{
+	switch (op >> 26)
+	{
+		case 0x20: case 0x24: case 0x28: return 1;
+		case 0x21: case 0x25: case 0x29: return 2;
+		case 0x22: case 0x23: case 0x26: case 0x2a: case 0x2b: case 0x2e:
+		case 0x32: case 0x3a: return 4;
+		default: return 0;
+	}
+}
+
+bool CheckIOPDebugStop();
 
 // Subsets
 extern void (*psxBSC[64])();

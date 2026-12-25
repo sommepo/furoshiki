@@ -42,7 +42,7 @@ class AnkiDroidClient(
 
     override fun fieldNames(model: String): List<String> =
         models().firstOrNull { it.name == model }?.fields
-            ?: throw AnkiException("${app.label} has no note type \"$model\"")
+            ?: throw AnkiRefusal.missingNoteType(model)
 
     override fun storeMedia(file: File, preferredName: String): String {
         val uri = FileProvider.getUriForFile(context, fileAuthority(context), file)
@@ -69,11 +69,11 @@ class AnkiDroidClient(
         duplicates: Duplicates
     ): Long {
         val noteType = models().firstOrNull { it.name == model }
-            ?: throw AnkiException("${app.label} has no note type \"$model\"")
-        val deckId = decks()[deck] ?: throw AnkiException("${app.label} has no deck \"$deck\"")
+            ?: throw AnkiRefusal.missingNoteType(model)
+        val deckId = decks()[deck] ?: throw AnkiRefusal.missingDeck(deck)
         val ordered = noteType.fields.map { fields[it] ?: "" }
         if (ordered.firstOrNull().isNullOrBlank()) {
-            throw AnkiException("The first field (${noteType.fields.firstOrNull()}) would be empty")
+            throw AnkiRefusal.emptyFirstField()
         }
         // AnkiDroid adds whatever it is given: looking for the note first is up to this side.
         if (duplicates != Duplicates.ALLOW) {

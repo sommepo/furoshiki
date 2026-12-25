@@ -17,12 +17,13 @@ export TMPDIR="$build"
 # The shader compiler's own parts (SPIRV-Tools, glslang and the rest) are not in the repository:
 # its script fetches the commits its DEPS file names, once. The emulator's build looks for two of
 # them under the names their projects have.
-shaderc="$root/ARMSX2/app/src/main/cpp/3rdparty/shaderc"
+source="$root/platforms/android/app/src/main/cpp"
+shaderc="$source/3rdparty/shaderc"
 [ -d "$shaderc/third_party/spirv-tools" ] || (cd "$shaderc" && python3 utils/git-sync-deps)
 ln -sfn spirv-tools "$shaderc/third_party/SPIRV-Tools"
 ln -sfn spirv-headers "$shaderc/third_party/SPIRV-Headers"
 if [ ! -f "$build/build.ninja" ]; then
-  "${limit[@]}" "$cmake_home/cmake" -S "$root/ARMSX2/app/src/main/cpp" -B "$build" -G Ninja \
+  "${limit[@]}" "$cmake_home/cmake" -S "$source" -B "$build" -G Ninja \
     -DCMAKE_MAKE_PROGRAM="$cmake_home/ninja" \
     -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
     -DANDROID=true -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static \

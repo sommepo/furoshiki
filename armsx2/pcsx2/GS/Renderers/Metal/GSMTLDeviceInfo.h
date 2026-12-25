@@ -34,6 +34,11 @@ struct GSMTLDevice
 		bool has_fast_half          : 1;
 		bool memoryless_textures    : 1;
 		bool depth_feedback         : 1;
+		bool rov                    : 1;
+		bool rov_requires_rt        : 1;
+		bool rov_requires_r32       : 1;
+		bool apple_gpu              : 1; ///< Apple-designed GPU (all iOS, Apple-silicon Macs), not Intel/AMD
+		bool broken_shader_depth    : 1;
 		MetalVersion shader_version;
 		int max_texsize;
 	};

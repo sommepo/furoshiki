@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <QWidget>
 #include "dictionary_panel.h"
+#include "state_trash.h"
 
 class QLineEdit;
 
@@ -93,6 +94,8 @@ public:
     /// written, so that a state of another disc in the same slot is not loaded in its place.
     /// False when it cannot be started.
     std::function<bool(const GameRef& game, const QString& console, int slot, qint64 saved)> play;
+    /// Puts a file in the system's trash; false when it stays. Unset: the system's own (state_trash.h).
+    std::function<bool(const QString& file)> to_trash;
     /// Shows a file or folder in the system's file manager.
     std::function<void(const QString& path)> reveal;
     /// Chooses the folder a console's games keep their saves in (the foot's SAVE FOLDER…).
@@ -164,6 +167,8 @@ private:
     void Actions();
     void PlayCurrent();
     void AskDelete();
+    /// Those states to the system's trash; what it will not take is asked about again.
+    void Delete(const QList<StateFiles>& chosen);
     void Resolve(bool keep_mine);
     void AskRestore();
     void Reveal();

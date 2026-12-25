@@ -67,9 +67,9 @@ protected:
 
 	void Draw() override;
 	void Queue(GSRingHeap::SharedPtr<GSRasterizerData>& item);
-	void Sync(int reason);
+	void Sync();
 	void InvalidateVideoMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r) override;
-	void InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r, bool clut = false) override;
+	bool InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r, bool clut = false) override;
 
 	void UsePages(const GSOffset::PageLooper& pages, const int type);
 	void ReleasePages(const GSOffset::PageLooper& pages, const int type);
@@ -79,10 +79,24 @@ protected:
 
 	bool GetScanlineGlobalData(SharedData* data);
 
-	template <u32 primclass>
-	void RewriteVerticesIfSTOverflow();
-
 	bool IsCoverageAlphaSupported() override;
+	bool BuildsConsolePlane() override;
+	bool SkipsTexelRounding() override;
+	u32 ClassifyStqDraw();
+	void ApplyStqRule(SharedData* sd, const GSVertexSW* converted);
+
+	/// GSStqExtremes.h: why this draw needs the extreme S/T/Q rule (GSStqDrawNeed bits).
+	/// Computed before the front end's texel rounding so it reads the GIF's words.
+	u32 m_stq_need = 0;
+	bool m_stq_need_valid = false;
+
+	/// The need of the draw being set up, for GetScanlineGlobalData.
+	u32 m_stq_applied = 0;
+
+	/// A triangle with Q identically one takes the plane route instead of the affine one
+	/// for this draw, so its huge coordinates reach the per-pixel field (GSStqExtremes.h).
+	bool m_stq_force_plane = false;
+	GSVertexKernels::CullGrid EngineCullGrid() const override { return GSVertexKernels::MakeCullGrid(4, 4); }
 public:
 	GSRendererSW(int threads);
 	~GSRendererSW() override;
@@ -90,6 +104,7 @@ public:
 	__fi static GSRendererSW* GetInstance() { return static_cast<GSRendererSW*>(g_gs_renderer.get()); }
 
 	void Destroy() override;
+	void ReleaseDeviceObjects() override;
 };
 
 MULTI_ISA_UNSHARED_END

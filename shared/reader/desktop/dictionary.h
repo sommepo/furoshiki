@@ -225,6 +225,11 @@ struct PitchAccent {
 };
 
 /// One headword found at the looked-up position, with everything the dictionaries say of it.
+struct TextLine;
+namespace ScanText {
+struct Replaced;
+}
+
 struct LookupResult {
     QString expression;
     QString reading;
@@ -245,6 +250,14 @@ struct LookupResult {
     }
 };
 
+/// A word of a line as Lookup mode steps through it: its first and last UTF-16 unit, and what the
+/// dictionaries have for it (an empty expression where they have nothing).
+struct LineWord {
+    int first{};
+    int last{};
+    LookupResult head;
+};
+
 /**
  * Finds the dictionary words that start at the beginning of a piece of text: the longest
  * stretch first, each stretch tried as written, in the other kana script and deinflected.
@@ -262,7 +275,24 @@ public:
      * come first among words of the same length; other scoped dictionaries are not.
      */
     [[nodiscard]] QList<LookupResult> Lookup(const QString& text, int max_results = 24,
-                                             const QString& game = {});
+                                             const QString& game = {}, bool with_glossaries = true);
+
+    /**
+     * The words that start at `offset` in `line`, as a popup lists them: a lookup's, but those first
+     * that fit the rest of the line, as the tokenizer reads it (../lookup/word_split.h, OrderMatches):
+     * 居る before 板 for いた after 住んで. `scanned` is ScanText::ForLookup of that place. `longest`: a
+     * length chosen by hand, whose words come first; 0 for none. DictionaryLookup.lookupInLine on Android.
+     */
+    [[nodiscard]] QList<LookupResult> LookupInLine(const TextLine& line, int offset, const ScanText::Replaced& scanned,
+                                                   int longest = 0, int max_results = 24, const QString& game = {});
+
+    /**
+     * The words of a line from `from` on, in order: the likeliest way to divide it, by every word
+     * that is found at each of its characters (../lookup/word_split.h). A word may go on over a line
+     * break. A character that no word covers is a word of its own, unless there is nothing in it to
+     * read: a space, a line break, punctuation, a symbol. DictionaryLookup.lineWords on Android.
+     */
+    [[nodiscard]] QList<LineWord> LineWords(const QString& text, int from = 0, const QString& game = {});
 
     /**
      * A single rank for sorting cards by frequency: the harmonic mean of the term's ranks in
@@ -277,6 +307,8 @@ public:
      * over is one whose shown rank is within the limit.
      */
     [[nodiscard]] static std::optional<qint64> ShownRank(const QList<Frequency>& frequencies);
+    /// The same from only the figures that a list marks as those of the word written in kana (㋕).
+    [[nodiscard]] static std::optional<qint64> KanaRank(const QList<Frequency>& frequencies);
 
     /// For a dictionary cross-reference link (`whole` true), keeps only matches covering the whole
     /// link text when any exist, falling back to `results` otherwise.

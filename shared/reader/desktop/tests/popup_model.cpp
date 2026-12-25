@@ -214,6 +214,9 @@ TEST_CASE("PopupModel: pitch accents with their readings, and a glossary's pictu
     REQUIRE(accent.value(QStringLiteral("dictionary")).toString() == QStringLiteral("Kanjium"));
     REQUIRE(accent.value(QStringLiteral("positions")).toArray() == QJsonArray{2});
     REQUIRE(entry.value(QStringLiteral("pitches")).toArray().at(0).toString() == QStringLiteral("[2]"));
+    // The reading over the kanji alone.
+    REQUIRE(entry.value(QStringLiteral("furigana")).toArray() ==
+            QJsonArray{QJsonArray{Q(u"食"), Q(u"た")}, QJsonArray{Q(u"べる"), QString()}});
     const QJsonObject first = entry.value(QStringLiteral("senses")).toArray().at(0).toObject();
     REQUIRE(first.value(QStringLiteral("media")).toObject().value(QStringLiteral("a/b.png")).toString() ==
             QStringLiteral("data:image/png;base64,AAAA"));

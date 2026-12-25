@@ -23,6 +23,11 @@ def readerSources = tasks.register("readerSharedSources", Sync) {
     from(new File(readerShared, "res")) { into "res" }
     // The popup's page and its themes, as the desktop has them (shared/popup), in the assets.
     from(new File(readerShared, "../popup")) { into "assets/reader/popup" }
+    // Other words that the settings search knows a setting by.
+    from(new File(readerShared, "../settings")) {
+        include "search_words.json"
+        into "assets/reader"
+    }
     filteringCharset = "UTF-8"
     filter { String line -> line.replace(readerPlaceholder, app) }
 }
@@ -83,7 +88,7 @@ def readerLogicHost = tasks.register("readerLogicHost") {
         run([bin + "cmake", "-S", native_.path, "-B", readerLogicBuild.path, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
              "-DCMAKE_MAKE_PROGRAM=" + (bin ? bin + "ninja" : "ninja"), "-DCMAKE_CXX_COMPILER=" + compiler,
              "-DREADER_LOGIC_PACKAGE=" + app])
-        run([bin + "cmake", "--build", readerLogicBuild.path, "--target", "reader_logic_jni", "-j", "4"])
+        run([bin + "cmake", "--build", readerLogicBuild.path, "--target", "reader_logic_jni", "-j", System.getenv("READER_JOBS") ?: "4"])
     }
 }
 tasks.withType(Test).configureEach {

@@ -98,6 +98,35 @@ object TestSupport {
         if (view is ViewGroup) for (i in 0 until view.childCount) append(allText(view.getChildAt(i)))
     }
 
+    /** The open panel (ReaderSheet). */
+    fun sheet(): android.app.Dialog =
+        org.robolectric.shadows.ShadowDialog.getLatestDialog()?.takeIf { it.isShowing } ?: throw AssertionError("no panel open")
+
+    fun sheetText(): String = allText(sheet().window!!.decorView)
+
+    /** The open panel's rows by their first words, and whether each is the chosen one. */
+    fun sheetRows(): List<Pair<String, Boolean>> {
+        val rows = ArrayList<Pair<String, Boolean>>()
+        fun look(view: View) {
+            if (view is ViewGroup && view.isClickable) {
+                find(view, TextView::class.java)?.let { rows += it.text.toString() to view.isActivated }
+            } else if (view is ViewGroup) for (i in 0 until view.childCount) look(view.getChildAt(i))
+        }
+        look(sheet().window!!.decorView)
+        return rows
+    }
+
+    /** Taps the row or button of the open panel that says [label]. */
+    fun press(label: String) {
+        val view = find(sheet().window!!.decorView, TextView::class.java) { it.text.toString().equals(label, ignoreCase = true) && it.hasPress() }
+            ?: throw AssertionError("no \"$label\" in:\n${sheetText()}")
+        view.pressed()!!.performClick()
+        idle()
+    }
+
+    private fun View.pressed(): View? = generateSequence(this) { it.parent as? View }.firstOrNull { it.isClickable }
+    private fun View.hasPress() = pressed() != null
+
     fun <T : View> find(view: View, type: Class<T>, test: (T) -> Boolean = { true }): T? {
         if (type.isInstance(view) && test(type.cast(view)!!)) return type.cast(view)
         if (view is ViewGroup) {

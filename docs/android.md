@@ -7,7 +7,7 @@
 Furoshiki on Android supports both touch and controller play, with virtual on-screen controls when no physical controller is connected and home-screen game shortcuts. Multi-disc games (named with `(Disc 1)`, `(Disc 2)`, and so on) group into a single entry in the library, and you can swap discs from the in-game **Game menu**.
 
 - **Search and accessibility:** Use **Settings › Library › Search games** to jump straight to a title in English or Japanese. Under **Settings › Display**, adjust **Menu text size** or turn on **Reduce motion** to open menus and popups without animations.
-- **Popup styles:** Choose from built-in styles under **Settings › Popup › Style** (including *Ookii (large text)*), or import a style exported from desktop with **Import style…**.
+- **Popup styles:** Choose from built-in styles under **Settings › Popup › Style** (including *Ookii (large text)*), or import a style exported from desktop with **Style files › Import style**.
 - **In-game menu:** Provides save states, fast forward, skip to next choice, and **Undo last card** (with AnkiDroid; see [Anki cards and Lookup records](anki.md)).
 - **Reading statistics:** Open **Reading statistics** to view totals and streaks, or tap **Recalculate reading time** (with **Restore original times** to undo) to tighten older session lengths.
 - **Updates:** Open **Settings › About › Check for updates** to download and install new releases in-app.

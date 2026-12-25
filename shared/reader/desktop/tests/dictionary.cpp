@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <list>
 #include <utility>
+#include <vector>
 #include <catch2/catch_test_macros.hpp>
 #include <QDir>
 #include <QElapsedTimer>
@@ -20,8 +22,10 @@
 #include "reader/desktop/glossary.h"
 #include "reader/desktop/names.h"
 #include "reader/desktop/popup_model.h"
+#include "reader/desktop/recommended_dictionaries.h"
 #include "reader/desktop/scan_text.h"
 #include "reader/desktop/settings.h"
+#include "reader/lookup/word_split.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -454,6 +458,145 @@ TEST_CASE("Dictionary: a long vowel mark alone is nobody's reading", "[reader][d
     REQUIRE(Expressions(f.lookup.Lookup(Q(u"ーメン"))) == QStringList{Q(u"ー")});
     REQUIRE(f.lookup.Lookup(Q(u"・メン")).isEmpty());
     REQUIRE(f.lookup.Lookup(Q(u"ラーメン")).at(0).expression == Q(u"ラーメン"));
+}
+
+TEST_CASE("Dictionary: a line is divided into its likeliest words", "[reader][dictionary]") {
+    // The cases both apps' tests run: shared/testdata/word_split.json.
+    const QJsonArray cases = TestData("word_split")[QStringLiteral("cases")].toArray();
+    REQUIRE(!cases.isEmpty());
+    for (const QJsonValue& each : cases) {
+        const std::u16string text = each[QStringLiteral("text")].toString().toStdU16String();
+        std::list<std::u16string> names; // what the matches refer to
+        std::vector<ReaderLookup::SplitMatch> matches;
+        for (const QJsonValue& term : each[QStringLiteral("terms")].toArray()) {
+            const std::u16string& expression = names.emplace_back(term[0].toString().toStdU16String());
+            const std::u16string& reading = names.emplace_back(term[1].toString().toStdU16String());
+            for (const std::u16string& shown : expression == reading ? std::vector{expression} : std::vector{expression, reading}) {
+                for (std::size_t at = text.find(shown); at != std::u16string::npos; at = text.find(shown, at + 1)) {
+                    matches.push_back({static_cast<int>(at), static_cast<int>(shown.size()), expression, reading,
+                                       term[3].toInteger(), term[4].toInteger(), term[5].toInt(), term[2].toInt() > 0, false});
+                }
+            }
+        }
+        std::vector<bool> readable;
+        for (const char16_t unit : text) {
+            readable.push_back(QChar(unit).isLetterOrNumber() || QChar(unit).isSurrogate());
+        }
+        QStringList words;
+        const ReaderLookup::Tokenizer* tokenizer = ReaderLookup::Tokenizer::BuiltIn();
+        REQUIRE(tokenizer != nullptr);
+        const bool grammar = each[QStringLiteral("grammar")].toBool();
+        for (const ReaderLookup::SplitSpan& span : ReaderLookup::SplitWords(
+                 text, matches, readable, 0, grammar ? tokenizer->Read(text) : std::vector<ReaderLookup::Token>{})) {
+            words.append(QString::fromStdU16String(text.substr(span.first, span.last - span.first + 1)));
+        }
+        CAPTURE(each[QStringLiteral("what")].toString().toStdString(), words.join(u'|').toStdString());
+        REQUIRE(words == each[QStringLiteral("words")].toVariant().toStringList());
+    }
+}
+
+TEST_CASE("Dictionary: a popup lists the words that fit the line first", "[reader][dictionary]") {
+    // The cases both apps' tests run: `popups` in shared/testdata/word_split.json.
+    const QJsonArray cases = TestData("word_split")[QStringLiteral("popups")].toArray();
+    REQUIRE(!cases.isEmpty());
+    for (const QJsonValue& each : cases) {
+        const std::u16string text = each[QStringLiteral("text")].toString().toStdU16String();
+        const int at = each[QStringLiteral("at")].toInt();
+        std::list<std::u16string> names;
+        std::vector<ReaderLookup::SplitMatch> matches;
+        for (const QJsonValue& term : each[QStringLiteral("terms")].toArray()) {
+            const std::u16string& expression = names.emplace_back(term[0].toString().toStdU16String());
+            const std::u16string& reading = names.emplace_back(term[1].toString().toStdU16String());
+            const std::size_t length = text.compare(at, expression.size(), expression) == 0 ? expression.size() : reading.size();
+            matches.push_back({at, static_cast<int>(length), expression, reading, term[3].toInteger(), term[4].toInteger(), term[5].toInt(),
+                               term[2].toInt() > 0, each[QStringLiteral("scoped")].toArray().contains(term[0])});
+        }
+        QStringList words;
+        for (const int index : ReaderLookup::OrderMatches(text, matches, ReaderLookup::Tokenizer::BuiltIn()->Read(text))) {
+            words.append(QString::fromUtf16(matches[index].expression.data(), matches[index].expression.size()));
+        }
+        CAPTURE(each[QStringLiteral("what")].toString().toStdString(), words.join(u'|').toStdString());
+        REQUIRE(words == each[QStringLiteral("words")].toVariant().toStringList());
+    }
+}
+
+TEST_CASE("Tokenizer: short words with their dictionary forms", "[reader][dictionary]") {
+    const ReaderLookup::Tokenizer* tokenizer = ReaderLookup::Tokenizer::BuiltIn();
+    REQUIRE(tokenizer != nullptr);
+    const auto read = [&](const char16_t* line) {
+        QStringList out;
+        for (const ReaderLookup::Token& token : tokenizer->Read(line)) {
+            out.append(QStringLiteral("%1+%2 %3/%4/%5/%6%7")
+                           .arg(token.first).arg(token.length)
+                           .arg(QString::fromStdU16String(token.shown), QString::fromStdU16String(token.base),
+                                QString::fromStdU16String(token.lemma), QString::fromStdU16String(token.reading),
+                                token.known ? QString() : QStringLiteral("?")));
+        }
+        return out;
+    };
+    // いた after a verb is 居る; a line break and a space are passed over.
+    REQUIRE(read(u"住ん\nでいた 板") == QStringList{Q(u"0+2 住ん/住む//すむ"), Q(u"3+1 で/で/て/"), Q(u"4+1 い/いる/居る/"),
+                                                    Q(u"5+1 た/た//"), Q(u"7+1 板/板//いた")});
+    REQUIRE(read(u"住\n宅") == QStringList{Q(u"0+3 住宅/住宅//じゅうたく")});
+    // What the model has no word for: a run of one kind, and a pair of units whole.
+    REQUIRE(read(u"Furoshikiで𠮷") == QStringList{Q(u"0+9 Furoshiki/Furoshiki//?"), Q(u"9+1 で/で//"), Q(u"10+2 𠮷/𠮷//?")});
+    REQUIRE(read(u"").isEmpty());
+    REQUIRE(read(u" \n").isEmpty());
+    // Data that is no model, or is cut short, is refused.
+    alignas(8) const char other[256] = "FWORDS1";
+    REQUIRE(ReaderLookup::Tokenizer::Open(other, sizeof(other)) == nullptr);
+    REQUIRE(ReaderLookup::Tokenizer::Open(other, 8) == nullptr);
+    REQUIRE(ReaderLookup::Tokenizer::Open(nullptr, 0) == nullptr);
+}
+
+TEST_CASE("Dictionary: the words of a line, each with its entry", "[reader][dictionary]") {
+    Fixture f;
+    const auto term = [](const char16_t* expression, const char16_t* reading, const char16_t* rules) {
+        return QStringLiteral(R"(["%1","%2","","%3",1,["%1"],1,""])")
+            .arg(QString::fromUtf16(expression), QString::fromUtf16(reading), QString::fromUtf16(rules));
+    };
+    const QStringList terms{term(u"異花", u"ことはな", u""), term(u"事", u"こと", u""), term(u"は", u"は", u""),
+                            term(u"なかなか", u"なかなか", u""), term(u"かな", u"かな", u""), term(u"に", u"に", u""),
+                            term(u"難しい", u"むずかしい", u"adj-i"), term(u"住宅", u"じゅうたく", u""),
+                            term(u"受ける", u"うける", u"v1"), term(u"など", u"など", u""), term(u"土", u"ど", u"")};
+    REQUIRE(f.importer
+                .Import(f.Archive(QStringLiteral("line.zip"),
+                                  {{QStringLiteral("index.json"), QStringLiteral(R"({"title":"Line","revision":"1","format":3})")},
+                                   {QStringLiteral("term_bank_1.json"), u'[' + terms.join(u',') + u']'}}))
+                .ok);
+    const QString text = Q(u"「ことはなかなかに難しかった住\n宅」");
+    const auto words = [&](int from) {
+        QStringList out;
+        for (const LineWord& word : f.lookup.LineWords(text, from)) {
+            out.append(text.mid(word.first, word.last - word.first + 1) + u'=' + word.head.expression);
+            REQUIRE((word.head.entries.isEmpty() || word.head.entries.first().glossary_json.contains(word.head.expression)));
+        }
+        return out;
+    };
+    const QStringList all{Q(u"こと=事"), Q(u"は=は"), Q(u"なかなか=なかなか"), Q(u"に=に"), Q(u"難しかった=難しい"), Q(u"住\n宅=住宅")};
+    REQUIRE(words(0) == all);
+    // From a place in the line on, as after a word made shorter by hand.
+    REQUIRE(words(static_cast<int>(text.indexOf(Q(u"なかなか")))) == all.mid(2));
+    // A lookup finds 受ける here as 受けるな only; the line has it as 受ける too.
+    QStringList shorter;
+    for (const LineWord& word : f.lookup.LineWords(Q(u"受けるなど"))) {
+        shorter.append(QString::number(word.first) + u'=' + word.head.expression);
+    }
+    REQUIRE(shorter == QStringList{Q(u"0=受ける"), Q(u"3=など")});
+    // The same for a popup, whose definitions are read; a length chosen by hand comes first.
+    const auto popup = [&](const QString& line_text, int offset, int longest = 0) {
+        TextLine line;
+        line.text = line_text;
+        QStringList out;
+        for (const LookupResult& result : f.lookup.LookupInLine(line, offset, ScanText::ForLookup(line, offset, {}, longest), longest)) {
+            REQUIRE(result.entries.first().glossary_json.contains(result.expression));
+            out.append(result.matched_text + u'=' + result.expression);
+        }
+        return out;
+    };
+    REQUIRE(popup(Q(u"受けるなど"), 0) == QStringList{Q(u"受ける=受ける"), Q(u"受けるな=受ける")});
+    REQUIRE(popup(Q(u"受けるなど"), 0, 4).first() == Q(u"受けるな=受ける"));
+    REQUIRE(popup(Q(u"。"), 0).isEmpty());
 }
 
 TEST_CASE("Dictionary: a change to the dictionaries is counted", "[reader][dictionary]") {
@@ -931,6 +1074,44 @@ TEST_CASE("Dictionary: import timing of real archives", "[.bench]") {
                 QFileInfo(path).size() / 1048576.0);
 }
 
+TEST_CASE("Dictionary: timing of dividing lines into words", "[.bench]") {
+    // READER_BENCH_LIBRARY: a dictionaries folder (use a copy); READER_BENCH_TEXT: a line of text on
+    // each row. READER_BENCH_SHOW=1 prints the lines divided.
+    const QString library = qEnvironmentVariable("READER_BENCH_LIBRARY");
+    QFile file(qEnvironmentVariable("READER_BENCH_TEXT"));
+    if (library.isEmpty() || !file.open(QIODevice::ReadOnly)) {
+        SKIP("READER_BENCH_LIBRARY and READER_BENCH_TEXT are not set");
+    }
+    DictionaryDatabase db{QStringLiteral("engine:") + library};
+    DictionaryLookup lookup{db};
+    std::vector<double> took;
+    std::vector<double> one_each;
+    for (const QString& text : QString::fromUtf8(file.readAll()).split(u'\n', Qt::SkipEmptyParts)) {
+        QElapsedTimer timer;
+        timer.start();
+        const QList<LineWord> words = lookup.LineWords(text);
+        took.push_back(static_cast<double>(timer.nsecsElapsed()) / 1e6);
+        // For comparison: a lookup of the longest match at each word alone.
+        timer.start();
+        for (const LineWord& word : words) {
+            (void)lookup.Lookup(text.mid(word.first, DictionaryLookup::MaxScanLength), 1);
+        }
+        one_each.push_back(static_cast<double>(timer.nsecsElapsed()) / 1e6);
+        if (qEnvironmentVariableIsSet("READER_BENCH_SHOW")) {
+            QStringList shown;
+            for (const LineWord& word : words) {
+                shown.append(text.mid(word.first, word.last - word.first + 1));
+            }
+            std::printf("%s\n", qPrintable(shown.join(u'|')));
+        }
+    }
+    REQUIRE(!took.empty());
+    std::sort(took.begin(), took.end());
+    std::sort(one_each.begin(), one_each.end());
+    std::printf("%zu lines: median %.1f ms, 95%% within %.1f ms, longest %.1f ms; one lookup a word: median %.1f ms\n",
+                took.size(), took[took.size() / 2], took[took.size() * 95 / 100], took.back(), one_each[one_each.size() / 2]);
+}
+
 TEST_CASE("Dictionary: kanji dictionaries give a character's readings, meanings and stats", "[reader][dictionary]") {
     Fixture f;
     const QString archive = f.Archive(
@@ -1190,4 +1371,22 @@ TEST_CASE("Settings: ignored words are kept, once each, and can be taken back", 
     settings.SetIgnored(Q(u"ない"), QString(), false);
     REQUIRE(settings.IgnoredWords().size() == 2);
     REQUIRE_FALSE(settings.IgnoredWords().contains(ReaderSettings::IgnoredWord(Q(u"位置"), Q(u"いち"))));
+}
+
+TEST_CASE("Recommended dictionaries: which are fetched for the installed ones", "[reader][dictionary]") {
+    const auto names = [](const QStringList& installed) {
+        QStringList out;
+        for (const RecommendedDictionary* one : RecommendedToFetch(installed)) {
+            out.append(QString::fromLatin1(one->name));
+        }
+        return out.join(QLatin1Char(' '));
+    };
+    CHECK(names({}) == QStringLiteral("JMdict KANJIDIC Jiten"));
+    CHECK(names({QStringLiteral("JMdict [2026-12-01]")}) == QStringLiteral("KANJIDIC Jiten"));
+    // Jitendex has JMdict's words, and is not the frequency list of a similar name.
+    CHECK(names({QStringLiteral("Jitendex.org [2026-11-23]")}) == QStringLiteral("KANJIDIC Jiten"));
+    CHECK_FALSE(RecommendedInstalled(StarterDictionary(), {QStringLiteral("Jitendex.org [2026-11-23]")}));
+    CHECK(names({QStringLiteral("Jiten"), QStringLiteral("KANJIDIC [2026-12-01]")}) == QStringLiteral("JMdict"));
+    CHECK(RecommendedSummary(RecommendedToFetch({})) == QStringLiteral("JMdict + KANJIDIC + Jiten · 24 MB"));
+    CHECK(RecommendedSummary({}).isEmpty());
 }

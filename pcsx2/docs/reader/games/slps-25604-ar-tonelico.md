@@ -3,7 +3,7 @@
 - **Title:** アルトネリコ 世界の終わりで詩い続ける少女 (Gust / Banpresto, PS2, 2006)
 - **Serial:** `SLPS-25604`
 - **Build ID:** `C77C957B`
-- **Profile:** `pcsx2/reader/profiles/SLPS-25604.lua` (copy in `armsx2/ARMSX2/app/src/main/assets/reader/profiles/SLPS-25604.lua`)
+- **Profile:** `pcsx2/reader/profiles/SLPS-25604.lua` (copy in `armsx2/reader/profiles/SLPS-25604.lua`)
 
 ## What is read
 

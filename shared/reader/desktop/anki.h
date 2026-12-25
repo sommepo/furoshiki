@@ -59,6 +59,10 @@ public:
     AnkiKeyRefused() : AnkiRefused(QStringLiteral("AnkiConnect refused the API key")) {}
 };
 
+/// What to change where Anki refused a card for its deck, its note type or its first field, in the
+/// program's own words; empty for any other refusal, whose text is then Anki's own.
+[[nodiscard]] QString RefusalAdviceText(const QString& said, const QString& deck, const QString& note_type);
+
 /// What Anki itself is asked to do about a note whose first field it already has.
 enum class Duplicates { Allow, RefuseInDeck, RefuseAnywhere };
 

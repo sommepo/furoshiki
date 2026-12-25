@@ -195,6 +195,9 @@ public:
     /// The kanji before (-1) or the next (1) on the Kanji tab.
     void PadKanji(int step);
     void PadToggleMore();
+    /// Copies the definition the cursor is on, else the word (answered with CopyRequested); false
+    /// where the popup is drawn here, which has no such cursor.
+    bool CopyChosen();
     /// The same button pressed and let go: the page tells a tap from a hold (popup.js, morePress).
     void PadMore(bool down);
     /// Whether an inflected word's parts are open with one before (-1) or after (1) the one in hand.
@@ -253,6 +256,9 @@ signals:
     /// A word in a meaning was clicked: its text from there on.
     /// A word in a meaning was clicked: text from there on, and whether it is a link's whole text.
     void LookInsideRequested(const QString& text, bool whole);
+    /// Text of the popup to put on the clipboard, and a web address of a definition to open.
+    void CopyRequested(const QString& text);
+    void OpenRequested(const QString& address);
     /// Back to the `to`th word of the trail, or to the one before (-1).
     void BackRequested(int to);
     void KeepRequested();

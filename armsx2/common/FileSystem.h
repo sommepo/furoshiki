@@ -116,14 +116,32 @@ namespace FileSystem
 	// the directory for a file with a case-insensitive match.
 	// This is the same as OpenCFile on Windows and MacOS
 	std::FILE* OpenCFileTryIgnoreCase(const char* filename, const char* mode, Error* error = nullptr);
+	std::string ResolvePathIgnoringCase(std::string_view root, std::string_view path);
 
 	int FSeek64(std::FILE* fp, s64 offset, int whence);
 	s64 FTell64(std::FILE* fp);
 	s64 FSize64(std::FILE* fp);
 
 	int OpenFDFile(const char* filename, int flags, int mode, Error* error = nullptr);
+
 #if defined(__ANDROID__)
+	/// Open a content:// URI (passed through from the Java SAF layer) and return
+	/// its raw fd. Defined in the Android JNI layer (native-lib.cpp).
 	int OpenFDFileContent(const char* filename);
+	/// Enumerate CHD siblings through the granted Android document tree. Returned
+	/// paths are document URIs; their opaque IDs need not have file extensions.
+	std::vector<std::string> FindContentChdSiblings(const char* filename);
+	/// Create a directory tree via the Java File API (NativeApp.createDirectoryPath).
+	/// Fallback for when libc mkdir() is denied on FUSE-emulated external storage
+	/// (user-picked custom data folders) despite all-files access. Returns true if
+	/// the directory exists afterwards.
+	bool CreateDirectoryViaJava(const char* path);
+	/// Create an empty file via the Java File API (NativeApp.createFilePath).
+	/// Fallback for when libc fopen(O_CREAT) is denied on FUSE-emulated external
+	/// storage (user-picked custom data folders) despite all-files access; once the
+	/// file exists the native truncating write that follows succeeds. Makes NEW
+	/// folder-card saves work on a custom data folder. Returns true if it exists after.
+	bool CreateFileViaJava(const char* path);
 #endif
 
 	/// Sharing modes for OpenSharedCFile().
@@ -146,10 +164,6 @@ namespace FileSystem
 	std::optional<std::string> ReadFileToString(std::FILE* fp);
 	bool WriteBinaryFile(const char* filename, const void* data, size_t data_length);
 	bool WriteStringToFile(const char* filename, const std::string_view sv);
-	size_t ReadFileWithProgress(std::FILE* fp, void* dst, size_t length, ProgressCallback* progress,
-		Error* error = nullptr, size_t chunk_size = 16 * 1024 * 1024);
-	size_t ReadFileWithPartialProgress(std::FILE* fp, void* dst, size_t length, ProgressCallback* progress,
-		int startPercent, int endPercent, Error* error = nullptr, size_t chunk_size = 16 * 1024 * 1024);
 	std::span<const u8> MapBinaryFileForRead(const char* filename);
 	std::span<const u8> MapBinaryFileForRead(std::FILE* fp);
 	void UnmapFile(std::span<const u8> file);

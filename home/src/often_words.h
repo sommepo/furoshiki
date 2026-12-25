@@ -39,6 +39,8 @@ private:
     void Sift(const QList<ReaderApp::LookedUpWord>& absent);
     /// The list, with the ignored words as its last row.
     void Show(const QList<ReaderApp::LookedUpWord>& words);
+    /// The list with no words in it: opened all the same, to say when some appear.
+    void ShowEmpty(const QString& note);
     void Chosen(const ReaderApp::LookedUpWord& word);
     void AskIgnore(const ReaderApp::LookedUpWord& word);
     void ShowIgnored();

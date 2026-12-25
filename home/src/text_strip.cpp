@@ -11,6 +11,7 @@
 #include <QPainter>
 #include <QScreen>
 #include <QSettings>
+#include <QShortcut>
 #include <QTimer>
 #include "reader/desktop/text_line.h"
 #include "reader/qt/host.h"
@@ -58,6 +59,8 @@ TextStrip::TextStrip(QWidget* parent)
     };
     lookups->notify = [this](const QString& text) { Say(text); };
     lookups->open_dictionaries = [] {};
+    connect(new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_C), this), &QShortcut::activated, this,
+            [] { ReaderUi::LookupFlow::CopyFromOpen(); });
     lookups->pointer_inside_now = [this] {
         const QPoint global = ReaderUi::PointerPosition();
         if (const auto* popup = lookups->Popup(); popup != nullptr && popup->Covers(global)) {

@@ -49,33 +49,9 @@ class ReadModeTest {
     }
 
     @Test
-    fun aParticleAfterANounDoesNotTakeTheNextWordsFirstKana() {
-        val entries = listOf(
-            "命", "が", "がか", "かかっている", "学生", "です", "すねる", "ので", "できない", "やはり", "花", "はな", "なに", "は",
-        )
-        fun split(text: String): String = WordWalk.words(text, { at, most ->
-            entries.filter { (most == 0 || it.length <= most) && text.startsWith(it, at) }.maxOfOrNull { it.length } ?: 0
-        }).joinToString("|") { text.substring(it.first, it.last + 1) }
-
-        assertEquals("命|が|かかっている", split("命がかかっている"))
-        // Not at the start of a line, not after hiragana, not a pair commonly read together, and
-        // not where the next word ends just after the pair.
-        assertTrue(split("がかかっている").startsWith("がか|"))
-        assertTrue(split("やはりがかかっている").startsWith("やはり|がか|"))
-        assertTrue(split("学生ですねる").startsWith("学生|です|"))
-        assertTrue(split("学生のできない").startsWith("学生|ので|"))
-        assertTrue(split("花はなに").startsWith("花|はな|"))
-    }
-
-    @Test
-    fun wordWalkSplitsLandsStepsAndResizes() {
+    fun wordWalkLandsStepsAndResizes() {
         val text = "今日は、いい天気！"
-        val lengths = mapOf(0 to 2, 2 to 1, 4 to 2, 6 to 2)
-        val spans = WordWalk.words(text, { at, _ -> lengths[at] ?: 0 })
-        assertEquals(
-            listOf(WordWalk.Span(0, 1), WordWalk.Span(2, 2), WordWalk.Span(4, 5), WordWalk.Span(6, 7)),
-            spans,
-        )
+        val spans = listOf(WordWalk.Span(0, 1), WordWalk.Span(2, 2), WordWalk.Span(4, 5), WordWalk.Span(6, 7))
 
         val words = listOf(
             WordWalk.Word(0, spans[0], Area(0f, 0f, 40f, 20f), unknown = false),

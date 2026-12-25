@@ -206,13 +206,14 @@ object Covers {
     /**
      * Fetches cover art (and optional spine art) into the console's covers/spines directories
      * and returns the saved cover file, or null if none is found. Checks enabled [ArtSources]
-     * (ScreenScraper and VNDB) first, then public cover collections, then embedded game art.
+     * (ScreenScraper and VNDB) first, then public cover collections, then embedded game art, which
+     * is all that is looked at when not [online].
      */
-    fun fetch(context: Context, key: String, id: String, game: File, title: String = "", wantCover: Boolean = true, wantSpine: Boolean = true): File? {
+    fun fetch(context: Context, key: String, id: String, game: File, title: String = "", wantCover: Boolean = true, wantSpine: Boolean = true, online: Boolean = true): File? {
         val safe = safeId(id)
         val own = File(Places.console(context, key, "covers"))
         val sources = ArtSources.load(context)
-        if ((sources.vndb || sources.screenScraperReady) && title.isNotBlank()) {
+        if (online && (sources.vndb || sources.screenScraperReady) && title.isNotBlank()) {
             val (english, vndb) = recordOf(context, id)
             val found = ArtFinder.find(sources, ArtFinder.Want(
                 key, id, title, english, vndb,
@@ -223,7 +224,7 @@ object Covers {
             if (found.cover) return File(own, "$safe.jpg")
         }
         if (!wantCover) return null
-        if (sources.collections) {
+        if (online && sources.collections) {
             for (address in collectionCovers(context, key, id, game, listOf(title, recordOf(context, id).first))) {
                 val type = address.substringAfterLast('.')
                 download(address, File(own, "$safe.$type"), eshopCheck = address.contains("art.gametdb.com/switch/"))?.let { return it }

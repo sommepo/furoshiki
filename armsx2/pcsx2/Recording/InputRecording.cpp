@@ -23,8 +23,6 @@ bool SaveStateBase::InputRecordingFreeze()
 
 #include "common/FileSystem.h"
 #include "common/StringUtil.h"
-#include "Counters.h"
-#include "SaveState.h"
 #include "VMManager.h"
 #include "Host.h"
 #include "ImGui/ImGuiOverlays.h"
@@ -32,7 +30,7 @@ bool SaveStateBase::InputRecordingFreeze()
 #include "GameDatabase.h"
 #include "fmt/format.h"
 #include "GS.h"
-#include "Host.h"
+#include "SIO/Pad/Pad.h"
 
 InputRecording g_InputRecording;
 
@@ -47,6 +45,8 @@ bool InputRecording::create(const std::string& fileName, const bool fromSaveStat
 	if (fromSaveState)
 	{
 		std::string savestatePath = fmt::format("{}_SaveState.p2s", fileName);
+		// The state of an earlier recording with this name may still be being written.
+		VMManager::WaitForSaveStateFlush();
 		if (FileSystem::FileExists(savestatePath.c_str()))
 		{
 			FileSystem::CopyFilePath(savestatePath.c_str(), fmt::format("{}.bak", savestatePath).c_str(), true);
@@ -91,6 +91,8 @@ bool InputRecording::play(const std::string& filename)
 	if (m_file.fromSaveState())
 	{
 		std::string savestatePath = fmt::format("{}_SaveState.p2s", m_file.getFilename());
+		// The state may still be being written.
+		VMManager::WaitForSaveStateFlush();
 		if (!FileSystem::FileExists(savestatePath.c_str()))
 		{
 			InputRec::consoleLog(fmt::format("Could not locate savestate file at location - {}", savestatePath));
@@ -139,6 +141,7 @@ void InputRecording::closeActiveFile()
 	if (m_file.close())
 	{
 		m_is_active = false;
+		Pad::ResetAllControllerInputs();
 		InputRec::log(TRANSLATE_STR("InputRecording", "Input recording stopped"), Host::OSD_ERROR_DURATION);
 		MTGS::PresentCurrentFrame();
 	}
@@ -188,6 +191,11 @@ void InputRecording::handleControllerDataUpdate()
 		// Log the data we have gathered, useful for debugging our use-case
 		frameData.LogPadData();
 	}
+
+	// The file has the pads as they are at this point of each frame, so that is what the game has to read, when
+	// recording and when replaying.
+	if (m_is_active)
+		Pad::ForgetUnreadPresses();
 }
 
 void InputRecording::saveControllerData(const PadData& data, const int port, const int slot)

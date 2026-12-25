@@ -22,6 +22,7 @@
 namespace Dict {
 
 namespace Detail {
+class Steps;
 struct Written;
 }
 
@@ -65,6 +66,9 @@ struct ImportOptions {
     /// and only once the new revision is written and opened does it take the old one's place and
     /// enabled state and remove the old files.
     std::int64_t replace_id = 0;
+    /// Replaces the installed dictionary of the same title, as replace_id does. Without one it is
+    /// an ordinary import.
+    bool replace_same_title = false;
 };
 
 struct ImportResult {
@@ -74,6 +78,13 @@ struct ImportResult {
     /// Already there, and the installed one had no update addresses: it has the file's now (a
     /// dictionary imported before they were kept, imported again to be checked for updates).
     bool update_address_added = false;
+    /// Already there: the installed dictionary of this title, and whether the file is another
+    /// revision of it (nothing says which of the two is later).
+    std::int64_t same_title_id = 0;
+    bool newer = false;
+    /// Imported beside another edition of the same dictionary, one whose title differs in its date
+    /// alone (Library::TakePlace puts the new one in its place); 0: there is none.
+    std::int64_t older_edition_id = 0;
     std::string error;
     std::string title;
     std::int64_t id = 0;
@@ -148,9 +159,16 @@ public:
     /// A bank's JSON (an array of rows, as Yomitan writes them) or a picture's bytes. Throws
     /// std::runtime_error when it cannot.
     virtual std::string Read(const std::string& name) = 0;
+    /// `names` are read next, in this order: a source that is slow to ask may fetch them together.
+    /// An empty list ends that.
+    virtual void Ahead(const std::vector<std::string>& /*names*/) {}
     /// The dictionary's styles.css, or "".
     virtual std::string Styles() = 0;
 };
+
+/// A dictionary's title without the date of its edition at the end, if it has one:
+/// "Jitendex.org [2026-11-23]", "JMdict 20261123" and "JMdict (2026.11.23)" lose theirs.
+[[nodiscard]] std::string TitleWithoutDate(std::string_view title);
 
 class Library {
 public:
@@ -174,6 +192,8 @@ public:
     bool SetEnabled(std::int64_t id, bool enabled);
     /// Puts the dictionaries in this order (ids it does not name keep theirs, after these).
     bool SetOrder(const std::vector<std::int64_t>& ids);
+    /// Puts the dictionary `id` where `old_id` is, with its enabled state, and removes `old_id`.
+    bool TakePlace(std::int64_t id, std::int64_t old_id);
     bool Delete(std::int64_t id);
     /// Many at once: one save of the library, each removed dictionary's folder gone.
     bool SetEnabled(const std::vector<std::int64_t>& ids, bool enabled);
@@ -184,6 +204,12 @@ public:
     ImportResult Import(const std::string& zip_path, const ImportOptions& options = {});
     /// The same from any source (another store's rows).
     ImportResult ImportFrom(Source& source, const ImportOptions& options = {});
+    /// An import whose parts are prepared elsewhere (Detail::Steps): starts writing it, and joins
+    /// it to the library once every part was added. False: EndImport says why it can't be.
+    bool BeginImport(Detail::Steps& steps, const std::string& zip_path, std::int64_t replace_id = 0);
+    ImportResult EndImport(Detail::Steps& steps);
+    /// Removes what an import left that was begun and not ended.
+    void DropImport();
 
     /**
      * Terms of enabled dictionaries whose expression or reading is one of `keys`: of the
@@ -232,6 +258,12 @@ private:
     struct Loaded;
     struct Index;
 
+    std::string importing; ///< the folder of the import begun
+    std::int64_t replacing = 0; ///< the dictionary that it takes the place of, or 0
+    bool Taken(const std::string& title, std::int64_t replace_id);
+    void NoteSameTitleLocked(const Detail::Written& written, ImportResult& result) const;
+    /// Joins what was written into the folder `work` to the library, or removes it.
+    ImportResult Join(const Detail::Written& written, const std::string& work, const ImportOptions& options);
     ImportResult ImportWith(const ImportOptions& options,
                             const std::function<Detail::Written(const std::string&, const ImportOptions&,
                                                                 const std::function<bool(const std::string&)>&)>& write);

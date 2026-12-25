@@ -18,10 +18,11 @@ class QPainter;
 namespace Home {
 
 /**
- * Every choice of a setting at once, over the window: the window behind blurred and dimmed, a
- * card in the middle with the choices as rows, the one in use marked. A click or Enter takes
- * one, a click outside or Escape leaves it as it was; the wheel and the arrows go along a long
- * list. It covers the window it is opened over and takes its keys until it closes.
+ * Every choice at once, over the window: a card with the choices as rows, the one in use marked.
+ * A click or Enter takes one, a click outside or Escape leaves it as it was; the wheel and the
+ * arrows go along a long list. It covers the window it is opened over and takes its keys until it
+ * closes. A setting's list stands at its row, with the page clear round it (Colours::beside); a
+ * menu or a question stands in the middle, the window behind it blurred and dimmed.
  */
 class ChoicePicker : public QWidget {
 public:
@@ -30,6 +31,7 @@ public:
         QFont title, row; ///< At the window's size already
         double scale{1}; ///< The window's pixels for one of the page's
         bool blur{true}; ///< Blur the window behind the card
+        QRectF beside;   ///< The row the list belongs to, in the window; empty for a card in the middle
     };
     /// What a choice looks like, drawn at the right of its row (a font's letters, a colour on a
     /// word, an icon): `width` on the page's scale; `paint` draws choice `index` into `area`.
@@ -40,8 +42,7 @@ public:
 
     /// Opens over `over` (its whole area); `picked` hears the index taken, never a cancel.
     /// `focused` (optional) hears the index highlighted as the pointer or keys move over the list,
-    /// and -1 when the picker closes without picking. `keep_clear` (optional) keeps a bottom band
-    /// (such as the live popup preview) uncovered by placing the card above it.
+    /// and -1 when the picker closes without picking.
     /// The foot's words while a controller is the input ("A SELECT · B BACK", its own letters);
     /// empty: the keyboard's. The program sets it.
     static std::function<QString()>& PadFoot() {
@@ -50,8 +51,9 @@ public:
     }
     static ChoicePicker* Open(QWidget* over, const QString& title, const QStringList& choices, int now,
                               const Colours& colours, std::function<void(int)> picked,
-                              std::function<void(int)> focused = {}, const QRect& keep_clear = {},
-                              const QString& note = {});
+                              std::function<void(int)> focused = {}, const QString& note = {});
+    /// Another look while it is up: the theme or the text size it is choosing.
+    void SetColours(const Colours& now_);
 
     /// Each row's sample from now on.
     void SetSample(Sample sample_) {
@@ -90,8 +92,14 @@ protected:
 
 private:
     ChoicePicker(QWidget* over, const QString& title, const QStringList& choices, int now, const Colours& colours,
-                 std::function<void(int)> picked, std::function<void(int)> focused, const QRect& keep_clear,
-                 const QString& note);
+                 std::function<void(int)> picked, std::function<void(int)> focused, const QString& note);
+    /// At a row: a smaller list with neither title nor foot.
+    [[nodiscard]] bool Beside() const {
+        return !colours.beside.isEmpty();
+    }
+    [[nodiscard]] double RowHeight() const;
+    [[nodiscard]] double Head() const;
+    [[nodiscard]] double Foot() const;
     void Blur();
     void PlaceSearch();
     [[nodiscard]] double NoteHeight(double card_width) const;
@@ -113,7 +121,6 @@ private:
     Colours colours;
     std::function<void(int)> picked;
     std::function<void(int)> focused;
-    QRect keep_clear;
     QLineEdit* search{}; ///< SetSearch's
     std::function<QStringList(const QString&)> find;
     Sample sample;

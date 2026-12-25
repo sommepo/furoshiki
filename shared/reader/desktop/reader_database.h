@@ -155,6 +155,8 @@ public:
                                const std::function<QString(qint64)>& day_of = {});
     /// Puts back the time from before every session was tidied at once; how many sessions had any.
     int UntidyReadingTime();
+    /// Whether UntidyReadingTime has anything to put back.
+    [[nodiscard]] bool HasTidiedTime();
 
     [[nodiscard]] bool HasSeen(const QString& game, const QString& source_id);
 

@@ -17,6 +17,7 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.Menu
 import android.view.View
 import android.widget.CheckBox
 import android.widget.EditText
@@ -29,14 +30,15 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.sommepo.furoshiki.reader.NativeLogic
 import io.github.sommepo.furoshiki.reader.ReaderCatalog
+import io.github.sommepo.furoshiki.reader.ui.ListParts
 import io.github.sommepo.furoshiki.reader.ui.ReaderScreen
 import java.io.File
 import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
+import io.github.sommepo.furoshiki.reader.ui.SheetBuilder
 
 /**
  * Settings › Cores, as the desktop's Cores page: every core
@@ -53,7 +55,7 @@ class CoresActivity : ReaderScreen() {
         val id: String,
         val key: String,
         val system: String,
-        val name: String,
+        name: String,
         val pcEngine: Boolean,
         val builtIn: Boolean,
         val builtInDisabled: Boolean,
@@ -66,6 +68,9 @@ class CoresActivity : ReaderScreen() {
         val crashed: Boolean,
         val games: List<JSONObject>,
     ) {
+        /** The core's own name, where it is not the system's again. */
+        val name = name.takeIf { !it.equals(system, ignoreCase = true) }.orEmpty()
+
         /** On the disk where it is installed, else of the download, else of the file in the app. */
         val size get() = if (installed != null) installedSize else pick?.asset?.size ?: builtInSize
         val latest get() = pick?.release?.revision ?: 0
@@ -100,8 +105,9 @@ class CoresActivity : ReaderScreen() {
     @Volatile private var cancel = false
 
     private lateinit var listBar: LinearLayout
-    private lateinit var search: EditText
-    private lateinit var chips: LinearLayout
+    private lateinit var search: ListParts.Search
+    private var query = ""
+    private lateinit var tabs: LinearLayout
     private lateinit var tools: LinearLayout
     private lateinit var band: LinearLayout
     private lateinit var bandText: TextView
@@ -110,7 +116,6 @@ class CoresActivity : ReaderScreen() {
     private lateinit var column: LinearLayout
     private lateinit var selectionBar: LinearLayout
     private lateinit var status: TextView
-    private lateinit var defaults: TextView
     private val marked = LinkedHashSet<String>()
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -119,24 +124,24 @@ class CoresActivity : ReaderScreen() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pad = dp(12f)
+        val pad = side
         listBar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        search = EditText(this).apply {
-            hint = "Search cores"
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) = show()
-            })
+        search = ListParts.Search(this, "Search cores", { text ->
+            query = text.trim()
+            show()
+        }) { closeSearch() }
+        listBar.addView(search, LinearLayout.LayoutParams(MATCH, WRAP))
+        tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(side - dp(12f), 0, side - dp(12f), 0)
         }
-        listBar.addView(search, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(pad, 0, pad, 0) })
-        chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listBar.addView(HorizontalScrollView(this).apply { addView(chips); setPadding(pad, dp(4f), pad, 0) })
-        tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listBar.addView(HorizontalScrollView(this).apply { addView(tools); setPadding(pad, dp(2f), pad, dp(4f)) })
+        listBar.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(tabs)
+        }, LinearLayout.LayoutParams(MATCH, WRAP))
+        listBar.addView(ListParts.hairline(this), LinearLayout.LayoutParams(MATCH, 1))
+        tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(side, dp(10f), side, dp(4f)) }
+        listBar.addView(tools)
         content.addView(listBar)
 
         band = LinearLayout(this).apply {
@@ -166,14 +171,6 @@ class CoresActivity : ReaderScreen() {
         status = note("").apply { setPadding(pad, dp(4f), pad, dp(6f)) }
         content.addView(status)
 
-        // Upper right of the list: the options under every core's own, on the home page.
-        defaults = button("Default settings", strong = false) {
-            HomeScreen.openFromGame(this, HomeScreen.OPEN_CORE, "")
-            finish()
-        }.apply { minHeight = dp(40f) }
-        toolbar.addView(defaults, androidx.appcompat.widget.Toolbar.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            marginEnd = pad
-        })
         toolbar.setNavigationOnClickListener { back() }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = back()
@@ -188,6 +185,42 @@ class CoresActivity : ReaderScreen() {
             readRows()
         }
         fetchIndex()
+    }
+
+    /** The page's edge, as in Saves. */
+    private val side get() = resources.getDimensionPixelSize(R.dimen.shelf_margin)
+
+    private fun closeSearch() {
+        search.close()
+        query = ""
+        show()
+    }
+
+    /** The header of the list: its search, the options under every core's own, and the rest under More. */
+    private fun renderMenu(list: Boolean) {
+        val menu = toolbar.menu
+        menu.clear()
+        if (!list) return
+        menu.add(Menu.NONE, MENU_SEARCH, Menu.NONE, "Search cores").apply {
+            icon = getDrawable(R.drawable.ic_reader_x_search)!!.mutate().apply { setTint(ListParts.ink(toolbar)) }
+            setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+        }
+        menu.add(Menu.NONE, MENU_SETTINGS, Menu.NONE, "Core settings").setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(Menu.NONE, MENU_FILE, Menu.NONE, "Install from file…")
+        menu.add(Menu.NONE, MENU_UPDATES, Menu.NONE, "Check for updates")
+        toolbar.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                MENU_SEARCH -> search.open()
+                MENU_SETTINGS -> {
+                    // They are on the home page.
+                    HomeScreen.openFromGame(this, HomeScreen.OPEN_CORE, "")
+                    finish()
+                }
+                MENU_FILE -> pickFile.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                MENU_UPDATES -> fetchIndex()
+            }
+            true
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -217,7 +250,9 @@ class CoresActivity : ReaderScreen() {
     private val batch = CoreInstallBatch()
 
     private fun back() {
-        if (open != null && details == null) {
+        if (search.isOpen && open == null) {
+            closeSearch()
+        } else if (open != null && details == null) {
             open = null
             show()
         } else if (open == null && marked.isNotEmpty()) {
@@ -270,16 +305,6 @@ class CoresActivity : ReaderScreen() {
         layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(8f) }
     }
 
-    private fun chip(text: String, on: Boolean, onClick: () -> Unit) = caps(text, 12f, if (on) ink else muted).apply {
-        minHeight = dp(44f)
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(4f), dp(8f), dp(14f), dp(8f))
-        if (on) paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
-        isFocusable = true
-        isClickable = true
-        setOnClickListener { onClick() }
-    }
-
     private fun rule() = View(this).apply {
         setBackgroundColor(ColorUtils.setAlphaComponent(muted, 70))
         layoutParams = LinearLayout.LayoutParams(MATCH, dp(1f))
@@ -290,7 +315,7 @@ class CoresActivity : ReaderScreen() {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         setTextColor(accent)
         paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
-        minHeight = dp(44f)
+        minHeight = dp(48f)
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(10f), 0, dp(10f), 0)
         isFocusable = true
@@ -397,10 +422,8 @@ class CoresActivity : ReaderScreen() {
                 system = Places.ENGINES[key] ?: listed?.system?.takeIf { it.isNotEmpty() }
                     ?: about?.system?.takeIf { it.isNotEmpty() } ?: described?.optString("system")?.takeIf { it.isNotEmpty() }
                     ?: Places.fullName(key),
-                name = (listed?.name?.takeIf { it.isNotEmpty() } ?: about?.name?.takeIf { it.isNotEmpty() }
-                    ?: described?.optString("name").orEmpty()).let { name ->
-                    Places.ENGINES[key]?.let { engine -> listOf(name, engine).filter { it.isNotEmpty() }.joinToString(" · ") } ?: name
-                },
+                name = listed?.name?.takeIf { it.isNotEmpty() } ?: about?.name?.takeIf { it.isNotEmpty() }
+                    ?: described?.optString("name").orEmpty(),
                 pcEngine = (listed?.kind ?: if (Places.isPcEngine(key)) "pc engine" else "console") == "pc engine",
                 builtIn = Places.CORES[key] == CoreStore.coreFile(id) && !File(cores, "$id.disabled").isFile &&
                     File(built, CoreStore.coreFile(id)).isFile,
@@ -433,14 +456,13 @@ class CoresActivity : ReaderScreen() {
         if (rows.any { it.update }) add(Kind.UPDATES)
     }
 
+    /** What is said at the right of a row, and whether it asks for something; nothing for a core that is ready. */
     private fun stateOf(row: Row): Pair<String, Boolean> = when {
         working == row.id -> "Installing" to true
         row.id in queue -> "Waiting" to false
         row.crashed -> "Failed to start" to true
         row.update -> "Update · r${row.latest}" to true
-        row.installed?.local == true -> "From file" to false
-        row.installed != null -> "Installed" to false
-        row.builtIn -> "Built-in" to false
+        row.installed != null || row.builtIn -> "" to false
         row.needsProgram -> "Update Furoshiki" to true
         row.unavailable(index.isNotEmpty()) -> "Not available" to false
         else -> "Not installed" to false
@@ -455,27 +477,27 @@ class CoresActivity : ReaderScreen() {
         column.removeAllViews()
         if (row != null) {
             listBar.visibility = View.GONE
-            defaults.visibility = View.GONE
+            renderMenu(list = false)
             selectionBar.visibility = View.GONE
             page(row)
             return
         }
         listBar.visibility = View.VISIBLE
-        defaults.visibility = View.VISIBLE
+        renderMenu(list = true)
         val kinds = shownKinds()
         if (kind !in kinds) kind = Kind.ANY
-        chips.removeAllViews()
-        for (k in kinds) {
-            val said = if (k == Kind.UPDATES) "${k.said} ${rows.count { it.update }}" else k.said
-            chips.addView(chip(said, k == kind) { kind = k; show() })
+        tabs.visibility = if (kinds.size > 1) View.VISIBLE else View.GONE
+        ListParts.tabs(tabs, kinds.map { if (it == Kind.UPDATES) "${it.said} · ${rows.count { r -> r.update }}" else it.said }, kinds.indexOf(kind),
+            setOf(kinds.indexOf(Kind.UPDATES))) { at ->
+            kind = kinds[at]
+            show()
         }
         tools.removeAllViews()
         val updates = rows.filter { it.update }
+        tools.visibility = if (updates.isEmpty()) View.GONE else View.VISIBLE
         if (updates.isNotEmpty()) tools.addView(button("Update all ${updates.size}", strong = true) { install(updates.map { it.id }) })
-        tools.addView(button("From file…", strong = false) { pickFile.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) })
-        tools.addView(button("Check for updates", strong = false) { fetchIndex() })
 
-        val words = search.text.toString().trim().lowercase()
+        val words = query.lowercase()
         val shown = rows.filter { r ->
             when (kind) {
                 Kind.ANY -> true
@@ -484,18 +506,7 @@ class CoresActivity : ReaderScreen() {
                 Kind.UPDATES -> r.update
             } && (words.isEmpty() || words in "${r.system} ${r.name} ${r.id}".lowercase())
         }
-        val two = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        var line: LinearLayout? = null
-        shown.forEachIndexed { at, r ->
-            if (!two || at % 2 == 0) {
-                line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                column.addView(line)
-            }
-            line!!.addView(cell(r), LinearLayout.LayoutParams(0, WRAP, 1f).apply {
-                if (two && at % 2 == 0) marginEnd = dp(16f)
-            })
-        }
-        if (two && shown.size % 2 == 1) line?.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        for (r in shown) column.addView(cell(r))
         if (shown.isEmpty() && rows.isNotEmpty()) column.addView(note("No cores match").apply { setPadding(0, dp(16f), 0, 0) })
         showSelectionBar(shown)
         val installedCount = rows.count { it.installed != null || it.builtIn }
@@ -531,7 +542,7 @@ class CoresActivity : ReaderScreen() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        left.addView(caps("${marked.size} selected", 11f, accent))
+        left.addView(caps("${marked.size} selected", 12f, accent))
         val allShown = shown.isNotEmpty() && shown.all { it.id in marked }
         left.addView(link(if (allShown) "Clear" else "Select all") {
             if (allShown) marked.clear() else shown.forEach { marked.add(it.id) }
@@ -578,14 +589,8 @@ class CoresActivity : ReaderScreen() {
         isFocusable = true
         isClickable = true
         val isMarked = r.id in marked
-        if (isMarked) {
-            setBackgroundColor(ColorUtils.setAlphaComponent(accent, 36))
-        } else {
-            background = android.util.TypedValue().let { value ->
-                theme.resolveAttribute(android.R.attr.selectableItemBackground, value, true)
-                context.getDrawable(value.resourceId)
-            }
-        }
+        setBackgroundResource(R.drawable.reader_row_ground)
+        isActivated = isMarked
         setOnClickListener {
             if (marked.isNotEmpty()) {
                 toggleMark(r.id)
@@ -605,30 +610,30 @@ class CoresActivity : ReaderScreen() {
             toggleMark(r.id)
             true
         }
-        val box = CheckBox(context).apply {
+        if (marked.isNotEmpty()) addView(CheckBox(context).apply {
             isChecked = isMarked
             contentDescription = "Select ${r.system}"
             setOnClickListener { toggleMark(r.id) }
-        }
-        addView(box, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(4f) })
+        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(4f) })
 
         val detailsCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(body(r.system, 17f), LinearLayout.LayoutParams(0, WRAP, 1f))
+        top.addView(body(r.system, 16f), LinearLayout.LayoutParams(0, WRAP, 1f))
         val (said, strong) = stateOf(r)
-        top.addView(caps(said, 11f, if (strong) accent else muted))
+        if (said.isNotEmpty()) top.addView(caps(said, 12f, if (strong) accent else muted))
         detailsCol.addView(top)
         val size = r.size
         val version = r.installed?.let { i -> "r${i.revision}".takeIf { i.revision > 0 } }
         val facts = listOfNotNull(
             r.name.takeIf { it.isNotEmpty() },
             version,
+            "From file".takeIf { r.installed?.local == true },
             megabytes(size).takeIf { it.isNotEmpty() },
             r.inLibrary.takeIf { it > 0 }?.let { "$it in library" },
         )
         detailsCol.addView(note(facts.joinToString(" · ")))
         addView(detailsCol, LinearLayout.LayoutParams(0, WRAP, 1f))
-        setPadding(0, dp(10f), 0, dp(10f))
+        setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
     }.let { cell ->
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -642,9 +647,8 @@ class CoresActivity : ReaderScreen() {
         val version = r.installed?.let { i -> listOfNotNull(plainVersion(i.upstreamVersion, r.name.ifEmpty { r.id }).takeIf { it.isNotEmpty() }, "r${i.revision}".takeIf { i.revision > 0 }).joinToString(" ") }
         val size = r.size
         val licence = r.installed?.licence?.takeIf { it.isNotEmpty() } ?: r.listed?.licence.orEmpty()
-        val engine = Places.ENGINES[r.key]?.takeIf { it.isNotEmpty() }
         column.addView(note(listOfNotNull(r.name.takeIf { it.isNotEmpty() }, version?.takeIf { it.isNotEmpty() },
-            engine, megabytes(size).takeIf { it.isNotEmpty() }, licence.takeIf { it.isNotEmpty() }).joinToString(" · ")))
+            megabytes(size).takeIf { it.isNotEmpty() }, licence.takeIf { it.isNotEmpty() }).joinToString(" · ")))
         val links = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         if (r.installed != null || r.builtIn) links.addView(link("Licences") { licences(r) }.apply { setPadding(0, 0, dp(10f), 0) })
         val source = r.installed?.sourceUrl?.takeIf { it.isNotEmpty() } ?: r.listed?.sourceUrl.orEmpty()
@@ -707,7 +711,7 @@ class CoresActivity : ReaderScreen() {
 
         fun fact(label: String, value: String) {
             if (value.isEmpty()) return
-            column.addView(caps(label, 11f, muted).apply { setPadding(0, dp(12f), 0, dp(2f)) })
+            column.addView(caps(label, 12f, muted).apply { setPadding(0, dp(12f), 0, dp(2f)) })
             column.addView(body(value, 15f))
         }
         fact("Runs on", r.listed?.runsOn.orEmpty())
@@ -718,13 +722,13 @@ class CoresActivity : ReaderScreen() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14f), dp(10f), dp(14f), dp(12f))
                 setBackgroundColor(ColorUtils.blendARGB(ground, ink, 0.07f))
-                addView(caps("New in r${r.latest}", 11f, muted))
+                addView(caps("New in r${r.latest}", 12f, muted))
                 addView(body(notes, 15f).apply { setPadding(0, dp(4f), 0, 0) })
             }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14f) })
         }
 
         if (r.games.isNotEmpty()) {
-            column.addView(caps("Games", 11f, muted).apply { setPadding(0, dp(18f), 0, dp(4f)) })
+            column.addView(caps("Games", 12f, muted).apply { setPadding(0, dp(18f), 0, dp(4f)) })
             for (game in r.games) {
                 val line = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -736,7 +740,7 @@ class CoresActivity : ReaderScreen() {
                     game.optBoolean("notInLibrary") -> "Not in library · " + game.optString("id")
                     game.optBoolean("script") -> game.optString("id")
                     else -> "No game script"
-                }, 11f, muted))
+                }, 12f, muted))
                 column.addView(line)
                 column.addView(rule())
             }
@@ -925,7 +929,7 @@ class CoresActivity : ReaderScreen() {
         said = ""
         show()
         showDialog(
-            MaterialAlertDialogBuilder(this)
+            SheetBuilder(this)
                 .setTitle("Install the $system core$revision from $name?")
                 .setMessage("This file didn't come from Furoshiki. Only install cores from people you trust.")
                 .setPositiveButton("Install") { _, _ ->
@@ -968,7 +972,7 @@ class CoresActivity : ReaderScreen() {
 
     private fun askRemove(r: Row) {
         showDialog(
-            MaterialAlertDialogBuilder(this)
+            SheetBuilder(this)
                 .setTitle("Remove the ${r.system} core?")
                 .setMessage("Your games, saves and settings will be kept.")
                 .setPositiveButton("Remove") { _, _ ->
@@ -986,7 +990,7 @@ class CoresActivity : ReaderScreen() {
             return
         }
         showDialog(
-            MaterialAlertDialogBuilder(this)
+            SheetBuilder(this)
                 .setTitle("Remove ${targets.size} cores?")
                 .setMessage("Your games, saves and settings will be kept.")
                 .setPositiveButton("Remove") { _, _ ->
@@ -1011,7 +1015,7 @@ class CoresActivity : ReaderScreen() {
     private fun askRollBack(r: Row) {
         val to = if ((r.previous ?: 0) > 0) " to r${r.previous}" else ""
         showDialog(
-            MaterialAlertDialogBuilder(this)
+            SheetBuilder(this)
                 .setTitle("Roll back ${r.system} core$to?")
                 .setPositiveButton("Roll back") { _, _ -> change(r, "Rolled the ${r.system} core back$to") { CoreStore.rollBack(cores, r.id) } }
                 .setNegativeButton("Cancel", null)
@@ -1036,6 +1040,11 @@ class CoresActivity : ReaderScreen() {
     }
 
     companion object {
+        private const val MENU_SEARCH = 1
+        private const val MENU_SETTINGS = 2
+        private const val MENU_FILE = 3
+        private const val MENU_UPDATES = 4
+
         /**
          * A core's version as it is shown, without the build's name some cores add ("1.20.4 (PPSSPP Reader)"
          * is "1.20.4"), and nothing when what is left has no number in it ("xsystem4 (Furoshiki)").

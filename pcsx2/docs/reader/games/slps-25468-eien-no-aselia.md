@@ -3,7 +3,7 @@
 - **Title:** 永遠のアセリア －この大地の果てで－ (Xuse / Nippon Ichi Software, PS2, 2005)
 - **Serial:** `SLPS-25468`, disc version 1.02
 - **Build ID:** `14D7297B`
-- **Profile:** `pcsx2/reader/profiles/SLPS-25468.lua` (copy in `armsx2/ARMSX2/app/src/main/assets/reader/profiles/`)
+- **Profile:** `pcsx2/reader/profiles/SLPS-25468.lua` (copy in `armsx2/reader/profiles/`)
 
 ## What is read
 

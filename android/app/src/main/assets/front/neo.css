@@ -133,6 +133,7 @@ body.pad .neo-key { display: inline; }
 .neo-shelf-root.side.tall .neo-shelf-panel { left: 0; bottom: 58%; padding: 12px 18px 4px; justify-content: flex-end; gap: 8px; overflow: hidden; }
 .neo-shelf-root.side.tall .neo-shelf-panel-top { gap: 12px; }
 .neo-shelf-root.side.tall .neo-shelf-panel-cover img { height: clamp(84px, 15vh, 140px); }
+.neo-shelf-root.side.tall .neo-shelf-panel-cover .neo-cover-fallback { height: clamp(84px, 15vh, 140px); width: auto; min-width: 84px; max-width: 120px; font-size: 11px; overflow: hidden; }
 .neo-shelf-root.side.tall .neo-shelf-panel-head { gap: 4px; }
 .neo-shelf-root.side.tall .neo-shelf-panel-title { font-size: 17px; }
 .neo-shelf-root.side.tall .neo-hero-actions { flex-wrap: nowrap; margin-top: 2px; }

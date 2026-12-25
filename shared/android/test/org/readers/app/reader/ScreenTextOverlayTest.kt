@@ -28,6 +28,7 @@ import org.readers.app.reader.dict.DictionaryImporter
 import org.readers.app.reader.dict.DictionaryStore
 import org.readers.app.reader.mining.CardMedia
 import org.readers.app.reader.mining.Miner
+import org.readers.app.reader.mining.WordAudio
 import org.readers.app.reader.model.ScreenLayout
 import org.readers.app.reader.model.TextLine
 import org.readers.app.reader.cursor.ReadMode
@@ -173,6 +174,7 @@ class ScreenTextOverlayTest {
         // Every test has its own data directory; a dictionary store left by another test class
         // would point at files that are gone, or at that class's dictionary.
         TestSupport.resetStores()
+        WordAudio.fetcher = { null } // no recordings from the network
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         // The tests before touch play's own are of the reader's taps alone.
         PreferenceManager.getDefaultSharedPreferences(activity).edit()
@@ -192,6 +194,8 @@ class ScreenTextOverlayTest {
     @After
     fun tearDown() {
         anki?.close()
+        // A popup left open would answer the next test's keys until its view is collected.
+        while (PopupKeys.close()) Unit
         root.removeAllViews() // else this overlay answers lookup mode in the tests after it
         Miner.forget()
         Miner.mediaOverride = null
@@ -1828,16 +1832,15 @@ class ScreenTextOverlayTest {
         val menu = ReaderHost(plain, { false })
         menu.showMenu(View(plain))
         TestSupport.idle()
-        val shown = ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
-        assertTrue(shown.isShowing)
-        val entries = (0 until shown.listView.adapter.count).map { shown.listView.adapter.getItem(it).toString() }
+        assertTrue(TestSupport.sheet().isShowing)
+        val entries = TestSupport.sheetRows().map { it.first }
         assertTrue("the menu has the reload entry: $entries", entries.contains("Reload game script"))
         // The row that opens the settings says so (it was "Even more settings" under "More settings").
         assertTrue("the menu has Settings: $entries", entries.contains("Settings"))
-        shown.dismiss()
+        TestSupport.sheet().dismiss()
         menu.chooseCardAudio()
         TestSupport.idle()
-        assertTrue((ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog).isShowing)
+        assertTrue(TestSupport.sheet().isShowing)
     }
 
     @Test
@@ -1847,30 +1850,29 @@ class ScreenTextOverlayTest {
         val settings = ReaderSettings(activity)
         val menu = ReaderHost(activity, { false })
 
-        fun open(): androidx.appcompat.app.AlertDialog {
+        fun open(): List<Pair<String, Boolean>> {
             menu.chooseCardAudio()
             TestSupport.idle()
-            return ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            return TestSupport.sheetRows()
         }
-        var dialog = open()
-        val offered = (0 until dialog.listView.adapter.count).map { dialog.listView.adapter.getItem(it).toString() }
+        var rows = open()
+        val offered = rows.map { it.first }
         assertEquals(
             listOf("Default (Ask each time)", "Always", "Ask each time", "Never"),
             offered
         )
-        assertEquals("the game has no choice of its own yet", 0, dialog.listView.checkedItemPosition)
+        assertEquals("the game has no choice of its own yet", 0, rows.indexOfFirst { it.second })
 
-        dialog.listView.performItemClick(null, 3, dialog.listView.adapter.getItemId(3))
-        TestSupport.idle()
-        assertFalse("chosen: the list closes", dialog.isShowing)
+        val panel = TestSupport.sheet()
+        TestSupport.press("Never")
+        assertFalse("chosen: the list closes", panel.isShowing)
         assertEquals(ReaderSettings.CardAudio.NEVER, settings.cardAudioOf(game))
         assertEquals("only this game was changed", ReaderSettings.CardAudio.ASK, settings.cardAudioGeneral)
 
         // Opened again it shows the choice, and the first entry takes it back.
-        dialog = open()
-        assertEquals(3, dialog.listView.checkedItemPosition)
-        dialog.listView.performItemClick(null, 0, dialog.listView.adapter.getItemId(0))
-        TestSupport.idle()
+        rows = open()
+        assertEquals(3, rows.indexOfFirst { it.second })
+        TestSupport.press("Default (Ask each time)")
         assertNull(settings.cardAudioOf(game))
 
         // A game whose profile says its lines have no voices: that is what its first entry is.
@@ -1878,9 +1880,8 @@ class ScreenTextOverlayTest {
         java.io.File(folder, "${Console.Test.GAME}.lua").writeText("-- reader: title 作り話\n-- reader: audio never\n")
         ReaderCatalog.forget()
         runningGame(Console.Test.GAME)
-        dialog = open()
-        assertEquals("This game (Never)", dialog.listView.adapter.getItem(0).toString())
-        assertEquals(0, dialog.listView.checkedItemPosition)
+        rows = open()
+        assertEquals("This game (Never)" to true, rows.first())
     }
 
     /** The boxes where they stood before their corner could be chosen (the bottom left now). */

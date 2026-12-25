@@ -17,8 +17,11 @@
 #include <QPointer>
 #include <QThreadPool>
 #include <QWheelEvent>
+#include "ask_card.h"
 #include "saves_index.h"
 #include "paint_util.h"
+#include "panel_paint.h"
+#include "state_trash.h"
 #include "saves_panel.h"
 
 namespace Home {
@@ -685,60 +688,85 @@ void SavesPanel::PlayCurrent() {
 
 void SavesPanel::AskDelete() {
     const QList<const Row*> target = Target();
-    if (tab != States || target.isEmpty() || !ask) {
+    if (tab != States || target.isEmpty()) {
         Play(3);
         return;
     }
-    // One row: the slot in hand, or all of the game's. Several: all of each.
-    QStringList files, pictures_of;
-    QString title;
+    // One row: the slot in hand. Several, or one that is marked: all of each.
+    QList<StateFiles> states_of;
+    const auto add = [&states_of](const Slot& slot) {
+        StateFiles one{slot.file, slot.picture, {}};
+        // The resume state's note goes with it (states/resume/<ID>.json beside
+        // states/pictures/<ID>/): the shelf would still mark the game as resuming.
+        const QFileInfo picture(slot.picture);
+        if (!slot.picture.isEmpty() && picture.completeBaseName() == QString::number(Saves::ResumeSlot)) {
+            const QDir game = picture.dir();
+            one.note = QDir::cleanPath(game.path() + QStringLiteral("/../../resume/%1.json").arg(game.dirName()));
+        }
+        states_of.append(one);
+    };
+    AskCard::Question question;
+    question.careful = true;
     if (target.size() == 1 && marked.isEmpty()) {
         const Row& row = *target.first();
         const Slot& slot = row.kept[std::clamp(slot_at, 0, static_cast<int>(row.kept.size()) - 1)];
-        files.append(slot.file);
-        pictures_of.append(slot.picture);
-        title = slot.slot == Saves::ResumeSlot ? QStringLiteral("DELETE %1'S RESUME STATE?").arg(row.title.toUpper())
-                                               : QStringLiteral("DELETE %1'S STATE IN SLOT %2?").arg(row.title.toUpper()).arg(slot.slot);
+        add(slot);
+        question.title = slot.slot == Saves::ResumeSlot ? QStringLiteral("Delete the resume state for %1?").arg(QuotedName(row.title))
+                                                        : QStringLiteral("Delete the state in slot %1 for %2?").arg(slot.slot).arg(QuotedName(row.title));
     } else {
-        int count = 0;
+        QStringList names;
         for (const Row* row : target) {
+            names.append(row->title);
             for (const Slot& slot : row->kept) {
-                files.append(slot.file);
-                pictures_of.append(slot.picture);
-                ++count;
+                add(slot);
             }
         }
-        title = target.size() == 1 ? QStringLiteral("DELETE ALL %1 STATES FOR %2?").arg(count).arg(target.first()->title.toUpper())
-                                   : QStringLiteral("DELETE %1 STATES ACROSS %2 GAMES?").arg(count).arg(target.size());
+        const int count = static_cast<int>(states_of.size());
+        question.title = target.size() > 1 ? QStringLiteral("Delete %1 states from %2 games?").arg(count).arg(target.size())
+                         : count == 1      ? QStringLiteral("Delete the state for %1?").arg(QuotedName(names.first()))
+                                           : QStringLiteral("Delete all %1 states for %2?").arg(count).arg(QuotedName(names.first()));
+        if (target.size() > 1) {
+            question.body = QuotedNames(names) + QStringLiteral(". ");
+        }
     }
-    ask(title, {QStringLiteral("Delete"), QStringLiteral("Cancel")}, 1, [this, files, pictures_of](int index) {
-        if (index != 0) {
-            return;
-        }
-        int gone = 0;
-        for (int i = 0; i < files.size(); ++i) {
-            const bool removed = QFile::remove(files[i]);
-            gone += removed ? 1 : 0;
-            // A state that could not be deleted keeps its picture and its note: both are true
-            // of it still.
-            if (!removed && QFile::exists(files[i])) {
-                continue;
-            }
-            QFile::remove(pictures_of[i]);
-            // The resume state's note goes with it (states/resume/<ID>.json beside
-            // states/pictures/<ID>/): the shelf would still mark the game as resuming.
-            const QFileInfo picture(pictures_of[i]);
-            if (picture.completeBaseName() == QString::number(Saves::ResumeSlot)) {
-                const QDir game = picture.dir();
-                QFile::remove(QDir::cleanPath(game.path() + QStringLiteral("/../../resume/%1.json").arg(game.dirName())));
-            }
-        }
-        marked.clear();
+    question.body += (states_of.size() == 1 ? QStringLiteral("It will be moved to the %1.") : QStringLiteral("They will be moved to the %1.")).arg(TrashName()) +
+                     QStringLiteral(" The game's own saves won't be affected.");
+    if (target.size() > 1) {
+        question.body.replace(QStringLiteral("The game's own saves"), QStringLiteral("The games' own saves"));
+    }
+    question.accept = QStringLiteral("Delete");
+    question.page = this;
+    AskCard::Open(parentWidget(), question, [this, states_of](const QString&) { Delete(states_of); });
+}
+
+void SavesPanel::Delete(const QList<StateFiles>& chosen) {
+    const QList<StateFiles> kept = RemoveStates(chosen, to_trash ? to_trash : MoveToTrash);
+    const int gone = static_cast<int>(chosen.size() - kept.size());
+    marked.clear();
+    Reload();
+    if (gone > 0 && say) {
+        say(gone == 1 ? QStringLiteral("Moved 1 state to the %1").arg(TrashName())
+                      : QStringLiteral("Moved %1 states to the %2").arg(gone).arg(TrashName()));
+    }
+    if (kept.isEmpty()) {
+        return;
+    }
+    // No trash there, or it refused: nothing is deleted for good unasked.
+    AskCard::Question question;
+    question.careful = true;
+    const int count = static_cast<int>(kept.size());
+    question.title = count == 1 ? QStringLiteral("Delete this state permanently?") : QStringLiteral("Delete %1 states permanently?").arg(count);
+    question.body = (count == 1 ? QStringLiteral("It couldn't be moved to the %1. This can't be undone.")
+                                : QStringLiteral("They couldn't be moved to the %1. This can't be undone.")).arg(TrashName());
+    question.accept = QStringLiteral("Delete");
+    question.page = this;
+    AskCard::Open(parentWidget(), question, [this, kept](const QString&) {
+        const int left = static_cast<int>(RemoveStates(kept, [](const QString& file) { return QFile::remove(file); }).size());
+        const int deleted = static_cast<int>(kept.size()) - left;
         Reload();
         if (say) {
-            const int kept = static_cast<int>(files.size()) - gone;
-            const QString said = gone == 1 ? QStringLiteral("Deleted 1 state") : QStringLiteral("Deleted %1 states").arg(gone);
-            say(kept > 0 ? QStringLiteral("%1. Couldn't delete %2").arg(said).arg(kept) : said);
+            const QString said = deleted == 1 ? QStringLiteral("Deleted 1 state") : QStringLiteral("Deleted %1 states").arg(deleted);
+            say(left > 0 ? QStringLiteral("%1. Couldn't delete %2").arg(said).arg(left) : said);
         }
     });
 }
@@ -1025,14 +1053,14 @@ void SavesPanel::paintEvent(QPaintEvent*) {
             p.setBrush(over ? QBrush(Faded(style.ink, 0.08)) : QBrush(Qt::NoBrush));
             p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
         }
-        Put(p, style.mono, box.center().x(), y + 16, text, strong && enabled ? style.ground : enabled ? style.ink : Faded(style.muted, 0.6), 2);
+        Put(p, style.mono, box.center().x(), y + 16, text, strong && enabled ? (over ? style.ground : OnAccent(style)) : enabled ? style.ink : Faded(style.muted, 0.6), 2);
         hits.append({box, enabled ? std::move(act) : std::function<void()>()});
         return box.left();
     };
     const auto chip = [&](double x, double y, const QString& text, bool on, bool hot, std::function<void()> act) {
         const double wide = QFontMetricsF(style.mono_small).horizontalAdvance(text);
         const bool over = hover_hit == hits.size();
-        Put(p, style.mono_small, x, y, text, hot && !on ? style.accent : on || over ? style.ink : style.muted);
+        Put(p, style.mono_small, x, y, text, hot && !on ? SmallAccent(style) : on || over ? style.ink : style.muted);
         if (on) {
             p.fillRect(QRectF(x, y + 5, wide, 2), style.accent);
         }
@@ -1086,7 +1114,7 @@ void SavesPanel::paintEvent(QPaintEvent*) {
             p.setPen(QPen(style.rule, 1));
             p.setBrush(QBrush(Qt::NoBrush));
             p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
-            Put(p, style.mono_small, box.center().x(), ChipsTop + 15, text, on ? style.ground : hot ? style.accent : over ? style.ink : style.muted, 2);
+            Put(p, style.mono_small, box.center().x(), ChipsTop + 15, text, on ? style.ground : hot ? SmallAccent(style) : over ? style.ink : style.muted, 2);
             hits.append({box, std::move(act)});
             cx += wide - 1;
         };
@@ -1170,9 +1198,7 @@ void SavesPanel::paintEvent(QPaintEvent*) {
     const bool every = can_mark && !shown.isEmpty() && std::all_of(shown.begin(), shown.end(), [&](int i) { return marked.contains(rows[i].key); });
     if (can_mark) {
         const QRectF box(7, HeadTop + 3, 11, 11);
-        p.setPen(QPen(every ? style.accent : style.muted, 1.2));
-        p.setBrush(every ? QBrush(style.accent) : QBrush(Qt::NoBrush));
-        p.drawRect(box);
+        PaintMark(p, box, every, style.muted, style);
         hits.append({box.adjusted(-6, -6, 6, 6), [this, every] { MarkAll(!every); Play(1); }});
     }
     Put(p, style.head, TitleLeft, HeadTop + 13, QStringLiteral("GAME"), style.muted);
@@ -1220,22 +1246,11 @@ void SavesPanel::paintEvent(QPaintEvent*) {
             p.fillRect(QRectF(0, top, right, RowTall - 1), Faded(style.ink, 0.05));
         }
         if (here) {
-            p.fillRect(QRectF(0, top, 3, RowTall - 1), active ? style.accent : Faded(style.accent, 0.35));
+            PaintRowBar(p, top, RowTall - 1, active, style);
         }
         if (can_mark) {
             const QRectF check(7, top + 7, 11, 11);
-            p.setPen(QPen(is_marked ? style.accent : Faded(style.muted, 0.8), 1.2));
-            p.setBrush(is_marked ? QBrush(style.accent) : QBrush(Qt::NoBrush));
-            p.drawRect(check);
-            if (is_marked) {
-                QPainterPath tick;
-                tick.moveTo(check.left() + 2.5, check.center().y());
-                tick.lineTo(check.left() + 4.8, check.bottom() - 2.5);
-                tick.lineTo(check.right() - 2, check.top() + 2.5);
-                p.setPen(QPen(style.ground, 1.6));
-                p.setBrush(QBrush(Qt::NoBrush));
-                p.drawPath(tick);
-            }
+            PaintMark(p, check, is_marked, Faded(style.muted, 0.8), style);
         }
         const QString id_said = !row.app_id.isEmpty() ? row.app_id : row.game;
         const double id_wide = Put(p, style.mono_small, id_right, base, Fit(id_said, style.mono_small, 150), style.muted, 1);
@@ -1261,12 +1276,12 @@ void SavesPanel::paintEvent(QPaintEvent*) {
             if (with_sync_column) {
                 // Only what wants the user: a save conflict, or one that was never synced.
                 const bool hot = row.sync == Row::TwoSaves || row.sync == Row::NotSynced;
-                Put(p, style.mono_small, d_left, base, sync_said(row.sync), hot ? style.accent : style.muted);
+                Put(p, style.mono_small, d_left, base, sync_said(row.sync), hot ? SmallAccent(style) : style.muted);
             }
         } else {
             Put(p, style.mono_small, a_left, base, row.saved > 0 ? When(row.saved) : QStringLiteral("-"), style.ink);
             const bool hot = row.sync == Row::TwoSaves || row.sync == Row::NotSynced;
-            Put(p, style.mono_small, b_left, base, sync_said(row.sync), hot ? style.accent : style.ink);
+            Put(p, style.mono_small, b_left, base, sync_said(row.sync), hot ? SmallAccent(style) : style.ink);
             Put(p, style.mono_small, c_right, base, row.backups.isEmpty() ? QStringLiteral("-") : QString::number(row.backups.size()), style.muted, 1);
         }
         p.fillRect(QRectF(0, top + RowTall - 1, right, 1), Faded(style.rule, 0.45));
@@ -1408,7 +1423,7 @@ void SavesPanel::paintEvent(QPaintEvent*) {
         }
     }
     if (!marked.isEmpty()) {
-        Put(p, style.mono_small, 0, foot + 16, Fit(QStringLiteral("%1 SELECTED").arg(marked.size()), style.mono_small, bx), style.accent);
+        Put(p, style.mono_small, 0, foot + 16, Fit(QStringLiteral("%1 SELECTED").arg(marked.size()), style.mono_small, bx), style.ink);
     } else if (tab == GameSaves && !console.isEmpty()) {
         // Where the console filter's saves are, beside the button that changes it.
         for (const Console& c : known) {

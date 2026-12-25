@@ -4,14 +4,14 @@
 
 ## Download
 
-Release **0.8.0** includes Windows, Android, Linux, and the Steam Deck:
+Release **0.8.1** includes Windows, Android, Linux, and the Steam Deck:
 
 | File | Platform | Notes |
 | --- | --- | --- |
-| [Furoshiki-0.8.0-windows.zip](../../../releases/download/v0.8.0/Furoshiki-0.8.0-windows.zip) | Windows 10/11 (64-bit) | Extract anywhere and run `Furoshiki.exe`. |
-| [Furoshiki-0.8.0-linux.tar.gz](../../../releases/download/v0.8.0/Furoshiki-0.8.0-linux.tar.gz) | Linux (64-bit, glibc 2.38+) | Extract anywhere and run `Furoshiki/reader-home`. Needs X11 or Xwayland, OpenGL and Vulkan drivers, and a Japanese font. |
-| [Furoshiki-0.8.0-steamdeck.tar.gz](../../../releases/download/v0.8.0/Furoshiki-0.8.0-steamdeck.tar.gz) | Steam Deck (SteamOS 3) | In Desktop Mode, extract into your home folder and run `Furoshiki/install.sh` to add Furoshiki to Steam with its artwork. See [the Steam Deck](#the-steam-deck). |
-| [Furoshiki-0.8.0-android.apk](../../../releases/download/v0.8.0/Furoshiki-0.8.0-android.apk) | Android 11+ (arm64) | Sideload the APK and allow installs from your browser or file manager when prompted. |
+| [Furoshiki-0.8.1-windows.zip](../../../releases/download/v0.8.1/Furoshiki-0.8.1-windows.zip) | Windows 10/11 (64-bit) | Extract anywhere and run `Furoshiki.exe`. |
+| [Furoshiki-0.8.1-linux.tar.gz](../../../releases/download/v0.8.1/Furoshiki-0.8.1-linux.tar.gz) | Linux (64-bit, glibc 2.38+) | Extract anywhere and run `Furoshiki/reader-home`. Needs X11 or Xwayland, OpenGL and Vulkan drivers, and a Japanese font. |
+| [Furoshiki-0.8.1-steamdeck.tar.gz](../../../releases/download/v0.8.1/Furoshiki-0.8.1-steamdeck.tar.gz) | Steam Deck (SteamOS 3) | In Desktop Mode, extract into your home folder and run `Furoshiki/install.sh` to add Furoshiki to Steam with its artwork. See [the Steam Deck](#the-steam-deck). |
+| [Furoshiki-0.8.1-android.apk](../../../releases/download/v0.8.1/Furoshiki-0.8.1-android.apk) | Android 11+ (arm64) | Sideload the APK and allow installs from your browser or file manager when prompted. |
 
 - **Cores:** Packages ship without emulator cores. Furoshiki downloads the ones your games need during Setup, or later from **Settings › Cores**, so first setup needs an internet connection. You can also install a core from a local `.zip` file (*From file…*).
 - **Windows dependencies:** The PS2 and PS Vita cores need the [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe). The dictionary popup uses Microsoft WebView2 (preinstalled on Windows 11 and updated Windows 10; falls back to a simpler popup if missing).
@@ -50,7 +50,7 @@ Furoshiki checks for new releases and lets you know when one is out. Open **Sett
 1. Launch `Furoshiki.exe` (or `Furoshiki/reader-home` on Linux). Because the Windows binary isn't code-signed, Windows SmartScreen may warn you (*More info* › *Run anyway*). First launch opens a 4-step **Setup** wizard (game folders, cores, dictionaries, and Anki). You can skip any step and return later under **Settings › About › Setup**.
 2. Point Furoshiki to your game folders, or add them later via **Add game** at the end of the shelf › *Furoshiki script*.
 3. Download the cores your games need. Setup lists them with their total download size. **Choose cores…** opens **Settings › Cores** (press `Esc` to return to Setup), and **Not now** leaves it for later (starting a game whose core isn't installed offers to open **Settings › Cores**). Place any required BIOS or firmware files in the folders below, or choose your own folder under **Settings › Cores** › the console › *System files* › *Choose folder…*.
-4. Download the recommended dictionaries ([Jitendex](https://jitendex.org) and KANJIDIC, free, about 40 MB) or import your own Yomitan `.zip` files (individual files or a whole folder). You can finish Setup while dictionaries download; the Library shows a progress bar at the bottom-left. Manage dictionaries anytime under **Settings › Dictionaries**.
+4. Download the recommended dictionaries (JMdict, KANJIDIC, and Jiten word frequency; free, about 24 MB) or import your own Yomitan `.zip` files (individual files or a whole folder). You can finish Setup while they download; the Library shows a progress bar at the bottom-left. Manage dictionaries anytime under **Settings › Dictionaries**.
 5. For optional Anki cards, open Anki with [AnkiConnect](https://ankiweb.net/shared/info/2055492159) (`2055492159`) and choose **Anki setup** (see [Anki cards and Lookup records](anki.md)).
 6. Install game scripts under **Settings › Game scripts** (or from the in-game Quick menu with `F1` or right-click › *Game scripts…*), then restart the game.
 
@@ -70,7 +70,7 @@ For save locations, save states, and 3DS save migration, see [Game saves and sav
 
 ## The Steam Deck
 
-1. In Desktop Mode, extract `Furoshiki-0.8.0-steamdeck.tar.gz` into your home folder (for example `~/Applications`) and, with Steam running, run `Furoshiki/install.sh`. It adds Furoshiki to the desktop menu and to Steam's Non-Steam library with its artwork, without a password or changes to SteamOS.
+1. In Desktop Mode, extract `Furoshiki-0.8.1-steamdeck.tar.gz` into your home folder (for example `~/Applications`) and, with Steam running, run `Furoshiki/install.sh`. It adds Furoshiki to the desktop menu and to Steam's Non-Steam library with its artwork, without a password or changes to SteamOS.
 2. Back in Game Mode, start Furoshiki from Steam. Leave Steam's controller layout on the default Gamepad template so Furoshiki can read the back grips and trackpads directly.
 3. Follow the Linux steps above. Game folders can live on the microSD card (`/run/media/...`). Desktop Mode is easiest for first setup because folder pickers use a keyboard.
 
@@ -82,7 +82,7 @@ Controls: the right trackpad moves the pointer (firm press clicks) and the left 
 2. Choose *Add games folder* during Setup (a top-level `Games` folder on internal storage or SD card is found automatically).
 3. Download the cores your games need when Setup offers them, or choose *Not now* and get them later under **Settings › Cores**.
 4. Place BIOS or firmware files in `Games/BIOS/PS1`, `Games/BIOS/PS2`, and `Games/BIOS/Vita` (other consoles don't need them). A `BIOS` folder inside a games folder is found too, such as `Furoshiki/Games/BIOS/PS1`. To use another folder, open **Settings › Cores** › the core › *BIOS folder* (*Firmware folder* for the Vita).
-5. Download the recommended dictionaries (Jitendex and KANJIDIC, about 40 MB) during Setup, or place Yomitan `.zip` files in `Games/Dictionaries` so they're imported on the next launch.
+5. Download the recommended dictionaries (JMdict, KANJIDIC, and Jiten word frequency; about 24 MB) during Setup, or place Yomitan `.zip` files in `Games/Dictionaries` so they're imported on the next launch.
 6. For optional Anki cards, install [AnkiDroid](https://github.com/ankidroid/Anki-Android) or connect to desktop AnkiConnect under **Settings › Anki › Anki setup** (see [Anki cards and Lookup records](anki.md)).
 
 Supported game scripts and box art download automatically once games are found. View or refresh them under **Settings › Game scripts**. To keep your saves safe if you ever uninstall the app, see [Keeping saves when uninstalling on Android](saves.md#keeping-saves-when-uninstalling-on-android).

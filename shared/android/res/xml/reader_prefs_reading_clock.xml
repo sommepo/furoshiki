@@ -4,18 +4,16 @@
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <SwitchPreferenceCompat
+    <org.readers.app.reader.ui.SwitchRow
         app:key="reader_stats_paused"
         app:defaultValue="false"
         app:title="@string/reader_pref_stats_paused"
-        app:summary="@string/reader_pref_stats_paused_summary"
         app:iconSpaceReserved="false" />
-    <SeekBarPreference
+    <org.readers.app.reader.ui.NumberRow
         app:key="reader_idle_seconds"
         app:defaultValue="30"
         app:min="10"
         android:max="300"
-        app:showSeekBarValue="true"
         app:title="@string/reader_pref_idle_minutes"
         app:iconSpaceReserved="false" />
 </PreferenceScreen>

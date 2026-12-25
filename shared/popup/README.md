@@ -54,7 +54,7 @@ After any change here: `tools/popup.py inc` (and `tools/popup.py check` says whe
   "labels": { "add": "Add to Anki", "book": "Already in Anki: show the note", "forms": "forms",
               "dictionaries": "Open the dictionaries" },
   "styles": { "Jitendex.org [2026-10-03]": "span[data-sc-class=\"tag\"] { … }" },
-  "entries": [ { "expression": "客", "reading": "きゃく", "reasons": [], "parts": [], "pitches": ["[0]"],
+  "entries": [ { "expression": "客", "reading": "きゃく", "furigana": [["客", "きゃく"]], "reasons": [], "parts": [], "pitches": ["[0]"],
                  "pitchAccents": [ { "dictionary": "Kanjium", "reading": "きゃく", "positions": [0] } ],
                  "frequencies": [ { "dictionary": "JPDB", "value": "1234" } ],
                  "history": "Looked up 2 times", "unknown": true, "state": "add",
@@ -101,12 +101,13 @@ To draw each dictionary's own CSS as Yomitan does, without forcing a compact lay
   `dir="rtl"`; every block, every line of a plain definition (`.sc-line`), and every flattened
   gloss uses `dir="auto"` with `unicode-bidi: plaintext`, so mixed right-to-left and Japanese lines
   each render in their own direction.
+- **Furigana** (`furigana`: `[["食", "た"], ["べる", ""]]`): the reading over the kanji alone,
+  which the host splits as it does for the cards. Without the field the whole reading stands over
+  the whole word.
 - **Pitch accent** (`pitchAccents`, per reading; `pitches` remains as text): `look.pitch` is
-  `"over"` (the default since 2026-11-23: a line over the reading's kana in the furigana, the
-  reading beside the word, or a kana word itself, `.pitch-text.over`; a word with a reading
-  of its own that has several positions has no line on its reading: all of them stand in one
-  row beside the word, alike, `.pitch-accent.over` in the reading's look, and the reading beside
-  the word is left out, since 2026-12-04; a kana word keeps the first on itself), `"graph"` (a dot per mora, particle as a triangle, last high
+  `"over"` (the default: a line over the kana of a kana word, `.pitch-text.over`; a word with
+  kanji has all its positions in one row beside the word, each as the whole reading with its line,
+  `.pitch-accent.over`, and the plain reading beside the word is left out), `"graph"` (a dot per mora, particle as a triangle, last high
   mora open: `.pitch-accent` > `svg.pitch-graph`), `"text"` (reading with drop marker:
   `.pitch-text` > `.mora.high`, `.end`, whose `::after` is the short hook where the pitch falls
   (0.4em, since 2026-12-04; a tester found a line as tall as the kana too long); with it and with `"all"` the readings written with their
@@ -120,6 +121,17 @@ To draw each dictionary's own CSS as Yomitan does, without forcing a compact lay
 - **`look.width`**: the widest the popup may be, in px at 100 % (280 to 1000; dp on Android, 240
   to 900); 0, the default: 480 px on a computer, 400 dp on Android (the classic popup keeps 420 and
   340). The app sizes its window by it; the page does not read it.
+
+## Copying, addresses and dictionaries' colours
+
+- A host that can do it sets `copy: true` and `links: true` in the model. A right click or a held finger on the word or a
+  definition shows a Copy key there (a held finger then no longer chooses the definition for the card), and `Reader.copy()` copies the definition the cursor is on, else the word, for a key or
+  a controller's button. The page posts `{type: "copy", text}` and `{type: "open", address}` (an http or https address of a
+  dictionary; other links look their word up as before).
+- Text that a dictionary colours itself is made lighter or darker until it has a contrast of 4.5 to 1 on the style's ground,
+  worked out over the scene that suits a see-through popup least (`readable`). Each colour is worked out once for a style and
+  an opacity. Text on a filled box of the dictionary's own keeps its colour. A style whose `--ground` is no plain colour
+  is left as it is.
 
 ## Folded dictionaries, one rank, meanings kept back (2026-12-05)
 
@@ -202,6 +214,9 @@ compound there is a word); else words.
   dictionary's own layout"): formation boxes, example sentences and tables as the dictionary set
   them, a plain string's lines as its lines. The count before "more" (`look.compact`) is for
   words only.
+- **"more" stands only where it saves room.** With compact glossaries a sense is cut after 6em, but
+  one that is up to 3.2em longer stays whole (`clampSenses`, `.nearly`), because "more" takes a
+  line itself. One short sense past the count of `look.compact` is shown too.
 - **A character** is laid out as a character dictionary: the glyph large, then rows (meaning,
   on, kun, strokes · grade · JLPT, parts). From a kanji bank (supported by the dictionary engine
   in `shared/dict/` on both desktop and Android; the legacy SQLite backend skips kanji banks) the
@@ -226,6 +241,9 @@ compound there is a word); else words.
   computer says the controller's own: **Y**, **X** and **B** on the Steam Controller and an Xbox-style
   pad (Y north, X west, B east), △ □ ○ L1 R1 on a PlayStation pad, X, Y and A on a Switch Pro
   Controller. `Reader.toggleMore()` opens or closes the chosen entry's "more" (east).
+  On an entry that only leads to another word (`⟶層が厚い`), the same button looks that word up, and
+  its mark stands after the link (`.lead-key`). The arrow is drawn (`.sc-arrow`), because fonts put
+  U+27F6 at different heights.
   `Reader.morePress()` and `Reader.moreRelease()` are the same button held: a tap is `toggleMore`, a
   hold opens an inflected word's parts. `"partLeft"` and `"partRight"` name the buttons between them.
 - **An entry chosen by the d-pad** (2026-11-19, Furoshiki on a computer; `"choose": true` in the

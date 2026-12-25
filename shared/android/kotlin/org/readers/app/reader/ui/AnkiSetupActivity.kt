@@ -12,12 +12,12 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.widget.SwitchCompat
 import com.google.android.material.color.MaterialColors
 import java.util.concurrent.Executors
 import org.readers.app.R
@@ -26,6 +26,7 @@ import org.readers.app.reader.anki.AnkiApp
 import org.readers.app.reader.anki.AnkiClient
 import org.readers.app.reader.anki.AnkiConnectClient
 import org.readers.app.reader.anki.AnkiDroidClient
+import org.readers.app.reader.anki.AnkiRefusal
 import org.readers.app.reader.anki.CardBuilder
 import org.readers.app.reader.anki.CardJob
 import org.readers.app.reader.anki.CardQueue
@@ -74,9 +75,9 @@ class AnkiSetupActivity : ReaderScreen() {
     private lateinit var moreRow: Row
     private lateinit var moreBox: LinearLayout
     private lateinit var tagsRow: Row
-    private lateinit var duplicatesSwitch: SwitchCompat
-    private lateinit var anywhereSwitch: SwitchCompat
-    private lateinit var updateSwitch: SwitchCompat
+    private lateinit var duplicatesSwitch: SquareSwitch
+    private lateinit var anywhereSwitch: SquareSwitch
+    private lateinit var updateSwitch: SquareSwitch
 
     // What the screen shows, written by Save.
     private var target = ReaderSettings.ANKI_ANKIDROID
@@ -104,6 +105,30 @@ class AnkiSetupActivity : ReaderScreen() {
             if (granted) connect() else say(getString(R.string.reader_ankidroid_permission, app.label))
         }
 
+    /** Whether the user changed something here, and what the screen held before that. */
+    private var touched = false
+    private var kept = ""
+
+    private fun held() = listOf(deck, shownModel, templates, tags, duplicatesSwitch.isChecked, anywhereSwitch.isChecked, updateSwitch.isChecked).toString()
+
+    /**
+     * Whether leaving would lose something: what the user changed, a destination's address that
+     * was typed and not connected to, or the first setup as it was filled in.
+     */
+    private fun unsaved(): Boolean =
+        (touched && held() != kept) || url != settings.ankiConnectUrl || key != settings.ankiConnectKey ||
+            (connected && settings.ankiModel.isEmpty() && templates.isNotEmpty())
+
+    /** Back with something unsaved: asked, never dropped. */
+    private fun leave() {
+        if (!unsaved()) return finish()
+        val sheet = sheet(getString(R.string.reader_anki_unsaved))
+        sheet.button(getString(R.string.reader_dict_cancel))
+        sheet.button(getString(R.string.reader_anki_discard_changes)) { finish() }
+        sheet.button(getString(R.string.reader_anki_save), strong = true) { save() }
+        showSheet(sheet)
+    }
+
     private fun colour(attribute: Int) = MaterialColors.getColor(content, attribute)
 
     /** The screen's faces, as it was dressed: a sheet over it is drawn in the same. */
@@ -113,6 +138,9 @@ class AnkiSetupActivity : ReaderScreen() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = ReaderSettings(this)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = leave()
+        })
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(4f), 0, dp(24f))
@@ -140,20 +168,24 @@ class AnkiSetupActivity : ReaderScreen() {
                 refresh()
             }
         }
-        connectRow = row(column, getString(R.string.reader_anki_connection)) { connect() }
+        connectRow = row(column, getString(R.string.reader_anki_connection), sign = 0) { connect() }
         status = note("").apply {
-            setPadding(dp(20f), dp(8f), dp(20f), dp(4f))
+            setPadding(side(14f), dp(8f), side(14f), dp(4f))
             visibility = View.GONE
         }
         column.addView(status)
         deckRow = row(column, getString(R.string.reader_anki_deck)) {
             choose(getString(R.string.reader_anki_deck), decks, deck) {
                 deck = it
+                touched = true
                 refresh()
             }
         }
         modelRow = row(column, getString(R.string.reader_anki_model)) {
-            choose(getString(R.string.reader_anki_model), models, shownModel) { loadFields(it) }
+            choose(getString(R.string.reader_anki_model), models, shownModel) {
+                touched = true
+                loadFields(it)
+            }
         }
 
         // The fields' head: its name in the screen's small capitals, and at its right the way to
@@ -161,10 +193,12 @@ class AnkiSetupActivity : ReaderScreen() {
         fieldsHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20f), dp(22f), dp(8f), dp(2f))
+            setPadding(side(14f), dp(22f), dp(8f), dp(2f))
             addView(capitals(getString(R.string.reader_anki_fields)), LinearLayout.LayoutParams(0, WRAP, 1f))
             suggestButton = capitals(getString(R.string.reader_anki_suggest)).apply {
-                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+                gravity = Gravity.CENTER
+                minimumHeight = dp(48f)
+                setPadding(dp(12f), 0, dp(12f), 0)
                 isFocusable = true
                 isClickable = true
                 setBackgroundResource(ripple())
@@ -176,7 +210,7 @@ class AnkiSetupActivity : ReaderScreen() {
         fieldsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(fieldsBox)
         categoriesNote = note("").apply {
-            setPadding(dp(20f), dp(10f), dp(20f), 0)
+            setPadding(side(14f), dp(10f), side(14f), 0)
             visibility = View.GONE
         }
         column.addView(categoriesNote)
@@ -201,6 +235,7 @@ class AnkiSetupActivity : ReaderScreen() {
                     getString(R.string.reader_anki_tag_speaker) to "{speaker}",
                 )) {
                 tags = it.trim()
+                touched = true
                 refresh()
             }
         }
@@ -216,11 +251,11 @@ class AnkiSetupActivity : ReaderScreen() {
         content.addView(
             LinearLayout(this).apply {
                 gravity = Gravity.END
-                setPadding(dp(20f), dp(10f), dp(20f), dp(10f))
+                setPadding(side(14f), dp(10f), side(14f), dp(10f))
                 addView(capitals(getString(R.string.reader_anki_save)).apply {
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     gravity = Gravity.CENTER
-                    minimumHeight = dp(42f)
+                    minimumHeight = dp(48f)
                     setPadding(dp(26f), 0, dp(26f), 0)
                     setTextColor(colour(com.google.android.material.R.attr.colorOnPrimary))
                     setBackgroundColor(colour(com.google.android.material.R.attr.colorPrimary))
@@ -264,6 +299,9 @@ class AnkiSetupActivity : ReaderScreen() {
         return value.resourceId
     }
 
+    /** The screen's margin, and what a row keeps clear inside it. */
+    private fun side(inside: Float) = resources.getDimensionPixelSize(R.dimen.shelf_margin) + dp(inside)
+
     /** Words in the screen's small tracked capitals (the id is the one the screen dresses in that face). */
     private fun capitals(said: CharSequence) = TextView(this).apply {
         id = android.R.id.summary
@@ -275,15 +313,15 @@ class AnkiSetupActivity : ReaderScreen() {
     }
 
     /** A row as the settings draw one (layout/shelf_preference): the name, what it is set to, a hairline. */
-    private fun row(into: LinearLayout, name: CharSequence, widget: View? = null, tap: () -> Unit): Row {
+    private fun row(into: LinearLayout, name: CharSequence, widget: View? = null, sign: Int = R.drawable.ic_reader_x_list, tap: () -> Unit): Row {
         val line = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(52f)
-            setPadding(dp(20f), 0, dp(20f), 0)
+            setPadding(dp(14f), 0, dp(10f), 0)
             isFocusable = true
             isClickable = true
-            setBackgroundResource(ripple())
+            setBackgroundResource(R.drawable.reader_row_ground)
             setOnClickListener { tap() }
         }
         val title = TextView(this).apply {
@@ -300,28 +338,37 @@ class AnkiSetupActivity : ReaderScreen() {
         }
         line.addView(title, LinearLayout.LayoutParams(WRAP, WRAP))
         line.addView(value, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dp(18f) })
-        if (widget != null) {
-            line.addView(widget, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(14f) })
+        val end = widget ?: ImageView(this).apply {
+            setImageResource(sign)
+            setColorFilter(colour(com.google.android.material.R.attr.colorOnSurfaceVariant))
         }
+        line.addView(end, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(12f) })
         val whole = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        whole.addView(line, LinearLayout.LayoutParams(MATCH, WRAP))
+        val side = resources.getDimensionPixelSize(R.dimen.shelf_margin)
+        whole.addView(line, LinearLayout.LayoutParams(MATCH, WRAP).apply {
+            marginStart = side
+            marginEnd = side
+        })
         whole.addView(
             View(this).apply { setBackgroundColor(colour(com.google.android.material.R.attr.colorOutlineVariant)) },
             LinearLayout.LayoutParams(MATCH, 1).apply {
-                marginStart = dp(20f)
-                marginEnd = dp(20f)
+                marginStart = side
+                marginEnd = side
             }
         )
         into.addView(whole, LinearLayout.LayoutParams(MATCH, WRAP))
         return Row(whole, title, value)
     }
 
-    private fun switchRow(into: LinearLayout, name: CharSequence): SwitchCompat {
-        val switch = SwitchCompat(this).apply {
+    private fun switchRow(into: LinearLayout, name: CharSequence): SquareSwitch {
+        val switch = SquareSwitch(this).apply {
             isClickable = false
             isFocusable = false
         }
-        row(into, name, switch) { switch.isChecked = !switch.isChecked }
+        row(into, name, switch) {
+            switch.isChecked = !switch.isChecked
+            touched = true
+        }
         return switch
     }
 
@@ -403,8 +450,8 @@ class AnkiSetupActivity : ReaderScreen() {
         keyRow.value.text = if (key.isEmpty()) getString(R.string.reader_anki_optional) else "•".repeat(key.length.coerceAtMost(12))
         for (row in listOf(connectRow, deckRow, modelRow)) row.view.visibility = if (off) View.GONE else View.VISIBLE
         if (off) status.visibility = View.GONE
-        deckRow.value.isAllCaps = false
-        modelRow.value.isAllCaps = false
+        deckRow.value.isAllCaps = deck == null
+        modelRow.value.isAllCaps = shownModel == null
         deckRow.value.text = deck ?: getString(R.string.reader_anki_not_chosen)
         modelRow.value.text = shownModel ?: getString(R.string.reader_anki_not_chosen)
         val fields = !off && templates.isNotEmpty()
@@ -422,6 +469,7 @@ class AnkiSetupActivity : ReaderScreen() {
             getString(R.string.reader_anki_tags) + " · " + getString(R.string.reader_anki_duplicates_short)
         tagsRow.value.isAllCaps = false
         tagsRow.value.text = tags
+        if (!touched) kept = held()
         sayCategories()
     }
 
@@ -552,7 +600,7 @@ class AnkiSetupActivity : ReaderScreen() {
     }
 
     private fun whyWaiting(job: CardJob): String = when {
-        job.refused.isNotEmpty() -> getString(R.string.reader_anki_refused, job.refused)
+        job.refused.isNotEmpty() -> getString(R.string.reader_anki_refused, AnkiRefusal.words(this, job.refused))
         !job.needsAnswer -> Miner.refusal?.takeIf { !connected } ?: getString(R.string.reader_anki_waits)
         job.missing.size > 1 -> getString(R.string.reader_anki_files_gone)
         "picture" in job.missing -> getString(R.string.reader_anki_picture_gone)
@@ -649,7 +697,9 @@ class AnkiSetupActivity : ReaderScreen() {
         addMarkers(sheet, editor, more = false)
         sheet.button(getString(R.string.reader_anki_done), strong = true)
         sheet.onDismiss = {
-            templates[name] = editor.text.toString().trim()
+            val typed = editor.text.toString().trim()
+            if (typed != templates[name]) touched = true
+            templates[name] = typed
             refresh()
         }
         showSheet(sheet)
@@ -704,6 +754,7 @@ class AnkiSetupActivity : ReaderScreen() {
     private fun suggest() {
         val suggestion = CardBuilder.suggestMapping(templates.keys.toList())
         for (name in templates.keys.toList()) templates[name] = suggestion[name] ?: ""
+        touched = true
         refresh()
     }
 

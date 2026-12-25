@@ -14,7 +14,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -235,7 +234,7 @@ class ReaderStatsActivity : ReaderScreen() {
     // ---- Actions ----
 
     private fun confirmDelete(session: SessionRecord) {
-        MaterialAlertDialogBuilder(this)
+        SheetBuilder(this)
             .setTitle(R.string.reader_stats_delete_session)
             .setMessage(R.string.reader_stats_delete_session_confirm)
             .setNegativeButton(android.R.string.cancel, null)
@@ -271,7 +270,7 @@ class ReaderStatsActivity : ReaderScreen() {
     }
 
     private fun confirmClear(game: String?) {
-        MaterialAlertDialogBuilder(this)
+        SheetBuilder(this)
             .setTitle(if (game == null) R.string.reader_stats_clear_all else R.string.reader_stats_clear_game)
             .setMessage(R.string.reader_stats_clear_confirm)
             .setNegativeButton(android.R.string.cancel, null)

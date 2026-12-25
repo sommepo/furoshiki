@@ -1,12 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Where each line read goes besides the reader: the clipboard, and on the dev line a text server
-     (a published build has the clipboard's row alone). The first 2 are shown; the rest stand behind
-     "More" (initialExpandedChildrenCount), as on Furoshiki's pages on a computer. -->
+<!-- Where each line goes besides the popup. -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    app:initialExpandedChildrenCount="2">
+    xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <SwitchPreferenceCompat
+    <org.readers.app.reader.ui.SwitchRow
         app:key="reader_clipboard_auto"
         app:defaultValue="false"
         app:title="@string/reader_pref_clipboard_auto"

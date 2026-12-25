@@ -22,6 +22,7 @@ import org.readers.app.reader.anki.AnkiDroidClient
 import org.readers.app.reader.anki.AnkiException
 import org.readers.app.reader.anki.AnkiIndex
 import org.readers.app.reader.anki.AnkiKeyException
+import org.readers.app.reader.anki.AnkiRefusal
 import org.readers.app.reader.anki.AnkiUnreachableException
 import org.readers.app.reader.anki.CardBuilder
 import org.readers.app.reader.anki.CardContext
@@ -279,7 +280,7 @@ class Miner(context: Context) {
             } catch (_: AnkiKeyException) {
                 Outcome.Failed(context.getString(R.string.reader_card_key_refused), setup = true)
             } catch (e: AnkiException) {
-                Outcome.Failed(e.message ?: "Anki error")
+                Outcome.Failed(AnkiRefusal.words(context, e.message ?: "Anki error"))
             } catch (e: Exception) {
                 Log.error("[Reader] Card failed: $e")
                 Outcome.Failed(e.message ?: e.javaClass.simpleName)

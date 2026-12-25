@@ -5,7 +5,6 @@ package org.readers.app.reader
 
 import android.app.Activity
 import android.content.Context
-import androidx.appcompat.app.AlertDialog
 import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
@@ -325,13 +324,10 @@ class AnkiSetupOfferTest {
         val host = ReaderHost(game, { false }, onLeaving = { left++ })
         assertTrue(host.offerAnkiSetup("AnkiDroid is not connected yet. Open Anki setup and tap Connect."))
         TestSupport.idle()
-        val box = ShadowDialog.getLatestDialog() as AlertDialog
-        assertTrue(box.isShowing)
-        assertEquals("Open Anki setup", box.getButton(AlertDialog.BUTTON_POSITIVE).text.toString())
-        assertEquals("Not now", box.getButton(AlertDialog.BUTTON_NEGATIVE).text.toString())
+        val said = TestSupport.sheetText()
+        assertTrue(said, said.contains("Open Anki setup", true) && said.contains("Not now", true))
         assertEquals(0, left)
-        box.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-        TestSupport.idle()
+        TestSupport.press("Open Anki setup")
         assertEquals("the game is told before the screen opens, as for Dictionaries", 1, left)
         assertEquals(AnkiSetupActivity::class.java.name, shadowOf(game).nextStartedActivity.component?.className)
     }

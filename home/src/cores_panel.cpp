@@ -16,18 +16,20 @@
 #include <QWheelEvent>
 #include "cores_panel.h"
 #include "paint_util.h"
+#include "panel_paint.h"
 
 namespace Home {
 namespace {
 
-// In the sheet's units, as the Game scripts page's (scripts_panel.cpp).
-constexpr double ToolbarTall = 30;
-constexpr double ChipsTop = 40;
-constexpr double FiltersTop = 70;
-constexpr double WorkTall = 34;
-constexpr double RowTall = 25;
-constexpr double FootTall = 40;
-constexpr double CheckLeft = 28;
+// In the sheet's units, grown with the menus' text.
+double ToolbarTall() { return U(30); }
+double ButtonTall() { return std::round(U(24)); }
+double ChipsTop() { return U(30) + 10; }
+double FiltersTop() { return ChipsTop() + U(30); }
+double WorkTall() { return U(34); }
+double RowTall() { return std::round(U(25)); }
+double FootTall() { return U(40); }
+double CheckLeft() { return U(28); }
 constexpr double Bar = 10;
 
 QString Size(qint64 bytes) {
@@ -71,6 +73,8 @@ CoresPanel::CoresPanel(QWidget* parent, CoreShelf* shelf_) : QWidget(parent), sh
 
 void CoresPanel::SetStyle(const DictionaryPanel::Style& style_) {
     style = style_;
+    style.mono = GrownFont(style.mono, 10.5, 0.12);
+    style.head = GrownFont(style.head, 9, 0.14);
     QFont font = style.row;
     font.setPixelSize(std::max(1, static_cast<int>(std::lround(style.row.pixelSize() * style.scale))));
     search->setFont(font);
@@ -120,17 +124,17 @@ void CoresPanel::PlaceSearch() {
         }
         double buttons = 0;
         if (options) {
-            buttons += fm.horizontalAdvance(QStringLiteral("DEFAULT SETTINGS")) + 20 + 18;
+            buttons += fm.horizontalAdvance(QStringLiteral("DEFAULT SETTINGS")) + U(20) + 18;
         }
         if (updates > 0) {
-            buttons += fm.horizontalAdvance(QStringLiteral("UPDATE ALL %1").arg(updates)) + 20 + 6;
+            buttons += fm.horizontalAdvance(QStringLiteral("UPDATE ALL %1").arg(updates)) + U(20) + 6;
         }
-        buttons += fm.horizontalAdvance(QStringLiteral("FROM FILE…")) + 20 + 6;
-        const auto total = [&](bool short_words) { return buttons + fm.horizontalAdvance(CheckWord(short_words)) + 20; };
+        buttons += fm.horizontalAdvance(QStringLiteral("FROM FILE…")) + U(20) + 6;
+        const auto total = [&](bool short_words) { return buttons + fm.horizontalAdvance(CheckWord(short_words)) + U(20); };
         tight = Width() - Bar - total(false) - 16.0 < 170.0;
         wide = std::clamp(Width() - Bar - total(tight) - 16.0, 0.0, 300.0);
     }
-    search->setGeometry(QRectF(0, 0, wide * s, ToolbarTall * s).toRect());
+    search->setGeometry(QRectF(0, 0, wide * s, ToolbarTall() * s).toRect());
     search->setVisible(open.isEmpty() && wide >= 60.0);
 }
 
@@ -323,18 +327,18 @@ QString CoresPanel::StateSaid(const CoreRow& row) const {
 }
 
 int CoresPanel::Rows() const {
-    return std::max(1, static_cast<int>((Height() - FootTall - ListTop()) / RowTall));
+    return std::max(1, static_cast<int>((Height() - FootTall() - ListTop()) / RowTall()));
 }
 
 double CoresPanel::ListTop() const {
-    return FiltersTop + 28 + (shelf->Work().busy ? WorkTall : 0) + 18;
+    return FiltersTop() + U(28) + (shelf->Work().busy ? WorkTall() : 0) + U(18);
 }
 
 int CoresPanel::RowAt(double y) const {
     if (!open.isEmpty() || y < ListTop()) {
         return -1;
     }
-    const int row = first + static_cast<int>((y - ListTop()) / RowTall);
+    const int row = first + static_cast<int>((y - ListTop()) / RowTall());
     return row < shown.size() && row < first + Rows() ? row : -1;
 }
 
@@ -480,49 +484,61 @@ void CoresPanel::AskRemoveMany(const QStringList& ids) {
         }
         return;
     }
+    QStringList names;
+    for (const QString& id : todo) {
+        if (const CoreRow* row = RowOf(id)) {
+            names.append(row->system);
+        }
+    }
+    AskCard::Question question;
+    question.careful = true;
+    question.title = QStringLiteral("Remove %1 cores?").arg(todo.size());
+    question.body = QStringLiteral("%1 will be removed. Your games, saves and settings will be kept.").arg(QuotedNames(names));
+    question.accept = QStringLiteral("Remove");
     Play(1);
-    ask(QStringLiteral("Remove %1 cores?").arg(todo.size()), {QStringLiteral("Remove"), QStringLiteral("Cancel")}, 1,
-        [this, todo](int chosen) {
-            if (chosen == 0) {
-                marked.clear();
-                shelf->RemoveMany(todo);
-            }
-        },
-        QStringLiteral("Your games, saves and settings will be kept."));
+    Card(question, [this, todo] {
+        marked.clear();
+        shelf->RemoveMany(todo);
+    });
+}
+
+void CoresPanel::Card(AskCard::Question question, std::function<void()> yes) {
+    if (entered) {
+        entered();
+    }
+    question.page = this;
+    AskCard::Open(parentWidget(), question, [yes = std::move(yes)](const QString&) { yes(); });
 }
 
 void CoresPanel::AskRemove(const CoreRow& row) {
-    if (!row.installed || !ask) {
+    if (!row.installed) {
         Play(3);
         return;
     }
     Play(1);
-    const QString id = row.id;
-    ask(QStringLiteral("Remove the %1 core?").arg(row.system), {QStringLiteral("Remove"), QStringLiteral("Cancel")}, 1,
-        [this, id](int chosen) {
-            if (chosen == 0) {
-                marked.remove(id);
-                shelf->Remove(id);
-            }
-        },
-        QStringLiteral("Your games, saves and settings will be kept."));
+    AskCard::Question question;
+    question.careful = true;
+    question.title = QStringLiteral("Remove the %1 core?").arg(row.system);
+    question.body = QStringLiteral("Your games, saves and settings will be kept.");
+    question.accept = QStringLiteral("Remove");
+    Card(question, [this, id = row.id] {
+        marked.remove(id);
+        shelf->Remove(id);
+    });
 }
 
 void CoresPanel::AskRollBack(const CoreRow& row) {
-    if (!row.has_previous || !ask) {
+    if (!row.has_previous) {
         Play(3);
         return;
     }
     Play(1);
-    const QString id = row.id;
     const QString to = row.previous > 0 ? QStringLiteral("r%1").arg(row.previous) : QStringLiteral("the previous version");
-    ask(QStringLiteral("Roll back %1 core to %2?").arg(row.system, to), {QStringLiteral("Roll back"), QStringLiteral("Cancel")}, 0,
-        [this, id](int chosen) {
-            if (chosen == 0) {
-                shelf->RollBack(id);
-            }
-        },
-        {});
+    AskCard::Question question;
+    question.title = QStringLiteral("Roll back the %1 core to %2?").arg(row.system, to);
+    question.body = QStringLiteral("Your games, saves and settings will be kept.");
+    question.accept = QStringLiteral("Roll back");
+    Card(question, [this, id = row.id] { shelf->RollBack(id); });
 }
 
 void CoresPanel::AskFile(const QString& zip) {
@@ -538,14 +554,13 @@ void CoresPanel::AskFile(const QString& zip) {
     }
     const QString what = revision > 0 ? QStringLiteral("%1 r%2").arg(name.isEmpty() ? system : name).arg(revision)
                                       : (name.isEmpty() ? system : name);
-    ask(QStringLiteral("Install the %1 core (%2) from %3?").arg(system, what, QFileInfo(zip).fileName()),
-        {QStringLiteral("Install"), QStringLiteral("Cancel")}, 1,
-        [this, zip](int chosen) {
-            if (chosen == 0) {
-                shelf->InstallFile(zip);
-            }
-        },
-        QStringLiteral("This file didn't come from Furoshiki. Only install cores from people you trust."));
+    AskCard::Question question;
+    question.careful = true;
+    question.title = QStringLiteral("Install the %1 core from a file?").arg(system);
+    question.body = QStringLiteral("%1 contains %2. This file didn't come from Furoshiki. Only install cores from sources you trust.")
+                        .arg(QFileInfo(zip).fileName(), what);
+    question.accept = QStringLiteral("Install");
+    Card(question, [this, zip] { shelf->InstallFile(zip); });
 }
 
 void CoresPanel::OpenLicences(const CoreRow& row) {
@@ -768,12 +783,46 @@ void CoresPanel::paintEvent(QPaintEvent*) {
     }
 }
 
+CoresPanel::Columns CoresPanel::LayColumns(double right) const {
+    Columns out{right * 0.27, right * 0.40, right * 0.60, right * 0.70, right * 0.80, right * 0.83};
+    if (Grown() <= 1) {
+        return out;
+    }
+    // Large text: each column as wide as what is in it, from the right, and the systems' names whole.
+    // The versions go first where that leaves too little; a core's own page has them.
+    const QFontMetricsF names(style.row), small(style.mono_small), heads(style.head);
+    double system = 0, core = heads.horizontalAdvance(QStringLiteral("CORE ↓")), version = heads.horizontalAdvance(QStringLiteral("VERSION ↓")),
+           size = heads.horizontalAdvance(QStringLiteral("SIZE ↓")), state_wide = heads.horizontalAdvance(QStringLiteral("STATE ↓"));
+    for (const CoreRow& row : all) {
+        system = std::max(system, names.horizontalAdvance(row.system));
+        core = std::max(core, small.horizontalAdvance(row.name.toUpper()));
+        version = std::max(version, small.horizontalAdvance(VersionOf(row).toUpper()));
+        size = std::max(size, small.horizontalAdvance(Size(row.installed ? row.installed_size : row.download_size)));
+        state_wide = std::max(state_wide, small.horizontalAdvance(StateSaid(row)));
+    }
+    constexpr double Gap = 14;
+    out.state = right - state_wide - 20;
+    out.supported = out.state - Gap - 4;
+    out.library = out.supported - heads.horizontalAdvance(QStringLiteral("SUPPORTED ↓")) - Gap;
+    out.size = out.library - heads.horizontalAdvance(QStringLiteral("IN LIBRARY ↓")) - Gap;
+    out.version = out.size - size - Gap - version;
+    out.core = out.version - Gap - core;
+    if (out.core - Gap - CheckLeft() < system) {
+        out.versions = false;
+        out.version = out.size - size;
+        out.core = out.version - Gap - core;
+    }
+    // Room to spare goes between the names and the cores.
+    out.core = std::max(out.core, CheckLeft() + std::min(system, right * 0.3));
+    return out;
+}
+
 void CoresPanel::PaintList(QPainter& p) {
     const double W = Width(), H = Height();
     const double right = W - Bar;
     const auto button = [&](double x_right, double y, const QString& text, bool strong, bool enabled, std::function<void()> act) {
-        const double wide = QFontMetricsF(style.mono).horizontalAdvance(text) + 20;
-        const QRectF box(x_right - wide, y, wide, 24);
+        const double wide = QFontMetricsF(style.mono).horizontalAdvance(text) + U(20);
+        const QRectF box(x_right - wide, y, wide, ButtonTall());
         const bool over = enabled && hover_hit == hits.size();
         if (strong && enabled) {
             p.fillRect(box, over ? style.ink : style.accent);
@@ -782,7 +831,7 @@ void CoresPanel::PaintList(QPainter& p) {
             p.setBrush(over ? QBrush(Faded(style.ink, 0.08)) : QBrush(Qt::NoBrush));
             p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
         }
-        Put(p, style.mono, box.center().x(), y + 16, text, strong && enabled ? style.ground : enabled ? style.ink : Faded(style.muted, 0.6), 2);
+        Put(p, style.mono, box.center().x(), Middle(style.mono, box.center().y()), text, strong && enabled ? (over ? style.ground : OnAccent(style)) : enabled ? style.ink : Faded(style.muted, 0.6), 2);
         hits.append({box, enabled ? std::move(act) : std::function<void()>()});
         return box.left();
     };
@@ -795,15 +844,16 @@ void CoresPanel::PaintList(QPainter& p) {
         engines += row.pc_engine ? 1 : 0;
     }
     double x = right;
+    const double bar_y = (ToolbarTall() - ButtonTall()) / 2;
     // The options under every core's own (the home page's Default settings).
     if (options) {
-        x = button(x, 3, QStringLiteral("DEFAULT SETTINGS"), false, true, [this] {
+        x = button(x, bar_y, QStringLiteral("DEFAULT SETTINGS"), false, true, [this] {
                 Play(1);
                 options(QString());
             }) - 18;
     }
     if (updates > 0) {
-        x = button(x, 3, QStringLiteral("UPDATE ALL %1").arg(updates), true, !work.busy, [this] {
+        x = button(x, bar_y, QStringLiteral("UPDATE ALL %1").arg(updates), true, !work.busy, [this] {
                 QStringList ids;
                 for (const CoreRow& row : all) {
                     if (row.Update()) {
@@ -814,13 +864,13 @@ void CoresPanel::PaintList(QPainter& p) {
                 shelf->Install(ids);
             }) - 6;
     }
-    x = button(x, 3, QStringLiteral("FROM FILE…"), false, !work.busy, [this] {
+    x = button(x, bar_y, QStringLiteral("FROM FILE…"), false, !work.busy, [this] {
             Play(1);
             if (files_ask) {
                 files_ask();
             }
         }) - 6;
-    button(x, 3, CheckWord(tight), false, !work.busy, [this] {
+    button(x, bar_y, CheckWord(tight), false, !work.busy, [this] {
         Play(1);
         shelf->Refresh();
     });
@@ -830,8 +880,8 @@ void CoresPanel::PaintList(QPainter& p) {
         double cx = 0;
         const auto segment = [&](const QString& text, int n, bool on, Kind to) {
             const QString said = QStringLiteral("%1 %2").arg(text).arg(n);
-            const double wide = QFontMetricsF(style.mono_small).horizontalAdvance(said) + 16;
-            const QRectF box(cx, ChipsTop, wide, 22);
+            const double wide = QFontMetricsF(style.mono_small).horizontalAdvance(said) + U(16);
+            const QRectF box(cx, ChipsTop(), wide, U(22));
             const bool over = hover_hit == hits.size();
             if (on) {
                 p.fillRect(box, style.ink);
@@ -841,7 +891,7 @@ void CoresPanel::PaintList(QPainter& p) {
             p.setPen(QPen(style.rule, 1));
             p.setBrush(QBrush(Qt::NoBrush));
             p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
-            Put(p, style.mono_small, box.center().x(), ChipsTop + 15, said, on ? style.ground : over ? style.ink : style.muted, 2);
+            Put(p, style.mono_small, box.center().x(), Middle(style.mono_small, box.center().y()), said, on ? style.ground : over ? style.ink : style.muted, 2);
             hits.append({box, [this, to] {
                              kind = to;
                              first = 0;
@@ -862,11 +912,11 @@ void CoresPanel::PaintList(QPainter& p) {
             const QString said = QString::fromLatin1(name);
             const double wide = QFontMetricsF(style.mono_small).horizontalAdvance(said);
             const bool on = state == which, over = hover_hit == hits.size();
-            Put(p, style.mono_small, sx, FiltersTop + 12, said, on || over ? style.ink : style.muted);
+            Put(p, style.mono_small, sx, FiltersTop() + U(12), said, on || over ? style.ink : style.muted);
             if (on) {
-                p.fillRect(QRectF(sx, FiltersTop + 17, wide, 2), style.accent);
+                p.fillRect(QRectF(sx, FiltersTop() + U(17), wide, 2), style.accent);
             }
-            hits.append({QRectF(sx - 6, FiltersTop - 2, wide + 12, 24), [this, to = which] {
+            hits.append({QRectF(sx - 6, FiltersTop() - 2, wide + 12, U(24)), [this, to = which] {
                              state = to;
                              first = 0;
                              Filter();
@@ -877,9 +927,9 @@ void CoresPanel::PaintList(QPainter& p) {
     }
 
     // A download running: what, how far, and Cancel.
-    double head = FiltersTop + 28;
+    double head = FiltersTop() + U(28);
     if (work.busy) {
-        const QRectF band(0, head, right, WorkTall - 6);
+        const QRectF band(0, head, right, WorkTall() - 6);
         p.fillRect(band, style.raised.alpha() > 0 ? style.raised : Faded(style.ink, 0.06));
         QString said = work.doing.toUpper();
         if (work.total > 0 && work.done > 0 && work.done < work.total) {
@@ -888,37 +938,27 @@ void CoresPanel::PaintList(QPainter& p) {
         if (work.queued > 0) {
             said += QStringLiteral(" · %1 MORE").arg(work.queued);
         }
-        Put(p, style.mono_small, 10, head + 12, said, style.ink);
-        const double bar_right = right - 90;
-        p.fillRect(QRectF(10, head + 19, bar_right - 10, 3), Faded(style.ink, 0.16));
+        Put(p, style.mono_small, 10, head + U(12), said, style.ink);
+        const double bar_right = right - U(90);
+        p.fillRect(QRectF(10, head + U(19), bar_right - 10, 3), Faded(style.ink, 0.16));
         if (work.total > 0) {
             const double part = std::clamp(static_cast<double>(work.done) / static_cast<double>(work.total), 0.0, 1.0);
-            p.fillRect(QRectF(10, head + 19, (bar_right - 10) * part, 3), style.accent);
+            p.fillRect(QRectF(10, head + U(19), (bar_right - 10) * part, 3), style.accent);
         }
         button(right - 8, head + 2, QStringLiteral("CANCEL"), false, true, [this] {
             Play(2);
             shelf->Cancel();
         });
-        head += WorkTall;
+        head += WorkTall();
     }
 
-    const double system_left = CheckLeft, core_left = right * 0.27, version_left = right * 0.40, size_right = right * 0.60,
-                 library_right = right * 0.70, supported_right = right * 0.80, state_left = right * 0.83;
+    const Columns columns = LayColumns(right);
+    const double system_left = CheckLeft(), core_left = columns.core, version_left = columns.version, size_right = columns.size,
+                 library_right = columns.library, supported_right = columns.supported, state_left = columns.state;
     const bool every = !shown.isEmpty() && std::all_of(shown.begin(), shown.end(), [this](int i) { return marked.contains(all[i].id); });
     {
-        const QRectF box(7, head + 3, 11, 11);
-        p.setPen(QPen(every ? style.accent : style.muted, 1.2));
-        p.setBrush(every ? QBrush(style.accent) : QBrush(Qt::NoBrush));
-        p.drawRect(box);
-        if (every) {
-            QPainterPath tick;
-            tick.moveTo(box.left() + 2.5, box.center().y());
-            tick.lineTo(box.left() + 4.8, box.bottom() - 2.5);
-            tick.lineTo(box.right() - 2, box.top() + 2.5);
-            p.setPen(QPen(style.ground, 1.6));
-            p.setBrush(QBrush(Qt::NoBrush));
-            p.drawPath(tick);
-        }
+        const QRectF box(7, head + U(9) - U(5.5), U(11), U(11));
+        PaintMark(p, box, every, style.muted, style);
         hits.append({box.adjusted(-6, -6, 6, 6), [this, every] {
                          MarkAll(!every);
                          Play(1);
@@ -929,12 +969,14 @@ void CoresPanel::PaintList(QPainter& p) {
         const QString said = on ? text + (sort_down ? QStringLiteral(" ↓") : QStringLiteral(" ↑")) : text;
         const double wide = QFontMetricsF(style.head).horizontalAdvance(said);
         const double from = align == 1 ? x - wide : x;
-        Put(p, style.head, x, head + 13, said, on || over ? style.ink : style.muted, align);
-        hits.append({QRectF(from - 4, head, wide + 8, 18), [this, column] { SortBy(column); }});
+        Put(p, style.head, x, Middle(style.head, head + U(9)), said, on || over ? style.ink : style.muted, align);
+        hits.append({QRectF(from - 4, head, wide + 8, U(18)), [this, column] { SortBy(column); }});
     };
     head_cell(system_left, QStringLiteral("SYSTEM"), BySystem, 0);
     head_cell(core_left, QStringLiteral("CORE"), ByCore, 0);
-    head_cell(version_left, QStringLiteral("VERSION"), ByVersion, 0);
+    if (columns.versions) {
+        head_cell(version_left, QStringLiteral("VERSION"), ByVersion, 0);
+    }
     head_cell(size_right, QStringLiteral("SIZE"), BySize, 1);
     head_cell(library_right, QStringLiteral("IN LIBRARY"), ByLibrary, 1);
     head_cell(supported_right, QStringLiteral("SUPPORTED"), BySupported, 1);
@@ -944,42 +986,33 @@ void CoresPanel::PaintList(QPainter& p) {
 
     const int rows = Rows();
     p.save();
-    p.setClipRect(QRectF(0, list_top, W, rows * RowTall));
+    p.setClipRect(QRectF(0, list_top, W, rows * RowTall()));
     for (int i = first; i < std::min<int>(shown.size(), first + rows); ++i) {
         const CoreRow& row = all[shown[i]];
-        const double top = list_top + (i - first) * RowTall, base = top + 17;
+        const double top = list_top + (i - first) * RowTall();
+        const double centre = top + RowTall() / 2 - 0.5, base = Middle(style.row, centre), small_base = Middle(style.mono_small, centre);
         const bool is_marked = marked.contains(row.id), here = row.id == current;
         if (is_marked) {
-            p.fillRect(QRectF(0, top, right, RowTall - 1), Faded(style.accent, 0.16));
+            p.fillRect(QRectF(0, top, right, RowTall() - 1), Faded(style.accent, 0.16));
         } else if (i == hover_row) {
-            p.fillRect(QRectF(0, top, right, RowTall - 1), Faded(style.ink, 0.05));
+            p.fillRect(QRectF(0, top, right, RowTall() - 1), Faded(style.ink, 0.05));
         }
         if (here) {
-            p.fillRect(QRectF(0, top, 3, RowTall - 1), active ? style.accent : Faded(style.accent, 0.35));
+            PaintRowBar(p, top, RowTall() - 1, active, style);
         }
-        const QRectF check(7, top + 7, 11, 11);
-        p.setPen(QPen(is_marked ? style.accent : Faded(style.muted, 0.8), 1.2));
-        p.setBrush(is_marked ? QBrush(style.accent) : QBrush(Qt::NoBrush));
-        p.drawRect(check);
-        if (is_marked) {
-            QPainterPath tick;
-            tick.moveTo(check.left() + 2.5, check.center().y());
-            tick.lineTo(check.left() + 4.8, check.bottom() - 2.5);
-            tick.lineTo(check.right() - 2, check.top() + 2.5);
-            p.setPen(QPen(style.ground, 1.6));
-            p.setBrush(QBrush(Qt::NoBrush));
-            p.drawPath(tick);
+        PaintMark(p, QRectF(7, centre - U(5.5), U(11), U(11)), is_marked, Faded(style.muted, 0.8), style);
+        Put(p, style.row, system_left, base, Fit(row.system, style.row, core_left - system_left - 10), row.installed ? style.ink : SoftInk(style));
+        Put(p, style.mono_small, core_left, small_base, Fit(row.name.toUpper(), style.mono_small, version_left - core_left - 8), style.muted);
+        if (columns.versions) {
+            Put(p, style.mono_small, version_left, small_base, Fit(VersionOf(row).toUpper(), style.mono_small, size_right - version_left - U(60)), style.muted);
         }
-        Put(p, style.row, system_left, base, Fit(row.system, style.row, core_left - system_left - 10), row.installed ? style.ink : Faded(style.ink, 0.62));
-        Put(p, style.mono_small, core_left, base, Fit(row.name.toUpper(), style.mono_small, version_left - core_left - 8), style.muted);
-        Put(p, style.mono_small, version_left, base, Fit(VersionOf(row).toUpper(), style.mono_small, size_right - version_left - 60), style.muted);
-        Put(p, style.mono_small, size_right, base, Size(row.installed ? row.installed_size : row.download_size), style.muted, 1);
+        Put(p, style.mono_small, size_right, small_base, Size(row.installed ? row.installed_size : row.download_size), style.muted, 1);
         const Counts c = counts.value(row.console);
         const QFontMetricsF cell_metrics(style.mono_small);
         const auto count_cell = [&](double x_right, const QString& text, bool can, const QColor& rest_colour, std::function<void()> act) {
             const double text_w = cell_metrics.horizontalAdvance(text);
             const double hit_w = std::max(text_w + 12.0, 28.0);
-            const QRectF area(x_right - hit_w + 4.0, top + 2, hit_w, RowTall - 4);
+            const QRectF area(x_right - hit_w + 4.0, top + 2, hit_w, RowTall() - 4);
             const int idx = static_cast<int>(hits.size());
             const bool over = can && hover_hit == idx;
             const bool pressed = can && press_hit == idx;
@@ -992,10 +1025,10 @@ void CoresPanel::PaintList(QPainter& p) {
                 p.setBrush(QBrush(Faded(style.accent, 0.14)));
                 p.drawRoundedRect(area.adjusted(0.5, 1.5, -0.5, -1.5), 3, 3);
             }
-            const QColor colour = pressed ? style.ink : over ? style.accent : rest_colour;
-            Put(p, style.mono_small, x_right, base, text, colour, 1);
+            const QColor colour = pressed ? style.ink : over ? style.ink : rest_colour;
+            Put(p, style.mono_small, x_right, small_base, text, colour, 1);
             if (can && !over && !pressed) {
-                p.fillRect(QRectF(x_right - text_w, base + 2.5, text_w, 1), Faded(rest_colour, 0.45));
+                p.fillRect(QRectF(x_right - text_w, small_base + 2.5, text_w, 1), Faded(rest_colour, 0.45));
             }
             if (can) {
                 hits.append({area, std::move(act)});
@@ -1018,13 +1051,13 @@ void CoresPanel::PaintList(QPainter& p) {
                            open_scripts(console);
                        }
                    });
-        Put(p, style.mono_small, state_left, base, Fit(StateSaid(row), style.mono_small, right - state_left - 20),
-            Accented(row) ? style.accent : style.muted);
+        Put(p, style.mono_small, state_left, small_base, Fit(StateSaid(row), style.mono_small, right - state_left - 20),
+            Accented(row) ? SmallAccent(style) : style.muted);
         // An arrow: the row opens the core's page.
         p.setPen(QPen(style.muted, 1.3));
-        p.drawLine(QPointF(right - 12, top + 8), QPointF(right - 8, top + 12.5));
-        p.drawLine(QPointF(right - 8, top + 12.5), QPointF(right - 12, top + 17));
-        p.fillRect(QRectF(0, top + RowTall - 1, right, 1), Faded(style.rule, 0.5));
+        p.drawLine(QPointF(right - 12, centre - 4.5), QPointF(right - 8, centre));
+        p.drawLine(QPointF(right - 8, centre), QPointF(right - 12, centre + 4.5));
+        p.fillRect(QRectF(0, top + RowTall() - 1, right, 1), Faded(style.rule, 0.5));
     }
     if (shown.isEmpty()) {
         const QString said = all.isEmpty() ? (shelf->Fetched() ? QStringLiteral("No cores available for this platform")
@@ -1035,9 +1068,9 @@ void CoresPanel::PaintList(QPainter& p) {
     p.restore();
 
     // The foot: bulk install/remove actions on the right, counts and selection on the left.
-    const double foot_top = H - FootTall;
-    const double foot_y = foot_top + 8;
-    const double foot_text = foot_top + 24;
+    const double foot_top = H - FootTall();
+    const double foot_y = foot_top + U(8);
+    const double foot_text = Middle(style.mono_small, foot_y + ButtonTall() / 2);
     p.fillRect(QRectF(0, foot_top, right, 1), style.rule);
     double bx = right;
     if (!work.busy) {
@@ -1072,7 +1105,7 @@ void CoresPanel::PaintList(QPainter& p) {
         }
         const QString sel =
             hidden > 0 ? QStringLiteral("%1 SELECTED · %2 HIDDEN").arg(marked.size()).arg(hidden) : QStringLiteral("%1 SELECTED").arg(marked.size());
-        lx += Put(p, style.mono_small, lx, foot_text, Fit(sel, style.mono_small, std::max(40.0, bx - lx)), style.accent) + 12;
+        lx += Put(p, style.mono_small, lx, foot_text, Fit(sel, style.mono_small, std::max(40.0, bx - lx)), style.ink) + 12;
         if (lx + 50 < bx) {
             const bool over = hover_hit == hits.size();
             const double cw = Put(p, style.mono_small, lx, foot_text, QStringLiteral("CLEAR"), over ? style.ink : style.muted);
@@ -1097,7 +1130,7 @@ void CoresPanel::PaintList(QPainter& p) {
     }
     if (lx + 40 < bx) {
         Put(p, style.mono_small, lx, foot_text, Fit(summary, style.mono_small, bx - lx),
-            !shelf->IndexProblem().isEmpty() ? style.accent : style.muted);
+            !shelf->IndexProblem().isEmpty() ? SmallAccent(style) : style.muted);
     }
 }
 
@@ -1106,8 +1139,8 @@ void CoresPanel::PaintCore(QPainter& p, const CoreRow& row) {
     const double right = W - Bar;
     const CoreWork work = shelf->Work();
     const auto button = [&](double x_right, double y, const QString& text, bool strong, std::function<void()> act) {
-        const double wide = QFontMetricsF(style.mono).horizontalAdvance(text) + 24;
-        const QRectF box(x_right - wide, y, wide, 26);
+        const double wide = QFontMetricsF(style.mono).horizontalAdvance(text) + U(24);
+        const QRectF box(x_right - wide, y, wide, std::round(U(26)));
         const bool over = hover_hit == hits.size();
         if (strong) {
             p.fillRect(box, over ? style.ink : style.accent);
@@ -1116,7 +1149,7 @@ void CoresPanel::PaintCore(QPainter& p, const CoreRow& row) {
             p.setBrush(over ? QBrush(Faded(style.ink, 0.08)) : QBrush(Qt::NoBrush));
             p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
         }
-        Put(p, style.mono, box.center().x(), y + 17, text, strong ? style.ground : style.ink, 2);
+        Put(p, style.mono, box.center().x(), Middle(style.mono, box.center().y()), text, !strong ? style.ink : over ? style.ground : OnAccent(style), 2);
         hits.append({box, std::move(act)});
         return box.left();
     };
@@ -1248,7 +1281,7 @@ void CoresPanel::PaintCore(QPainter& p, const CoreRow& row) {
         notice = QStringLiteral("Bundled with Furoshiki.");
     }
     if (!notice.isEmpty()) {
-        Put(p, style.row, 0, y + 14, notice, row.crashed || !row.needs_program.isEmpty() ? style.accent : style.muted);
+        Put(p, style.row, 0, y + 14, notice, row.crashed || !row.needs_program.isEmpty() ? SmallAccent(style) : style.muted);
         y += 26;
     }
 
@@ -1301,35 +1334,36 @@ void CoresPanel::PaintCore(QPainter& p, const CoreRow& row) {
     // Its games: those in the library first, then those a script reads.
     y += 10;
     const QList<GameLine> lines = game_lines.value(row.console);
-    const double library_left = right * 0.62, supported_left = right * 0.76;
+    const double library_left = right * (Grown() > 1.1 ? 0.52 : 0.62), supported_left = right * (Grown() > 1.1 ? 0.69 : 0.76);
     Put(p, style.head, 0, y + 13, QStringLiteral("GAME"), style.muted);
     Put(p, style.head, library_left, y + 13, QStringLiteral("IN LIBRARY"), style.muted);
     Put(p, style.head, supported_left, y + 13, QStringLiteral("SUPPORTED"), style.muted);
     y += 18;
     p.fillRect(QRectF(0, y - 1, right, 1), style.rule);
-    const double table_tall = std::max(0.0, H - FootTall - y);
-    const int room = std::max(1, static_cast<int>(table_tall / RowTall));
+    const double table_tall = std::max(0.0, H - FootTall() - y);
+    const int room = std::max(1, static_cast<int>(table_tall / RowTall()));
     game_first = std::clamp(game_first, 0, std::max(0, static_cast<int>(lines.size()) - room));
     p.save();
     p.setClipRect(QRectF(0, y, right, table_tall));
     for (int i = game_first; i < std::min<int>(lines.size(), game_first + room); ++i) {
         const GameLine& line = lines[i];
-        const double top = y + (i - game_first) * RowTall, base = top + 17;
+        const double top = y + (i - game_first) * RowTall();
+        const double base = Middle(style.row, top + RowTall() / 2 - 0.5), small_base = Middle(style.mono_small, top + RowTall() / 2 - 0.5);
         Put(p, style.row, 0, base, Fit(line.title, style.row, library_left - 16), style.ink);
-        Put(p, style.mono_small, library_left, base, line.in_library ? QStringLiteral("YES") : QStringLiteral("NO"),
+        Put(p, style.mono_small, library_left, small_base, line.in_library ? QStringLiteral("YES") : QStringLiteral("NO"),
             line.in_library ? style.ink : style.muted);
         const QString supported = !any_supported ? QStringLiteral("-")
                                                  : QStringLiteral("%1 · %2").arg(line.supported ? QStringLiteral("YES") : QStringLiteral("NO"), line.id);
-        Put(p, style.mono_small, supported_left, base, Fit(supported, style.mono_small, right - supported_left), line.supported ? style.ink : style.muted);
-        p.fillRect(QRectF(0, top + RowTall - 1, right, 1), Faded(style.rule, 0.5));
+        Put(p, style.mono_small, supported_left, small_base, Fit(supported, style.mono_small, right - supported_left), line.supported ? style.ink : style.muted);
+        p.fillRect(QRectF(0, top + RowTall() - 1, right, 1), Faded(style.rule, 0.5));
     }
     if (lines.isEmpty()) {
         Put(p, style.row, 0, y + 22, QStringLiteral("No games for this system in your library or script list yet."), style.muted);
     }
     p.restore();
 
-    const double foot = H - FootTall + 20;
-    p.fillRect(QRectF(0, H - FootTall, right, 1), style.rule);
+    const double foot = H - FootTall() + U(20);
+    p.fillRect(QRectF(0, H - FootTall(), right, 1), style.rule);
     const Counts c = counts.value(row.console);
     QString summary = QStringLiteral("%1 GAMES · %2 IN YOUR LIBRARY").arg(lines.size()).arg(c.in_library);
     if (any_supported) {
@@ -1363,7 +1397,7 @@ void CoresPanel::mousePressEvent(QMouseEvent* event) {
     const int row = RowAt(at.y());
     if (row >= 0) {
         current = all[shown[row]].id;
-        if (at.x() < CheckLeft || (event->modifiers() & Qt::ControlModifier)) {
+        if (at.x() < CheckLeft() || (event->modifiers() & Qt::ControlModifier)) {
             ToggleMark(current);
             Play(1);
             return;

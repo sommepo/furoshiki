@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "IopHw_Internal.h"
+#include "DebugTools/PineTrace.h"
+#include "IopThread/EeBridge.h"
+#include "IopThread/SharedWord.h"
 #include "Sif.h"
 #include "SIO/Sio2.h"
 #include "SIO/Sio0.h"
@@ -11,7 +14,6 @@
 #include "DEV9/DEV9.h"
 #include "USB/USB.h"
 #include "IopCounters.h"
-#include "PS1DrvTrace.h"
 #include "IopDma.h"
 #include "R3000A.h"
 
@@ -129,6 +131,10 @@ void iopHwWrite8_Page3( u32 addr, mem8_t val )
 	// all addresses are assumed to be prefixed with 0x1f803xxx:
 	pxAssert( (addr >> 12) == 0x1f803 );
 
+#if defined(PCSX2_DEVBUILD) && defined(ENABLE_PINE_DEBUGGER)
+	if (addr == 0x1f80380c)
+		PineTrace::ConsoleByte(true, val);
+#endif
 	if(ConsoleLogging.iopConsole.IsActive() && (addr == 0x1f80380c))	// STDOUT
 	{
 		static char pbuf[1024];
@@ -288,10 +294,11 @@ static __fi void _HwWrite_16or32_Page1( u32 addr, T val )
 		switch( masked_addr )
 		{
 			case 0x450:
-				psxHu(addr) = val;
+				// ICFG: the EE thread reads this word (HwRead.cpp, with a relaxed load).
+				SharedWord::StoreRelaxed<u32>(psxHu(addr), val);
 				if (val & (1 << 1))
 				{
-					hwIntcIrq(INTC_SBUS);
+					EeBridge::RaiseSbusIrq();
 				}
 				break;
 			// ------------------------------------------------------------------------
@@ -327,18 +334,11 @@ static __fi void _HwWrite_16or32_Page1( u32 addr, T val )
 			//	case 0x05e: serial_baud_write( val ); break;
 
 			mcase(HW_ISTAT):
-				// PSX HW_ISTAT write: bits cleared in val clear the matching IRQ
-				// status flags; bits set in val are preserved. Writing 0xFFFFFFFF
-				// is a no-op (preserve all). The original code had a hack that
-				// spuriously set CDROM (bit 2) and DMA (bit 3) IRQs when val ==
-				// 0xFFFFFFFF — hardware-incorrect and a likely source of state-
-				// machine corruption (e.g. FF8 new-game looping back when the
-				// game's IRQ-handling library wrote 0xFFFFFFFF as an ack).
-				PS1DRV_LOG_IRQ("HW_ISTAT write val=0x%08x prev_ISTAT=0x%08x cleared=0x%08x new_ISTAT=0x%08x",
-					(u32)val, psxHu32(HW_ISTAT),
-					psxHu32(HW_ISTAT) & ~(u32)val,
-					psxHu32(HW_ISTAT) & (u32)val);
 				psxHu(addr) &= val;
+				if (val == 0xffffffff) {
+					psxHu32(addr) |= 1 << 2;
+					psxHu32(addr) |= 1 << 3;
+				}
 			break;
 
 			mcase(HW_ISTAT+2):

@@ -3,4 +3,6 @@
     <item name="reader_fragment_container" type="id" />
     <item name="reader_pad_hint" type="id" />
     <item name="reader_start_done" type="id" />
+    <item name="reader_stepper" type="id" />
+    <item name="reader_reset_page" type="id" />
 </resources>

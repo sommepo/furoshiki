@@ -5,10 +5,13 @@
 #include <cmath>
 #include <exception>
 #include <utility>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QEvent>
+#include <QGuiApplication>
+#include <QMimeData>
 #include <QPointer>
 #include <QScreen>
 #include <QStandardPaths>
@@ -16,8 +19,10 @@
 #include <QThreadPool>
 #include "reader/desktop/card_builder.h"
 #include "reader/desktop/word_audio.h"
+#include "reader/qt/copied_text.h"
 #include "reader/qt/host.h"
 #include "reader/qt/lookup_flow.h"
+#include "reader/qt/reader_dialogs.h"
 #include "reader/qt/reader_session.h"
 
 namespace ReaderUi {
@@ -27,11 +32,18 @@ using ReaderApp::PresentedLine;
 
 namespace {
 constexpr int Margin = 6;
+
+/// Every flow there is, for CopyFromOpen.
+QList<LookupFlow*>& Flows() {
+    static QList<LookupFlow*> flows;
+    return flows;
+}
 } // namespace
 
 LookupFlow::LookupFlow(QWidget* popup_parent)
     : popup{new LookupPopup(popup_parent)}, prompt{new AudioPrompt(popup_parent)},
       home{popup_parent} {
+    Flows().append(this);
     worker.setMaxThreadCount(1);
     popup->hide();
     // Left alone for the time in the settings, the popup closes: not while a card waits for
@@ -83,6 +95,12 @@ LookupFlow::LookupFlow(QWidget* popup_parent)
     connect(popup, &LookupPopup::ListenRequested, this, listen);
     connect(popup, &LookupPopup::LookInsideRequested, this,
             [this](const QString& text, bool whole) { LookInside(text, 1, whole); });
+    connect(popup, &LookupPopup::CopyRequested, this, &LookupFlow::Copied);
+    connect(popup, &LookupPopup::OpenRequested, this, [this](const QString& address) {
+        if (!OpenAddress(address) && notify) {
+            notify(tr("Couldn't open the page in your browser"));
+        }
+    });
     connect(popup, &LookupPopup::BackRequested, this, &LookupFlow::Back);
     connect(popup, &LookupPopup::SayRequested, this, &LookupFlow::Say);
     connect(popup, &LookupPopup::KeepRequested, this, [this] { AnswerQuestion(true); });
@@ -109,6 +127,7 @@ LookupFlow::LookupFlow(QWidget* popup_parent)
 }
 
 LookupFlow::~LookupFlow() {
+    Flows().removeOne(this);
     worker.waitForDone();
     // What still waits for an answer is dropped: nobody is left to hear how it ended.
     asking.clear();
@@ -386,13 +405,17 @@ void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor
             return; // the pointer has gone on to another word since
         }
         bool has_dictionaries = false;
+        bool all_off = false; // some are installed, and none is on
         QList<LookupResult> results;
         QList<ReaderApp::LookupHistory> history;
         QString kept_as;
         try {
             has_dictionaries = dictionaries->HasEnabledDictionaries();
+            all_off = !has_dictionaries && !dictionaries->Dictionaries().isEmpty();
             if (has_dictionaries) {
-                kept_as = QString::number(dictionaries->Changes()) + u'\n' + game + u'\n' + rest;
+                // What fits depends on the whole line.
+                kept_as = QString::number(dictionaries->Changes()) + u'\n' + game + u'\n' + rest + u'\n' +
+                          QString::number(offset) + u' ' + QString::number(longest) + u'\n' + presented.line.text;
                 bool known = false;
                 {
                     QMutexLocker lock(&hover_mutex);
@@ -402,7 +425,7 @@ void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor
                     }
                 }
                 if (!known) {
-                    results = lookup->Lookup(rest, 24, game);
+                    results = lookup->LookupInLine(presented.line, offset, *replaced, longest, 24, game);
                     if (!results.isEmpty()) {
                         Keep(kept_as, results);
                     }
@@ -418,8 +441,8 @@ void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor
         }
         QMetaObject::invokeMethod(
             this,
-            [this, request, presented, offset, quiet, has_dictionaries, replaced, results, history, longest] {
-                OnLookupDone(request, presented, offset, quiet, has_dictionaries, replaced, results,
+            [this, request, presented, offset, quiet, has_dictionaries, all_off, replaced, results, history, longest] {
+                OnLookupDone(request, presented, offset, quiet, has_dictionaries, all_off, replaced, results,
                              history, longest);
             },
             Qt::QueuedConnection);
@@ -501,14 +524,16 @@ void LookupFlow::LookInside(const QString& text, int step, bool whole, int back_
     const bool histories = session.Settings().PopupLookups() != QStringLiteral("off");
     const QString& line_game = pinned->presented.game;
     const QString game = session.NamesKeyOf(line_game.isEmpty() ? session.GameKey() : line_game);
-    worker.start([this, request, text, step, whole, back_to, replaced, rest, lookup, database, histories, game] {
+    const ReaderApp::TextLine line = pinned->presented.line;
+    worker.start([this, request, text, step, whole, back_to, replaced, rest, lookup, database, histories, game, line,
+                  offset = pinned->offset, longest = pinned->longest] {
         if (request != asked) {
             return;
         }
         QList<LookupResult> results;
         QList<ReaderApp::LookupHistory> history;
         try {
-            results = lookup->Lookup(rest, 24, game);
+            results = replaced ? lookup->LookupInLine(line, offset, *replaced, longest, 24, game) : lookup->Lookup(rest, 24, game);
             if (whole && !text.isNull()) {
                 results = ReaderApp::DictionaryLookup::FilterWholeMatch(results, rest);
             }
@@ -580,7 +605,7 @@ void LookupFlow::Keep(const QString& kept_as, const QList<LookupResult>& results
 }
 
 void LookupFlow::OnLookupDone(int request, const PresentedLine& presented, int offset, bool quiet,
-                              bool has_dictionaries, const std::optional<ReaderApp::ScanText::Replaced>& replaced,
+                              bool has_dictionaries, bool all_off, const std::optional<ReaderApp::ScanText::Replaced>& replaced,
                               const QList<LookupResult>& results,
                               const QList<ReaderApp::LookupHistory>& history, int longest) {
     if (request != asked) {
@@ -614,7 +639,7 @@ void LookupFlow::OnLookupDone(int request, const PresentedLine& presented, int o
         popup->resize(PopupWidth(), std::max(popup->height(), 56));
     }
     if (!has_dictionaries) {
-        popup->ShowMessage(tr("No dictionaries installed"), true);
+        popup->ShowMessage(all_off ? tr("All dictionaries are off") : tr("No dictionaries installed"), true);
     } else if (results.isEmpty()) {
         popup->ShowMessage(tr("No entry for %1").arg(presented.line.text.mid(offset, 8)), false);
     } else {
@@ -1056,6 +1081,30 @@ bool LookupFlow::MineShown() {
     return true;
 }
 
+bool LookupFlow::CopyFromOpen() {
+    for (LookupFlow* flow : Flows()) {
+        if (!flow->IsOpen()) {
+            continue;
+        }
+        flow->KeepOpen();
+        if (!flow->popup->CopyChosen() && !flow->shown_word.isEmpty()) {
+            flow->Copied(flow->shown_word);
+        }
+        return true;
+    }
+    return false;
+}
+
+void LookupFlow::Copied(const QString& text) {
+    auto* data = new QMimeData;
+    data->setText(text);
+    data->setData(QLatin1String(CopiedFormat), QByteArrayLiteral("1"));
+    QGuiApplication::clipboard()->setMimeData(data);
+    if (notify) {
+        notify(tr("Copied"));
+    }
+}
+
 void LookupFlow::Report(const Miner::Outcome& outcome) {
     if (!notify) {
         return;
@@ -1072,7 +1121,7 @@ void LookupFlow::Report(const Miner::Outcome& outcome) {
         notify(tr("Card updated") + note);
         break;
     case Miner::Outcome::Kind::Failed:
-        notify(tr("Couldn't add card: %1").arg(outcome.message));
+        notify(outcome.says_all ? outcome.message : tr("Couldn't add card: %1").arg(outcome.message));
         break;
     case Miner::Outcome::Kind::Queued:
         notify(tr("Anki not reachable. Card saved for later") + note);

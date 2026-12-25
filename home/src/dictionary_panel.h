@@ -13,10 +13,13 @@
 #include <QStringList>
 #include <QTimer>
 #include <QWidget>
+#include "ask_card.h"
 #include "dictionary_shelf.h"
+#include "order_history.h"
 #include "page_theme.h"
 
 class QLineEdit;
+class QPainter;
 
 namespace Home {
 
@@ -132,21 +135,29 @@ private:
     void Move(const QList<qint64>& ids, int how, int steps = 1); ///< -1 up, 1 down, -2 to the top, 2 to the bottom
     void DropAt(const QList<qint64>& ids, int gap); ///< Before the shown row `gap` (its count: at the end)
     void AskDelete(const QList<qint64>& ids);
+    /// The recommended dictionaries with their sizes, each one to choose, before anything is fetched.
+    void AskRecommended();
+    /// Files that are other editions of installed dictionaries: which are replaced.
+    void AskReplace(const QList<DictionaryReplace>& found, ReplaceAnswer take);
+    /// A question on a card over the window.
+    void Card(AskCard::Question question, std::function<void()> yes = {});
     void Actions();
     void Play(int which) const;
     void Keep(); ///< Scrolls to keep the focused row visible
     [[nodiscard]] int Rows() const;    ///< How many rows the list shows at once
-    /// The import box over the list (an import running, or its result not yet put away), and
-    /// where the column heads and the rows stand under it.
+    /// Nothing installed and nothing coming in: the page says what to do instead of a table.
+    [[nodiscard]] bool Empty() const;
+    void PaintEmpty(QPainter& p, int names); ///< `names`: how many names dictionaries games installed
+    void PressEmpty(int which); ///< Its buttons: 0 downloads, 1 imports
+    /// The box over the list while work is going on, or for what an import could not take, and
+    /// where the filters, the column heads and the rows stand under it.
     [[nodiscard]] double Banner() const;
+    [[nodiscard]] double ChipsTop() const;
     [[nodiscard]] double HeadTop() const;
     [[nodiscard]] double ListTop() const;
     [[nodiscard]] int RowAt(double y) const;
     [[nodiscard]] QPointF Sheet(const QPointF& at) const;
     void PlaceSearch();
-    /// The toolbar's two widest buttons' words, short where the room is tight (`tight`).
-    [[nodiscard]] static QString UpdatesWord(bool short_words);
-    [[nodiscard]] static QString RecommendedWord(bool short_words);
     [[nodiscard]] double Width() const;
     [[nodiscard]] double Height() const;
 
@@ -171,7 +182,9 @@ private:
     /// The column of the cell under the pointer when that cell's row is one of several marked:
     /// the same cell of every marked row is lit, as a click there sets them all (a Column, or -1).
     int hover_column{-1};
-    bool tight{}; ///< The toolbar's words short, so that the search keeps room (PlaceSearch)
+    bool tight{};   ///< The toolbar's words short, so that the search keeps room (PlaceSearch)
+    bool wrapped{}; ///< Its switches on a line of their own under the filters, for large text
+    int empty_at{}; ///< The empty page's button in hand
     // A drag of rows to another place in the order.
     QPointF press_at;
     qint64 press_id{-1};
@@ -196,18 +209,19 @@ private:
     bool problems_open{}; ///< The last import's problems, in full, over the list
     bool updates_open{};  ///< Pending dictionary updates previewed before installing
     // Tracks dictionaries present before an import started so newly imported ones appear live with
-    // a NEW badge until the import summary is dismissed.
+    // a NEW badge, until the next import or until the page is left.
     bool importing{};
     QSet<qint64> before_import;
     QSet<qint64> arrived;
     // Reordering operations: keyboard/controller move mode, drag-and-drop (including while
-    // filtered), sort by kind, and single-step undo.
+    // filtered), sort by kind, undo and redo of each change since the page was opened.
     void Reordered(const QList<qint64>& order); ///< Writes the order, the one before kept for undo
     void BeginMove();
     void EndMove(bool keep);
     bool MoveKey(int key);
     void SortByKind();
     void Undo();
+    void Redo();
     /// The list as a column's head sorts it, for looking only: the order a lookup goes in (the
     /// # column) is not changed. A second click on the same head turns it round; while it is
     /// sorted, rows are not moved.
@@ -218,8 +232,7 @@ private:
     bool moving{};
     QList<qint64> moving_ids;  ///< The rows being moved
     QList<qint64> moving_from; ///< The order when the move began, put back by Esc
-    QList<qint64> undo_order;  ///< The order before the last change; empty: nothing to undo
-    bool undone{};             ///< The last change was undone: the link puts it back
+    OrderHistory history;
 };
 
 } // namespace Home

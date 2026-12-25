@@ -110,6 +110,25 @@ class ScriptStoreTest {
     }
 
     @Test
+    fun aRemovedScriptIsRememberedUntilItIsInstalledAgain() {
+        val folder = folder()
+        val entry = ScriptStore.parseIndex(list(file("$game.lua", madeUp).put("id", game)).toString().toByteArray()).single()
+        val files = mapOf("$game.lua" to madeUp)
+        assertFalse(folder.remove(game))
+        assertEquals(emptySet<String>(), folder.removed())
+        folder.install(entry, files)
+        assertEquals(emptySet<String>(), folder.removed())
+        assertTrue(folder.remove(game))
+        assertEquals(setOf(game), ScriptStore.Folder(folder.dir).removed())
+        folder.install(entry, files)
+        assertEquals(emptySet<String>(), folder.removed())
+        // The user's own file counts as installing it again too.
+        assertTrue(folder.remove(game))
+        assertEquals(listOf(game), folder.installFiles(listOf("$game.lua" to madeUp)).first)
+        assertEquals(emptySet<String>(), folder.removed())
+    }
+
+    @Test
     fun anInstallThatDidNotFinishIsUndoneWhenTheFolderIsOpened() {
         val dir = Files.createTempDirectory("scripts").toFile()
         File(dir, ".update/old").mkdirs()

@@ -15,13 +15,17 @@ public:
 	void Generate();
 
 	size_t GetSize() const { return m_emitter.GetSizeOfCodeGenerated(); }
-	const u8* GetCode() const { return m_emitter.GetBuffer().GetStartAddress<const u8*>(); }
+	// Return RX entry pointer, not the RW write pointer.
+	const u8* GetCode() const { return m_code_rx; }
 
 private:
 	void Init();
 	void Step();
 	void TestZ(const vixl::aarch64::VRegister& temp1, const vixl::aarch64::VRegister& temp2);
 	void SampleTexture();
+	void SaturateCoordinate(const vixl::aarch64::VRegister& c, const vixl::aarch64::VRegister& scratch);
+	void FormCoordinateField(const vixl::aarch64::VRegister& c, const vixl::aarch64::VRegister& half,
+		const vixl::aarch64::VRegister& t0, const vixl::aarch64::VRegister& t1, const vixl::aarch64::VRegister& t2);
 	void SampleTexture_TexelReadHelper(int mip_offset);
 	void Wrap(const vixl::aarch64::VRegister& uv0);
 	void Wrap(const vixl::aarch64::VRegister& uv0, const vixl::aarch64::VRegister& uv1);
@@ -65,6 +69,8 @@ private:
 
 	void modulate16(const vixl::aarch64::VRegister& d, const vixl::aarch64::VRegister& a, const vixl::aarch64::VRegister& f, u8 shift);
 	void modulate16(const vixl::aarch64::VRegister& a, const vixl::aarch64::VRegister& f, u8 shift);
+	void walkColorByte(const vixl::aarch64::VRegister& d, const vixl::aarch64::VRegister& c);
+	void storedVertexColor(const vixl::aarch64::VRegister& d, const vixl::aarch64::VRegister& c);
 	void lerp16(const vixl::aarch64::VRegister& a, const vixl::aarch64::VRegister& b, const vixl::aarch64::VRegister& f, u8 shift);
 	void lerp16_4(const vixl::aarch64::VRegister& a, const vixl::aarch64::VRegister& b, const vixl::aarch64::VRegister& f);
 	void mix16(const vixl::aarch64::VRegister& a, const vixl::aarch64::VRegister& b, const vixl::aarch64::VRegister& temp);
@@ -79,4 +85,7 @@ private:
 	GSScanlineSelector m_sel;
 
 	vixl::aarch64::Label m_step_label;
+
+	// RX entry pointer; GetCode() must return RX even when the emitter writes through the RW alias.
+	const u8* m_code_rx;
 };

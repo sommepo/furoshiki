@@ -12,6 +12,7 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QEventLoop>
@@ -52,12 +53,14 @@
 #include <QTextLayout>
 #include <QThreadPool>
 #include <QTreeWidget>
+#include <QUrl>
 #include <QVBoxLayout>
 #include "reader/qt/host.h"
 #include "reader/core/engine.h"
 #include "reader/desktop/anki.h"
 #include "reader/desktop/card_builder.h"
 #include "reader/desktop/explain.h"
+#include "reader/desktop/recommended_dictionaries.h"
 #include "reader/qt/lookup_flow.h"
 #include "reader/qt/reader_crt_page.h"
 #include "reader/qt/reader_dialogs.h"
@@ -781,8 +784,9 @@ void Dictionaries(QWidget* parent) {
     QAction* import_files_action = import_menu->addAction(Tr("Dictionary files (.zip)…"));
     QAction* import_folder_action = import_menu->addAction(Tr("A folder of dictionaries, and the folders in it…"));
     import->setMenu(import_menu);
-    auto* starter = new QPushButton(Tr("Download Jitendex"));
-    starter->setToolTip(Tr("A free Japanese-English dictionary (39 MB)"));
+    const QString starter_name = QString::fromLatin1(ReaderApp::StarterDictionary().name);
+    auto* starter = new QPushButton(Tr("Download %1").arg(starter_name));
+    starter->setToolTip(Tr("A free Japanese-English dictionary (%1 MB)").arg(ReaderApp::StarterDictionary().megabytes));
     auto* up = new QPushButton(Tr("Move up"));
     auto* down_button = new QPushButton(Tr("Move down"));
     auto* remove = new QPushButton(Tr("Delete"));
@@ -828,7 +832,7 @@ void Dictionaries(QWidget* parent) {
         const bool none = list->count() == 0;
         if (none) {
             // Nothing installed: what to do about it, where the list would be.
-            auto* empty = new QListWidgetItem(Tr("No dictionaries yet. Download Jitendex, or import Yomitan dictionaries (.zip)."), list);
+            auto* empty = new QListWidgetItem(Tr("No dictionaries yet. Download %1, or import Yomitan dictionaries (.zip).").arg(starter_name), list);
             empty->setFlags(Qt::NoItemFlags);
         }
         for (QPushButton* button : {up, down_button, remove}) {
@@ -967,7 +971,7 @@ void Dictionaries(QWidget* parent) {
     QObject::connect(starter, &QPushButton::clicked, &dialog, [&] {
         QString problem;
         if (!FetchStarterDictionary(&dialog, &problem) && !problem.isEmpty()) {
-            QMessageBox::warning(&dialog, Tr("Dictionaries"), Tr("Couldn't install Jitendex: %1").arg(problem));
+            QMessageBox::warning(&dialog, Tr("Dictionaries"), Tr("Couldn't install %1: %2").arg(starter_name, problem));
         }
         refresh(-1);
     });
@@ -1796,6 +1800,23 @@ std::function<void()>& ExplainPage() {
     return open;
 }
 
+std::function<bool(const QString&)>& AddressAsk() {
+    static std::function<bool(const QString&)> ask;
+    return ask;
+}
+
+bool OpenAddress(const QString& address) {
+    const QUrl url(address, QUrl::StrictMode);
+    if (!url.isValid() || url.host().isEmpty() ||
+        (url.scheme() != QStringLiteral("http") && url.scheme() != QStringLiteral("https"))) {
+        return false;
+    }
+    if (AddressAsk() && !AddressAsk()(address)) {
+        return true;
+    }
+    return QDesktopServices::openUrl(url);
+}
+
 // ---- Progress set by hand (reader.progress) ----
 
 /// The routes (or whatever else the game's script offers to mark) with a box each: for
@@ -1912,10 +1933,11 @@ void RunProgressDialog(QWidget* parent) {
 }
 
 bool FetchStarterDictionary(QWidget* parent, QString* problem) {
-    const QString address =
-        QStringLiteral("https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip");
-    const QString file = ReaderSession::DataDirectory() + QStringLiteral("/jitendex-yomitan.zip");
-    QProgressDialog progress(Tr("Downloading Jitendex (39 MB)…"), Tr("Cancel"), 0, 0, parent);
+    const ReaderApp::RecommendedDictionary& starter = ReaderApp::StarterDictionary();
+    const QString name = QString::fromLatin1(starter.name);
+    const QString address = QString::fromLatin1(starter.address);
+    const QString file = ReaderSession::DataDirectory() + QLatin1Char('/') + QString::fromLatin1(starter.file);
+    QProgressDialog progress(Tr("Downloading %1 (%2 MB)…").arg(name).arg(starter.megabytes), Tr("Cancel"), 0, 0, parent);
     progress.setWindowModality(Qt::WindowModal);
     progress.setMinimumDuration(0);
     progress.setAutoClose(false);
@@ -1947,7 +1969,7 @@ bool FetchStarterDictionary(QWidget* parent, QString* problem) {
         if (curl.error() == QProcess::FailedToStart || curl.exitStatus() != QProcess::NormalExit || curl.exitCode() != 0) {
             const QString said = QString::fromUtf8(curl.readAllStandardError()).trimmed();
             if (problem != nullptr) {
-                *problem = said.isEmpty() ? Tr("Couldn't download Jitendex. Check your connection and try again")
+                *problem = said.isEmpty() ? Tr("Couldn't download %1. Check your connection and try again").arg(name)
                                           : said;
             }
             QFile::remove(file);
@@ -1965,11 +1987,11 @@ bool FetchStarterDictionary(QWidget* parent, QString* problem) {
         ReaderApp::DictionaryImporter importer(database);
         result = importer.Import(
             file,
-            [&progress](int done, int total, const QString& title) {
+            [&progress, name](int done, int total, const QString& title) {
                 QMetaObject::invokeMethod(
                     &progress,
-                    [&progress, done, total, title] {
-                        progress.setLabelText(title.isEmpty() ? Tr("Importing Jitendex…") : Tr("Importing %1…").arg(title));
+                    [&progress, done, total, title, name] {
+                        progress.setLabelText(Tr("Importing %1…").arg(title.isEmpty() ? name : title));
                         progress.setMaximum(std::max(total, 1));
                         progress.setValue(done);
                     },

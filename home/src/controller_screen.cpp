@@ -188,6 +188,11 @@ QString ControllerScreen::GameName(const QString& id) const {
 
 void ControllerScreen::StartWizard() {
     Stop();
+    if (!Connected()) {
+        Say(QStringLiteral("Connect a controller to map all buttons"));
+        update();
+        return;
+    }
     wizard_steps = ControllerMap::GameButtons(ConsolePad());
     wizard_at = 0;
     wizard_got.clear();
@@ -297,8 +302,23 @@ void ControllerScreen::ShowRow(int index) {
     update();
 }
 
+bool ControllerScreen::Clearable(const QString& console, int index) const {
+    const Line& one = lines[index];
+    if (one.kind == Line::Game) {
+        bool inherited = false, changed = false;
+        static_cast<void>(ControllerMap::GameSource(store, one.id, console, &inherited, &changed));
+        return changed && !inherited;
+    }
+    const QList<ControllerMap::Binding> bindings = ControllerMap::BindingsOf(store, actions[one.action], console);
+    return std::any_of(bindings.cbegin(), bindings.cend(), [](const ControllerMap::Binding& binding) { return !binding.inherited; });
+}
+
 void ControllerScreen::Learn(int index) {
     ShowRow(index);
+    if (!Connected()) {
+        Say(QStringLiteral("Connect a controller to remap buttons"));
+        return;
+    }
     learning = row;
     learn_since = clock.elapsed();
     lit.clear();
@@ -451,6 +471,7 @@ void ControllerScreen::Pressed(const QString& input, bool down, bool from_pad) {
     if (leaving) {
         return;
     }
+    heard = heard || from_pad;
     if (!wizard_steps.isEmpty()) {
         // The wizard has every button: one at a time, each an answer and nothing else.
         if (!down) {
@@ -671,7 +692,7 @@ void ControllerScreen::mouseMoveEvent(QMouseEvent* event) {
     // The row under the pointer, and which of its parts: each of its buttons lights alone.
     int now = -1, kind = -1;
     for (const Hit& hit : hits) {
-        if (hit.area.contains(at) && (hit.kind == 1 || hit.kind == 2 || hit.kind == 7)) {
+        if (hit.area.contains(at) && (hit.kind == 1 || hit.kind == 2 || hit.kind == 7 || hit.kind == 9)) {
             now = hit.index;
             kind = hit.kind;
         }
@@ -721,7 +742,7 @@ void ControllerScreen::mousePressEvent(QMouseEvent* event) {
         update();
         return;
     }
-    // The hits are kept in drawing order: a row's Learn is after its row.
+    // The hits are kept in drawing order: a row's button is after its row.
     const Hit* found = nullptr;
     for (const Hit& hit : hits) {
         if (hit.area.contains(at)) {
@@ -752,6 +773,9 @@ void ControllerScreen::mousePressEvent(QMouseEvent* event) {
         Close();
     } else if (found->kind == 5) {
         StartWizard();
+    } else if (found->kind == 9) {
+        ShowRow(found->index);
+        Key(Qt::Key_Backspace);
     } else if (found->kind == 7) {
         OpenCombos(found->index);
     }
@@ -911,12 +935,12 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
     const bool asking = !wizard_steps.isEmpty();
     if (!asking) {
         // The wizard's way in: every button of the tab's console asked for in turn.
-        const QString setup = QStringLiteral("START MAP ALL BUTTONS");
+        const QString setup = QStringLiteral("MAP ALL BUTTONS");
         const double w = QFontMetricsF(small).horizontalAdvance(setup) + 24;
         const QRectF button(Right - w, 32, w, 24);
         p.setPen(QPen(look.ink, 1));
         p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(button, 4, 4);
+        p.drawRect(button);
         p.drawText(button, Qt::AlignCenter, setup);
         hits.append({button, 5, 0});
     }
@@ -941,7 +965,7 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
     }
     if (!console.isEmpty() && !asking) {
         const bool own = ControllerMap::HasOwn(store, console);
-        const QString same = own ? hand_names.north.toUpper() + QStringLiteral(" RESET TO ALL CONSOLES") : QStringLiteral("ALL CONSOLES");
+        const QString same = own ? (Connected() ? hand_names.north.toUpper() + QLatin1Char(' ') : QString()) + QStringLiteral("RESET TO ALL CONSOLES") : QStringLiteral("ALL CONSOLES");
         const double w = QFontMetricsF(tab_face).horizontalAdvance(same);
         p.setPen(own ? look.ink : look.muted);
         p.drawText(QPointF(Right - w, 102), same);
@@ -985,7 +1009,7 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
             const bool usable = i != 0 || wizard_at > 0;
             p.setBrush(Qt::NoBrush);
             p.setPen(QPen(Faded(look.ink, usable ? 0.45 : 0.15), 1));
-            p.drawRoundedRect(chip, 4, 4);
+            p.drawRect(chip);
             p.setPen(usable ? look.ink : Faded(look.ink, 0.3));
             p.drawText(chip, Qt::AlignCenter, text);
             if (usable) {
@@ -1012,16 +1036,15 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
         const bool on = i == row;
         const bool over = i == hover;
         const QRectF line(ListLeft, y, Right - ListLeft, RowH);
+        QList<Hit> row_hits; // the row's parts, over the row itself
         if (on) {
-            p.fillRect(QRectF(ListLeft, y + 1, 2, RowH - 2), look.ink);
+            p.fillRect(QRectF(ListLeft, y + 1, 3, RowH - 2), look.accent);
         }
         p.fillRect(QRectF(ListLeft, y + RowH - 1, Right - ListLeft, 1), Faded(look.rule, 0.7));
         p.setFont(label_face);
-        p.setPen(on || over ? look.ink : Faded(look.ink, 0.66));
+        p.setPen(on || over ? look.ink : Faded(look.ink, 0.8));
         p.drawText(QRectF(ListLeft + 16, y, 364, RowH), Qt::AlignVCenter | Qt::AlignLeft,
                    QFontMetricsF(label_face).elidedText(one.label, Qt::ElideRight, 364));
-        // Learn, on the right; the buttons it is on before it.
-        const QRectF learn(Right - 74, y + 5, 74, RowH - 10);
         p.setFont(number_face);
         if (learning == i) {
             const double pulse = 0.55 + 0.45 * std::sin(now / 160.0);
@@ -1031,27 +1054,38 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
             hits.append({line, 1, i});
             continue;
         }
-        // Each button lights alone under the pointer: the accent round it and a wash of it inside.
-        const bool over_learn = over && hover_kind == 2;
-        const bool over_combo = over && hover_kind == 7;
-        p.setBrush(on ? QBrush(look.ink) : over_learn ? QBrush(Faded(look.accent, 0.16)) : QBrush(Qt::NoBrush));
-        p.setPen(QPen(over_learn ? look.accent : on ? look.ink : Faded(look.ink, 0.35), over_learn ? 1.5 : 1));
-        p.drawRoundedRect(learn, 4, 4);
-        p.setPen(on ? look.ground : (over_learn ? look.ink : look.muted));
-        p.drawText(learn, Qt::AlignCenter, QStringLiteral("BIND"));
-        p.setBrush(Qt::NoBrush);
-        double chip_right = learn.left() - 12;
-        QRectF combo;
-        if (one.kind == Line::Shortcut) {
-            // Combo, before Learn: a shortcut on two buttons held together, beside its one button.
-            combo = QRectF(learn.left() - 8 - 74, y + 5, 74, RowH - 10);
-            p.setBrush(over_combo ? QBrush(Faded(look.accent, 0.16)) : QBrush(Qt::NoBrush));
-            p.setPen(QPen(over_combo ? look.accent : Faded(look.ink, on ? 0.7 : 0.35), over_combo ? 1.5 : 1));
-            p.drawRoundedRect(combo, 4, 4);
+        // What it is on is the button that changes it. Each part lights alone under the pointer: the
+        // accent round it and a wash of it inside. At the end of the row, a × takes it off again.
+        const auto box = [&](const QRectF& area, bool lit_up, const QColor& edge, const QColor& wash) {
+            p.setBrush(lit_up ? QBrush(Faded(look.accent, 0.16)) : QBrush(wash));
+            p.setPen(QPen(lit_up ? look.accent : edge, lit_up ? 1.5 : 1));
+            p.drawRect(area);
             p.setBrush(Qt::NoBrush);
-            p.setPen(over_combo || on ? look.ink : look.muted);
-            p.drawText(combo, Qt::AlignCenter, QStringLiteral("COMBO"));
-            chip_right = combo.left() - 12;
+        };
+        const QColor none(0, 0, 0, 0);
+        double chip_right = Right - 28;
+        if (on || over) {
+            if (Clearable(console, i)) {
+                const QRectF clear(Right - 22, y + 4, 22, RowH - 8);
+                const bool over_clear = over && hover_kind == 9;
+                const QPointF middle = clear.center();
+                p.setPen(QPen(over_clear ? look.ink : look.muted, 1.4));
+                p.drawLine(middle + QPointF(-4, -4), middle + QPointF(4, 4));
+                p.drawLine(middle + QPointF(-4, 4), middle + QPointF(4, -4));
+                row_hits.append({clear, 9, i});
+            }
+        }
+        if (one.kind == Line::Shortcut) {
+            // A shortcut can be on two buttons held together, beside its one button.
+            const QRectF combo(chip_right - 74, y + 5, 74, RowH - 10);
+            if (on || over) {
+                const bool over_combo = over && hover_kind == 7;
+                box(combo, over_combo, Faded(look.ink, on ? 0.7 : 0.35), none);
+                p.setPen(over_combo || on ? look.ink : look.muted);
+                p.drawText(combo, Qt::AlignCenter, QStringLiteral("COMBO"));
+                row_hits.append({combo, 7, i});
+            }
+            chip_right = combo.left() - 10;
         }
         QList<ControllerMap::Binding> bindings;
         if (one.kind == Line::Game) {
@@ -1066,19 +1100,23 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
         }
         const bool own_default = one.kind == Line::Game && !bindings.isEmpty() && bindings.first().input == one.id;
         p.setFont(chip_face);
+        const bool over_button = over && hover_kind == 2;
         if (bindings.isEmpty()) {
-            p.setPen(look.muted);
-            p.drawText(QRectF(chip_right - 60, y, 60, RowH), Qt::AlignVCenter | Qt::AlignRight, QStringLiteral("—"));
+            const QRectF chip(chip_right - 44, y + 5, 44, RowH - 10);
+            box(chip, over_button, Faded(look.ink, on ? 0.7 : 0.3), none);
+            p.setPen(on || over_button ? look.ink : look.muted);
+            p.drawText(chip, Qt::AlignCenter, QStringLiteral("–"));
+            row_hits.append({chip, 2, i});
+            chip_right = chip.left() - 8;
         }
         for (auto it = bindings.crbegin(); it != bindings.crend(); ++it) {
             const QString name = HandName(it->input).toUpper();
-            const double w = std::max(30.0, QFontMetricsF(chip_face).horizontalAdvance(name) + 18);
+            const double w = std::max(44.0, QFontMetricsF(chip_face).horizontalAdvance(name) + 18);
             const QRectF chip(chip_right - w, y + 5, w, RowH - 10);
-            p.setPen(QPen(it->inherited ? Faded(look.ink, 0.3) : look.accent, 1));
-            p.setBrush(it->inherited ? Qt::NoBrush : QBrush(Faded(look.accent, 0.16)));
-            p.drawRoundedRect(chip, 4, 4);
-            p.setPen(it->inherited ? look.muted : look.ink);
+            box(chip, over_button, !it->inherited ? look.accent : Faded(look.ink, on ? 0.7 : 0.3), it->inherited ? none : Faded(look.accent, 0.16));
+            p.setPen(it->inherited && !on && !over_button ? look.muted : look.ink);
             p.drawText(chip, Qt::AlignCenter, name);
+            row_hits.append({chip, 2, i});
             chip_right = chip.left() - 8;
         }
         if (!bindings.isEmpty() && bindings.first().inherited && !console.isEmpty() && !own_default) {
@@ -1087,10 +1125,7 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
             p.drawText(QRectF(chip_right - 140, y, 140, RowH), Qt::AlignVCenter | Qt::AlignRight, QStringLiteral("ALL CONSOLES"));
         }
         hits.append({line, 1, i});
-        hits.append({learn, 2, i});
-        if (!combo.isNull()) {
-            hits.append({combo, 7, i});
-        }
+        hits.append(row_hits);
     }
     p.restore();
 
@@ -1104,9 +1139,13 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
         p.drawText(QRectF(Left, 656, 640, 28), Qt::AlignVCenter | Qt::AlignLeft, notice);
     }
     p.setPen(look.muted);
-    const QString keys = combos_for >= 0 ? QStringLiteral("%1 CHOOSE · %2 CANCEL").arg(hand_names.south, hand_names.east).toUpper()
+    // The controller's own hints only while there is one; else the keyboard's.
+    const bool pad_hints = Connected();
+    const QString keys = combos_for >= 0 ? (pad_hints ? QStringLiteral("%1 CHOOSE · %2 CANCEL").arg(hand_names.south, hand_names.east).toUpper()
+                                                      : QStringLiteral("ENTER SELECT · ESC CANCEL"))
                          : asking ? QStringLiteral("WAIT TO SKIP A BUTTON")
                          : learning >= 0 ? QStringLiteral("PRESS ANY BUTTON · ESC OR CLICK CANCEL")
+                         : !pad_hints ? QStringLiteral("ESC BACK")
                          : QStringLiteral("%1 CHANGE · %7 COMBO · %2 CLEAR · %3%4 %5 CONSOLE · %6 BACK")
                                .arg(hand_names.south, hand_names.west,
                                     console.isEmpty() ? QString() : hand_names.north + QStringLiteral(" RESET · "), hand_names.l1,

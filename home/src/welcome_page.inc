@@ -5,7 +5,7 @@
 // like the Add game wizard (each step skippable with Escape): 1) game folders, 2) cores,
 // 3) dictionaries, and 4) optional Anki setup. Reuses the wizard container (Wizard::welcome) for
 // input and transitions, replacing the shared layer's legacy first-start prompts.
-// Can be reopened from Settings › About › Setup.
+// Can be reopened from Settings › About › Run setup again.
 // Included by home_window.cpp after wizard_page.inc, inside namespace Home.
 
 namespace {
@@ -171,7 +171,7 @@ void HomeWindow::WelcomeNext() {
     if (add) {
         OpenWizard(); // "Add game another way", asked for at the game folders step
     } else if ((cores == nullptr || !cores->Work().busy) && (dictionaries == nullptr || !dictionaries->Work().busy)) {
-        Say(QStringLiteral("Setup is done. To run it again: Settings › About › Setup."));
+        Say(QStringLiteral("Setup is done. To run it again: Settings › About › Run setup again."));
     }
 }
 
@@ -229,7 +229,7 @@ void HomeWindow::WelcomeAccept() {
         }
         if (dictionaries == nullptr) {
             // No page of its own for them: the reader's windows.
-            setting_step(w.row == 0 ? QStringLiteral("Download Jitendex") : QStringLiteral("Dictionaries"), 0);
+            setting_step(w.row == 0 ? QStringLiteral("Download dictionary") : QStringLiteral("Dictionaries"), 0);
             if (setting_value && !setting_value(QStringLiteral("Dictionaries")).startsWith(QStringLiteral("NONE"))) {
                 WelcomeNext();
             }
@@ -398,7 +398,13 @@ void HomeWindow::PaintWelcome(QPainter& p) {
         }
     } else if (w.welcome_step == 2) {
         question = QStringLiteral("ADD DICTIONARIES");
-        list = {{QStringLiteral("Download recommended dictionaries"), QStringLiteral("JITENDEX + KANJIDIC · 40 MB")},
+        QStringList installed;
+        for (const DictionaryEntry& entry : this->dictionaries != nullptr ? this->dictionaries->List() : QList<DictionaryEntry>()) {
+            installed.append(entry.title);
+        }
+        const QString offered = ReaderApp::RecommendedSummary(ReaderApp::RecommendedToFetch(installed));
+        list = {{QStringLiteral("Download recommended dictionaries"),
+                 offered.isEmpty() ? QStringLiteral("INSTALLED") : offered.toUpper()},
                 {QStringLiteral("Choose your own…"), QStringLiteral("YOMITAN .ZIP FILES")},
                 {has_dict ? QStringLiteral("Continue") : QStringLiteral("Not now"), QString()}};
         facts = {{QStringLiteral("DICTIONARIES"), dictionaries.isEmpty() ? QStringLiteral("NONE INSTALLED") : dictionaries}};

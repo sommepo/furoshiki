@@ -30,6 +30,8 @@ The program's parts and their terms:
 | QuaZip | built in | LGPL-2.1 with a static linking exception | `licenses/QuaZip-COPYING.txt` |
 | Opus | built in | BSD-3-Clause | `licenses/Opus-COPYING.txt` |
 | zlib | built in | zlib | |
+| libdeflate, which unpacks dictionaries | built in | MIT | `licenses/libdeflate-COPYING.txt` |
+| UniDic 2.1.2, whose words and grammar costs divide a line into words | built in, in a shorter form | BSD-3-Clause (The UniDic Consortium's) | `licenses/UniDic-BSD.txt` |
 | libchdr, which reads CHD discs to find a game's console and ID, with the zstd and LZMA SDK code it bundles | built in | BSD-3-Clause (libchdr, zstd), public domain (LZMA SDK) | `licenses/libchdr-LICENSE.txt`, `licenses/zstd-LICENSE.txt`, `licenses/LZMA-SDK-LICENSE.txt` |
 | DotGothic16, Zen Kaku Gothic New, Zen Old Mincho, M PLUS Rounded 1c, IBM Plex Mono, Michroma (the program's typefaces) | built in | SIL Open Font License 1.1 | `licenses/OFL-DotGothic16.txt`, `OFL-ZenKakuGothicNew.txt`, `OFL-ZenOldMincho.txt`, `OFL-MPLUSRounded1c.txt`, `OFL-IBMPlexMono.txt`, `OFL-Michroma.txt` |
 | The titles' names data, made from VNDB's (`https://vndb.org`) | `titles/`, built in | Open Database License 1.0, contents under the Database Contents License 1.0 | `titles/LICENSE`, `licenses/Names-data-ODbL-DbCL.txt` |

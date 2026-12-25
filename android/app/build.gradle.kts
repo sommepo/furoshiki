@@ -21,6 +21,11 @@ val coreBuilds = mapOf(
     "reader_core_azahar" to "azahar/build-core-android/%s/bin/RelWithDebInfo/libreader_core_azahar.so",
     "reader_core_station" to "station/build-core-android/%s/bin/libreader_core_station.so",
     "reader_core_armsx2" to "armsx2/build-core-android/%s/bin/libreader_core_armsx2.so",
+    // What adrenotools opens a GPU driver with, for ARMSX2 and Eden alike: both have the same interface.
+    "hook_impl" to "armsx2/build-core-android/%s/bin/libhook_impl.so",
+    "main_hook" to "armsx2/build-core-android/%s/bin/libmain_hook.so",
+    "file_redirect_hook" to "armsx2/build-core-android/%s/bin/libfile_redirect_hook.so",
+    "gsl_alloc_hook" to "armsx2/build-core-android/%s/bin/libgsl_alloc_hook.so",
     "reader_core_vita3k" to "vita3k/build-core-android/%s/bin/libreader_core_vita3k.so",
     "reader_core_melonds" to "melonds/build-core-android/%s/bin/libreader_core_melonds.so",
     // The PC engine cores are published only as downloads (Settings › Cores), never in an APK.
@@ -38,10 +43,10 @@ android {
         if (testApp) applicationIdSuffix = ".test"
         minSdk = 30
         targetSdk = 35
-        versionCode = 295
+        versionCode = 301
         // A release is called what its tag is (-PFUROSHIKI_VERSION, furoshiki-release.sh): an
         // updater that compares the two (Obtainium) then sees the release as installed.
-        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.7.200"
+        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.8.108"
         // False in a published build (-PreaderSaveSync=false): no save sync, and no statistics
         // sent to its service.
         buildConfigField("boolean", "READER_SAVE_SYNC",
@@ -168,7 +173,7 @@ val mainCheckout = File(repository, ".git").takeIf { it.isFile }?.readText()?.tr
     ?.let { File(it).parentFile.parentFile.parentFile }?.takeIf { it.isDirectory }
 val scriptFolders = listOf(
     "ppsspp/assets/reader/profiles", "flycast/reader/profiles", "station/reader/profiles",
-    "azahar/src/android/app/src/main/assets/reader/profiles", "armsx2/ARMSX2/app/src/main/assets/reader/profiles",
+    "azahar/src/android/app/src/main/assets/reader/profiles", "armsx2/reader/profiles",
     "vita3k/reader/profiles", "melonds/reader/profiles",
     "xsystem4-upstream/reader/profiles", "openbgi/reader/profiles", "lucifen/reader/profiles",
 )
@@ -282,9 +287,11 @@ val readerFront = tasks.register<Sync>("readerFront") {
         from(File(repository, "vita3k/vita3k/shaders-builtin")) { into("cores/vita3k/shaders-builtin") }
         // System 4's shaders and fonts, with its core: a published APK carries neither (its core
         // zip has them). The Chinese font is only for Chinese-patched games.
-        from(File(repository, "armsx2/ARMSX2/app/src/main/assets/resources")) {
+        from(File(repository, "armsx2/bin/resources")) {
             into("cores/pcsx2")
+            // The shaders, the game list and the patches are inside the core.
             exclude(
+                "arcade/**", "shaders/**", "upscale/**", "GameIndex.yaml",
                 "icons/**", "fullscreenui/**", "sounds/**", "cover-placeholder.png", "game_controller_db.txt",
                 "RedumpDatabase.yaml", "fonts/NotoColorEmoji*", "fonts/Twemoji*",
             )

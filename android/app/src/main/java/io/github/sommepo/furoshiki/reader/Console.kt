@@ -371,9 +371,32 @@ object Console {
         touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right", "l", "a", "b", "start") } + R2,
     )
 
+    /**
+     * CatSystem2 games (the CatSystem2 core): a PC game, played by touch as with a mouse. Its
+     * buttons are libretro's bits: B (south) confirms, A (east) is the right mouse button, L and R are
+     * the mouse wheel (L opens the backlog), R2 skips.
+     */
+    private val CATSYSTEM2 = Info(
+        key = "catsystem2",
+        appName = "catsystem2",
+        appKey = "catsystem2",
+        mediaPrefix = "catsystem2_",
+        gameId = Regex("[A-Z0-9_]{2,32}"),
+        scriptExample = "MY_GAME.lua",
+        gamePage = { "" },
+        scriptIndexUrl = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/catsystem2/index.json",
+        yes = 0, no = 8, up = 4, down = 5, left = 6, right = 7,
+        pressMs = 80L,
+        pickStepMs = 220L,
+        touchAll = listOf("up", "down", "left", "right", "l", "b", "a", "start", "r2"),
+        touchLeft = setOf("up", "down", "left", "right"),
+        touchFace = listOf("l", "b", "a", "start"),
+        touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right", "l", "a", "b", "start") } + R2,
+    )
+
     private val TABLE = listOf(
         PSP, DREAMCAST, THREE_DS, PLAYSTATION, PS2, VITA, DS,
-        SYSTEM4, BGI, LUCIFEN, KIRIKIRI, NSCRIPTER,
+        SYSTEM4, BGI, LUCIFEN, KIRIKIRI, NSCRIPTER, CATSYSTEM2,
     ).associateBy { it.key }
 
     /** Before a game: any console's ID, so that the reader's screens list every game's script. */

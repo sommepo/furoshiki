@@ -98,6 +98,17 @@ QJsonObject Sent(const Stand& stand) {
 
 } // namespace
 
+TEST_CASE("A refusal says what to change in Anki setup, else nothing of its own", "[reader][anki]") {
+    CHECK(RefusalAdviceText(QStringLiteral("deck was not found: 読書::PS2"), QStringLiteral("Mining"), QStringLiteral("Lapis")) ==
+          QStringLiteral("The deck 読書::PS2 isn't in Anki. Choose another in Anki setup."));
+    CHECK(RefusalAdviceText(QStringLiteral("model was not found: Lapis"), QStringLiteral("Mining"), QStringLiteral("Lapis")) ==
+          QStringLiteral("The note type Lapis isn't in Anki. Choose another in Anki setup."));
+    CHECK(RefusalAdviceText(QStringLiteral("cannot create note because it is empty"), {}, {}) ==
+          QStringLiteral("Anki needs text in the note type's first field. Set it in Anki setup."));
+    CHECK(RefusalAdviceText(QStringLiteral("cannot create note because it is a duplicate"), {}, {}).isEmpty());
+    CHECK(RefusalAdviceText(QStringLiteral("collection is not available"), {}, {}).isEmpty());
+}
+
 TEST_CASE("AnkiSearch: fields are matched exactly, whatever is in them", "[reader][anki]") {
     REQUIRE(AnkiSearch::FieldIs(QStringLiteral("Mining"), QStringLiteral("Word"), Q(u"食べる")) ==
             Q(u"\"deck:Mining\" \"Word:食べる\""));

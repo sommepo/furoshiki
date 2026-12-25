@@ -3,7 +3,7 @@
 - **Title:** H2O+ -FOOTPRINTS IN THE SAND- (Kadokawa Shoten / Regista / Makura, PS2, 2008)
 - **Serial:** `SLPM-66921`, disc version 1.00
 - **Build ID:** `24103057`
-- **Profile:** `pcsx2/reader/profiles/SLPM-66921.lua` (copy in `armsx2/ARMSX2/app/src/main/assets/reader/profiles/SLPM-66921.lua`)
+- **Profile:** `pcsx2/reader/profiles/SLPM-66921.lua` (copy in `armsx2/reader/profiles/SLPM-66921.lua`)
 
 ## What is read
 

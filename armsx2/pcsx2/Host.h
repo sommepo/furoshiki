@@ -79,6 +79,8 @@ namespace Host
 	std::string GetTextFromClipboard();
 
 	/// Requests settings reset. Can be called from any thread, will call back and apply on the CPU thread.
+	/// Returns false when this host does not reset them. A host without a keyboard keeps the hotkeys: the default ones are
+	/// keys of a keyboard.
 	bool RequestResetSettings(bool folders, bool core, bool controllers, bool hotkeys, bool ui);
 
 	/// Requests a specific display window size.
@@ -153,6 +155,19 @@ namespace Host
 	/// Compare strings in the locale of the current UI language from any thread.  Prefer the QtHost version if you can use it.
 	int LocaleSensitiveCompare(std::string_view lhs, std::string_view rhs);
 
+#ifdef ENABLE_LIBRETRO
+	/// Hands a pad's motor intensities (0..1 each) to the frontend.
+	///
+	/// The libretro core turns the SDL input source off and takes pads from the
+	/// frontend instead, so InputManager binds no motors and has nothing of its
+	/// own to drive - see the comment at SetPadVibrationIntensity. The frontend
+	/// owns the physical pad, so it is the only thing that can rumble it.
+	///
+	/// Declared here rather than at the one call site so the definition in
+	/// pcsx2-libretro/Main.cpp cannot silently drift into a different overload.
+	void SetPadVibration(u32 pad_index, float large_or_single_motor_intensity, float small_motor_intensity);
+#endif
+
 	namespace Internal
 	{
 		/// Retrieves the base settings layer. Must call with lock held.
@@ -167,10 +182,14 @@ namespace Host
 		/// Retrieves the input settings layer, if present. Must call with lock held.
 		SettingsInterface* GetInputSettingsLayer();
 
-		/// Sets the base settings layer. Should be called by the host at initialization time.
+		/// Retrieves the auto-tune trial layer, if present. Must call with lock held.
+		SettingsInterface* GetAutoTuneSettingsLayer();
+
+		/// Sets the base settings layer. Should be called by the host at initialization time. A host that deletes its settings
+		/// removes the layer first, with null.
 		void SetBaseSettingsLayer(SettingsInterface* sif);
 
-		/// Sets the secrets settings layer. Should follow call to SetBaseSettingsLayer.
+		/// Sets the secrets settings layer. Should follow call to SetBaseSettingsLayer. Null removes it.
 		void SetSecretsSettingsLayer(SettingsInterface* sif);
 
 		/// Sets the game settings layer. Called by VMManager when the game changes.
@@ -179,8 +198,14 @@ namespace Host
 		/// Sets the input profile settings layer. Called by VMManager when the game changes.
 		void SetInputSettingsLayer(SettingsInterface* sif, std::unique_lock<std::mutex>& settings_lock);
 
+		/// Sets the auto-tune trial layer, which sits above the game layer. Called by AutoTune; null removes it.
+		void SetAutoTuneSettingsLayer(SettingsInterface* sif, std::unique_lock<std::mutex>& settings_lock);
+
 		/// Implementation to retrieve a translated string.
 		s32 GetTranslatedStringImpl(const std::string_view context, const std::string_view msg, char* tbuf, size_t tbuf_space);
+
+		/// TranslatePluralToString for a host with no plural translations: msg with count in place of each %n.
+		std::string FormatPluralString(const std::string_view msg, int count);
 	} // namespace Internal
 } // namespace Host
 

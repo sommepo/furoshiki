@@ -144,9 +144,21 @@ object ScriptStore {
 
         fun recorded(id: String): String = NativeLogic.scriptsRecorded(dir.path, id)
 
+        private val removedList get() = File(dir, REMOVED)
+
+        /** The IDs whose script the user removed and has not installed again: none of these is installed unasked. */
+        fun removed(): Set<String> =
+            removedList.takeIf { it.isFile }?.readLines()?.filter { it.isNotBlank() }?.toSet().orEmpty()
+
+        private fun setRemoved(ids: Set<String>) {
+            if (ids != removed()) removedList.replaceText(ids.sorted().joinToString("\n"))
+        }
+
         /** Installs the list's script with its files, [files] by name; throws [ScriptException] when nothing was. */
-        fun install(entry: Entry, files: Map<String, ByteArray>) =
+        fun install(entry: Entry, files: Map<String, ByteArray>) {
             done(NativeLogic.scriptsInstall(dir.path, pattern, strings(entry), files.keys.toTypedArray(), files.values.toTypedArray()))
+            setRemoved(removed() - entry.id)
+        }
 
         fun needsNames(entry: Entry): Boolean = NativeLogic.scriptsNeedNames(dir.path, strings(entry))
 
@@ -158,9 +170,16 @@ object ScriptStore {
             val problems = arrayOfNulls<String>(files.size)
             val ids = NativeLogic.scriptsInstallFiles(dir.path, pattern, files.map { it.first }.toTypedArray(),
                 files.map { it.second }.toTypedArray(), problems)
+            setRemoved(removed() - ids.toSet())
             return ids.toList() to problems.filterNotNull()
         }
 
-        fun remove(id: String): Boolean = NativeLogic.scriptsRemove(dir.path, pattern, id)
+        /** Removes the user's script of [id], which then stays away until it is installed again ([removed]). */
+        fun remove(id: String): Boolean =
+            NativeLogic.scriptsRemove(dir.path, pattern, id).also { if (it) setRemoved(removed() + id) }
+
+        private companion object {
+            const val REMOVED = ".removed"
+        }
     }
 }

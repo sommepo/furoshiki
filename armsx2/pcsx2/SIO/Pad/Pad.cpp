@@ -17,6 +17,7 @@
 #include "IconsFontAwesome.h"
 
 #include "VMManager.h"
+#include "reader/core/emulator.h" // Reader fork
 #include "common/Assertions.h"
 #include "common/Console.h"
 #include "common/FileSystem.h"
@@ -26,6 +27,7 @@
 
 #include "fmt/format.h"
 
+#include <mutex>
 #include <vector>
 
 //Map of actively pressed keys so that chords work
@@ -33,13 +35,22 @@ using KeyMap = std::unordered_multimap<u64, bool>;
 
 namespace Pad
 {
+	struct MacroStep
+	{
+		std::vector<u32> buttons; ///< Buttons to hold for this step; empty holds nothing.
+		u16 frames; ///< Frames to hold them for.
+	};
+
 	struct MacroButton
 	{
 		std::vector<u32> buttons; ///< Buttons to activate.
 		KeyMap active_buttons; ///< Currently active buttons.
+		std::vector<MacroStep> sequence; ///< Steps to play in order on each trigger, if not empty.
 		float pressure; ///< Pressure to apply when macro is active.
 		u16 toggle_frequency; ///< Interval at which the buttons will be toggled, if not 0.
 		u16 toggle_counter; ///< When this counter reaches zero, buttons will be toggled.
+		u16 sequence_counter; ///< Frames left before the step being held ends.
+		u32 sequence_step; ///< Step being held; sequence.size() when the sequence is idle.
 		bool toggle_state; ///< Current state for turbo.
 		bool trigger_state; ///< Whether the macro button is active.
 		bool trigger_toggle; ///< Whether the macro is trigged by holding or press.
@@ -52,9 +63,14 @@ namespace Pad
 	static void LoadMacroButtonConfig(
 		const SettingsInterface& si, u32 pad, const ControllerInfo* ci, const std::string& section);
 	static void ApplyMacroButton(u32 controller, const MacroButton& mb);
+	static void SetMacroStep(u32 controller, const MacroStep& step, float value);
 
 	static std::array<std::array<MacroButton, NUM_MACRO_BUTTONS_PER_CONTROLLER>, NUM_CONTROLLER_PORTS> s_macro_buttons;
 	static std::array<std::unique_ptr<PadBase>, NUM_CONTROLLER_PORTS> s_controllers;
+
+	// Held to put a pad into s_controllers or take one out, and while SetControllerState is inside one, because
+	// Android's input comes in on the UI thread. A pointer from GetPad is not covered.
+	static std::mutex s_controllers_mutex;
 
 	bool mtapPort0LastState;
 	bool mtapPort1LastState;
@@ -67,6 +83,7 @@ bool Pad::Initialize()
 
 void Pad::Shutdown()
 {
+	std::lock_guard lock(s_controllers_mutex);
 	for (auto& port : s_controllers)
 		port.reset();
 }
@@ -123,8 +140,10 @@ void Pad::LoadConfig(const SettingsInterface& si)
 
 		const float axis_deadzone = si.GetFloatValue(section.c_str(), "Deadzone", Pad::DEFAULT_STICK_DEADZONE);
 		const float axis_scale = si.GetFloatValue(section.c_str(), "AxisScale", Pad::DEFAULT_STICK_SCALE);
+		const bool use_diagonal_scale_correction = si.GetBoolValue(section.c_str(), "UseDiagonalScaleCorrection", Pad::DEFAULT_USE_DIAGONAL_SCALE_CORRECTION);
 		const float button_deadzone = si.GetFloatValue(section.c_str(), "ButtonDeadzone", Pad::DEFAULT_BUTTON_DEADZONE);
 		pad->SetAxisScale(axis_deadzone, axis_scale);
+		pad->SetDiagonalScaleCorrection(use_diagonal_scale_correction);
 		pad->SetButtonDeadzone(button_deadzone);
 
 		if (ci->vibration_caps != Pad::VibrationCapabilities::NoVibration)
@@ -233,11 +252,15 @@ void Pad::SetDefaultHotkeyConfig(SettingsInterface& si)
 	si.SetStringValue("Hotkeys", "Screenshot", "Keyboard/F8");
 	si.SetStringValue("Hotkeys", "GSDumpSingleFrame", "Keyboard/Shift & Keyboard/F8");
 	si.SetStringValue("Hotkeys", "ToggleSoftwareRendering", "Keyboard/F9");
+	si.SetStringValue("Hotkeys", "ToggleOSD", "Keyboard/F10");
 	//  si.SetStringValue("Hotkeys", "ToggleTextureDumping", "Keyboard"); TBD
 	//  si.SetStringValue("Hotkeys", "ToggleTextureReplacements", "Keyboard"); TBD
 	si.SetStringValue("Hotkeys", "ZoomIn", "Keyboard/Control & Keyboard/Plus");
 	si.SetStringValue("Hotkeys", "ZoomOut", "Keyboard/Control & Keyboard/Minus");
 	// Missing hotkey for resetting zoom back to 100 with Keyboard/Control & Keyboard/Asterisk
+
+	// PCSX2 Controller Settings - Hotkeys - Graphics
+	si.SetStringValue("Hotkeys", "Mute", "Keyboard/Control & Keyboard/M");
 
 	// PCSX2 Controller Settings - Hotkeys - Input Recording
 	si.SetStringValue("Hotkeys", "InputRecToggleMode", "Keyboard/Shift & Keyboard/R");
@@ -334,8 +357,6 @@ void Pad::CopyConfiguration(SettingsInterface* dest_si, const SettingsInterface&
 	{
 		dest_si->CopyBoolValue(src_si, "Pad", "MultitapPort1");
 		dest_si->CopyBoolValue(src_si, "Pad", "MultitapPort2");
-		dest_si->CopyBoolValue(src_si, "Pad", "MultitapPort1");
-		dest_si->CopyBoolValue(src_si, "Pad", "MultitapPort2");
 		dest_si->CopyFloatValue(src_si, "Pad", "PointerXScale");
 		dest_si->CopyFloatValue(src_si, "Pad", "PointerYScale");
 		for (u32 i = 0; i < static_cast<u32>(InputSourceType::Count); i++)
@@ -360,7 +381,10 @@ void Pad::CopyConfiguration(SettingsInterface* dest_si, const SettingsInterface&
 		if (copy_pad_bindings)
 		{
 			for (const InputBindingInfo& bi : info->bindings)
-				dest_si->CopyStringListValue(src_si, section.c_str(), bi.name);
+			{
+				if (bi.name) // a NeGcon and a Jogcon have places without one
+					dest_si->CopyStringListValue(src_si, section.c_str(), bi.name);
+			}
 
 			for (u32 i = 0; i < NUM_MACRO_BUTTONS_PER_CONTROLLER; i++)
 			{
@@ -368,6 +392,7 @@ void Pad::CopyConfiguration(SettingsInterface* dest_si, const SettingsInterface&
 				dest_si->CopyFloatValue(src_si, section.c_str(), TinyString::from_format("Macro{}Pressure", i + 1));
 				dest_si->CopyFloatValue(src_si, section.c_str(), TinyString::from_format("Macro{}Deadzone", i + 1));
 				dest_si->CopyStringValue(src_si, section.c_str(), TinyString::from_format("Macro{}Binds", i + 1));
+				dest_si->CopyStringValue(src_si, section.c_str(), TinyString::from_format("Macro{}Sequence", i + 1));
 				dest_si->CopyUIntValue(src_si, section.c_str(), TinyString::from_format("Macro{}Frequency", i + 1));
 				dest_si->CopyBoolValue(src_si, section.c_str(), TinyString::from_format("Macro{}Toggle", i + 1));
 			}
@@ -478,6 +503,49 @@ bool Pad::MapController(SettingsInterface& si, u32 controller,
 	return (num_mappings > 0);
 }
 
+bool Pad::MapControllerWithPauseMenu(SettingsInterface& si, u32 controller, InputManager::GenericInputBindingMapping mapping)
+{
+	const auto button = [&mapping](GenericInputBinding name) {
+		const auto it = std::find_if(mapping.begin(), mapping.end(), [name](const auto& binding) { return binding.first == name; });
+		return (it != mapping.end()) ? it->second : std::string();
+	};
+
+	// On a DualShock 3 this is the axis that says how hard Triangle is pressed, and a finger leaves it in steps. The menu
+	// opens when the combination is let go, which only the button says.
+	std::string triangle = button(GenericInputBinding::Triangle);
+	if (const size_t axis = triangle.find("/FullJoyAxis"); axis != std::string::npos)
+		triangle.replace(axis, std::string::npos, "/FaceNorth");
+
+	const std::vector<std::pair<std::string, std::string>> hotkeys = si.GetKeyValueList("Hotkeys");
+	const auto another_hotkey_has = [&hotkeys, &triangle](const std::string& held) {
+		const std::string_view buttons[] = {held, triangle};
+		return std::any_of(hotkeys.begin(), hotkeys.end(), [&buttons](const auto& hotkey) {
+			const std::vector<std::string_view> bound = InputManager::SplitChord(hotkey.second);
+			return hotkey.first != "OpenPauseMenu" && std::is_permutation(bound.begin(), bound.end(), std::begin(buttons), std::end(buttons));
+		});
+	};
+
+	std::vector<std::string> pause_menu;
+	for (const std::string& held : {button(GenericInputBinding::System), button(GenericInputBinding::Select)})
+	{
+		if (!held.empty() && !triangle.empty() && !another_hotkey_has(held))
+			pause_menu.push_back(fmt::format("{} & {}", held, triangle));
+	}
+
+	std::erase_if(mapping, [](const auto& binding) { return binding.first == GenericInputBinding::System; });
+	if (!MapController(si, controller, mapping))
+		return false;
+
+	// The first one is shown as the button that opens the menu.
+	for (std::string& bound : si.GetStringList("Hotkeys", "OpenPauseMenu"))
+	{
+		if (std::find(pause_menu.begin(), pause_menu.end(), bound) == pause_menu.end())
+			pause_menu.push_back(std::move(bound));
+	}
+	si.SetStringList("Hotkeys", "OpenPauseMenu", pause_menu);
+	return true;
+}
+
 std::vector<std::string> Pad::GetInputProfileNames()
 {
 	FileSystem::FindResultsArray results;
@@ -501,28 +569,31 @@ std::string Pad::GetConfigSection(u32 pad_index)
 // Create a new pad instance, update the smart pointer for this pad slot, and return a dumb pointer to the new pad.
 PadBase* Pad::CreatePad(u8 unifiedSlot, ControllerType controllerType, size_t ejectTicks)
 {
+	std::unique_ptr<PadBase> pad;
 	switch (controllerType)
 	{
 		case ControllerType::DualShock2:
-			s_controllers[unifiedSlot] = std::make_unique<PadDualshock2>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadDualshock2>(unifiedSlot, ejectTicks);
 			break;
 		case ControllerType::Guitar:
-			s_controllers[unifiedSlot] = std::make_unique<PadGuitar>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadGuitar>(unifiedSlot, ejectTicks);
 			break;
 		case ControllerType::Jogcon:
-			s_controllers[unifiedSlot] = std::make_unique<PadJogcon>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadJogcon>(unifiedSlot, ejectTicks);
 			break;
 		case ControllerType::Negcon:
-			s_controllers[unifiedSlot] = std::make_unique<PadNegcon>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadNegcon>(unifiedSlot, ejectTicks);
 			break;
 		case ControllerType::Popn:
-			s_controllers[unifiedSlot] = std::make_unique<PadPopn>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadPopn>(unifiedSlot, ejectTicks);
 			break;
 		default:
-			s_controllers[unifiedSlot] = std::make_unique<PadNotConnected>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadNotConnected>(unifiedSlot, ejectTicks);
 			break;
 	}
 
+	std::lock_guard lock(s_controllers_mutex);
+	s_controllers[unifiedSlot] = std::move(pad);
 	return s_controllers[unifiedSlot].get();
 }
 
@@ -548,7 +619,52 @@ void Pad::SetControllerState(u32 controller, u32 bind, float value)
 	if (controller >= NUM_CONTROLLER_PORTS)
 		return;
 
+	std::lock_guard lock(s_controllers_mutex);
+
+	// Input can arrive before the pads are constructed (no VM yet) — e.g. the Android
+	// gyroscope overlay emits a neutral release the moment it first composes in the
+	// library. s_controllers[] is empty then, so guard the deref.
+	if (!s_controllers[controller])
+		return;
+
+	// Reader fork: a press of the player's ends a run to the next choice.
+	Reader::Emu::OnPadInput(controller, bind, value);
 	s_controllers[controller]->Set(bind, value);
+}
+
+void Pad::ResetControllerInputs(u32 controller)
+{
+	if (controller >= NUM_CONTROLLER_PORTS || !HasConnectedPad(controller))
+		return;
+
+	for (InputBindingInfo binding : s_controllers[controller]->GetInfo().bindings)
+	{
+		switch (binding.bind_type)
+		{
+			case InputBindingInfo::Type::Button:
+			case InputBindingInfo::Type::Axis:
+			case InputBindingInfo::Type::HalfAxis:
+				s_controllers[controller]->Set(binding.bind_index, 0);
+				break;
+			default:
+				break;
+		}
+	}
+}
+
+void Pad::ResetAllControllerInputs()
+{
+	for (u32 port = 0; port < NUM_CONTROLLER_PORTS; port++)
+		ResetControllerInputs(port);
+}
+
+void Pad::ForgetUnreadPresses()
+{
+	for (const std::unique_ptr<PadBase>& pad : s_controllers)
+	{
+		if (pad)
+			pad->ForgetUnreadPresses();
+	}
 }
 
 bool Pad::Freeze(StateWrapper& sw)
@@ -641,7 +757,12 @@ void Pad::LoadMacroButtonConfig(const SettingsInterface& si, u32 pad, const Cont
 	for (u32 i = 0; i < NUM_MACRO_BUTTONS_PER_CONTROLLER; i++)
 	{
 		std::string binds_string;
-		if (!si.GetStringValue(section.c_str(), TinyString::from_format("Macro{}Binds", i + 1), &binds_string))
+		std::string sequence_string;
+		const bool has_binds =
+			si.GetStringValue(section.c_str(), TinyString::from_format("Macro{}Binds", i + 1), &binds_string);
+		const bool has_sequence =
+			si.GetStringValue(section.c_str(), TinyString::from_format("Macro{}Sequence", i + 1), &sequence_string);
+		if (!has_binds && !has_sequence)
 			continue;
 
 		const u32 frequency = std::min<u32>(si.GetUIntValue(section.c_str(),
@@ -651,26 +772,67 @@ void Pad::LoadMacroButtonConfig(const SettingsInterface& si, u32 pad, const Cont
 		const bool toggle = si.GetBoolValue(section.c_str(), TinyString::from_format("Macro{}Toggle", i + 1), false);
 
 		// convert binds
-		std::vector<u32> bind_indices;
-		std::vector<std::string_view> buttons_split(StringUtil::SplitString(binds_string, '&', true));
-		if (buttons_split.empty())
-			continue;
-		for (const std::string_view& button : buttons_split)
-		{
-			std::optional<u32> bind_index = ci->GetBindIndex(button);
-			if (!bind_index.has_value())
+		const auto convert_binds = [&ci, i, pad](const std::string_view list, std::vector<u32>* indices) {
+			for (const std::string_view& button : StringUtil::SplitString(list, '&', true))
 			{
-				Console.Error(fmt::format("Invalid bind '{}' in macro button {} for pad {}", button, i, pad));
-				continue;
+				std::optional<u32> bind_index = ci->GetBindIndex(button);
+				if (!bind_index.has_value())
+				{
+					Console.Error(fmt::format("Invalid bind '{}' in macro button {} for pad {}", button, i, pad));
+					continue;
+				}
+
+				indices->push_back(bind_index.value());
+			}
+		};
+
+		std::vector<u32> bind_indices;
+		convert_binds(binds_string, &bind_indices);
+
+		// A sequence is comma-separated steps, each "binds:frames", with the binds joined by
+		// '&' as in Macro{}Binds. A step whose binds are "-" holds nothing for its frames.
+		std::vector<MacroStep> steps;
+		for (const std::string_view& step_string : StringUtil::SplitString(sequence_string, ',', true))
+		{
+			std::string_view step_binds(step_string);
+			u32 frames = 1;
+
+			const std::string_view::size_type separator = step_string.rfind(':');
+			if (separator != std::string_view::npos)
+			{
+				step_binds = StringUtil::StripWhitespace(step_string.substr(0, separator));
+				const std::optional<u32> parsed =
+					StringUtil::FromChars<u32>(StringUtil::StripWhitespace(step_string.substr(separator + 1)));
+				if (!parsed.has_value() || parsed.value() == 0)
+				{
+					Console.Error(fmt::format(
+						"Invalid frame count in step '{}' of macro button {} for pad {}", step_string, i, pad));
+					continue;
+				}
+
+				frames = std::min<u32>(parsed.value(), std::numeric_limits<u16>::max());
 			}
 
-			bind_indices.push_back(bind_index.value());
+			MacroStep step;
+			step.frames = static_cast<u16>(frames);
+			if (step_binds != "-")
+				convert_binds(step_binds, &step.buttons);
+
+			steps.push_back(std::move(step));
 		}
-		if (bind_indices.empty())
+
+		if (bind_indices.empty() && steps.empty())
 			continue;
 
 		MacroButton& macro = s_macro_buttons[pad][i];
+		// Otherwise a reload leaves the step in flight held down for good.
+		if (macro.sequence_step < macro.sequence.size())
+			SetMacroStep(pad, macro.sequence[macro.sequence_step], 0.0f);
+
 		macro.buttons = std::move(bind_indices);
+		macro.sequence = std::move(steps);
+		macro.sequence_step = static_cast<u32>(macro.sequence.size());
+		macro.sequence_counter = 0;
 		macro.toggle_frequency = static_cast<u16>(frequency);
 		macro.pressure = pressure;
 		macro.trigger_toggle = toggle;
@@ -687,7 +849,7 @@ void Pad::SetMacroButtonState(InputBindingKey& key, u32 pad, u32 index, bool sta
 		return;
 
 	MacroButton& mb = s_macro_buttons[pad][index];
-	if (mb.buttons.empty())
+	if (mb.buttons.empty() && mb.sequence.empty())
 		return;
 
 	SettingsInterface& sif = *Host::GetSettingsInterface();
@@ -720,6 +882,19 @@ void Pad::SetMacroButtonState(InputBindingKey& key, u32 pad, u32 index, bool sta
 
 	mb.toggle_counter = mb.toggle_frequency;
 	mb.trigger_state = trigger_state;
+
+	if (!mb.sequence.empty())
+	{
+		if (trigger_state && mb.sequence_step >= mb.sequence.size())
+		{
+			mb.sequence_step = 0;
+			mb.sequence_counter = mb.sequence[0].frames;
+			SetMacroStep(pad, mb.sequence[0], mb.pressure);
+		}
+
+		return;
+	}
+
 	if (mb.toggle_state != trigger_state)
 	{
 		mb.toggle_state = trigger_state;
@@ -736,6 +911,16 @@ void Pad::ApplyMacroButton(u32 controller, const Pad::MacroButton& mb)
 		pad->Set(btn, value);
 }
 
+void Pad::SetMacroStep(u32 controller, const Pad::MacroStep& step, float value)
+{
+	PadBase* const pad = Pad::GetPad(controller);
+	if (!pad)
+		return;
+
+	for (const u32 btn : step.buttons)
+		pad->Set(btn, value);
+}
+
 void Pad::UpdateMacroButtons()
 {
 	for (u32 pad = 0; pad < Pad::NUM_CONTROLLER_PORTS; pad++)
@@ -743,6 +928,25 @@ void Pad::UpdateMacroButtons()
 		for (u32 index = 0; index < NUM_MACRO_BUTTONS_PER_CONTROLLER; index++)
 		{
 			Pad::MacroButton& mb = s_macro_buttons[pad][index];
+
+			// A sequence runs to completion whether or not the trigger is still held.
+			if (mb.sequence_step < mb.sequence.size())
+			{
+				if (--mb.sequence_counter > 0)
+					continue;
+
+				SetMacroStep(pad, mb.sequence[mb.sequence_step], 0.0f);
+				mb.sequence_step++;
+
+				if (mb.sequence_step < mb.sequence.size())
+				{
+					const Pad::MacroStep& step = mb.sequence[mb.sequence_step];
+					mb.sequence_counter = step.frames;
+					SetMacroStep(pad, step, mb.pressure);
+				}
+
+				continue;
+			}
 
 			if (!mb.trigger_state || mb.toggle_frequency == 0)
 			{

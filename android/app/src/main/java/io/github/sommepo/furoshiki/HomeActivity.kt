@@ -26,6 +26,7 @@ import io.github.sommepo.furoshiki.reader.Net
 import io.github.sommepo.furoshiki.reader.ReaderSettings
 import io.github.sommepo.furoshiki.reader.anki.AnkiDroidClient
 import io.github.sommepo.furoshiki.reader.anki.CardBuilder
+import io.github.sommepo.furoshiki.reader.dict.RecommendedDictionaries
 import io.github.sommepo.furoshiki.reader.replaceText
 import io.github.sommepo.furoshiki.reader.stats.ReadingRules
 import io.github.sommepo.furoshiki.reader.stats.SessionSummary
@@ -40,11 +41,14 @@ import io.github.sommepo.furoshiki.reader.ui.PadNames
 import io.github.sommepo.furoshiki.reader.ui.PopupModel
 import io.github.sommepo.furoshiki.reader.ui.PopupPage
 import io.github.sommepo.furoshiki.reader.ui.ReaderGamesActivity
+import io.github.sommepo.furoshiki.reader.ui.ReaderScreen
 import io.github.sommepo.furoshiki.reader.ui.ReaderSettingsActivity
 import io.github.sommepo.furoshiki.reader.ui.ReaderStatsActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.concurrent.thread
+import io.github.sommepo.furoshiki.reader.ui.SearchWords
+import io.github.sommepo.furoshiki.reader.ui.SheetBuilder
 
 /**
  * The home page: a web page (assets/front), since Furoshiki's look is written as CSS (the
@@ -208,7 +212,7 @@ class HomeActivity : AppCompatActivity() {
         val password = field(R.string.art_ss_password, now.ssPassword, true)
         val devId = field(R.string.art_ss_dev_id, now.ssDevId, false)
         val devPassword = field(R.string.art_ss_dev_password, now.ssDevPassword, true)
-        androidx.appcompat.app.AlertDialog.Builder(themed)
+        SheetBuilder(themed)
             .setTitle(R.string.art_ss_account)
             .setView(box)
             .setPositiveButton(R.string.art_ss_save) { _, _ ->
@@ -246,7 +250,7 @@ class HomeActivity : AppCompatActivity() {
             addView(user)
             addView(password)
         }
-        androidx.appcompat.app.AlertDialog.Builder(themed)
+        SheetBuilder(themed)
             .setTitle("RetroAchievements")
             .setMessage("Your password is sent once to retroachievements.org and is not stored.")
             .setView(box)
@@ -348,10 +352,31 @@ class HomeActivity : AppCompatActivity() {
         callPage("Front.reload()")
     }
 
-    private fun askAnkiTags(console: String, game: String) {
+    private fun askAnkiTags(console: String, game: String) = askLine(
+        "Extra tags", "Tags to add, separated by spaces",
+        Places.playSettings(this).raw(PlaySetting.ANKI_TAGS, console, game),
+    ) { setAnki(PlaySetting.ANKI_TAGS, it, console, game) }
+
+    private fun askDriverVariablesNow() {
+        val kept = Places.playSettings(this)
+        askLine(
+            "Driver variables", "Mesa variables, separated by spaces. For example: TU_DEBUG=sysmem",
+            kept.raw(GpuDrivers.SETTING_VARIABLES, GpuDrivers.CONSOLE),
+        ) { typed ->
+            if (GpuDrivers.variablesFit(typed)) {
+                Places.playSettings(this).set(GpuDrivers.SETTING_VARIABLES, typed, GpuDrivers.CONSOLE)
+                callPage("Front.reload()")
+            } else {
+                Toast.makeText(this, "Couldn't save variables. Use NAME=value with names starting with TU_, FD_, IR3_, or MESA_.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** One line of text, typed: [keep] is given it without the spaces around it. */
+    private fun askLine(title: String, message: String, now: String, keep: (String) -> Unit) {
         val themed = android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
         val field = android.widget.EditText(themed).apply {
-            setText(Places.playSettings(this@HomeActivity).raw(PlaySetting.ANKI_TAGS, console, game))
+            setText(now)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine = true
         }
@@ -360,13 +385,11 @@ class HomeActivity : AppCompatActivity() {
             setPadding(pad, pad / 2, pad, 0)
             addView(field)
         }
-        androidx.appcompat.app.AlertDialog.Builder(themed)
-            .setTitle("Extra tags")
-            .setMessage("Tags to add, separated by spaces")
+        SheetBuilder(themed)
+            .setTitle(title)
+            .setMessage(message)
             .setView(box)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                setAnki(PlaySetting.ANKI_TAGS, field.text.toString().trim(), console, game)
-            }
+            .setPositiveButton(android.R.string.ok) { _, _ -> keep(field.text.toString().trim()) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
@@ -393,7 +416,7 @@ class HomeActivity : AppCompatActivity() {
             val first = said.size
             said += decks
             val now = decks.indexOf(kept.raw(PlaySetting.ANKI_DECK, console, game))
-            androidx.appcompat.app.AlertDialog.Builder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
+            SheetBuilder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
                 .setTitle("Deck")
                 .setSingleChoiceItems(said.toTypedArray(), if (now >= 0) now + first else 0) { dialog, at ->
                     dialog.dismiss()
@@ -423,7 +446,7 @@ class HomeActivity : AppCompatActivity() {
             setPadding(pad, pad / 2, pad, 0)
             addView(field)
         }
-        androidx.appcompat.app.AlertDialog.Builder(themed)
+        SheetBuilder(themed)
             .setTitle("Statistics folder")
             .setMessage("A folder you keep in sync between devices, such as a Syncthing folder.")
             .setView(box)
@@ -472,7 +495,7 @@ class HomeActivity : AppCompatActivity() {
         // The page asks the same (front.js, play), but it may not be loaded yet.
         val other = titleOf(running, playing.optString("console"), "Another game")
         val said = arrayOf("Resume $other", "Quit and start ${titleOf(path, console, "the other game")}")
-        androidx.appcompat.app.AlertDialog.Builder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
+        SheetBuilder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
             .setTitle("$other is running")
             .setItems(said) { _, at ->
                 if (at == 0) startGame(running, playing.optString("console"), playing.optString("game"))
@@ -528,12 +551,12 @@ class HomeActivity : AppCompatActivity() {
             else startCompanion(path, game)
             return
         }
-        val core = Places.CORES[console]
+        val core = Places.coreFor(console, path)
         if (core == null || !java.io.File(Places.corePath(this, core)).isFile) {
             val cached = cachedCoreForConsole(console)
             val system = cached?.first?.system?.ifEmpty { null } ?: Places.fullName(console)
             val pick = cached?.second
-            val dialog = androidx.appcompat.app.AlertDialog.Builder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
+            val dialog = SheetBuilder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
                 .setMessage("Needs the $system core to play.")
                 .setNegativeButton(android.R.string.cancel, null)
             if (pick?.release != null && pick.asset != null) {
@@ -578,7 +601,7 @@ class HomeActivity : AppCompatActivity() {
         // the folder and the kind of file. The game's process is not started for it.
         Bios.problem(this, console)?.let { problem ->
             if (isFinishing || isDestroyed) return
-            androidx.appcompat.app.AlertDialog.Builder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
+            SheetBuilder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
                 .setMessage(problem)
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
@@ -653,7 +676,7 @@ class HomeActivity : AppCompatActivity() {
             setPadding(pad, pad / 2, pad, 0)
             addView(name)
         }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(themed)
+        val dialog = SheetBuilder(themed)
             .setTitle(R.string.add_title_name)
             .setMessage(label)
             .setView(box)
@@ -782,7 +805,7 @@ class HomeActivity : AppCompatActivity() {
     private fun resumePendingPlay() {
         val pending = pendingPlay ?: return
         pendingPlay = null
-        val core = Places.CORES[pending.console] ?: return
+        val core = Places.coreFor(pending.console, pending.path) ?: return
         if (!java.io.File(Places.corePath(this, core)).isFile) return
         page.post {
             if (!isFinishing && !isDestroyed) startGame(pending.path, pending.console, pending.game)
@@ -952,7 +975,6 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        keepShelfTheme()
         AudioFocus.give(this)
         steamInput.releaseAll()
         steam.stop()
@@ -976,25 +998,6 @@ class HomeActivity : AppCompatActivity() {
     /** Whether the app had file access when the page was last in front: a change to yes starts a scan. */
     private var hadAccess = false
     @Volatile private var scriptsBefore = 0L
-
-    /**
-     * Saves the active shelf theme for the reader so the popup inherits it unless a custom popup
-     * theme is configured (`ReaderSettings.popupTheme`).
-     */
-    private fun keepShelfTheme() {
-        if (!::page.isInitialized) return
-        page.evaluateJavascript(
-            "(function(){try{return (typeof state!=='undefined'&&state.theme)||localStorage.getItem('look')}catch(e){return null}})()"
-        ) { said ->
-            val theme = runCatching { org.json.JSONTokener(said).nextValue() as? String }.getOrNull()
-            if (!theme.isNullOrEmpty() && theme.matches(Regex("[a-z0-9-]{1,32}"))) {
-                val settings = ReaderSettings(this)
-                if (settings.shelfTheme != theme) {
-                    settings.preferences.edit().putString(ReaderSettings.KEY_SHELF_THEME, theme).apply()
-                }
-            }
-        }
-    }
 
     /** Whether this build carries its own settings (AppSetup): its dictionaries and Anki are set by themselves. */
     private fun setUpByItself() = assets.list("").orEmpty().contains("setup.json")
@@ -1204,13 +1207,16 @@ class HomeActivity : AppCompatActivity() {
 
     /**
      * Runs an automatic library scan on activity creation only when at least one console has never
-     * been scanned or more than [AUTO_SCAN_MS] has elapsed since the last full scan. Runs quietly
+     * been scanned or more than [AUTO_SCAN_MS] has elapsed since the last full scan, or when
+     * the last one could download no scripts and box art ([UnaskedDownloads]) and now can. Runs quietly
      * when lists already exist to avoid status banner churn and menu jitter after returning from games.
      */
     private fun scanIfDue() {
-        val last = getSharedPreferences("home", MODE_PRIVATE).getLong(KEY_LAST_SCAN, 0)
+        val home = getSharedPreferences("home", MODE_PRIVATE)
+        val last = home.getLong(KEY_LAST_SCAN, 0)
+        val waited = home.getBoolean(KEY_DOWNLOADS_WAIT, false) && UnaskedDownloads.allowed(this)
         val listed = Places.CORES.keys.all { Places.gamesFile(this, it).isFile }
-        if (listed && System.currentTimeMillis() - last in 0 until AUTO_SCAN_MS) return
+        if (listed && !waited && System.currentTimeMillis() - last in 0 until AUTO_SCAN_MS) return
         scan(quiet = listed)
     }
 
@@ -1244,6 +1250,7 @@ class HomeActivity : AppCompatActivity() {
         }
         // Refused while the app is not in front: the next look does it.
         runCatching { startService(Intent(this, AppSetupService::class.java)) }
+        getSharedPreferences("home", MODE_PRIVATE).edit().putBoolean(KEY_DOWNLOADS_WAIT, !UnaskedDownloads.allowed(this)).apply()
         Scans.quiet = quiet
         Scans.active = true
         Scans.queue.addAll(Places.CORES.keys)
@@ -1611,9 +1618,36 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    /** The GPU's name, asked once (an OpenGL context made for it). */
+    /** The game whose GPU driver the file picker is choosing ("" for every PlayStation 2 game). */
     @Volatile
-    private var gpuName: String? = null
+    private var driverFor = ""
+    private val pickDriver = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
+        installDriver(driverFor) {
+            GpuDrivers.install(this, name) { contentResolver.openInputStream(uri) ?: throw java.io.IOException("The file couldn't be opened") }
+        }
+    }
+
+    /** The releases the page lists, by id, as they were last fetched. */
+    @Volatile
+    private var driverReleases: Map<String, GpuDrivers.Release> = emptyMap()
+
+    /** Installs a driver off the main thread and uses it for [game] ("" for every PlayStation 2 game). */
+    private fun installDriver(game: String, install: () -> GpuDrivers.Installed) {
+        thread(name = "GpuDrivers") {
+            try {
+                val driver = install()
+                Places.playSettings(this).set(GpuDrivers.SETTING, driver.id, GpuDrivers.CONSOLE, game)
+                callPage("Front.driverInstalled(${JSONObject.quote(driver.name)}, ${JSONObject.quote(game)})")
+            } catch (e: java.io.IOException) {
+                callPage("Front.said(${JSONObject.quote("Couldn't install driver: ${e.message ?: e.javaClass.simpleName}")})")
+            }
+        }
+    }
 
     companion object {
         /** Whether this process has put the cores folder right (CoreStore.cleanUp). */
@@ -1632,6 +1666,8 @@ class HomeActivity : AppCompatActivity() {
         /** Minimum interval between automatic library scans ([scanIfDue]); manual scans run immediately. */
         private const val AUTO_SCAN_MS = 30L * 60 * 1000
         private const val KEY_LAST_SCAN = "last_scan"
+        /** The last scan was on a connection without unasked downloads. */
+        private const val KEY_DOWNLOADS_WAIT = "downloads-wait"
 
         /**
          * A JavaScript expression for the name of the Settings group that holds Version and Update,
@@ -1953,6 +1989,48 @@ class HomeActivity : AppCompatActivity() {
         fun forgetBiosFolder(console: String) {
             Places.setChosenBios(this@HomeActivity, console, null)
         }
+
+        /** The PlayStation 2's GPU drivers (GpuDrivers.about), for one game or, with "", all of them; empty where the core opens none. */
+        @JavascriptInterface
+        fun gpuDrivers(game: String): String =
+            if (GpuDrivers.supported(this@HomeActivity)) GpuDrivers.about(this@HomeActivity, game).toString() else ""
+
+        /** The drivers that a source has for this GPU: the page is handed them (Front.driverReleases). */
+        @JavascriptInterface
+        fun findDrivers(source: String) {
+            val from = GpuDrivers.SOURCES.firstOrNull { it.id == source } ?: return
+            thread(name = "GpuDrivers") {
+                try {
+                    val found = GpuDrivers.fetchReleases(from, GpuDrivers.Gpu(GpuDrivers.gpuName()))
+                    driverReleases = found.associateBy { it.id }
+                    val list = JSONArray(found.map { JSONObject().put("id", it.id).put("name", it.name) })
+                    callPage("Front.driverReleases(${JSONObject.quote(source)}, $list)")
+                } catch (e: java.io.IOException) {
+                    callPage("Front.driverReleases(${JSONObject.quote(source)}, null, ${JSONObject.quote(e.message ?: e.javaClass.simpleName)})")
+                }
+            }
+        }
+
+        /** Downloads one of the drivers last listed and uses it. */
+        @JavascriptInterface
+        fun fetchDriver(release: String, game: String) {
+            val wanted = driverReleases[release] ?: return
+            installDriver(game) { GpuDrivers.install(this@HomeActivity, wanted) }
+        }
+
+        /** A driver from a file, chosen with Android's picker. */
+        @JavascriptInterface
+        fun importDriver(game: String) {
+            driverFor = game
+            runOnUiThread { runCatching { pickDriver.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) } }
+        }
+
+        @JavascriptInterface
+        fun deleteDriver(id: String) = GpuDrivers.delete(this@HomeActivity, id)
+
+        /** The variables for Mesa drivers, typed. */
+        @JavascriptInterface
+        fun askDriverVariables() = runOnUiThread { askDriverVariablesNow() }
 
 
         /** The games the last look found, each with what was read of it. */
@@ -2504,6 +2582,18 @@ class HomeActivity : AppCompatActivity() {
             ReaderSettings.fresh(this@HomeActivity).edit().putBoolean(ReaderSettings.KEY_REDUCED_MOTION, on).commit()
         }
 
+        /**
+         * The page's theme, for the app's own screens and for a popup without a style of its own
+         * (`ReaderSettings.popupTheme`). Written at once: a screen opened next is in another process.
+         */
+        @JavascriptInterface
+        fun keepTheme(theme: String) {
+            if (!theme.matches(Regex("[a-z0-9-]{1,32}"))) return
+            val kept = ReaderSettings.fresh(this@HomeActivity)
+            if (kept.getString(ReaderSettings.KEY_SHELF_THEME, null) == theme) return
+            kept.edit().putString(ReaderSettings.KEY_SHELF_THEME, theme).commit()
+        }
+
         /** Whether this device can tick at all: the row is for those that can. */
         @JavascriptInterface
         fun hasVibrator(): Boolean = getSystemService(android.os.Vibrator::class.java)?.hasVibrator() == true
@@ -2602,7 +2692,7 @@ class HomeActivity : AppCompatActivity() {
                 setPadding(pad, pad / 2, pad, 0)
                 addView(field)
             }
-            androidx.appcompat.app.AlertDialog.Builder(themed)
+            SheetBuilder(themed)
                 .setTitle(key.substringAfter('/'))
                 .setMessage("Custom label. Leave empty to restore the default.")
                 .setView(box)
@@ -2870,6 +2960,28 @@ class HomeActivity : AppCompatActivity() {
             if (console.isNotEmpty()) ButtonMap.sameAsAll(ReaderSettings.fresh(this@HomeActivity), console)
         }
 
+        /** The recommended dictionaries that are not installed, and which of them are chosen at first. */
+        @JavascriptInterface
+        fun recommended(): String {
+            val titles = runCatching {
+                io.github.sommepo.furoshiki.reader.dict.DictionaryStore.get(applicationContext).database.dictionaries().map { it.title }
+            }.getOrDefault(emptyList())
+            val missing = RecommendedDictionaries.missing(titles)
+            val chosen = RecommendedDictionaries.chosenAtFirst(missing, titles)
+            return JSONArray(missing.map { entry ->
+                JSONObject().put("file", entry.file).put("name", entry.name).put("mb", RecommendedDictionaries.megabytes(listOf(entry)))
+                    .put("kind", getString(when (entry.kind) {
+                        RecommendedDictionaries.KANJI -> R.string.reader_dict_recommended_kanji
+                        RecommendedDictionaries.FREQUENCY -> R.string.reader_dict_recommended_frequency
+                        else -> R.string.reader_dict_recommended_words
+                    })).put("on", entry in chosen)
+            }).toString()
+        }
+
+        /** Other words that find a setting, by the name of its row in small letters. */
+        @JavascriptInterface
+        fun searchWords(): String = SearchWords.json(this@HomeActivity)
+
         @JavascriptInterface
         fun open(screen: String) {
             // A core's own page, from its options: "core:ps2", by its console.
@@ -2904,12 +3016,14 @@ class HomeActivity : AppCompatActivity() {
                 startOnLower(HomeScreen.apart(this@HomeActivity, ReaderSettingsActivity.findIntent(this@HomeActivity)))
                 return
             }
-            // The setup's "Download recommended dictionaries": the dictionaries screen, the download started.
-            if (screen == "dictionaries:recommended") {
+            // The setup's recommended dictionaries, the chosen ones by their files
+            // ("dictionaries:recommended:a.zip,b.zip"): the dictionaries screen, their download started.
+            if (screen.startsWith("dictionaries:recommended:")) {
+                val files = screen.substringAfterLast(':').split(',').filter { it.isNotEmpty() }.toTypedArray()
                 startOnLower(
                     HomeScreen.apart(
                         this@HomeActivity,
-                        Intent(this@HomeActivity, DictionaryManagerActivity::class.java).putExtra(DictionaryManagerActivity.EXTRA_RECOMMENDED, true)
+                        Intent(this@HomeActivity, DictionaryManagerActivity::class.java).putExtra(DictionaryManagerActivity.EXTRA_RECOMMENDED, files)
                     )
                 )
                 return
@@ -2938,7 +3052,7 @@ class HomeActivity : AppCompatActivity() {
             // Saves lays itself out over both screens (its list here, the game in hand on the
             // second display), so it opens on this display like a page of one screen.
             if (screen == "saves") {
-                runOnUiThread { startActivity(HomeScreen.apart(this@HomeActivity, Intent(this@HomeActivity, activity))) }
+                runOnUiThread { startActivity(HomeScreen.apart(this@HomeActivity, Intent(this@HomeActivity, activity)).putExtra(ReaderScreen.EXTRA_FROM_PAGE, secondDisplay() == null)) }
                 return
             }
             startOnLower(HomeScreen.apart(this@HomeActivity, Intent(this@HomeActivity, activity)))
@@ -2955,7 +3069,7 @@ class HomeActivity : AppCompatActivity() {
             val lower = LowerActivity.live?.display?.displayId ?: this@HomeActivity.lower?.display?.displayId
                 ?: secondDisplay()?.displayId
             if (lower == null || lower == display?.displayId) {
-                startActivity(intent)
+                startActivity(intent.putExtra(ReaderScreen.EXTRA_FROM_PAGE, true))
                 return
             }
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)

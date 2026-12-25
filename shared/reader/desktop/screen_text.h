@@ -29,6 +29,10 @@ struct PresentedLine {
     /// For several lines joined into one (Join): their backlog ids, oldest first.
     QList<qint64> joined;
 
+    /// The backlog id of a menu's text, which is not in the backlog: below -1, and another for each
+    /// window, so that a word looked up in one entry is not marked in the others too.
+    [[nodiscard]] static qint64 MenuId(const QString& window);
+
     /**
      * Several lines as one, for a card of an exchange: `lines` oldest first. The text is each
      * line's on a row of its own with the readings kept in place, the speaker the lines' own
@@ -186,10 +190,8 @@ public:
 
 /**
  * Reading with a controller's d-pad instead of a pointer: the words of the texts on screen, and
- * the way from one to the next. A word is what a pointer's lookup finds at its first character
- * (the dictionary's longest match), so what the d-pad marks is what the popup defines. Nothing
- * here knows of a dictionary or a window: the caller says how long the match at a character is
- * and where each word is drawn.
+ * the way from one to the next. Which words a line has is DictionaryLookup::LineWords' to say.
+ * Nothing here knows of a dictionary or a window: the caller says where each word is drawn.
  */
 namespace WordWalk {
 
@@ -215,16 +217,6 @@ struct Word {
 
 enum class Way { Left, Right, Up, Down };
 
-/**
- * The words of `text` from `from` on, in order. `match(offset, most)` is how many UTF-16 units the
- * longest word that begins at `offset` covers, 0 for none, looking at no more than `most` units (0:
- * as many as a lookup takes). A particle after a noun is a word of its own where the longest match
- * would take the start of the next word with it (ParticleAlone). The walk goes on from each word's
- * end. A character no word begins at is a word of its own (the popup says there is no entry),
- * unless there is nothing in it to read: a space, a line break, punctuation, a symbol.
- */
-[[nodiscard]] QList<Span> Words(const QString& text, const std::function<int(int offset, int most)>& match,
-                                int from = 0);
 /**
  * True for a word the shoulder buttons stop at: one that is not in Anki (`not_in_anki`) and is
  * not passed over as common. A word is common when its `rank` in the frequency dictionaries is

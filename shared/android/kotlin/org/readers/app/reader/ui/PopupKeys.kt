@@ -113,6 +113,7 @@ object PopupKeys {
         }
         when (code) {
             KeyEvent.KEYCODE_BUTTON_THUMBL -> layer.sayChosen()
+            KeyEvent.KEYCODE_BUTTON_THUMBR -> layer.copyChosen()
             KeyEvent.KEYCODE_BUTTON_START -> layer.pick()
             KeyEvent.KEYCODE_BUTTON_L1 -> if (!layer.part(-1)) layer.tab(-1)
             KeyEvent.KEYCODE_BUTTON_R1 -> if (!layer.part(1)) layer.tab(1)

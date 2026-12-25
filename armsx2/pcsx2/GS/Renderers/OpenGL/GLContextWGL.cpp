@@ -165,6 +165,38 @@ bool GLContextWGL::SetSwapInterval(s32 interval)
 	return wglSwapIntervalEXT(interval);
 }
 
+HGLRC GLContextWGL::CaptureCurrentContext()
+{
+	// Runs on: the frontend's video thread, from context_reset.
+	return wglGetCurrentContext();
+}
+
+std::unique_ptr<GLContext> GLContextWGL::CreateShared(const WindowInfo& wi, HGLRC share_context,
+	std::span<const Version> versions_to_try, Error* error)
+{
+	std::unique_ptr<GLContextWGL> context = std::make_unique<GLContextWGL>(wi);
+
+	// Nothing is presented through this context, so it renders into a pbuffer
+	// rather than a window - WGL has no surfaceless contexts.
+	if (!context->CreatePBuffer(error))
+		return nullptr;
+
+	// Made current on the calling thread, which is the GS thread that renders
+	// through it - and the thread GLAD is loaded on, right after this returns.
+	for (const Version& cv : versions_to_try)
+	{
+		if (context->CreateVersionContext(cv, share_context, true, error))
+		{
+			Console.WriteLnFmt("WGL: Created a shared {}.{} context for the GS thread.",
+				cv.major_version, cv.minor_version);
+			return context;
+		}
+	}
+
+	Error::SetStringView(error, "Failed to create any shared WGL context version");
+	return nullptr;
+}
+
 std::unique_ptr<GLContext> GLContextWGL::CreateSharedContext(const WindowInfo& wi, Error* error)
 {
 	std::unique_ptr<GLContextWGL> context = std::make_unique<GLContextWGL>(wi);

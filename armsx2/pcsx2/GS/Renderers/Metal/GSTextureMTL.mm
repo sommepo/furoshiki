@@ -13,11 +13,12 @@
 // Uploads/downloads need 32-byte alignment for AVX2.
 static constexpr u32 PITCH_ALIGNMENT = 32;
 
-GSTextureMTL::GSTextureMTL(GSDeviceMTL* dev, MRCOwned<id<MTLTexture>> texture, Type type, Format format)
+GSTextureMTL::GSTextureMTL(GSDeviceMTL* dev, MRCOwned<id<MTLTexture>> texture, MRCOwned<id<MTLTexture>> rov_texture, Usage usage, Format format)
 	: m_dev(dev)
 	, m_texture(std::move(texture))
+	, m_rov_texture(std::move(rov_texture))
 {
-	m_type = type;
+	m_usage = usage;
 	m_format = format;
 	m_size.x = [m_texture width];
 	m_size.y = [m_texture height];
@@ -42,7 +43,7 @@ void* GSTextureMTL::GetNativeHandle() const
 	return (__bridge void*)m_texture;
 }
 
-bool GSTextureMTL::Update(const GSVector4i& r, const void* data, int pitch, int layer)
+bool GSTextureMTL::DoUpdate(const GSVector4i& r, const void* data, int pitch, int layer)
 {
 	if (void* buffer = MapWithPitch(r, pitch, layer))
 	{
@@ -52,12 +53,10 @@ bool GSTextureMTL::Update(const GSVector4i& r, const void* data, int pitch, int 
 	return false;
 }
 
-bool GSTextureMTL::Map(GSMap& m, const GSVector4i* _r, int layer)
+bool GSTextureMTL::DoMap(GSMap& m, const GSVector4i* _r, int layer)
 {
 	GSVector4i r = _r ? *_r : GSVector4i(0, 0, m_size.x, m_size.y);
-	u32 block_size = GetCompressedBlockSize();
-	u32 blocks_wide = (r.width() + block_size - 1) / block_size;
-	m.pitch = Common::AlignUpPow2(blocks_wide * GetCompressedBytesPerBlock(), PITCH_ALIGNMENT);
+	m.pitch = Common::AlignUpPow2(CalcUploadPitch(r.width()), PITCH_ALIGNMENT);
 	if (void* buffer = MapWithPitch(r, m.pitch, layer))
 	{
 		m.bits = static_cast<u8*>(buffer);
@@ -71,6 +70,7 @@ void* GSTextureMTL::MapWithPitch(const GSVector4i& r, int pitch, int layer)
 	if (layer >= m_mipmap_levels)
 		return nullptr;
 	m_has_mipmaps = false;
+	m_needs_mipmaps_generated |= (layer == 0);
 
 	size_t size = CalcUploadSize(r.height(), pitch);
 	GSDeviceMTL::Map map;
@@ -141,7 +141,11 @@ void GSTextureMTL::SetDebugName(std::string_view name)
 			length:static_cast<NSUInteger>(name.length())
 			encoding:NSUTF8StringEncoding];
 		[m_texture setLabel:label];
+		if (m_rov_texture)
+			[m_rov_texture setLabel:[label stringByAppendingString:@".ROV"]];
 	}
+
+	m_debug_name = std::move(name);
 }
 
 #endif
@@ -171,7 +175,7 @@ std::unique_ptr<GSDownloadTextureMTL> GSDownloadTextureMTL::Create(GSDeviceMTL* 
 	return std::unique_ptr<GSDownloadTextureMTL>(new GSDownloadTextureMTL(dev, buffer, width, height, format));
 }}
 
-void GSDownloadTextureMTL::CopyFromTexture(
+void GSDownloadTextureMTL::DoCopyFromTexture(
 	const GSVector4i& drc, GSTexture* stex, const GSVector4i& src, u32 src_level, bool use_transfer_pitch)
 { @autoreleasepool {
 	GSTextureMTL* const mtlTex = static_cast<GSTextureMTL*>(stex);
@@ -183,10 +187,10 @@ void GSDownloadTextureMTL::CopyFromTexture(
 	pxAssert(src_level < static_cast<u32>(mtlTex->GetMipmapLevels()));
 	pxAssert((drc.left == 0 && drc.top == 0) || !use_transfer_pitch);
 
-	u32 copy_offset, copy_size, copy_rows;
+	u32 copy_offset, copy_row_bytes, copy_rows;
 	m_current_pitch =
 		GetTransferPitch(use_transfer_pitch ? static_cast<u32>(drc.width()) : m_width, PITCH_ALIGNMENT);
-	GetTransferSize(drc, &copy_offset, &copy_size, &copy_rows);
+	GetTransferSize(drc, &copy_offset, &copy_row_bytes, &copy_rows);
 
 	mtlTex->FlushClears();
 	m_dev->EndRenderPass();
@@ -194,7 +198,7 @@ void GSDownloadTextureMTL::CopyFromTexture(
 
 	m_copy_cmdbuffer = MRCRetain(m_dev->GetRenderCmdBuf());
 
-	[m_copy_cmdbuffer pushDebugGroup:@"GSDownloadTextureMTL::CopyFromTexture"];
+	[m_copy_cmdbuffer pushDebugGroup:@"GSDownloadTextureMTL::DoCopyFromTexture"];
 	id<MTLBlitCommandEncoder> encoder = [m_copy_cmdbuffer blitCommandEncoder];
 	[encoder copyFromTexture:mtlTex->GetTexture()
 	             sourceSlice:0
@@ -233,18 +237,27 @@ void GSDownloadTextureMTL::Flush()
 
 	m_needs_flush = false;
 
+	const u64 block_start = GetCPUTicks();
+	bool kicked_current = false;
+
 	// If it's the same buffer currently being encoded, we need to kick it (and spin).
 	if (m_copy_cmdbuffer == m_dev->GetRenderCmdBufWithoutCreate())
+	{
 		m_dev->FlushEncodersForReadback();
+		kicked_current = true;
+	}
 
 	if (IsCommandBufferCompleted([m_copy_cmdbuffer status]))
 	{
+		if (kicked_current)
+			m_dev->NoteReadbackBlock(GetCPUTicks() - block_start);
 		// Asynchronous readback which already completed.
 		m_copy_cmdbuffer = nil;
 		return;
 	}
 
-	// Asynchrous readback, but the GPU isn't done yet.
+	// Asynchrous readback, but the GPU isn't done yet: a wait on the GPU out of turn.
+	g_perfmon.Put(GSPerfMon::GpuBlockingWaits, 1);
 	if (GSConfig.HWSpinCPUForReadbacks)
 	{
 		do
@@ -258,6 +271,7 @@ void GSDownloadTextureMTL::Flush()
 		[m_copy_cmdbuffer waitUntilCompleted];
 	}
 
+	m_dev->NoteReadbackBlock(GetCPUTicks() - block_start);
 	m_copy_cmdbuffer = nil;
 }
 

@@ -7,7 +7,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.readers.app.R
 import org.readers.app.reader.NativeLogic
 import org.readers.app.reader.ReaderLog
@@ -73,7 +72,7 @@ class OftenWords(private val activity: Activity) {
         val rows = words.map { activity.getString(R.string.reader_often_row, named(it), it.count) }.toMutableList()
         val ignored = settings.ignoredWords.size
         if (ignored > 0) rows += activity.getString(R.string.reader_often_ignored_row, ignored)
-        MaterialAlertDialogBuilder(activity)
+        SheetBuilder(activity)
             .setTitle(R.string.reader_often_title)
             .setItems(rows.toTypedArray()) { _, at -> if (at < words.size) chosen(words[at]) else showIgnored() }
             .setNegativeButton(android.R.string.cancel, null)
@@ -81,7 +80,7 @@ class OftenWords(private val activity: Activity) {
     }
 
     private fun chosen(word: LookedUpWord) {
-        MaterialAlertDialogBuilder(activity)
+        SheetBuilder(activity)
             .setTitle(named(word))
             .setItems(arrayOf(activity.getString(R.string.reader_often_backlog), activity.getString(R.string.reader_often_ignore))) { _, at ->
                 if (at == 0) showLines(word) else askIgnore(word)
@@ -91,7 +90,7 @@ class OftenWords(private val activity: Activity) {
     }
 
     private fun askIgnore(word: LookedUpWord) {
-        MaterialAlertDialogBuilder(activity)
+        SheetBuilder(activity)
             .setTitle(activity.getString(R.string.reader_often_ignore_title, word.expression))
             .setMessage(R.string.reader_often_ignore_note)
             .setPositiveButton(R.string.reader_often_ignore) { _, _ ->
@@ -104,10 +103,10 @@ class OftenWords(private val activity: Activity) {
 
     private fun showIgnored() {
         val words = settings.ignoredWords.map(LookedUpWord::of).sortedBy { it.reading.ifEmpty { it.expression } }
-        MaterialAlertDialogBuilder(activity)
+        SheetBuilder(activity)
             .setTitle(R.string.reader_often_ignored_title)
             .setItems(words.map(::named).toTypedArray()) { _, at ->
-                MaterialAlertDialogBuilder(activity)
+                SheetBuilder(activity)
                     .setTitle(named(words[at]))
                     .setItems(arrayOf(activity.getString(R.string.reader_often_stop_ignoring))) { _, _ ->
                         settings.setIgnored(words[at], false)

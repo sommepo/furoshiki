@@ -3,6 +3,7 @@
 
 #include "game_id.h"
 
+#include "catsystem2.h"
 #include "kirikiri.h"
 #include "nscripter.h"
 

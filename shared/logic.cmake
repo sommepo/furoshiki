@@ -20,7 +20,10 @@ set(READER_SHA256_DIR "${READER_LOGIC_DIR}/../flycast/reader/ext/sha256")
 
 add_library(reader_logic STATIC EXCLUDE_FROM_ALL
 	"${READER_SHA256_DIR}/sha256.cpp" "${READER_SHA256_DIR}/sha256.h"
+	"${READER_LOGIC_DIR}/anki/card_fields.cpp" "${READER_LOGIC_DIR}/anki/card_fields.h"
+	"${READER_LOGIC_DIR}/anki/card_text.cpp" "${READER_LOGIC_DIR}/anki/card_text.h"
 	"${READER_LOGIC_DIR}/anki/decks.cpp" "${READER_LOGIC_DIR}/anki/decks.h"
+	"${READER_LOGIC_DIR}/anki/refusals.cpp" "${READER_LOGIC_DIR}/anki/refusals.h"
 	"${READER_LOGIC_DIR}/cores/core_folder.cpp" "${READER_LOGIC_DIR}/cores/core_folder.h"
 	"${READER_LOGIC_DIR}/cores/core_index.cpp" "${READER_LOGIC_DIR}/cores/core_index.h"
 	"${READER_LOGIC_DIR}/cores/core_info.cpp" "${READER_LOGIC_DIR}/cores/core_info.h"
@@ -39,7 +42,10 @@ add_library(reader_logic STATIC EXCLUDE_FROM_ALL
 	"${READER_LOGIC_DIR}/reader/lookup/deinflector.cpp" "${READER_LOGIC_DIR}/reader/lookup/deinflector.h"
 	"${READER_LOGIC_DIR}/reader/lookup/dictionary_titles.cpp" "${READER_LOGIC_DIR}/reader/lookup/dictionary_titles.h"
 	"${READER_LOGIC_DIR}/reader/lookup/function_words.cpp" "${READER_LOGIC_DIR}/reader/lookup/function_words.h"
+	"${READER_LOGIC_DIR}/reader/lookup/tokenizer.cpp" "${READER_LOGIC_DIR}/reader/lookup/tokenizer.h"
 	"${READER_LOGIC_DIR}/reader/lookup/word_forms.cpp" "${READER_LOGIC_DIR}/reader/lookup/word_forms.h"
+	"${READER_LOGIC_DIR}/reader/lookup/word_split.cpp" "${READER_LOGIC_DIR}/reader/lookup/word_split.h"
+	"${READER_LOGIC_DIR}/reader/lookup/words_data.cpp"
 	"${READER_LOGIC_DIR}/saves/psp_stick.cpp" "${READER_LOGIC_DIR}/saves/psp_stick.h"
 	"${READER_LOGIC_DIR}/scripts/script_store.cpp" "${READER_LOGIC_DIR}/scripts/script_store.h"
 	"${READER_LOGIC_DIR}/stats/reading_history.cpp" "${READER_LOGIC_DIR}/stats/reading_history.h"
@@ -50,6 +56,11 @@ set_target_properties(reader_logic PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUI
 target_include_directories(reader_logic PUBLIC "${READER_LOGIC_DIR}")
 target_include_directories(reader_logic SYSTEM PRIVATE "${READER_JSON_DIR}" "${READER_SHA256_DIR}")
 if(NOT MSVC)
+	# The tokenizer's words, taken in by the assembler (words_data.cpp). A program that does not divide
+	# lines does not get them: the linker leaves out what nothing refers to.
+	set_source_files_properties("${READER_LOGIC_DIR}/reader/lookup/words_data.cpp" PROPERTIES
+		COMPILE_DEFINITIONS "READER_WORDS_FILE=\"${READER_LOGIC_DIR}/reader/lookup/words.bin\""
+		OBJECT_DEPENDS "${READER_LOGIC_DIR}/reader/lookup/words.bin")
 	# As fast in an Android debug build as in a release: some of these run at every frame.
 	target_compile_options(reader_logic PRIVATE -fexceptions $<$<CONFIG:Debug>:-O2>)
 endif()

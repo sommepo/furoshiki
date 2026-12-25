@@ -61,10 +61,7 @@ void OftenWords::Open() {
                ReaderLookup::IsFunctionWord(word.expression.toStdU16String(), word.reading.toStdU16String());
     });
     if (words.isEmpty()) {
-        if (!ignored.isEmpty()) {
-            Show({});
-        }
-        home->Say(QStringLiteral("No words looked up %1 times yet").arg(Times));
+        ShowEmpty(QStringLiteral("Words appear here after you look them up %1 times.").arg(Times));
         return;
     }
     asking = true;
@@ -125,11 +122,12 @@ void OftenWords::Sift(const QList<ReaderApp::LookedUpWord>& absent) {
         std::ranges::stable_sort(kept, std::ranges::greater{}, &ReaderApp::LookedUpWord::count);
         QMetaObject::invokeMethod(this, [this, kept, all_there = absent.isEmpty()] {
             asking = false;
-            home->Say(!kept.isEmpty() ? QString()
-                      : all_there     ? QStringLiteral("Every word you look up often is in Anki")
-                                      : QStringLiteral("No words to add. Names and very common words are left out"));
-            if (!kept.isEmpty() || !Session().Settings().IgnoredWords().isEmpty()) {
+            home->Say({});
+            if (!kept.isEmpty()) {
                 Show(kept);
+            } else {
+                ShowEmpty(all_there ? QStringLiteral("Every word you look up often is in Anki.")
+                                    : QStringLiteral("No words to add yet. Names and very common words are left out."));
             }
         }, Qt::QueuedConnection);
     });
@@ -150,6 +148,20 @@ void OftenWords::Show(const QList<ReaderApp::LookedUpWord>& words) {
             ShowIgnored();
         }
     });
+}
+
+void OftenWords::ShowEmpty(const QString& note) {
+    const qsizetype ignored = Session().Settings().IgnoredWords().size();
+    QStringList rows;
+    if (ignored > 0) {
+        rows.append(QStringLiteral("Ignored words  ·  %1").arg(ignored));
+    }
+    rows.append(QStringLiteral("Close"));
+    home->Ask(QStringLiteral("Lookup records"), rows, [this, ignored](int index) {
+        if (ignored > 0 && index == 0) {
+            ShowIgnored();
+        }
+    }, note);
 }
 
 void OftenWords::Chosen(const ReaderApp::LookedUpWord& word) {

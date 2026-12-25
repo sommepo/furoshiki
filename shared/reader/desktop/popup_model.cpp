@@ -9,6 +9,7 @@
 #include <QMutex>
 #include <QRegularExpression>
 #include "reader/desktop/glossary.h"
+#include "reader/desktop/japanese_text.h"
 #include "reader/desktop/names.h"
 #include "reader/desktop/popup_model.h"
 #include "reader/desktop/deinflector.h"
@@ -706,6 +707,13 @@ QJsonObject Entry(const LookupResult& result, const QString& history, const QHas
         }
         frequencies.append(one);
     }
+    // The reading over the kanji alone: [[text, its reading or ""], ...].
+    QJsonArray furigana;
+    if (const QString reading = result.DisplayReading(); !reading.isEmpty()) {
+        for (const auto& piece : JapaneseText::DistributeFurigana(result.expression, reading)) {
+            furigana.append(QJsonArray{piece.text, piece.reading.value_or(QString())});
+        }
+    }
     QJsonObject entry{{QStringLiteral("expression"), result.expression},
                       {QStringLiteral("matched"), result.matched_text},
                       {QStringLiteral("reading"), result.DisplayReading()},
@@ -716,6 +724,9 @@ QJsonObject Entry(const LookupResult& result, const QString& history, const QHas
 
                       {QStringLiteral("state"), QStringLiteral("add")},
                       {QStringLiteral("unknown"), false}};
+    if (!furigana.isEmpty()) {
+        entry.insert(QStringLiteral("furigana"), furigana);
+    }
     // An inflected word cut into its pieces, which the page explains (popup.js, partsOf).
     static const Deinflector deinflector;
     QJsonArray parts;

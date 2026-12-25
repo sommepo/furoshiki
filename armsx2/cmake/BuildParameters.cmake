@@ -7,13 +7,33 @@ include(GNUInstallDirs)
 # Misc option
 #-------------------------------------------------------------------------------
 option(ENABLE_TESTS "Enables building the unit tests" ON)
+option(ENABLE_RECOMPILER_TEST_HOOKS
+	"Compile harness hooks (recEeExecuteBlock, recEeIsBlockLinked, etc.) into the EE recompiler. Required by tests/ctest/core/recompilers; release builds should turn this off."
+	${ENABLE_TESTS})
 option(ENABLE_QT_UI "Enables building the PCSX2 Qt interface." ON)
 option(ENABLE_GSRUNNER "Enables building the GSRunner by default.  It can still be built with `make pcsx2-gsrunner` otherwise." OFF)
+option(ENABLE_VURUNNER "Enables building pcsx2-vurunner (headless VU microprogram replayer for codegen iteration). Requires ENABLE_RECOMPILER_TEST_HOOKS=ON." OFF)
+option(ENABLE_EERUNNER "Enables building pcsx2-eerunner (headless EE JIT-vs-interpreter divergence localizer) by default.  It can still be built with `make pcsx2-eerunner` otherwise." OFF)
+option(ENABLE_SDL_FRONTEND "Enables building the SDL3 / kmsdrm frontend (pcsx2-sdl) by default.  It can still be built with `make pcsx2-sdl` otherwise." OFF)
+option(ENABLE_LIBRETRO "Build the libretro core (pcsx2-libretro / armsx2_libretro.so). Opt-in: when OFF the subdirectory is not added at all, so it never gets built or installed alongside the Qt/SDL frontends. Reconfigure with -DENABLE_LIBRETRO=ON to build it." OFF)
 option(LTO_PCSX2_CORE "Enable LTO/IPO/LTCG on the subset of pcsx2 that benefits most from it but not anything else")
 option(USE_VTUNE "Plug VTUNE to profile GS JIT.")
+option(USE_PERF_JITDUMP "Emit Linux perf jitdump (jit-<pid>.dump) for recompiled JIT blocks; use with perf record/inject." OFF)
+option(USE_PERF_MAP "Emit simple /tmp/perf-<pid>.map symbol table for recompiled JIT blocks." OFF)
+option(ENABLE_GS_DEBUG_LABELS "Compile the GS debug-label markers (GL_INS/GL_CACHE/GL_PUSH and friends) into Debug/Devel builds. Their arguments are assembled on every call whether or not a debugger is attached, which measured 1.6-6.1% of the GS thread by title (Sly 3 5.9%, Sly 1 6.1%, NASCAR 3.3%, CoD2 2.5%, Jak II 2.0%, Katamari 1.6%) and biases every Devel perf number against the Release build that ships. Default ON so ordinary Devel builds are unchanged; the perf suite configures a second build with this OFF to measure without that bias." ON)
 option(PACKAGE_MODE "Use this option to ease packaging of PCSX2 (developer/distribution option)")
+set(ARMSX2_VERSION "" CACHE STRING "Reported version for builds without a git checkout")
 option(BUNDLE_EMOJI_FONT "Bundles Noto Color Emoji for systems whose system emoji font isn't usable by freetype" ON)
 option(POSITION_INDEPENDENT_CODE "Generate position-independent code. It is recommended that you leave this on." ON)
+
+# iOS and tvOS are Apple but not macOS, and the difference decides a few things
+# here and in 3rdparty: no AppKit, no IOKit, no AudioHardware, no optical drive.
+# CMake tells them apart by system name - APPLE is true for all of them.
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+	set(APPLE_EMBEDDED TRUE)
+else()
+	set(APPLE_EMBEDDED FALSE)
+endif()
 
 #-------------------------------------------------------------------------------
 # Graphical option
@@ -22,6 +42,12 @@ if(NOT APPLE)
 	option(USE_OPENGL "Enable OpenGL GS renderer" ON)
 endif()
 option(USE_VULKAN "Enable Vulkan GS renderer" ON)
+# What the GL renderer asks the host for. Android is GL ES whether this is set
+# or not; it exists for the other platforms that have only ES - webOS, and the
+# embedded frontends - where a desktop GL request is refused and the core then
+# has no context at all. Off by default, because a desktop asking for ES gets a
+# renderer with fewer features than it could have had.
+option(USE_GLES "Ask the host for an OpenGL ES context rather than desktop GL" OFF)
 
 #-------------------------------------------------------------------------------
 # Path and lib option
@@ -34,7 +60,6 @@ if(UNIX AND NOT APPLE)
 endif()
 
 if(UNIX)
-	option(USE_LINKED_FFMPEG "Links with ffmpeg instead of using dynamic loading" OFF)
 endif()
 
 if(APPLE)
@@ -46,6 +71,7 @@ endif()
 # Compiler extra
 #-------------------------------------------------------------------------------
 option(USE_ASAN "Enable address sanitizer")
+option(USE_COVERAGE "Instrument the build with clang source-based coverage (-fprofile-instr-generate -fcoverage-mapping). Use with tools/coverage.sh; requires clang." OFF)
 
 #-------------------------------------------------------------------------------
 # if no build type is set, use Devel as default
@@ -56,6 +82,7 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug|Devel|MinSizeRel|RelWithDebInfo|Release")
 	set(CMAKE_BUILD_TYPE Devel)
 	message(STATUS "BuildType set to ${CMAKE_BUILD_TYPE} by default")
 endif()
+
 # Add Devel build type
 set(CMAKE_C_FLAGS_DEVEL "${CMAKE_C_FLAGS_RELWITHDEBINFO}"
 	CACHE STRING "Flags used by the C compiler during development builds" FORCE)
@@ -78,8 +105,12 @@ mark_as_advanced(CMAKE_C_FLAGS_DEVEL CMAKE_CXX_FLAGS_DEVEL CMAKE_LINKER_FLAGS_DE
 #-------------------------------------------------------------------------------
 # Select the architecture
 #-------------------------------------------------------------------------------
-if("${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "x86_64" OR "${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "amd64" OR
-   "${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "AMD64" OR "${CMAKE_OSX_ARCHITECTURES}" STREQUAL "x86_64")
+# Detection keys off the *target* processor (CMAKE_SYSTEM_PROCESSOR), not the
+# host, so both native and cross builds select the right arch. The spelling
+# varies by toolchain (native MSVC reports "ARM64"/"AMD64"; other toolchains use
+# lowercase "arm64"/"aarch64"), so each branch matches all the casings.
+if("${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "x86_64" OR "${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "amd64" OR
+   "${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "AMD64" OR "${CMAKE_OSX_ARCHITECTURES}" STREQUAL "x86_64")
 	# Multi-ISA only exists on x86.
 	option(DISABLE_ADVANCE_SIMD "Disable advance use of SIMD (SSE2+ & AVX)" OFF)
 
@@ -110,36 +141,101 @@ if("${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "x86_64" OR "${CMAKE_HOST_SYSTEM_PR
 			endif()
 		endif()
 	endif()
-elseif("${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "arm64" OR "${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "aarch64" OR
+elseif("${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "arm64" OR "${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "ARM64" OR
+       "${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "aarch64" OR "${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "AARCH64" OR
        "${CMAKE_OSX_ARCHITECTURES}" STREQUAL "arm64")
-	message(STATUS "Building for Apple Silicon (ARM64).")
+	message(STATUS "Building for ARM64.")
 	set(ARCH_ARM64 TRUE)
 	if(APPLE)
-		# Min spec is an M1
-		add_compile_options("-march=armv8.4-a" "-mcpu=apple-m1")
-	else()
-		# Require atomic rmw instructions
-		add_compile_options("-march=armv8.1-a")
+		# Min spec is an M1. +crypto because -march is the flag clang resolves
+		# the feature set from here, and armv8.4-a alone leaves the crypto
+		# extension off: 3rdparty/lzma's AesOpt.c then fails to compile its
+		# vaeseq_u8 intrinsics ("requires target feature 'aes'") even though
+		# every Apple Silicon part has them. Older clang (Xcode 15) trips on
+		# this; newer ones happen to take the feature set from -mcpu instead.
+		add_compile_options("-march=armv8.4-a+crypto" "-mcpu=apple-m1")
+	elseif(NOT MSVC)
+		# Target the ARMv8.0 baseline so one binary runs on every arm64 core,
+		# including in-order ones without LSE (Cortex-A53 handhelds, RK3562, H700),
+		# where an inline LSE atomic is SIGILL. -moutline-atomics routes atomic
+		# read-modify-writes through the __aarch64_* helpers, which check
+		# HWCAP_ATOMICS once at startup and use LSE on cores that have it, so
+		# ARMv8.1+ hardware keeps LSE under contention. Plain atomic loads and
+		# stores stay inline. The recompilers already emit ARMv8.0 only
+		# (arm64/AsmHelpers.h), and GSBlockId picks CRC32/AES from the HWCAPs.
+		# MSVC (and clang-cl) reject -march; their arm64 baseline already
+		# includes what we need.
+		# Only apply this when the user hasn't chosen an -march (e.g. a build
+		# tuned for one device): add_compile_options lands AFTER CMAKE_CXX_FLAGS
+		# on the compile line, so unconditionally adding it here silently
+		# overrides any user -march.
+		if(NOT CMAKE_CXX_FLAGS MATCHES "-march=")
+			add_compile_options("-march=armv8-a" "-moutline-atomics")
+		endif()
 	endif()
 
-	# If we're running on Linux, we need to detect the page/cache line size.
-	# It could be a virtual machine with 4K pages, or 16K with Asahi.
+	# Linux ARM64 detects the kernel's page size at runtime, so one binary runs on
+	# 4K, 16K and 64K kernels. The cache line size only pads structures that two
+	# threads write (alignas), and 128 also keeps them apart on 64-byte cores, so
+	# it is fixed rather than taken from the build machine, as on Windows below.
 	if(LINUX)
-		detect_page_size()
-		list(APPEND PCSX2_DEFS OVERRIDE_HOST_PAGE_SIZE=${HOST_PAGE_SIZE})
-		detect_cache_line_size()
-		list(APPEND PCSX2_DEFS OVERRIDE_HOST_CACHE_LINE_SIZE=${HOST_CACHE_LINE_SIZE})
+		add_link_options("LINKER:-z,max-page-size=65536")
+		list(APPEND PCSX2_DEFS OVERRIDE_HOST_CACHE_LINE_SIZE=128)
 	endif()
-	
-	# Windows page/cache line size seems to match x68-64 
+
+	# Android is neither LINUX nor WIN32 to CMake. Like Linux, it reads the host
+	# page size at load time (Pcsx2Defs.h), so one core runs on 4K and 16K
+	# kernels. The segments are aligned to 16K so the library loads on a 16K
+	# kernel at all.
+	if(ANDROID)
+		list(APPEND PCSX2_DEFS OVERRIDE_HOST_CACHE_LINE_SIZE=64)
+		add_link_options(
+			"LINKER:-z,max-page-size=16384"
+			"LINKER:-z,common-page-size=16384"
+		)
+	endif()
+
+	# Windows page size matches x86-64 (4K).
 	if(WIN32)
 		list(APPEND PCSX2_DEFS OVERRIDE_HOST_PAGE_SIZE=0x1000)
-		# Value of std::hardware_destructive_interference_size for ARM64 on MSVC toolset 14.40.33807
-		list(APPEND PCSX2_DEFS OVERRIDE_HOST_CACHE_LINE_SIZE=64)
+		# Ship a single unified binary that is optimal on both 64- and 128-byte
+		# cache line machines. Cache line size is only used for alignas() on hot
+		# cross-thread structures to avoid false sharing, so over-aligning is a
+		# strict superset: 128-aligned data is also 64-aligned, avoiding false
+		# sharing on 64-byte hosts too, at the cost of a few padding bytes.
+		# Compiling with the smaller value (64) would instead cause real false
+		# sharing when run on a 128-byte host (e.g. Windows-on-ARM in an Apple
+		# Silicon VM), so we always target the larger line size here.
+		list(APPEND PCSX2_DEFS OVERRIDE_HOST_CACHE_LINE_SIZE=128)
 	endif()
 else()
-	message(FATAL_ERROR "Unsupported architecture: ${CMAKE_HOST_SYSTEM_PROCESSOR}")
+	message(FATAL_ERROR "Unsupported architecture: ${CMAKE_SYSTEM_PROCESSOR}")
 endif()
+
+# The Qt debugger UI depends on KDDockWidgets. Handheld/ARM64 targets don't ship
+# the debugger, so default it off there to drop the dependency; on elsewhere to
+# match upstream. Only meaningful when ENABLE_QT_UI is on.
+if(ARCH_ARM64)
+	set(_ENABLE_QT_DEBUGGER_DEFAULT OFF)
+else()
+	set(_ENABLE_QT_DEBUGGER_DEFAULT ON)
+endif()
+option(ENABLE_QT_DEBUGGER "Build the Qt debugger UI (requires KDDockWidgets)." ${_ENABLE_QT_DEBUGGER_DEFAULT})
+
+# Mobile-GPU GameDB overlay. bin/resources-overlay/armsx2_overrides.yaml carries
+# GS/JIT tuning that is correct on tiler GPUs (Adreno/Mali/PowerVR) but would
+# regress a desktop/immediate-mode GPU. Android and iOS pack it via their own
+# asset build; on ARM64 Linux — where nearly every target is a Qualcomm/Mali
+# handheld (Rocknix/Batocera) or a Raspberry Pi tiler — ship it too, regardless
+# of frontend (both Qt and SDL Linux builds run on handhelds). Off on
+# x86/Windows/macOS. The GameDatabase override loader reads it from
+# EmuFolders::Resources and no-ops when it is absent, so this only gates the copy.
+if(ARCH_ARM64 AND UNIX AND NOT APPLE)
+	set(_ENABLE_MOBILE_GAMEDB_OVERLAY_DEFAULT ON)
+else()
+	set(_ENABLE_MOBILE_GAMEDB_OVERLAY_DEFAULT OFF)
+endif()
+option(ENABLE_MOBILE_GAMEDB_OVERLAY "Ship the mobile-GPU GameDB overlay next to the executable (ARM64 Linux handheld tilers). Default ON for ARM64 Linux, OFF elsewhere." ${_ENABLE_MOBILE_GAMEDB_OVERLAY_DEFAULT})
 
 # Require C++20.
 set(CMAKE_CXX_STANDARD 20)
@@ -151,8 +247,10 @@ if(MSVC AND NOT USE_CLANG_CL)
 		"$<$<COMPILE_LANGUAGE:CXX>:/Zc:__cplusplus>"
 		"$<$<COMPILE_LANGUAGE:CXX>:/permissive->"
 		"$<$<COMPILE_LANGUAGE:CXX>:/Zc:preprocessor>"
-		"/Zo"
-		"/utf-8"
+		# C/C++ codegen flags only: the armasm64 assembler (ASM_MARMASM, used for
+		# the arm64 FastJmp) rejects /Zo and doesn't want /utf-8.
+		"$<$<COMPILE_LANGUAGE:C,CXX>:/Zo>"
+		"$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>"
 	)
 endif()
 
@@ -164,6 +262,14 @@ else()
 	add_compile_options(
 		"$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>"
 	)
+	# GCC/Clang warn on every __fi (always_inline) function definition that lacks
+	# an explicit `inline` keyword. PCSX2 deliberately defines __fi without
+	# `inline` so that .cpp-defined __fi functions still emit a strong external
+	# symbol; adding `inline` to the macro globally breaks linkage for those. The
+	# attribute itself works correctly either way, so suppress the noise.
+	# Unconditional (not the GNU-only DEFAULT_WARNINGS entry below) because the
+	# primary toolchain here is Clang, which the GCC-gated list does not cover.
+	add_compile_options(-Wno-attributes)
 endif()
 
 set(CONFIG_REL_NO_DEB $<OR:$<CONFIG:Release>,$<CONFIG:MinSizeRel>>)
@@ -198,9 +304,9 @@ if(LINUX)
 endif()
 
 if(MSVC)
-	# Enable PDB generation in release builds
+	# Enable PDB generation in release builds (C/C++ only; armasm64 doesn't take /Zi)
 	add_compile_options(
-		$<${CONFIG_REL_NO_DEB}:/Zi>
+		$<$<AND:${CONFIG_REL_NO_DEB},$<COMPILE_LANGUAGE:C,CXX>>:/Zi>
 	)
 	add_link_options(
 		$<${CONFIG_REL_NO_DEB}:/DEBUG>
@@ -222,8 +328,37 @@ if(USE_VTUNE)
 	list(APPEND PCSX2_DEFS ENABLE_VTUNE)
 endif()
 
+if(USE_PERF_JITDUMP AND USE_PERF_MAP)
+	message(FATAL_ERROR "USE_PERF_JITDUMP and USE_PERF_MAP are mutually exclusive; pick one.")
+endif()
+if(USE_PERF_JITDUMP)
+	if(NOT UNIX OR APPLE)
+		message(FATAL_ERROR "USE_PERF_JITDUMP is Linux-only.")
+	endif()
+	list(APPEND PCSX2_DEFS ENABLE_PERF_JITDUMP)
+endif()
+if(USE_PERF_MAP)
+	if(NOT UNIX OR APPLE)
+		message(FATAL_ERROR "USE_PERF_MAP is Linux-only.")
+	endif()
+	list(APPEND PCSX2_DEFS ENABLE_PERF_MAP)
+endif()
+
 if(USE_OPENGL)
 	list(APPEND PCSX2_DEFS ENABLE_OPENGL)
+	if(USE_GLES)
+		list(APPEND PCSX2_DEFS USE_GLES)
+	endif()
+endif()
+
+if(NOT ENABLE_GS_DEBUG_LABELS)
+	list(APPEND PCSX2_DEFS PCSX2_GS_NO_DEBUG_LABELS)
+endif()
+
+if(ENABLE_LIBRETRO)
+	# Guards the pieces that only exist for the core - the frontend-owned GL
+	# context, for one - so a Qt or SDL build never compiles them.
+	list(APPEND PCSX2_DEFS ENABLE_LIBRETRO)
 endif()
 
 if(USE_VULKAN)
@@ -236,6 +371,10 @@ endif()
 
 if(WAYLAND_API)
 	list(APPEND PCSX2_DEFS WAYLAND_API)
+endif()
+
+if(ENABLE_SDL_FRONTEND)
+	list(APPEND PCSX2_DEFS ENABLE_SDL_FRONTEND)
 endif()
 
 # -Wno-attributes: "always_inline function might not be inlinable" <= real spam (thousand of warnings!!!)
@@ -271,6 +410,18 @@ if (USE_ASAN)
 	add_compile_options(-fsanitize=address)
 	add_link_options(-fsanitize=address)
 	list(APPEND PCSX2_DEFS ASAN_WORKAROUND)
+endif()
+
+if (USE_COVERAGE)
+	if(NOT USE_CLANG)
+		message(FATAL_ERROR "USE_COVERAGE requires clang (source-based coverage). Configure with the clang-coverage preset.")
+	endif()
+	# Instrument everything rather than just pcsx2/arm64: the emitters are reached
+	# through core and common call paths, and scoping the *report* (tools/coverage.sh
+	# passes -sources) is exact where scoping the *build* would silently drop
+	# counters for inline code that lives in headers outside the filter.
+	add_compile_options(-fprofile-instr-generate -fcoverage-mapping)
+	add_link_options(-fprofile-instr-generate)
 endif()
 
 if(USE_CLANG AND TIMETRACE)
@@ -315,7 +466,16 @@ if(NOT CMAKE_GENERATOR MATCHES "Xcode")
 	# Assume Xcode builds aren't being used for distribution
 	# Helpful because Xcode builds don't build multiple metallibs for different macOS versions
 	# Also helpful because Xcode's interactive shader debugger requires apps be built for the latest macOS
-	set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0)
+	#
+	# 11.0 is a macOS version number, and setting it on iOS or tvOS says
+	# "iOS 11", which is neither what the caller asked for nor what the
+	# dependencies were built against: everything then links with a deployment
+	# target older than the SDK calls it uses, which is a warning per object
+	# file and a real availability error on anything introduced since. So the
+	# embedded platforms keep whatever they were configured with.
+	if(NOT APPLE_EMBEDDED)
+		set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0)
+	endif()
 endif()
 
 # CMake defaults the suffix for modules to .so on macOS but wx tells us that the

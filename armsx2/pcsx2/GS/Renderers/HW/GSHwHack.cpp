@@ -8,7 +8,27 @@
 
 #include <cmath>
 
-static bool s_nativeres;
+// Per-game state for GSC hacks — reset on game change via ResetState().
+static bool s_irem_first_shuffle = false;
+static u32 s_burnout_state = 0;
+static GIFRegTEX0 s_burnout_main_fb;
+static GSVector2i s_burnout_main_fb_size;
+static GIFRegTEX0 s_burnout_downsample_fb;
+static GIFRegTEX0 s_burnout_bloom_fb;
+static bool s_polyphony_shuffle_hle_active = false;
+static u32 s_polyphony_shuffle_fbmsk = 0;
+
+void GSHwHack::ResetState()
+{
+	s_irem_first_shuffle = false;
+	s_burnout_state = 0;
+	memset(&s_burnout_main_fb, 0, sizeof(s_burnout_main_fb));
+	s_burnout_main_fb_size = GSVector2i(0, 0);
+	memset(&s_burnout_downsample_fb, 0, sizeof(s_burnout_downsample_fb));
+	memset(&s_burnout_bloom_fb, 0, sizeof(s_burnout_bloom_fb));
+	s_polyphony_shuffle_hle_active = false;
+	s_polyphony_shuffle_fbmsk = 0;
+}
 
 #define RPRIM r.PRIM
 #define RCONTEXT r.m_context
@@ -39,13 +59,11 @@ static bool s_nativeres;
 
 bool GSHwHack::GSC_IRem(GSRendererHW& r, int& skip)
 {
-	static bool first_shuffle = false;
-
 	if (skip > 0)
 	{
-		if (skip == 1 && first_shuffle)
+		if (skip == 1 && s_irem_first_shuffle)
 		{
-			first_shuffle = false;
+			s_irem_first_shuffle = false;
 
 			GIFRegTEX0 RTLookup = GIFRegTEX0::Create(RTBP0, RFBW, RFPSM);
 			GSTextureCache::Source* src = g_texture_cache->LookupSource(true, RTLookup, r.m_cached_ctx.TEXA, r.m_cached_ctx.CLAMP, GSVector4i(0, 0, 1, 1), nullptr, true, false, r.m_cached_ctx.FRAME, true, true);
@@ -89,7 +107,7 @@ bool GSHwHack::GSC_IRem(GSRendererHW& r, int& skip)
 		else
 		{
 			skip--;
-			return !first_shuffle;
+			return !s_irem_first_shuffle;
 		}
 	}
 
@@ -169,40 +187,8 @@ bool GSHwHack::GSC_IRem(GSRendererHW& r, int& skip)
 
 				rt = nullptr;
 				src = nullptr;
-				first_shuffle = true;
+				s_irem_first_shuffle = true;
 			}
-		}
-	}
-
-	return true;
-}
-
-// Channel effect not properly supported yet
-bool GSHwHack::GSC_Manhunt2(GSRendererHW& r, int& skip)
-{
-	/*
-	 * The game readback RT as 8 bits index texture to apply a non-linear brightness/gamma correction on all channel
-	 * It could be written in HLE shader as:
-	 * out = blue_lut[in.blue] + green_lut[in.green] + blue_lut[in.blue]
-	 *
-	 * Unlike others games (which do all pages of a channel), man hunt apply the 3 channel corrections by page.
-	 * (in short it is loop index/loop page instead of loop page/loop index)
-	 *
-	 * It is very annoying to detect.So in order to fix the effect the best
-	 * solution will be to implement an alternate draw call and then skip the
-	 * useless gs draw call.
-	 *
-	 * Blue  Palette correction is located @ 0x3C08 (TEX0.CBP of the first draw call that will fire the effect)
-	 * Green Palette correction is located @ 0x3C04
-	 * Blue  Palette correction is located @ 0x3C00
-	 * Either we upload the data as a new texture or we could hardcode them in a shader
-	 *
-	 */
-	if (skip == 0)
-	{
-		if (RTME && RFBP == 0x03c20 && RFPSM == PSMCT32 && RTBP0 == 0x01400 && RTPSM == PSMT8)
-		{
-			skip = 640;
 		}
 	}
 
@@ -234,7 +220,7 @@ bool GSHwHack::GSC_GuitarHero(GSRendererHW& r, int& skip)
 	{
 		if (RTBW <= 4 && RTME && RFBW <= 4 && (r.m_context->TEX1.MMIN & 1) == 0)
 		{
-			r.ClearGSLocalMemory(r.m_context->offset.zb, r.m_r, 0);
+			r.ClearGSLocalMemory(r.m_context->offset.zb, r.m_r, 0, true);
 			r.SwPrimRender(r, RFBP != 0x2DC0, false);
 			skip = 1;
 		}
@@ -308,6 +294,7 @@ bool GSHwHack::GSC_DTGames(GSRendererHW& r, int& skip)
 
 			rt->m_alpha_min = 0;
 			rt->m_alpha_max = 255;
+			rt->ResetAlphaKnown(GSAlphaKnownBits::Known::Nothing());
 			skip = 69;
 		}
 	}
@@ -324,7 +311,7 @@ bool GSHwHack::GSC_NamcoGames(GSRendererHW& r, int& skip)
 {
 	if (skip == 0)
 	{
-		if (!s_nativeres && r.PRIM->PRIM == GS_SPRITE && RTME && RTEX0.TFX == 1 && RFPSM == RTPSM && RTPSM == PSMCT32 && RFBMSK == 0xFF000000 && r.m_index->tail > 2)
+		if (!r.m_nativeres && r.PRIM->PRIM == GS_SPRITE && RTME && RTEX0.TFX == 1 && RFPSM == RTPSM && RTPSM == PSMCT32 && RFBMSK == 0xFF000000 && r.m_index->tail > 2)
 		{
 			GSVertex* v = &r.m_vertex->buff[0];
 			// Don't enable hack on native res.
@@ -410,6 +397,7 @@ bool GSHwHack::GSC_SandGrainGames(GSRendererHW& r, int& skip)
 
 			rt->m_alpha_min = 0;
 			rt->m_alpha_max = 128;
+			rt->ResetAlphaKnown(GSAlphaKnownBits::Known::Nothing());
 			rt->m_rt_alpha_scale = false;
 			rt->ScaleRTAlpha();
 
@@ -443,12 +431,7 @@ bool GSHwHack::GSC_BurnoutGames(GSRendererHW& r, int& skip)
 	// After this, they do a blur on the buffer, which is fine, because all the buffer swap BS has
 	// finished, so we can return to normal.
 
-	static u32 state = 0;
-	static GIFRegTEX0 main_fb;
-	static GSVector2i main_fb_size;
-	static GIFRegTEX0 downsample_fb;
-	static GIFRegTEX0 bloom_fb;
-	switch (state)
+	switch (s_burnout_state)
 	{
 		case 0: // waiting for double striped clear
 		{
@@ -466,33 +449,33 @@ bool GSHwHack::GSC_BurnoutGames(GSRendererHW& r, int& skip)
 				break;
 
 			// Clear temp render target.
-			main_fb = tgt->m_TEX0;
-			main_fb_size = tgt->GetUnscaledSize();
+			s_burnout_main_fb = tgt->m_TEX0;
+			s_burnout_main_fb_size = tgt->GetUnscaledSize();
 			r.m_cached_ctx.FRAME.FBW = tgt->m_TEX0.TBW;
 			r.m_cached_ctx.ZBUF.ZMSK = true;
-			r.ReplaceVerticesWithSprite(GSVector4i::loadh(main_fb_size), main_fb_size);
-			bloom_fb = GIFRegTEX0::Create(RFBP, RFBW, RFPSM);
-			state = 1;
+			r.ReplaceVerticesWithSprite(GSVector4i::loadh(s_burnout_main_fb_size), s_burnout_main_fb_size);
+			s_burnout_bloom_fb = GIFRegTEX0::Create(RFBP, RFBW, RFPSM);
+			s_burnout_state = 1;
 			GL_INS("GSC_BurnoutGames(): Initial double-striped clear.");
 			return true;
 		}
 
 		case 1: // reverse blend to extract bright pixels
 		{
-			r.ReplaceVerticesWithSprite(GSVector4i::loadh(main_fb_size), main_fb_size);
+			r.ReplaceVerticesWithSprite(GSVector4i::loadh(s_burnout_main_fb_size), s_burnout_main_fb_size);
 			r.m_cached_ctx.ZBUF.ZMSK = true;
-			state = 2;
+			s_burnout_state = 2;
 			GL_INS("GSC_BurnoutGames(): Extract Bright Pixels.");
 			return true;
 		}
 
 		case 2: // downsample
 		{
-			const GSVector4i downsample_rect = GSVector4i(0, 0, ((main_fb_size.x / 2)), ((main_fb_size.y / 2)));
-			const GSVector4i uv_rect = GSVector4i(0, 0, main_fb_size.x, main_fb_size.y);
-			r.ReplaceVerticesWithSprite(downsample_rect, uv_rect, main_fb_size, downsample_rect);
-			downsample_fb = GIFRegTEX0::Create(RFBP, RFBW, RFPSM);
-			state = 3;
+			const GSVector4i downsample_rect = GSVector4i(0, 0, ((s_burnout_main_fb_size.x / 2)), ((s_burnout_main_fb_size.y / 2)));
+			const GSVector4i uv_rect = GSVector4i(0, 0, s_burnout_main_fb_size.x, s_burnout_main_fb_size.y);
+			r.ReplaceVerticesWithSprite(downsample_rect, uv_rect, s_burnout_main_fb_size, downsample_rect);
+			s_burnout_downsample_fb = GIFRegTEX0::Create(RFBP, RFBW, RFPSM);
+			s_burnout_state = 3;
 			GL_INS("GSC_BurnoutGames(): Downsampling.");
 			// Fix up the texture width so the native scaling code can properly detect it as a downscale.
 			RTBW = RFBW * 2;
@@ -503,14 +486,14 @@ bool GSHwHack::GSC_BurnoutGames(GSRendererHW& r, int& skip)
 		{
 			// Kill the downsample source, because we made it way larger than it was supposed to be.
 			// That way we don't risk confusing any other targets.
-			g_texture_cache->InvalidateVideoMemType(GSTextureCache::RenderTarget, bloom_fb.TBP0);
-			state = 4;
+			g_texture_cache->InvalidateVideoMemType(GSTextureCache::RenderTarget, s_burnout_bloom_fb.TBP0);
+			s_burnout_state = 4;
 			[[fallthrough]];
 		}
 
 		case 4: // Skip until it's downsampled again.
 		{
-			if (!RTME || RTBP0 != downsample_fb.TBP0)
+			if (!RTME || RTBP0 != s_burnout_downsample_fb.TBP0)
 			{
 				GL_INS("GSC_BurnoutGames(): Skipping extra pass.");
 				skip = 1;
@@ -520,7 +503,7 @@ bool GSHwHack::GSC_BurnoutGames(GSRendererHW& r, int& skip)
 			// Finally, we're done, let the game take over.
 			GL_INS("GSC_BurnoutGames(): Bloom effect done.");
 			skip = 0;
-			state = 0;
+			s_burnout_state = 0;
 			return true;
 		}
 	}
@@ -607,20 +590,6 @@ bool GSHwHack::GSC_TalesOfLegendia(GSRendererHW& r, int& skip)
 	return true;
 }
 
-bool GSHwHack::GSC_UltramanFightingEvolution(GSRendererHW& r, int& skip)
-{
-	if (skip == 0)
-	{
-		if (!s_nativeres && RTME && RFBP == 0x2a00 && RFPSM == PSMZ24 && RTBP0 == 0x1c00 && RTPSM == PSMZ24)
-		{
-			// Don't enable hack on native res if crc is below aggressive.
-			skip = 5; // blur
-		}
-	}
-
-	return true;
-}
-
 bool GSHwHack::GSC_TalesofSymphonia(GSRendererHW& r, int& skip)
 {
 	if (skip == 0)
@@ -692,13 +661,10 @@ bool GSHwHack::GSC_PolyphonyDigitalGames(GSRendererHW& r, int& skip)
 	// Need to track the FBMSK as well. The transition at the start of the race does both an RGB
 	// and A shuffle, but obviously changes FBMSK mid-way, so we can restart then.
 
-	static bool shuffle_hle_active = false;
-	static u32 shuffle_fbmsk = 0;
-
 	const bool is_cs = r.IsPossibleChannelShuffle();
-	if (shuffle_hle_active && is_cs)
+	if (s_polyphony_shuffle_hle_active && is_cs)
 	{
-		if (RFBMSK == shuffle_fbmsk)
+		if (RFBMSK == s_polyphony_shuffle_fbmsk)
 		{
 			skip = 1;
 			return true;
@@ -706,7 +672,7 @@ bool GSHwHack::GSC_PolyphonyDigitalGames(GSRendererHW& r, int& skip)
 	}
 	else if (!is_cs)
 	{
-		shuffle_hle_active = false;
+		s_polyphony_shuffle_hle_active = false;
 		return false;
 	}
 
@@ -723,8 +689,8 @@ bool GSHwHack::GSC_PolyphonyDigitalGames(GSRendererHW& r, int& skip)
 		return false;
 
 	// skip this draw, and until the end of the CS, ignoring fbmsk and cbp
-	shuffle_hle_active = true;
-	shuffle_fbmsk = RFBMSK;
+	s_polyphony_shuffle_hle_active = true;
+	s_polyphony_shuffle_fbmsk = RFBMSK;
 	skip = 1;
 
 	const u32 fbmsk = RFBMSK;
@@ -769,7 +735,11 @@ bool GSHwHack::GSC_PolyphonyDigitalGames(GSRendererHW& r, int& skip)
 		for (u32 channel = 0; channel < 3; channel++)
 		{
 			const GIFRegTEX0 TEX0 = GIFRegTEX0::Create(base + channel * page_offset, 10, PSMCT32);
-			GSTextureCache::Target* dst = g_texture_cache->LookupDrawTarget(TEX0, src->GetUnscaledSize(), src->GetScale(), GSTextureCache::RenderTarget, true, fbmsk);
+			bool failed;
+			GSTextureCache::Target* dst = g_texture_cache->LookupDrawTarget(TEX0, src->GetUnscaledSize(), src->GetScale(), GSTextureCache::RenderTarget, true, fbmsk, GSConfig.PreloadFrameWithGSData, true, true, GSVector4i::zero(),
+				false, false, false, nullptr, nullptr, -1, &failed);
+			if (failed)
+				continue;
 			if (!dst)
 			{
 				dst = g_texture_cache->CreateTarget(TEX0, size, size, src->GetScale(), GSTextureCache::RenderTarget, true, fbmsk);
@@ -783,6 +753,7 @@ bool GSHwHack::GSC_PolyphonyDigitalGames(GSRendererHW& r, int& skip)
 			// Alpha is unknown, since it comes from RGB.
 			dst->m_alpha_min = 0;
 			dst->m_alpha_max = 255;
+			dst->ResetAlphaKnown(GSAlphaKnownBits::Known::Nothing());
 			dst->m_alpha_range = true;
 			dst->UpdateValidChannels(PSMCT32, fbmsk);
 			dst->UpdateValidity(GSVector4i::loadh(size));
@@ -814,7 +785,11 @@ bool GSHwHack::GSC_Battlefield2(GSRendererHW& r, int& skip)
 			GIFRegTEX0 TEX0 = {};
 			TEX0.TBP0 = RFBP;
 			TEX0.TBW = 8;
-			GSTextureCache::Target* dst = g_texture_cache->LookupDrawTarget(TEX0, r.GetTargetSize(), r.GetTextureScaleFactor(), GSTextureCache::DepthStencil);
+			bool failed;
+			GSTextureCache::Target* dst = g_texture_cache->LookupDrawTarget(TEX0, r.GetTargetSize(), r.GetTextureScaleFactor(), GSTextureCache::DepthStencil, true, 0, GSConfig.PreloadFrameWithGSData, true, true, GSVector4i::zero(),
+				false, false, false, nullptr, nullptr, -1, &failed);
+			if (failed)
+				return true;
 
 			if (!dst)
 				dst = g_texture_cache->CreateTarget(TEX0, r.GetTargetSize(), r.GetValidSize(nullptr), r.GetTextureScaleFactor(), GSTextureCache::DepthStencil,
@@ -1019,6 +994,8 @@ bool GSHwHack::OI_PointListPalette(GSRendererHW& r, GSTexture* rt, GSTexture* ds
 			const u32 c = vi.RGBAQ.U32[0];
 			r.m_mem.WritePixel32(x, y, c, FBP, FBW);
 		}
+		// The loop above takes x == m_r.z and y == m_r.w, so the pixels written reach one past m_r.
+		r.m_mem.MarkPagesWritten(r.m_mem.GetOffset(FBP, FBW, PSMCT32), GSVector4i(r.m_r.x, r.m_r.y, r.m_r.z + 1, r.m_r.w + 1));
 		g_texture_cache->InvalidateVideoMem(r.m_context->offset.fb, r.m_r);
 		return false;
 	}
@@ -1066,6 +1043,7 @@ bool GSHwHack::OI_RozenMaidenGebetGarden(GSRendererHW& r, GSTexture* rt, GSTextu
 				tmp_rt->UpdateDrawn(tmp_rt->m_valid);
 				tmp_rt->m_alpha_max = 0;
 				tmp_rt->m_alpha_min = 0;
+				tmp_rt->ResetAlphaKnown(GSAlphaKnownBits::Known::All(0));
 				tmp_rt->m_alpha_range = false;
 			}
 
@@ -1135,9 +1113,9 @@ bool GSHwHack::OI_SonicUnleashed(GSRendererHW& r, GSTexture* rt, GSTexture* ds, 
 		rt_again->m_valid.y /= 2;
 		rt_again->m_valid.w /= 2;
 		rt_again->m_TEX0.PSM = PSMCT32;
-		GSTexture* tex = g_gs_device->CreateRenderTarget(
-			rt_again->m_unscaled_size.x * rt_again->m_scale, rt_again->m_unscaled_size.y * rt_again->m_scale,
-			GSTexture::Format::Color, false);
+		GSTexture* tex = g_gs_device->CreateCompatible(rt_again->m_texture,
+			static_cast<int>(rt_again->m_unscaled_size.x * rt_again->m_scale),
+			static_cast<int>(rt_again->m_unscaled_size.y * rt_again->m_scale), false);
 
 		if (!tex)
 			return false;
@@ -1160,7 +1138,7 @@ bool GSHwHack::OI_SonicUnleashed(GSRendererHW& r, GSTexture* rt, GSTexture* ds, 
 				std::max(rt_again->m_unscaled_size.y, src->m_unscaled_size.y));
 			rt_again->ResizeTexture(new_size.x, new_size.y);
 			rt = rt_again->m_texture;
-			rt_size = new_size * GSVector2i(src->GetScale());
+			rt_size = rt->GetSize();
 			rt_again->UpdateDrawn(GSVector4i::loadh(new_size));
 		}
 	}
@@ -1283,8 +1261,12 @@ static bool GetMoveTargetPair(GSRendererHW& r, GSTextureCache::Target** src, GIF
 	// The target might not.
 	const int dst_type =
 		GSLocalMemory::m_psm[dst_desc.PSM].depth ? GSTextureCache::DepthStencil : GSTextureCache::RenderTarget;
+	bool failed;
 	GSTextureCache::Target* tdst = g_texture_cache->LookupDrawTarget(dst_desc, tsrc->GetUnscaledSize(), tsrc->GetScale(),
-		dst_type, true, 0, false, preserve_target, preserve_target, tsrc->GetUnscaledRect());
+		dst_type, true, 0, false, preserve_target, preserve_target, tsrc->GetUnscaledRect(),
+		false, false, false, nullptr, nullptr, -1, &failed);
+	if (failed)
+		return false;
 	if (!tdst)
 	{
 		if (req_target)
@@ -1305,10 +1287,8 @@ static bool GetMoveTargetPair(GSRendererHW& r, GSTextureCache::Target** src, GIF
 		GL_INS("GetMoveTargetPair(): Clearing dirty list.");
 		tdst->m_dirty.clear();
 	}
-	else
-	{
-		tdst->Update();
-	}
+	else if (!tdst->Update())
+		return false;
 
 	*src = tsrc;
 	*dst = tdst;
@@ -1406,11 +1386,13 @@ bool GSHwHack::MV_Ico(GSRendererHW& r)
 	}
 
 	const GSVector4i draw_rc = GSVector4i(0, 0, RWIDTH, RHEIGHT).rintersect(dst->GetUnscaledRect());
+	if (!dst->UnscaleRTAlpha())
+		return false;
 	dst->UpdateValidChannels(PSMCT32, 0);
 	dst->UpdateValidity(draw_rc);
-	dst->UnscaleRTAlpha();
 	dst->m_alpha_min = 0;
 	dst->m_alpha_max = 255;
+	dst->ResetAlphaKnown(GSAlphaKnownBits::Known::Nothing());
 
 	GSHWDrawConfig& config = GSRendererHW::GetInstance()->BeginHLEHardwareDraw(
 		dst->GetTexture(), nullptr, dst->GetScale(), src->GetTexture(), src->GetScale(), draw_rc);
@@ -1445,7 +1427,6 @@ bool GSHwHack::MV_Ico(GSRendererHW& r)
 
 const GSHwHack::Entry<GSRendererHW::GSC_Ptr> GSHwHack::s_get_skip_count_functions[] = {
 	CRC_F(GSC_IRem),
-	CRC_F(GSC_Manhunt2),
 	CRC_F(GSC_MidnightClub3),
 	CRC_F(GSC_SacredBlaze),
 	CRC_F(GSC_GuitarHero),
@@ -1468,9 +1449,6 @@ const GSHwHack::Entry<GSRendererHW::GSC_Ptr> GSHwHack::s_get_skip_count_function
 
 	// Depth Issue
 	CRC_F(GSC_BurnoutGames),
-
-	// Upscaling hacks
-	CRC_F(GSC_UltramanFightingEvolution),
 };
 
 const GSHwHack::Entry<GSRendererHW::OI_Ptr> GSHwHack::s_before_draw_functions[] = {
@@ -1524,10 +1502,11 @@ s16 GSLookupMoveHandlerFunctionId(const std::string_view name)
 
 void GSRendererHW::UpdateRenderFixes()
 {
+	CopyRunDisarm();
 	GSRenderer::UpdateRenderFixes();
 
 	m_nativeres = (GSConfig.UpscaleMultiplier == 1.0f);
-	s_nativeres = m_nativeres;
+	SetCullGrid(EngineCullGrid());
 
 	m_gsc = nullptr;
 	m_oi = nullptr;
@@ -1553,6 +1532,14 @@ void GSRendererHW::UpdateRenderFixes()
 			m_mv = GSHwHack::s_move_handler_functions[GSConfig.MoveHandlerFunctionId].ptr;
 		}
 	}
+
+	// The memo stays off under a game's skip-draw hook, which this sets.
+	RefreshBurstMemo();
+}
+
+bool GSRendererHW::DrawClearsScanMask() const
+{
+	return m_gsc == &GSHwHack::GSC_IRem;
 }
 
 bool GSRendererHW::IsBadFrame()

@@ -8,6 +8,7 @@
 #include "R3000A.h"
 #include "IopHw.h"
 #include "Config.h"
+#include "common/ARCADE.h"
 
 static constexpr int CYCLES_PER_WORD = 24;
 
@@ -250,7 +251,10 @@ void V_Core::FinishDMAwrite()
 		DMA7LogWrite(DMAPtr, ReadSize << 1);
 #endif
 
-	u32 buff1end = ActiveTSA + std::min(ReadSize, (u32)0x100 + std::abs(DMAICounter / CYCLES_PER_WORD));
+	// An arcade board moves the whole block at once. The deferred partial transfer takes ~170ms there,
+	// where the hardware takes under 0.1ms, and corrupts streamed audio.
+	u32 buff1end = Arcade::IsActive() ? ActiveTSA + ReadSize :
+		ActiveTSA + std::min(ReadSize, (u32)0x100 + std::abs(DMAICounter / CYCLES_PER_WORD));
 	u32 buff2end = 0;
 	if (buff1end > 0x100000)
 	{
@@ -347,6 +351,10 @@ void V_Core::FinishDMAwrite()
 
 	DMAICounter = (DMAICounter - ReadSize) * CYCLES_PER_WORD;
 
+	// After a full transfer, don't leave a large stale counter that delays the IRQ.
+	if (Arcade::IsActive() && ReadSize == 0 && DMAICounter > CYCLES_PER_WORD)
+		DMAICounter = CYCLES_PER_WORD;
+
 	CounterUpdate(DMAICounter);
 
 	ActiveTSA = TDA;
@@ -370,6 +378,7 @@ void V_Core::FinishDMAread()
 		DMAPtr = (u16*)iopPhysMem(MADR);
 	}
 
+	const u16* const dest = DMARPtr;
 	const u32 buff1size = (buff1end - ActiveTSA);
 	memcpy(DMARPtr, GetMemPtr(ActiveTSA), buff1size * 2);
 	// Note on TSA's position after our copy finishes:
@@ -425,6 +434,9 @@ void V_Core::FinishDMAread()
 
 	DMARPtr += TDA - ActiveTSA;
 	ReadSize -= TDA - ActiveTSA;
+
+	// The data arrives here, after the delay, and not when the DMA was started.
+	iopMemClearCode(static_cast<u32>(reinterpret_cast<const u8*>(dest) - iopMem->Main), static_cast<u32>(DMARPtr - dest) * 2);
 
 	// DMA Reads are done AFTER the delay, so to get the timing right we need to scheule one last DMA to catch IRQ's
 	if (ReadSize)

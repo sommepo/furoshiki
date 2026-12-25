@@ -20,6 +20,7 @@ struct IconColours {
 [[nodiscard]] const QList<IconColours>& IconChoices();
 /// The one kept in QSettings (`look/icon`), else the file's default.
 [[nodiscard]] QString ChosenIcon();
+[[nodiscard]] QString DefaultIcon();
 /// Keeps a choice and shows it on the program's windows at once.
 void ChooseIcon(const QString& key);
 /// Gives the program's windows the chosen icon: at the start, and after a choice.

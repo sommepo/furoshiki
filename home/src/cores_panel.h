@@ -8,6 +8,7 @@
 #include <QPointF>
 #include <QSet>
 #include <QWidget>
+#include "ask_card.h"
 #include "core_shelf.h"
 #include "dictionary_panel.h"
 #include "script_shelf.h"
@@ -102,11 +103,19 @@ private:
     [[nodiscard]] QStringList RemovableOf(const QStringList& ids) const;
     [[nodiscard]] QStringList InstallableOf(const QStringList& ids) const;
     void AskRollBack(const CoreRow& row);
+    /// A question on a card over the window.
+    void Card(AskCard::Question question, std::function<void()> yes);
     void OpenLicences(const CoreRow& row);
     void OpenSource(const CoreRow& row);
     void Play(int which) const;
     void PaintList(QPainter& p);
     void PaintCore(QPainter& p, const CoreRow& row);
+    /// Where the list's columns stand: as they were drawn, or by what is in them for large text.
+    struct Columns {
+        double core{}, version{}, size{}, library{}, supported{}, state{}; ///< Left edges; right ones from `size` to `supported`
+        bool versions{true}; ///< There is room for the versions
+    };
+    [[nodiscard]] Columns LayColumns(double right) const;
     [[nodiscard]] int Rows() const;
     [[nodiscard]] double ListTop() const;
     [[nodiscard]] int RowAt(double y) const;

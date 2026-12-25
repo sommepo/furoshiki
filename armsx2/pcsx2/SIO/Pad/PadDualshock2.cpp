@@ -3,14 +3,20 @@
 
 #include "SIO/Pad/PadDualshock2.h"
 #include "SIO/Pad/Pad.h"
+#include "SIO/Pad/PadScript.h"
 #include "SIO/Sio.h"
 #include "SIO/Sio0.h"
 
 #include "Common.h"
 #include "Input/InputManager.h"
+#include "IopThread/EeBridge.h"
+#include "IopThread/IopThreadVm.h"
 #include "Host.h"
 
 #include "IconsPromptFont.h"
+
+#include <algorithm>
+#include <cmath>
 
 static const InputBindingInfo s_bindings[] = {
 	// clang-format off
@@ -62,9 +68,14 @@ static const SettingInfo s_settings[] = {
 		"0.00", "0.00", "1.00", "0.01", TRANSLATE_NOOP("Pad", "%.0f%%"), nullptr, nullptr, 100.0f},
 	{SettingInfo::Type::Float, "AxisScale", TRANSLATE_NOOP("Pad", "Analog Sensitivity"),
 		TRANSLATE_NOOP("Pad",
-			"Sets the analog stick axis scaling factor. A value between 130% and 140% is recommended when using recent "
-			"controllers, e.g. DualShock 4, Xbox One Controller."),
+			"Sets the analog stick axis scaling factor. Modern controllers with square pickup zones, e.g. DualShock 4, Xbox One "
+			"have better diagonal inputs at a range between 130-140%, but this will cause axes to reach max input early."),
 		"1.33", "0.01", "2.00", "0.01", TRANSLATE_NOOP("Pad", "%.0f%%"), nullptr, nullptr, 100.0f},
+	{SettingInfo::Type::Boolean, "UseDiagonalScaleCorrection", TRANSLATE_NOOP("Pad", "Use Diagonal Scale Correction"),
+		TRANSLATE_NOOP("Pad",
+			"Transforms analog stick pickup zone from a square to a circle, allows for full input at diagonals without also scaling the X and Y axes. "
+			"Ideal for modern controllers with square pickup zones, e.g. DualShock 4, Xbox One. Setting Analog Sensitivity to 100% is recommended with this setting."),
+		"false", "", "", "", TRANSLATE_NOOP("Pad", "%.0f%%"), nullptr, nullptr, 0.0f},
 	{SettingInfo::Type::Float, "LargeMotorScale", TRANSLATE_NOOP("Pad", "Large Motor Vibration Scale"),
 		TRANSLATE_NOOP("Pad", "Increases or decreases the intensity of low frequency vibration sent by the game."),
 		"1.00", "0.00", "2.00", "0.01", TRANSLATE_NOOP("Pad", "%.0f%%"), nullptr, nullptr, 100.0f},
@@ -202,7 +213,7 @@ u8 PadDualshock2::ButtonQuery(u8 commandByte)
 
 u8 PadDualshock2::Poll(u8 commandByte)
 {
-	const u32 buttons = GetButtons();
+	const u32 buttons = held.on ? held.buttons.Load() : PollButtons();
 	u8 largeMotor = 0x00;
 	u8 smallMotor = 0x00;
 
@@ -243,7 +254,7 @@ u8 PadDualshock2::Poll(u8 commandByte)
 			}
 
 			// Order is reversed here - SetPadVibrationIntensity takes large motor first, then small. PS2 orders small motor first, large motor second.
-			InputManager::SetPadVibrationIntensity(this->unifiedSlot,
+			EeBridge::SetPadVibration(this->unifiedSlot,
 				std::min(static_cast<float>(largeMotor) * GetVibrationScale(1) * (1.0f / 255.0f), 1.0f),
 				// Small motor on the PS2 is either on full power or zero power, it has no variable speed. If the game supplies any value here at all,
 				// the pad in turn supplies full power to the motor, or no power at all if zero.
@@ -269,29 +280,29 @@ u8 PadDualshock2::Poll(u8 commandByte)
 			g_Sio0.SetAcknowledge(false);
 			return GetPressure(Inputs::PAD_L_UP);
 		case 9:
-			return IsButtonBitSet(buttons, 13) ? GetPressure(Inputs::PAD_RIGHT) : 0;
+			return PollPressure(buttons, Inputs::PAD_RIGHT);
 		case 10:
-			return IsButtonBitSet(buttons, 15) ? GetPressure(Inputs::PAD_LEFT) : 0;
+			return PollPressure(buttons, Inputs::PAD_LEFT);
 		case 11:
-			return IsButtonBitSet(buttons, 12) ? GetPressure(Inputs::PAD_UP) : 0;
+			return PollPressure(buttons, Inputs::PAD_UP);
 		case 12:
-			return IsButtonBitSet(buttons, 14) ? GetPressure(Inputs::PAD_DOWN) : 0;
+			return PollPressure(buttons, Inputs::PAD_DOWN);
 		case 13:
-			return IsButtonBitSet(buttons, 4) ? GetPressure(Inputs::PAD_TRIANGLE) : 0;
+			return PollPressure(buttons, Inputs::PAD_TRIANGLE);
 		case 14:
-			return IsButtonBitSet(buttons, 5) ? GetPressure(Inputs::PAD_CIRCLE) : 0;
+			return PollPressure(buttons, Inputs::PAD_CIRCLE);
 		case 15:
-			return IsButtonBitSet(buttons, 6) ? GetPressure(Inputs::PAD_CROSS) : 0;
+			return PollPressure(buttons, Inputs::PAD_CROSS);
 		case 16:
-			return IsButtonBitSet(buttons, 7) ? GetPressure(Inputs::PAD_SQUARE) : 0;
+			return PollPressure(buttons, Inputs::PAD_SQUARE);
 		case 17:
-			return IsButtonBitSet(buttons, 2) ? GetPressure(Inputs::PAD_L1) : 0;
+			return PollPressure(buttons, Inputs::PAD_L1);
 		case 18:
-			return IsButtonBitSet(buttons, 3) ? GetPressure(Inputs::PAD_R1) : 0;
+			return PollPressure(buttons, Inputs::PAD_R1);
 		case 19:
-			return IsButtonBitSet(buttons, 0) ? GetPressure(Inputs::PAD_L2) : 0;
+			return PollPressure(buttons, Inputs::PAD_L2);
 		case 20:
-			return IsButtonBitSet(buttons, 1) ? GetPressure(Inputs::PAD_R2) : 0;
+			return PollPressure(buttons, Inputs::PAD_R2);
 	}
 	
 	Console.Warning("%s(%02X) Did not reach a valid return path! Returning zero as a failsafe!", __FUNCTION__, commandByte);
@@ -553,9 +564,30 @@ const Pad::ControllerInfo& PadDualshock2::GetInfo() const
 	return ControllerInfo;
 }
 
+void PadDualshock2::ToggleAnalogLight()
+{
+	this->analogLight = !this->analogLight;
+
+	if (this->analogLight)
+	{
+		this->currentMode = Pad::Mode::ANALOG;
+	}
+	else
+	{
+		this->currentMode = Pad::Mode::DIGITAL;
+	}
+
+	const auto [port, slot] = sioConvertPadToPortAndSlot(unifiedSlot);
+
+	Host::AddKeyedOSDMessage(fmt::format("PadAnalogButtonChange{}{}", port, slot),
+		this->analogLight ? fmt::format(TRANSLATE_FS("Pad", "Analog light is now on for port {0} / slot {1}"), port + 1, slot + 1) :
+							fmt::format(TRANSLATE_FS("Pad", "Analog light is now off for port {0} / slot {1}"), port + 1, slot + 1),
+		Host::OSD_INFO_DURATION);
+}
+
 void PadDualshock2::Set(u32 index, float value)
 {
-	if (index > Inputs::LENGTH)
+	if (index >= Inputs::LENGTH)
 	{
 		return;
 	}
@@ -576,14 +608,48 @@ void PadDualshock2::Set(u32 index, float value)
 		if (index <= Inputs::PAD_L_LEFT)
 		{
 			// Left Stick
-			this->analogs.lx = this->analogs.lxInvert ? MERGE(Inputs::PAD_L_LEFT, Inputs::PAD_L_RIGHT) : MERGE(Inputs::PAD_L_RIGHT, Inputs::PAD_L_LEFT);
-			this->analogs.ly = this->analogs.lyInvert ? MERGE(Inputs::PAD_L_UP, Inputs::PAD_L_DOWN) : MERGE(Inputs::PAD_L_DOWN, Inputs::PAD_L_UP);
+			const u8 combinedX = this->analogs.lxInvert ? MERGE(Inputs::PAD_L_LEFT, Inputs::PAD_L_RIGHT) : MERGE(Inputs::PAD_L_RIGHT, Inputs::PAD_L_LEFT);
+			const u8 combinedY = this->analogs.lyInvert ? MERGE(Inputs::PAD_L_UP, Inputs::PAD_L_DOWN) : MERGE(Inputs::PAD_L_DOWN, Inputs::PAD_L_UP);
+
+			if (this->useDiagonalScaleCorrection)
+			{
+				const float normalizedX = (combinedX - 127.5) / 127.5f;
+				const float normalizedY = (combinedY - 127.5) / 127.5f;
+				const float magnitude = std::sqrt((normalizedX * normalizedX) + (normalizedY * normalizedY));
+				const float max = std::max(std::abs(normalizedX), std::abs(normalizedY));
+				const float scaledX = (normalizedX / max) * std::min(magnitude, 1.0f);
+				const float scaledY = (normalizedY / max) * std::min(magnitude, 1.0f);
+				this->analogs.lx = (scaledX * 127.5) + 127.5;
+				this->analogs.ly = (scaledY * 127.5) + 127.5;
+			}
+			else
+			{
+				this->analogs.lx = combinedX;
+				this->analogs.ly = combinedY;
+			}
 		}
 		else
 		{
 			// Right Stick
-			this->analogs.rx = this->analogs.rxInvert ? MERGE(Inputs::PAD_R_LEFT, Inputs::PAD_R_RIGHT) : MERGE(Inputs::PAD_R_RIGHT, Inputs::PAD_R_LEFT);
-			this->analogs.ry = this->analogs.ryInvert ? MERGE(Inputs::PAD_R_UP, Inputs::PAD_R_DOWN) : MERGE(Inputs::PAD_R_DOWN, Inputs::PAD_R_UP);
+			const u8 combinedX = this->analogs.rxInvert ? MERGE(Inputs::PAD_R_LEFT, Inputs::PAD_R_RIGHT) : MERGE(Inputs::PAD_R_RIGHT, Inputs::PAD_R_LEFT);
+			const u8 combinedY = this->analogs.ryInvert ? MERGE(Inputs::PAD_R_UP, Inputs::PAD_R_DOWN) : MERGE(Inputs::PAD_R_DOWN, Inputs::PAD_R_UP);
+
+			if (this->useDiagonalScaleCorrection)
+			{
+				const float normalizedX = (combinedX - 127.5) / 127.5f;
+				const float normalizedY = (combinedY - 127.5) / 127.5f;
+				const float magnitude = std::sqrt((normalizedX * normalizedX) + (normalizedY * normalizedY));
+				const float max = std::max(std::abs(normalizedX), std::abs(normalizedY));
+				const float scaledX = (normalizedX / max) * std::min(magnitude, 1.0f);
+				const float scaledY = (normalizedY / max) * std::min(magnitude, 1.0f);
+				this->analogs.rx = (scaledX * 127.5) + 127.5;
+				this->analogs.ry = (scaledY * 127.5) + 127.5;
+			}
+			else
+			{
+				this->analogs.rx = combinedX;
+				this->analogs.ry = combinedY;
+			}
 		}
 #undef MERGE
 
@@ -624,11 +690,13 @@ void PadDualshock2::Set(u32 index, float value)
 					// In deadzone. Set to 127 (center).
 					if (index <= Inputs::PAD_L_LEFT)
 					{
-						this->analogs.lx = this->analogs.ly = 127;
+						this->analogs.ly = 127;
+						this->analogs.lx = 127;
 					}
 					else
 					{
-						this->analogs.rx = this->analogs.ry = 127;
+						this->analogs.ry = 127;
+						this->analogs.rx = 127;
 					}	
 				}
 			}
@@ -639,32 +707,19 @@ void PadDualshock2::Set(u32 index, float value)
 	{
 		const float s_value = std::clamp(value, 0.0f, 1.0f);
 		const float dz_value = (this->buttonDeadzone > 0.0f && s_value < this->buttonDeadzone) ? 0.0f : s_value;
-		this->rawInputs[index] = static_cast<u8>(dz_value * 255.0f);
-		if (dz_value > 0.0f)
-			this->buttons &= ~(1u << bitmaskMapping[index]);
-		else
-			this->buttons |= (1u << bitmaskMapping[index]);
+		SetButton(index, dz_value > 0.0f, static_cast<u8>(dz_value * 255.0f));
 	}
 	else
 	{
 		// Don't affect L2/R2, since they are analog on most pads.
-		const float pMod = ((this->buttons & (1u << Inputs::PAD_PRESSURE)) == 0 && !IsTriggerKey(index)) ? this->pressureModifier : 1.0f;
+		const float pMod = (this->buttons.IsDown(Inputs::PAD_PRESSURE) && !IsTriggerKey(index)) ? this->pressureModifier : 1.0f;
 		const float dzValue = (value < this->buttonDeadzone) ? 0.0f : value;
-		this->rawInputs[index] = static_cast<u8>(std::clamp(dzValue * pMod * 255.0f, 0.0f, 255.0f));
-
-		if (dzValue > 0.0f)
-		{
-			this->buttons &= ~(1u << bitmaskMapping[index]);
-		}
-		else
-		{
-			this->buttons |= (1u << bitmaskMapping[index]);
-		}
+		SetButton(index, dzValue > 0.0f, static_cast<u8>(std::clamp(dzValue * pMod * 255.0f, 0.0f, 255.0f)));
 
 		// Adjust pressure of all other face buttons which are active when pressure modifier is pressed..
 		if (index == Inputs::PAD_PRESSURE)
 		{
-			const float adjustPMod = ((this->buttons & (1u << Inputs::PAD_PRESSURE)) == 0) ? this->pressureModifier : (1.0f / this->pressureModifier);
+			const float adjustPMod = this->buttons.IsDown(Inputs::PAD_PRESSURE) ? this->pressureModifier : (1.0f / this->pressureModifier);
 
 			for (u32 i = 0; i < Inputs::LENGTH; i++)
 			{
@@ -676,6 +731,11 @@ void PadDualshock2::Set(u32 index, float value)
 				// We add 0.5 here so that the round trip between 255->127->255 when applying works as expected.
 				const float add = (this->rawInputs[i] != 0) ? 0.5f : 0.0f;
 				this->rawInputs[i] = static_cast<u8>(std::clamp((static_cast<float>(this->rawInputs[i]) + add) * adjustPMod, 0.0f, 255.0f));
+				if (i < pressPressure.size() && this->buttons.IsDown(bitmaskMapping[i]))
+				{
+					this->pressPressure[i] = this->rawInputs[i].Load();
+					this->pressPeak[i] = this->rawInputs[i].Load();
+				}
 			}
 		}
 
@@ -685,23 +745,24 @@ void PadDualshock2::Set(u32 index, float value)
 
 			if (!this->analogLocked)
 			{
-				this->analogLight = !this->analogLight;
-
-				if (this->analogLight)
+				if (IopThread::GetMode() == IopThreadMode::Threaded) [[unlikely]]
 				{
-					this->currentMode = Pad::Mode::ANALOG;
+					// analogLight and currentMode are also written by the IOP's mode-switch command, which runs
+					// on the IOP thread. The pad is looked up again by slot when the command runs, because a
+					// settings change can replace it (under a hold) before the IOP gets to the command.
+					const u8 slot = this->unifiedSlot;
+					const auto toggle = [slot] {
+						PadBase* const pad = Pad::GetPad(slot);
+						if (pad && pad->GetType() == Pad::ControllerType::DualShock2)
+							static_cast<PadDualshock2*>(pad)->ToggleAnalogLight();
+					};
+					if (!IopThread::TryPostToIop(toggle))
+						ToggleAnalogLight(); // IOP thread stopped: nothing else writes the fields
 				}
 				else
 				{
-					this->currentMode = Pad::Mode::DIGITAL;
+					ToggleAnalogLight();
 				}
-
-				const auto [port, slot] = sioConvertPadToPortAndSlot(unifiedSlot);
-				
-				Host::AddKeyedOSDMessage(fmt::format("PadAnalogButtonChange{}{}", port, slot),
-					this->analogLight ? fmt::format(TRANSLATE_FS("Pad", "Analog light is now on for port {0} / slot {1}"), port + 1, slot + 1) :
-										fmt::format(TRANSLATE_FS("Pad", "Analog light is now off for port {0} / slot {1}"), port + 1, slot + 1),
-					Host::OSD_INFO_DURATION);
 			}
 		}
 		else
@@ -721,22 +782,45 @@ void PadDualshock2::SetRawAnalogs(const std::tuple<u8, u8> left, const std::tupl
 
 void PadDualshock2::SetRawPressureButton(u32 index, const std::tuple<bool, u8> value)
 {
-	this->rawInputs[index] = std::get<1>(value);
+	SetButton(index, std::get<0>(value), std::get<1>(value));
+}
 
-	if (std::get<0>(value))
+void PadDualshock2::SetButton(u32 index, bool down, u8 pressure)
+{
+	const u32 bit = bitmaskMapping[index];
+	this->rawInputs[index] = pressure;
+	if (index < pressPressure.size())
 	{
-		this->buttons &= ~(1u << bitmaskMapping[index]);
+		if (down)
+		{
+			this->pressPeak[index] = this->buttons.IsDown(bit) ? std::max(this->pressPeak[index].Load(), pressure) : pressure;
+			this->pressPressure[index] = pressure;
+		}
+		else if (this->buttons.IsUnread(bit))
+		{
+			// The guest has yet to read this tap. The last value of a quick trigger pull is near zero.
+			this->pressPressure[index] = this->pressPeak[index].Load();
+		}
 	}
-	else
-	{
-		this->buttons |= (1u << bitmaskMapping[index]);
-	}
+	this->buttons.Set(bit, down);
+}
+
+u8 PadDualshock2::PollPressure(u32 polled, u32 index) const
+{
+	if (!IsButtonBitSet(polled, bitmaskMapping[index]))
+		return 0;
+	return held.on ? held.pressure[index] : pressPressure[index];
 }
 
 void PadDualshock2::SetAxisScale(float deadzone, float scale)
 {
 	this->axisDeadzone = deadzone;
 	this->axisScale = scale;
+}
+
+void PadDualshock2::SetDiagonalScaleCorrection(bool enabled)
+{
+	this->useDiagonalScaleCorrection = enabled;
 }
 
 float PadDualshock2::GetVibrationScale(u32 motor) const
@@ -781,31 +865,33 @@ float PadDualshock2::GetEffectiveInput(u32 index) const
 	if (!IsAnalogKey(index))
 		return GetRawInput(index);
 
+	const auto [lx, ly] = GetRawLeftAnalog();
+	const auto [rx, ry] = GetRawRightAnalog();
 	switch (index)
 	{
 	case Inputs::PAD_L_LEFT:
-		return (analogs.lx < 127) ? -((127 - analogs.lx) / 127.0f) : 0;
+		return (lx < 127) ? -((127 - lx) / 127.0f) : 0;
 
 	case Inputs::PAD_L_RIGHT:
-		return (analogs.lx > 127) ? ((analogs.lx - 127) / 128.0f) : 0;
+		return (lx > 127) ? ((lx - 127) / 128.0f) : 0;
 
 	case Inputs::PAD_L_UP:
-		return (analogs.ly < 127) ? -((127 - analogs.ly) / 127.0f) : 0;
+		return (ly < 127) ? -((127 - ly) / 127.0f) : 0;
 
 	case Inputs::PAD_L_DOWN:
-		return (analogs.ly > 127) ? ((analogs.ly - 127) / 128.0f) : 0;
+		return (ly > 127) ? ((ly - 127) / 128.0f) : 0;
 
 	case Inputs::PAD_R_LEFT:
-		return (analogs.rx < 127) ? -((127 - analogs.rx) / 127.0f) : 0;
+		return (rx < 127) ? -((127 - rx) / 127.0f) : 0;
 
 	case Inputs::PAD_R_RIGHT:
-		return (analogs.rx > 127) ? ((analogs.rx - 127) / 128.0f) : 0;
+		return (rx > 127) ? ((rx - 127) / 128.0f) : 0;
 
 	case Inputs::PAD_R_UP:
-		return (analogs.ry < 127) ? -((127 - analogs.ry) / 127.0f) : 0;
+		return (ry < 127) ? -((127 - ry) / 127.0f) : 0;
 
 	case Inputs::PAD_R_DOWN:
-		return (analogs.ry > 127) ? ((analogs.ry - 127) / 128.0f) : 0;
+		return (ry > 127) ? ((ry - 127) / 128.0f) : 0;
 
 	default:
 		return 0;
@@ -814,22 +900,30 @@ float PadDualshock2::GetEffectiveInput(u32 index) const
 
 u8 PadDualshock2::GetRawInput(u32 index) const
 {
+	if (held.on && index < PadScript::NUM_BUTTONS) [[unlikely]]
+		return held.pressure[index];
 	return rawInputs[index];
 }
 
 std::tuple<u8, u8> PadDualshock2::GetRawLeftAnalog() const
 {
+	if (held.on) [[unlikely]]
+		return {held.lx, held.ly};
 	return {analogs.lx, analogs.ly};
 }
 
 std::tuple<u8, u8> PadDualshock2::GetRawRightAnalog() const
 {
+	if (held.on) [[unlikely]]
+		return {held.rx, held.ry};
 	return {analogs.rx, analogs.ry};
 }
 
 u32 PadDualshock2::GetButtons() const
 {
-	return buttons;
+	if (held.on) [[unlikely]]
+		return held.buttons;
+	return buttons.HostState();
 }
 
 u8 PadDualshock2::GetPressure(u32 index) const
@@ -838,20 +932,86 @@ u8 PadDualshock2::GetPressure(u32 index) const
 	{
 		case Inputs::PAD_R_LEFT:
 		case Inputs::PAD_R_RIGHT:
-			return this->analogs.rx;
+			return std::get<0>(GetRawRightAnalog());
 		case Inputs::PAD_R_DOWN:
 		case Inputs::PAD_R_UP:
-			return this->analogs.ry;
+			return std::get<1>(GetRawRightAnalog());
 		case Inputs::PAD_L_LEFT:
 		case Inputs::PAD_L_RIGHT:
-			return this->analogs.lx;
+			return std::get<0>(GetRawLeftAnalog());
 		case Inputs::PAD_L_DOWN:
 		case Inputs::PAD_L_UP:
-			return this->analogs.ly;
+			return std::get<1>(GetRawLeftAnalog());
 		default:
-			return this->rawInputs[index];
+			return GetRawInput(index);
 	}
 }
+
+bool PadDualshock2::CapturePlayerInput(PadScript::PadFrame* out)
+{
+	PadScript::PadFrame frame;
+	const u32 player_buttons = buttons.Read();
+	for (u32 i = 0; i < PadScript::NUM_BUTTONS; i++)
+	{
+		if (player_buttons & (1u << bitmaskMapping[i]))
+			continue;
+		frame.pressed |= static_cast<u16>(1u << i);
+		frame.pressure[i] = pressPressure[i];
+	}
+	frame.lx = analogs.lx;
+	frame.ly = analogs.ly;
+	frame.rx = analogs.rx;
+	frame.ry = analogs.ry;
+	*out = frame;
+	return true;
+}
+
+void PadDualshock2::SetHeldInput(const PadScript::PadFrame* state)
+{
+#ifdef ENABLE_PINE_DEBUGGER
+	observeHeld = false;
+#endif
+	if (!state)
+	{
+		// The player's taps under the hold were not for the guest.
+		buttons.ForgetUnread();
+		held.on = false;
+		return;
+	}
+
+	u32 mask = 0xffffffffu;
+	for (u32 i = 0; i < PadScript::NUM_BUTTONS; i++)
+	{
+		const bool pressed = (state->pressed >> i) & 1;
+		if (pressed)
+			mask &= ~(1u << bitmaskMapping[i]);
+		held.pressure[i] = pressed ? state->pressure[i] : 0;
+	}
+	held.buttons = mask;
+	held.lx = state->lx;
+	held.ly = state->ly;
+	held.rx = state->rx;
+	held.ry = state->ry;
+	held.on = true;
+}
+
+#ifdef ENABLE_PINE_DEBUGGER
+bool PadDualshock2::ObserveHeldInput(const PadScript::PadFrame& expected)
+{
+	if (!held.on || held.lx != expected.lx || held.ly != expected.ly ||
+		held.rx != expected.rx || held.ry != expected.ry)
+		return false;
+	const u32 buttons = held.buttons.Load();
+	for (u32 i = 0; i < PadScript::NUM_BUTTONS; i++)
+	{
+		if (IsButtonBitSet(buttons, bitmaskMapping[i]) != bool(expected.pressed & (1u << i)) ||
+			held.pressure[i] != expected.pressure[i])
+			return false;
+	}
+	observeHeld = true;
+	return true;
+}
+#endif
 
 bool PadDualshock2::IsAnalogLightEnabled() const
 {
@@ -944,6 +1104,10 @@ u8 PadDualshock2::SendCommandByte(u8 commandByte)
 			}
 	}
 
+#ifdef ENABLE_PINE_DEBUGGER
+	if (observeHeld && currentCommand == Pad::Command::POLL) [[unlikely]]
+		PadScript::OnDebuggerPollByte(unifiedSlot, commandBytesReceived, ret);
+#endif
 	this->commandBytesReceived++;
 	return ret;
 }

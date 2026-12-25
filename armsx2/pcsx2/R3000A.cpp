@@ -6,15 +6,22 @@
 
 #include "SIO/Sio0.h"
 #include "Sif.h"
+#include "DebugTools/PineStep.h"
+#include "DebugTools/PineModules.h"
+#include "DebugTools/PinePoint.h"
+#include "IopThread/IopThreadMode.h"
 #include "DebugTools/Breakpoints.h"
 #include "R5900OpcodeTables.h"
 #include "IopCounters.h"
 #include "IopBios.h"
 #include "IopHw.h"
 #include "IopDma.h"
-#include "Mdec.h"
+#include "IopThread/EeBridge.h"
+#include "IopThread/OwnerAsserts.h"
 #include "CDVD/Ps1CD.h"
 #include "CDVD/CDVD.h"
+#include "SIO/Sio2.h"
+#include "common/ARCADE.h"
 
 using namespace R3000A;
 
@@ -37,6 +44,9 @@ alignas(16) psxRegisters psxRegs;
 
 void psxReset()
 {
+#ifdef ENABLE_PINE_DEBUGGER
+	PineDebug::Modules::IopReset();
+#endif
 	std::memset(&psxRegs, 0, sizeof(psxRegs));
 
 	psxRegs.pc = 0xbfc00000; // Start in bootstrap
@@ -48,8 +58,13 @@ void psxReset()
 	psxRegs.iopCycleEECarry = 0;
 	psxRegs.iopNextEventCycle = psxRegs.cycle + 4;
 
+	// An arcade System 256 runs its IOP faster, in step with its EE; its counters are set up with
+	// that clock, so it comes first. A console keeps 36.864 MHz, set after.
+	if (Arcade::IsActive())
+		PSXCLK = (PS2CLK == PS2CLK_SS256) ? 55296000 : (PS2CLK == PS2CLK_S256) ? 49152000 : 36864000;
 	psxHwReset();
-	PSXCLK = 36864000;
+	if (!Arcade::IsActive())
+		PSXCLK = 36864000;
 	ioman::reset();
 	psxBiosReset();
 }
@@ -62,8 +77,8 @@ void psxException(u32 code, u32 bd)
 {
 //	PSXCPU_LOG("psxException %x: %x, %x", code, psxHu32(0x1070), psxHu32(0x1074));
 	//Console.WriteLn("!! psxException %x: %x, %x", code, psxHu32(0x1070), psxHu32(0x1074));
-	// Set the Cause
-	psxRegs.CP0.n.Cause &= ~0x7f;
+	// Set the Cause. The top bit says whether this exception is in a delay slot.
+	psxRegs.CP0.n.Cause &= ~0x8000007f;
 	psxRegs.CP0.n.Cause |= code;
 
 	// Set the EPC & PC
@@ -84,6 +99,14 @@ void psxException(u32 code, u32 bd)
 	// Set the Status
 	psxRegs.CP0.n.Status = (psxRegs.CP0.n.Status &~0x3f) |
 						  ((psxRegs.CP0.n.Status & 0xf) << 2);
+
+#ifdef ENABLE_PINE_DEBUGGER
+	if (PinePoint::Serialized())
+	{
+		PineStep::Exception(BREAKPOINT_IOP);
+		PinePoint::Cancel(BREAKPOINT_IOP);
+	}
+#endif
 
 	/*if ((((PSXMu32(psxRegs.CP0.n.EPC) >> 24) & 0xfe) == 0x4a)) {
 		// "hokuto no ken" / "Crash Bandicot 2" ... fix
@@ -125,49 +148,13 @@ __fi int psxRemainingCycles(IopEventId n)
 		return 0;
 }
 
-// =====================  PSX_INT PER-EVENT TUNING KNOBS  =====================
-// Scale factor (in 1/256ths) applied to each PSX_INT(n, ecycle) call, so we
-// can characterize which IOP-side interrupt's delay is too short and is
-// causing the PS1 "global speedup" by letting the IOP run more code per
-// real-second than it should. 256 = 1.0× (default upstream behavior).
-//
-// Crank an entry up — say 1024 (4×) or 4096 (16×) — and observe whether
-// PS1 game speed changes. If cranking IopEvt_X slows the game, that path
-// is dispatching too often / undercharging cycles in the upstream code.
-//
-// Sized to NUM_EVENTS (= IopEvt count). Order MUST match enum IopEventId.
-static constexpr u32 PSX_INT_SCALE_256[] = {
-		256, // IopEvt_SIF2
-		256, // IopEvt_Cdvd
-		256, // IopEvt_SIF0
-		256, // IopEvt_SIF1
-		256, // IopEvt_Dma11      (SIO2 in)
-		256, // IopEvt_Dma12      (SIO2 out)
-		256, // IopEvt_SIO
-		256, // IopEvt_Cdrom      (PS1 CDROM)
-		256, // IopEvt_CdromRead  (PS1 CDROM read)
-		256, // IopEvt_CdvdRead
-		256, // IopEvt_CdvdSectorReady
-		256, // IopEvt_DEV9
-		256, // IopEvt_USB
-		256, // IopEvt_DmaMDECin  (PS1 MDEC IN  DMA channel 0)
-		256, // IopEvt_DmaMDECout (PS1 MDEC OUT DMA channel 1)
-};
-static_assert(sizeof(PSX_INT_SCALE_256) / sizeof(PSX_INT_SCALE_256[0]) ==
-	(IopEvt_DmaMDECout + 1), "PSX_INT_SCALE_256 size must match IopEventId enum");
-
 __fi void PSX_INT( IopEventId n, s32 ecycle )
 {
+	IOP_SIDE_ASSERT();
+
 	// 19 is CDVD read int, it's supposed to be high.
 	//if (ecycle > 8192 && n != 19)
 	//	DevCon.Warning( "IOP cycles high: %d, n %d", ecycle, n );
-
-	// Apply the per-event tuning knob. ecycle is signed; scale in 64-bit
-	// to avoid 32-bit overflow when scale > 256, then clamp to s32.
-	const s64 scaled = (static_cast<s64>(ecycle) * static_cast<s64>(PSX_INT_SCALE_256[n])) >> 8;
-	if (scaled > 0x7FFFFFFFLL) ecycle = 0x7FFFFFFF;
-	else if (scaled < -0x7FFFFFFFLL) ecycle = -0x7FFFFFFF;
-	else ecycle = static_cast<s32>(scaled);
 
 	psxRegs.interrupt |= 1 << n;
 
@@ -175,27 +162,21 @@ __fi void PSX_INT( IopEventId n, s32 ecycle )
 	psxRegs.eCycle[n] = ecycle;
 
 	psxSetNextBranchDelta(ecycle);
-	// PS2 mode (PSXCLK=36864000) → ratio is exactly 8, shift instead of float
-	// div + cvt. PS1 mode (PSXCLK=33868800) keeps the precise path. See
-	// matching gate in R5900.cpp _cpuEventTest_Shared and the
-	// armsx2_ps1_mode_pacing_audit memo for PS1 mode pacing.
-	const s32 iopDeltaRaw = static_cast<s32>(psxRegs.iopNextEventCycle - psxRegs.cycle);
-	s32 iopDelta;
-	if (PSXCLK == 36864000) [[likely]]
-	{
-		iopDelta = iopDeltaRaw << 3;
-	}
-	else
-	{
-		const float mutiplier = static_cast<float>(PS2CLK) / static_cast<float>(PSXCLK);
-		iopDelta = static_cast<s32>(iopDeltaRaw * mutiplier);
-	}
+	const float mutiplier = static_cast<float>(PS2CLK) / static_cast<float>(PSXCLK);
+	// Cast the u32 cycle delta to s32 *before* the float multiply. When `cycle`
+	// briefly leads `iopNextEventCycle`, the u32 subtraction underflows to ~4e9;
+	// multiplied by ~2.97f the float result is ~1.2e10, out of int range. The
+	// cast to int is host-defined: x86 CVTTSS2SI returns INT_MIN, ARM64 FCVTZS
+	// saturates to INT_MAX. Casting first lets the multiply happen in signed
+	// arithmetic where the small-negative case rounds correctly on both hosts.
+	const s32 iopCyclesUntilEvent = static_cast<s32>(psxRegs.iopNextEventCycle - psxRegs.cycle);
+	const s32 iopDelta = static_cast<s32>(iopCyclesUntilEvent * mutiplier);
 
 	if (psxRegs.iopCycleEE < iopDelta)
 	{
 		// The EE called this int, so inform it to branch as needed:
-
-		cpuSetNextEventDelta(iopDelta - psxRegs.iopCycleEE);
+		
+		EeBridge::ScheduleEeEvent(iopDelta - psxRegs.iopCycleEE);
 	}
 }
 
@@ -245,7 +226,7 @@ static __fi void _psxTestInterrupts()
 
 	if( psxRegs.interrupt & ((1 << IopEvt_Cdvd) | (1 << IopEvt_Dma11) | (1 << IopEvt_Dma12)
 		| (1 << IopEvt_Cdrom) | (1 << IopEvt_CdromRead) | (1 << IopEvt_DEV9) | (1 << IopEvt_USB)
-		| (1 << IopEvt_DmaMDECin) | (1 << IopEvt_DmaMDECout)))
+		| (1 << IopEvt_Dma8) | (1 << IopEvt_SIO2)))
 	{
 		IopTestEvent(IopEvt_Cdvd,		cdvdActionInterrupt);
 		IopTestEvent(IopEvt_Dma11,		psxDMA11Interrupt);	// SIO2
@@ -254,8 +235,9 @@ static __fi void _psxTestInterrupts()
 		IopTestEvent(IopEvt_CdromRead,	cdrReadInterrupt);
 		IopTestEvent(IopEvt_DEV9,		dev9Interrupt);
 		IopTestEvent(IopEvt_USB,		usbInterrupt);
-		IopTestEvent(IopEvt_DmaMDECin,	psxDMAMDECinInterrupt);
-		IopTestEvent(IopEvt_DmaMDECout,	psxDMAMDECoutInterrupt);
+		// Arcade boards only; a console never schedules these.
+		IopTestEvent(IopEvt_SIO2,		sio2DelayedInterrupt);
+		IopTestEvent(IopEvt_Dma8,		psxDMA8Interrupt);
 	}
 }
 
@@ -299,20 +281,7 @@ void iopTestIntc()
 	if( psxHu32(HW_ICTRL) == 0 ) return;
 	if( (psxHu32(HW_ISTAT) & psxHu32(HW_IMASK)) == 0 ) return;
 
-	if( !eeEventTestIsActive )
-	{
-		// An iop exception has occurred while the EE is running code.
-		// Inform the EE to branch so the IOP can handle it promptly:
-
-		cpuSetNextEventDelta( 16 );
-		iopEventAction = true;
-		//Console.Error( "** IOP Needs an EE EventText, kthx **  %d", iopCycleEE );
-
-		// Note: No need to set the iop's branch delta here, since the EE
-		// will run an IOP branch test regardless.
-	}
-	else if ( !iopEventTestIsActive )
-		psxSetNextBranchDelta( 2 );
+	EeBridge::IopInterruptPending();
 }
 
 inline bool psxIsBranchOrJump(u32 addr)

@@ -10,14 +10,14 @@ Point, tap, or use a controller to look up words on screen and send cards with s
 
 <p align="center"><img src="home/publish/media/subarashiki-hibi-lookup.gif" width="760" alt="Dictionary popup over 風呂敷 in Subarashiki Hibi on desktop"></p>
 
-## Download (0.8.0)
+## Download (0.8.1)
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| **Windows 10/11 (64-bit)** | [Furoshiki-0.8.0-windows.zip](../../releases/download/v0.8.0/Furoshiki-0.8.0-windows.zip) | Unzip and run `Furoshiki.exe`, or use [Scoop](#scoop-windows). |
-| **Android 11+ (arm64)** | [Furoshiki-0.8.0-android.apk](../../releases/download/v0.8.0/Furoshiki-0.8.0-android.apk) | Open the APK to install it. Later updates install in the app. |
-| **Steam Deck (SteamOS 3)** | [Furoshiki-0.8.0-steamdeck.tar.gz](../../releases/download/v0.8.0/Furoshiki-0.8.0-steamdeck.tar.gz) | Extract in Desktop Mode, run `install.sh`. |
-| **Linux (64-bit)** | [Furoshiki-0.8.0-linux.tar.gz](../../releases/download/v0.8.0/Furoshiki-0.8.0-linux.tar.gz) | Extract and run `Furoshiki/reader-home`. |
+| **Windows 10/11 (64-bit)** | [Furoshiki-0.8.1-windows.zip](../../releases/download/v0.8.1/Furoshiki-0.8.1-windows.zip) | Unzip and run `Furoshiki.exe`, or use [Scoop](#scoop-windows). |
+| **Android 11+ (arm64)** | [Furoshiki-0.8.1-android.apk](../../releases/download/v0.8.1/Furoshiki-0.8.1-android.apk) | Open the APK to install it. Later updates install in the app. |
+| **Steam Deck (SteamOS 3)** | [Furoshiki-0.8.1-steamdeck.tar.gz](../../releases/download/v0.8.1/Furoshiki-0.8.1-steamdeck.tar.gz) | Extract in Desktop Mode, run `install.sh`. |
+| **Linux (64-bit)** | [Furoshiki-0.8.1-linux.tar.gz](../../releases/download/v0.8.1/Furoshiki-0.8.1-linux.tar.gz) | Extract and run `Furoshiki/reader-home`. |
 
 [All releases](../../releases). To update, open **Settings › About › Check for updates**. Android installs the update in the app, and Windows and Linux open the download page.
 
@@ -37,7 +37,7 @@ To update later, run `scoop update furoshiki`. Your settings, dictionaries and s
 
 - **Your own games:** No games are included. Bring your own Japanese console dumps or installed Windows visual novels.
 - **BIOS or firmware** for PlayStation, PS2, and PS Vita. PSP, Dreamcast, DS, decrypted 3DS games, and PC engines need none.
-- **A dictionary:** Setup offers free Yomitan dictionaries (Jitendex and KANJIDIC, ~40 MB), or import your own `.zip` files.
+- **A dictionary:** Setup offers free Yomitan dictionaries (JMdict, KANJIDIC, and Jiten; about 24 MB), or you can import your own `.zip` files.
 - **Anki (optional):** Needed only for making cards (Anki with [AnkiConnect](https://ankiweb.net/shared/info/2055492159), or [AnkiDroid](https://github.com/ankidroid/Anki-Android)).
 
 ## Getting started

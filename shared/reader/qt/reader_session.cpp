@@ -961,7 +961,7 @@ void ReaderSession::HandleLine(const TextLine& line, qint64 now) {
         // Not read: only placed on the screen, for a click to pick an entry.
         PresentedLine presented;
         presented.line = line;
-        presented.backlog_id = -1;
+        presented.backlog_id = PresentedLine::MenuId(line.window);
         QMetaObject::invokeMethod(
             this,
             [this, presented, for_generation] {

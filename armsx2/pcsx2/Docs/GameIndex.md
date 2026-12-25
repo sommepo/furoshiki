@@ -26,8 +26,6 @@ SERIAL-12345: # !required! Serial number for the game, this is how games are loo
    # If you'd like to temporarily disable it, either comment out the line, or remove it!
   gameFixes:
     - VuAddSubHack
-    - FpuMulHack
-    - FpuNegDivHack
     - XGKickHack
     - EETimingHack
     - SkipMPEGHack
@@ -123,6 +121,8 @@ The clamp modes are also numerically based.
 * `1` = Clamp **Normally** (only clamp results)
 * `2` = Clamp **Extra+Preserve Sign** (clamp results as well as operands)
 * `3` = **Full Clamping** for FPU
+* `4` = **Exact**: mode 3 plus the rest of the EE multiplier's one-ULP deficit.
+  Multiplies it cannot decide from ft's mantissa call out of line.
 
 ### vuClampMode
 
@@ -130,6 +130,7 @@ The clamp modes are also numerically based.
 * `1` = Clamp **Normally** (only clamp results)
 * `2` = Clamp **Extra** (clamp results as well as operands)
 * `3` = Clamp **Extra+Preserve Sign**
+* `4` = **Exact**: mode 3 plus the VU's own arithmetic and status flags
 
 ## GS Hardware Fixes
 
@@ -174,7 +175,8 @@ The clamp modes are also numerically based.
 * cpuSpriteRenderBW           [Value between `0` to `10`]   {Disabled, 1 (64), 2 (128), 3 (192), 4 (256), 5 (320), 6 (384), 7 (448), 8 (512), 9 (576), 10 (640)} Default: Off (`0`)
 * cpuSpriteRenderLevel        [`0` or `1` or `2`]    {Sprites only, Sprites/Triangles, Blended Sprites/Triangles}  Default: Off unless cpuSpriteRenderBW has value other than Off then it is 'Sprites only' (`0`)
 * estimateTextureRegion       [`0` or `1`]          {Off, On}                               Default: Off (`0`)
-* drawBuffering			      [`0` or `1`]          {Off, On}                               Default: Off (`0`)
+* drawBuffering               [`0` or `1`]          {Off, On}                               Default: Off (`0`)
+* rewriteLargeSTCoords        [`0` or `1`]          {Off, On} Default: Off (`0`)
 * getSkipCount                {`GSC` with suffix }  {None unless specific game GSC}         Default: Disabled (`0`) unless valid variable name (ex. GSC_PolyphonyDigitalGames, GSC_UrbanReign, ...)
 * gpuPaletteConversion        [`0` or `1`]          {Off, On}                               Default: Off (`0`)
 * gpuTargetCLUT               [`0` or `1` or `2`]   {Disabled, Enabled (Exact Match), Enabled (Check Inside Target)}                     Default: Disabled (`0`)
@@ -183,6 +185,8 @@ The clamp modes are also numerically based.
 * recommendedBlendingLevel    [`0` or `1` or `2` or `3` or `4` or `5`]      {Minimum, Basic, Medium, High, Full(Slow), Maximum (Very Slow)}    Default: Automatic (No value, looks up GameDB)
 * readTCOnClose               [`0` or `1`]          {Off, On}                               Default: Off (`0`) // Tab 3 Hardware Fixes (4th checkbox on right row 2)
 * limit24BitDepth             [`0` or `1`or `2`]    {Disabled, Prioritise Upper Bits, Prioritise Lower Bits}                                Default: Off (`0`)
+* recommendedAccurateAlphaTest             [`0` or `1`]    {Disabled, Advise to use AAT}                                Default: Off (`0`)
+* recommendedHWAA1             [`0` or `1`]    {Disabled, Advise to use AA1}                                Default: Off (`0`)
 
 ### GS Hardware Upscaling Fixes
 
@@ -195,6 +199,7 @@ The clamp modes are also numerically based.
 * halfPixelOffset            [`0` or `1` or `2` or `3` or `4` or `5`] {Off, Normal Vertex, Special (Texture), Special (Texture Aggressive), Align to Native, Align to Native with Texture Offsets} Default: Off (`0`)
 * nativeScaling              [`0` or `1` or `2` or `3` or `4`]    {Off, Normal, Aggressive, Normal (Maintain Upscale) or Aggressive (Maintain Upscale)  }             Default: Normal (`0`)
 * nativePaletteDraw          [`0` or `1`]           {Off, On}                               Default: Off (`0`)
+* nativeCounterDraws         [`0` or `1`]           {Off, On}                               Default: Off (`0`)
 * roundSprite                [`0` or `1` or `2`]    {Off, Half or Full}                     Default: Off (`0`)
 
 ## Game Fixes
@@ -202,9 +207,6 @@ The clamp modes are also numerically based.
 These values are case-sensitive, so take care.  If you incorrectly specify a GameFix, you will get a validation error on startup.  Any invalid game-fixes will be dropped from the game's list of fixes.
 
 ### Game Fixes Options
-
-* `FpuMulHack`
-  * For Tales of Destiny: This fix addresses hanging issues.
 
 * `SoftwareRendererFMVHack`
   * Used for complex FMV rendering in certain games.
@@ -269,11 +271,15 @@ These values are in a key-value format, where the value is assumed to be an inte
 * `mtvu`
 * Accepted Values - `0` / `1`
 * T-bit games dislike MTVU, and some games are incompatible with MTVU.
+* `dynamicPacing` (0 or 1, disabled by default, per-game only)
 * `instantVU1`
 * Accepted Values - `0` / `1`
 * Games such as PaRappa the Rapper 2 need VU1 to sync, so you can force sync with this parameter.
 * `eeCycleRate`
 * Accepted Values - `-3` / `3`
+* `iopThread`
+* Accepted Values - `0` / `1`
+* Runs the IOP on its own thread. This is off unless the player turns it on. `0` keeps a title on the single-threaded IOP even when the player has it on, for a title that needs the IOP in step with the EE.
 
 ## Memory Card Filter Override
 

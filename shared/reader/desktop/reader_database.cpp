@@ -761,6 +761,12 @@ int ReaderDatabase::UntidyReadingTime() {
     return sessions;
 }
 
+bool ReaderDatabase::HasTidiedTime() {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Statement statement(db, "SELECT 1 FROM daily WHERE before_recalc_ms IS NOT NULL LIMIT 1");
+    return statement.Step();
+}
+
 QStringList ReaderDatabase::SessionSources(qint64 id) {
     QMutexLocker lock(&mutex);
     SqliteDb::Statement statement(

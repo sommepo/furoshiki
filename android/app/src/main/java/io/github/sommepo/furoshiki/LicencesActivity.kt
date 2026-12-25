@@ -90,7 +90,7 @@ class LicencesActivity : Activity() {
         for ((title, file) in installed) found += Entry(title, file.path, file)
         // What the app downloads only when asked (the dictionaries screen): whose work it is, and its licence.
         if ("recommended-dictionaries.txt" in assets.list("credits").orEmpty()) {
-            found += Entry("Recommended dictionaries: Jitendex, KANJIDIC", "credits/recommended-dictionaries.txt")
+            found += Entry("Recommended dictionaries: JMdict, KANJIDIC, Jiten", "credits/recommended-dictionaries.txt")
         }
         if ("japanese-summaries.txt" in assets.list("credits").orEmpty()) {
             found += Entry("Japanese game summaries: Wikipedia", "credits/japanese-summaries.txt")

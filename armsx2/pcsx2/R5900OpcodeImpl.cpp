@@ -10,9 +10,16 @@
 #include "GS.h"
 #include "ps2/BiosTools.h"
 #include "DebugTools/DebugInterface.h"
+#include "DebugTools/PineRetire.h"
 #include "DebugTools/Breakpoints.h"
 #include "Host.h"
 #include "VMManager.h"
+#include "ee_divtrace.h"
+
+// Defined in Interpreter.cpp — charges raw block cycles for a skipped syscall
+// handler (FlushCache/iFlushCache skip mirror). Global scope so the namespaced
+// SYSCALL() below resolves it via `::`.
+extern void intChargeSkippedHandlerCycles(u32);
 
 #include "fmt/format.h"
 
@@ -60,6 +67,33 @@ static __fi bool _add32_Overflow( s32 x, s32 y, s64 &ret )
 	return false;
 }
 
+static __fi bool _sub64_Overflow(s64 x, s64 y, s64& ret)
+{
+	const s64 result = static_cast<s64>(static_cast<u64>(x) - static_cast<u64>(y));
+	// Overflow only happens if the sign differs on the x and y.
+	if (((x ^ y) & (x ^ result)) < 0)
+	{
+		cpuRegs.pc -= 4;
+		cpuException(0x30, cpuRegs.branch);
+		return true;
+	}
+	ret = result;
+	return false;
+}
+
+static __fi bool _sub32_Overflow(s32 x, s32 y, s64& ret)
+{
+	const s64 result = static_cast<s64>(x) - y;
+
+	if (result != static_cast<s32>(result))
+	{
+		cpuRegs.pc -= 4;
+		cpuException(0x30, cpuRegs.branch);
+		return true;
+	}
+	ret = result;
+	return false;
+}
 
 const R5900::OPCODE& R5900::GetCurrentInstruction()
 {
@@ -347,7 +381,7 @@ void DADD()
 void SUB()
 {
 	s64 result;
-	bool overflow = _add32_Overflow( cpuRegs.GPR.r[_Rs_].SD[0], -cpuRegs.GPR.r[_Rt_].SD[0], result );
+	bool overflow = _sub32_Overflow(cpuRegs.GPR.r[_Rs_].SD[0], cpuRegs.GPR.r[_Rt_].SD[0], result);
 	if (overflow || !_Rd_) return;
 	cpuRegs.GPR.r[_Rd_].SD[0] = result;
 }
@@ -356,7 +390,7 @@ void SUB()
 void DSUB()
 {
 	s64 result;
-	bool overflow = _add64_Overflow( cpuRegs.GPR.r[_Rs_].SD[0], -cpuRegs.GPR.r[_Rt_].SD[0], result );
+	bool overflow = _sub64_Overflow(cpuRegs.GPR.r[_Rs_].SD[0], cpuRegs.GPR.r[_Rt_].SD[0], result);
 	if (overflow || !_Rd_) return;
 	cpuRegs.GPR.r[_Rd_].SD[0] = result;
 }
@@ -522,23 +556,14 @@ void LB()
 	u32 addr = cpuRegs.GPR.r[_Rs_].UL[0] + _Imm_;
 	s8 temp = memRead8(addr);
 
-	if (!_Rt_) goto maybe_event;
+	if (!_Rt_) return;
 	cpuRegs.GPR.r[_Rt_].SD[0] = temp;
 
-maybe_event:
 	// Force event test on EE counter read to improve read + interrupt syncing. Namely ESPN Games.
 	if ((addr & 0xFFFFE000) == 0x10000000)
 	{
 		intUpdateCPUCycles();
-		const u32 pc_before = cpuRegs.pc;
 		intEventTest();
-		// intEventTest → _cpuEventTest_Shared may call cpuException(), which
-		// mutates cpuRegs.pc to the exception handler vector and returns
-		// normally. If that happened, abort the current op so the caller
-		// (JIT block or interp for-loop) picks up the new PC at next dispatch
-		// instead of continuing with the wrong PC. Same pattern as trap().
-		if (cpuRegs.pc != pc_before)
-			Cpu->CancelInstruction();
 	}
 }
 
@@ -547,19 +572,14 @@ void LBU()
 	u32 addr = cpuRegs.GPR.r[_Rs_].UL[0] + _Imm_;
 	u8 temp = memRead8(addr);
 
-	if (!_Rt_) goto maybe_event;
+	if (!_Rt_) return;
 	cpuRegs.GPR.r[_Rt_].UD[0] = temp;
 
-maybe_event:
 	// Force event test on EE counter read to improve read + interrupt syncing. Namely ESPN Games.
 	if ((addr & 0xFFFFE000) == 0x10000000)
 	{
 		intUpdateCPUCycles();
-		const u32 pc_before = cpuRegs.pc;
 		intEventTest();
-		// See LB for rationale — cpuException may have mutated cpuRegs.pc.
-		if (cpuRegs.pc != pc_before)
-			Cpu->CancelInstruction();
 	}
 }
 
@@ -572,19 +592,14 @@ void LH()
 
 	s16 temp = memRead16(addr);
 
-	if (!_Rt_) goto maybe_event;
+	if (!_Rt_) return;
 	cpuRegs.GPR.r[_Rt_].SD[0] = temp;
 
-maybe_event:
 	// Force event test on EE counter read to improve read + interrupt syncing. Namely ESPN Games.
 	if ((addr & 0xFFFFE000) == 0x10000000)
 	{
 		intUpdateCPUCycles();
-		const u32 pc_before = cpuRegs.pc;
 		intEventTest();
-		// See LB for rationale — cpuException may have mutated cpuRegs.pc.
-		if (cpuRegs.pc != pc_before)
-			Cpu->CancelInstruction();
 	}
 }
 
@@ -597,19 +612,14 @@ void LHU()
 
 	u16 temp = memRead16(addr);
 
-	if (!_Rt_) goto maybe_event;
+	if (!_Rt_) return;
 	cpuRegs.GPR.r[_Rt_].UD[0] = temp;
 
-maybe_event:
 	// Force event test on EE counter read to improve read + interrupt syncing. Namely ESPN Games.
 	if ((addr & 0xFFFFE000) == 0x10000000)
 	{
 		intUpdateCPUCycles();
-		const u32 pc_before = cpuRegs.pc;
 		intEventTest();
-		// See LB for rationale — cpuException may have mutated cpuRegs.pc.
-		if (cpuRegs.pc != pc_before)
-			Cpu->CancelInstruction();
 	}
 }
 
@@ -620,21 +630,25 @@ void LW()
 	if (addr & 3) [[unlikely]]
 		RaiseAddressError(addr, false);
 
-	u32 temp = memRead32(addr);
+#ifdef ENABLE_PINE_DEBUGGER
+	const bool record = PineRetire::Active() && intPrepareWord(addr);
+#endif
+	const u32 temp = memRead32(addr);
+	const u32 rt = _Rt_;
+	if (rt)
+		cpuRegs.GPR.r[rt].SD[0] = static_cast<s32>(temp);
+#ifdef ENABLE_PINE_DEBUGGER
+	if (record)
+		intCompleteWord(temp);
+#endif
+	if (!rt)
+		return;
 
-	if (!_Rt_) goto maybe_event;
-	cpuRegs.GPR.r[_Rt_].SD[0] = (s32)temp;
-
-maybe_event:
 	// Force event test on EE counter read to improve read + interrupt syncing. Namely ESPN Games.
 	if ((addr & 0xFFFFE000) == 0x10000000)
 	{
 		intUpdateCPUCycles();
-		const u32 pc_before = cpuRegs.pc;
 		intEventTest();
-		// See LB for rationale — cpuException may have mutated cpuRegs.pc.
-		if (cpuRegs.pc != pc_before)
-			Cpu->CancelInstruction();
 	}
 }
 
@@ -733,7 +747,10 @@ void LD()
 	if (addr & 7) [[unlikely]]
 		RaiseAddressError(addr, false);
 
-	cpuRegs.GPR.r[_Rt_].UD[0] = memRead64(addr);
+	u64 temp = memRead64(addr);
+
+	if (!_Rt_) return;
+	cpuRegs.GPR.r[_Rt_].UD[0] = temp;
 }
 
 static const u64 LDL_MASK[8] =
@@ -805,7 +822,14 @@ void SW()
 	if (addr & 3) [[unlikely]]
 		RaiseAddressError(addr, true);
 
-  memWrite32(addr, cpuRegs.GPR.r[_Rt_].UL[0]);
+#ifdef ENABLE_PINE_DEBUGGER
+	const bool record = PineRetire::Active() && intPrepareWord(addr);
+#endif
+	memWrite32(addr, cpuRegs.GPR.r[_Rt_].UL[0]);
+#ifdef ENABLE_PINE_DEBUGGER
+	if (record)
+		intCompleteWord(0);
+#endif
 }
 
 static const u32 SWL_MASK[4] = { 0xffffff00, 0xffff0000, 0xff000000, 0x00000000 };
@@ -943,8 +967,32 @@ void SYSCALL()
 	else
 		call = cpuRegs.GPR.n.v1.UC[0];
 
-	BIOS_LOG("Bios call: %s (%x)", R5900::bios[call], call);
+#ifdef PCSX2_RECOMPILER_TESTS
+	// Mirror the JIT's recSYSCALL FlushCache/iFlushCache skip so
+	// the golden interp timeline stays bit-identical to the JIT across this
+	// ABI-benign divergence. A bare return (no pc-=4, no cpuException) makes the
+	// syscall a nop and execution continues at the next instruction — exactly
+	// what the JIT skip does. We also charge the same 5650 raw block cycles the
+	// JIT does (s_nBlockCycles += 5650), so cycle-derived hardware (EE timers)
+	// doesn't drift between the two timelines and surface as a phantom MMIO-read
+	// divergence.
+	//
+	// Invariant the bare return relies on: pc already points at the *next*
+	// instruction. This holds for every interpreter entry into SYSCALL() —
+	// execI() advances cpuRegs.pc by 4 before dispatching the handler, and
+	// branch-delay-slot instructions are dispatched through execI() too, so
+	// there is no path that reaches here with pc still on the syscall.
+	// Doubly inert in production: compiled out unless PCSX2_RECOMPILER_TESTS,
+	// and gated on a default-false bool only pcsx2-eerunner ever sets.
+	// See ee_divtrace.h / iR5900Misc-arm64.cpp recSYSCALL.
+	if (ee_divtrace::g_skip_flushcache_syscall && (call == 0x64 || call == 0x68))
+	{
+		::intChargeSkippedHandlerCycles(5650);
+		return;
+	}
+#endif
 
+	macTrace(EE.Bios)("Bios call: %s (%x)", R5900::bios[call], call);
 
 	switch (static_cast<Syscall>(call))
 	{
@@ -1091,46 +1139,9 @@ void SYSCALL()
 		case Syscall::SetVTLBRefillHandler:
 			DevCon.Warning("A tlb refill handler is set. New handler %x", (u32*)PSM(cpuRegs.GPR.n.a1.UL[0]));
 			break;
-		case Syscall::StartThread:
-		case Syscall::ChangeThreadPriority:
-		{
-			if (CurrentBiosInformation.eeThreadListAddr == 0)
-			{
-				u32 offset = 0x0;
-				// Suprisingly not that slow :)
-				while (offset < 0x5000) // I find that the instructions are in between 0x4000 -> 0x5000
-				{
-					u32 addr = 0x80000000 + offset;
-					const u32 inst1 = memRead32(addr);
-					const u32 inst2 = memRead32(addr += 4);
-					const u32 inst3 = memRead32(addr += 4);
-
-					if (ThreadListInstructions[0] == inst1 && // sw v0,0x0(v0)
-						ThreadListInstructions[1] == inst2 && // no-op
-						ThreadListInstructions[2] == inst3) // no-op
-					{
-						// We've found the instruction pattern!
-						// We (well, I) know that the thread address is always 0x8001 + the immediate of the 6th instruction from here
-						const u32 op = memRead32(0x80000000 + offset + (sizeof(u32) * 6));
-						CurrentBiosInformation.eeThreadListAddr = 0x80010000 + static_cast<u16>(op) - 8; // Subtract 8 because the address here is offset by 8.
-						DevCon.WriteLn("BIOS: Successfully found the instruction pattern. Assuming the thread list is here: %0x", CurrentBiosInformation.eeThreadListAddr);
-						break;
-					}
-					offset += 4;
-				}
-				if (!CurrentBiosInformation.eeThreadListAddr)
-				{
-					// We couldn't find the address
-					CurrentBiosInformation.eeThreadListAddr = -1;
-					// If you're here because a user has reported this message, this means that the instruction pattern is not present on their bios, or it is aligned weirdly.
-					Console.Warning("BIOS Warning: Unable to get a thread list offset. The debugger thread and stack frame views will not be functional.");
-				}
-			}
-		}
-		break;
 		case Syscall::sceSifSetDma:
 			// The only thing this code is used for is the one log message, so don't execute it if we aren't logging bios messages.
-			if (TraceActive(EE.Bios))
+			if (TraceActive(EE.Bios) && TraceLogging.EE.Bios.SinkActive())
 			{
 				//struct t_sif_cmd_header	*hdr;
 				//struct t_sif_rpc_bind *bind;
@@ -1234,6 +1245,34 @@ void SYSCALL()
 	cpuException(0x20, cpuRegs.branch);
 }
 
+// True when SYSCALL() above, given this call number, reads no guest GPR but
+// $v1 (the call number), writes none, and raises the exception: the number has
+// no case in SYSCALL's switch. The arm64 recompiler relies on this to keep the
+// lazy-dirty pins in registers across a SYSCALL whose $v1 is a compile-time
+// constant (recSYSCALL), so every case label in SYSCALL's switch must be
+// listed here as well.
+bool SyscallReadsOnlyCallNumber(u8 call)
+{
+	switch (static_cast<Syscall>(call))
+	{
+		case Syscall::SetGsCrt:
+		case Syscall::ExecPS2:
+		case Syscall::RFU060:
+		case Syscall::SetOsdConfigParam:
+		case Syscall::GetOsdConfigParam:
+		case Syscall::SetOsdConfigParam2:
+		case Syscall::GetOsdConfigParam2:
+		case Syscall::SetVTLBRefillHandler:
+		case Syscall::sceSifSetDma:
+		case Syscall::Deci2Call:
+		case Syscall::sysPrintOut:
+		case Syscall::GetMemorySize:
+			return false;
+		default:
+			return true;
+	}
+}
+
 void BREAK() {
 	cpuRegs.pc -= 4;
 	cpuException(0x24, cpuRegs.branch);
@@ -1245,7 +1284,7 @@ void MFSA() {
 }
 
 void MTSA() {
-	cpuRegs.sa = (u32)cpuRegs.GPR.r[_Rs_].UD[0];
+	cpuRegs.sa = (u32)cpuRegs.GPR.r[_Rs_].UD[0] & 0xF; // SA is 4 bits wide
 }
 
 // SNY supports three basic modes, two which synchronize memory accesses (related
@@ -1268,11 +1307,6 @@ static void trap(u16 code=0)
 	cpuRegs.pc -= 4;
 	Console.Warning("Trap exception at 0x%08x", cpuRegs.pc);
 	cpuException(0x34, cpuRegs.branch);
-	// cpuException changed cpuRegs.pc to the exception handler vector.
-	// We must abort the current instruction so the JIT doesn't continue
-	// executing the rest of the block with the wrong PC.
-	// For the interpreter, this longjmps back to the for(;;) loop.
-	Cpu->CancelInstruction();
 }
 
 /*********************************************************

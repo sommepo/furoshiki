@@ -322,6 +322,8 @@ class LookupLayer(
         popup.onBack = { to -> back(to) }
         popup.onKeep = { answer(true) }
         popup.onDrop = { answer(false) }
+        popup.onCopy = { copy(it) }
+        popup.onOpenAddress = { openAddress(it) }
         addView(prompt, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
     }
 
@@ -588,8 +590,14 @@ class LookupLayer(
             // The cursor has gone on to another word since.
             if (request != asked) return@execute
             val hasDictionaries = store.database.hasEnabledDictionaries()
+            // Installed but every one switched off: another thing to say than that there is none.
+            val allOff = !hasDictionaries && store.database.dictionaries().isNotEmpty()
             // The first headwords' definitions before the popup shows, the rest just after.
-            val rawResults = if (hasDictionaries) store.lookup.lookup(rest, game = game, readFirst = READ_FIRST) else emptyList()
+            val rawResults = when {
+                !hasDictionaries -> emptyList()
+                replaced != null -> store.lookup.lookupInLine(presented.line, offset, replaced, maxLength, game = game, readFirst = READ_FIRST)
+                else -> store.lookup.lookup(rest, game = game, readFirst = READ_FIRST)
+            }
             val results = if (inside != null && whole) {
                 org.readers.app.reader.dict.DictionaryLookup.filterWholeMatch(rawResults, rest)
             } else rawResults
@@ -645,7 +653,7 @@ class LookupLayer(
                 popup.cardCorner = LookupPopupView.Corner.of(settings.cardCorner)
                 when {
                     !hasDictionaries ->
-                        popup.showMessage(context.getString(R.string.reader_lookup_no_dictionaries), true)
+                        popup.showMessage(context.getString(if (allOff) R.string.reader_lookup_all_off else R.string.reader_lookup_no_dictionaries), true)
 
                     results.isEmpty() -> popup.showMessage(
                         context.getString(R.string.reader_lookup_no_entry, rest.take(8)),
@@ -863,6 +871,31 @@ class LookupLayer(
     /** The chosen entry's word said aloud (PopupKeys: L3, or P on a keyboard). */
     fun sayChosen() {
         if (isOpen) used().sayChosen()
+    }
+
+    fun copyChosen() {
+        if (isOpen) used().copyChosen()
+    }
+
+    private fun copy(text: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("", text))
+        // Android 13 and later show what was copied themselves.
+        if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context, R.string.reader_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    /** A dictionary's link to a page on the web. During a game it asks first: the browser takes the screen. */
+    private fun openAddress(address: String) {
+        val open = {
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(address))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(intent) }.isFailure) {
+                Toast.makeText(context, R.string.reader_open_address_failed, Toast.LENGTH_LONG).show()
+            }
+        }
+        if (ReaderSession.gameKey.isEmpty()) { open(); return }
+        val activity = runCatching { SheetBuilder.activityOf(context) }.getOrNull() ?: return open()
+        ReaderSheet.ask(activity, context.getString(R.string.reader_open_address), address, context.getString(R.string.reader_open_address_yes)) { open() }.show()
     }
 
     /** Cycles characters on the Kanji tab (PopupKeys: d-pad Left and Right). */

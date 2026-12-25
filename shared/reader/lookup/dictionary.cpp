@@ -12,8 +12,10 @@
 #include <optional>
 #include <unordered_map>
 #include <nlohmann/json.hpp>
+#ifndef READER_LOOKUP_NO_SQLITE
 #include <sqlite3.h>
 #include <zlib.h>
+#endif
 #include "reader/lookup/dictionary.h"
 #include "reader/lookup/spellings.h"
 
@@ -21,6 +23,7 @@ namespace ReaderLookup {
 
 namespace {
 
+#ifndef READER_LOOKUP_NO_SQLITE
 constexpr char PackRaw = 0;
 constexpr int MaxParameters = 400;
 
@@ -36,6 +39,7 @@ std::string Column(sqlite3_stmt* statement, int column) {
     const unsigned char* text = sqlite3_column_text(statement, column);
     return text ? reinterpret_cast<const char*>(text) : std::string();
 }
+#endif
 
 char32_t CodePointAt(const std::u16string& text, std::size_t index) {
     const char16_t c = text[index];
@@ -137,12 +141,14 @@ struct Headword {
     }
 };
 
+#ifndef READER_LOOKUP_NO_SQLITE
 /// Dict::Library::FillerReading: a "reading" of nothing but long-vowel marks, dots and dashes
 /// (what some dictionaries put where there is none) finds no term.
 bool FillerReading(const std::string& reading) {
     const std::u16string text = Utf16(reading);
     return !text.empty() && text.find_first_not_of(u"\u30FC\uFF70\u30FB\u301C\uFF5E\u2015\uFF0D\u3000-~ ") == text.npos;
 }
+#endif
 
 /// The number of one frequency row for a word read `reading` (dictionary.cpp: Frequencies);
 /// nothing when it has none or is for another reading.
@@ -375,6 +381,17 @@ std::vector<Compact> CompactDefinitions(const std::string& glossary_json) {
     return out;
 }
 
+#ifdef READER_LOOKUP_NO_SQLITE
+Dictionary::~Dictionary() = default;
+
+std::vector<TermEntry> Dictionary::FindTerms(const std::vector<std::string>&, const std::string&) {
+    return {};
+}
+
+std::vector<Dictionary::FrequencyRow> Dictionary::FindFrequencies(const std::vector<std::string>&) {
+    return {};
+}
+#else
 // ---- The database (dictionary.cpp: DictionaryDatabase) ----
 
 Dictionary::~Dictionary() {
@@ -540,6 +557,7 @@ std::string Dictionary::Unpack(const void* blob, std::size_t size) {
     inflateEnd(&stream);
     return result == Z_STREAM_END ? out : std::string("[]");
 }
+#endif
 
 // ---- The lookup (dictionary.cpp: DictionaryLookup::Lookup) ----
 

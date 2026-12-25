@@ -37,8 +37,8 @@ struct Game {
 /// is the Switch's, ".ain" System 4's), else empty. `extension` is lower case without the dot.
 [[nodiscard]] std::string ConsoleOfExtension(const std::string& extension);
 
-/// The PC engine whose game this program is, as its core's key ("bgi", "lucifen", "kirikiri", "nscripter"); empty for any
-/// other program, an engine's settings program or uninstaller among them. The core gives the ID.
+/// The PC engine whose game this program is, as its core's key ("bgi", "lucifen", "kirikiri", "nscripter",
+/// "catsystem2"); empty for any other program, an engine's settings program or uninstaller among them. The core gives the ID.
 [[nodiscard]] std::string EngineOfProgram(const std::string& path);
 
 } // namespace Identify

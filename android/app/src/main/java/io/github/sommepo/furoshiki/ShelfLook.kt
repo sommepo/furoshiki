@@ -6,7 +6,12 @@ package io.github.sommepo.furoshiki
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.fonts.Font
+import android.graphics.fonts.FontFamily
+import android.view.ContextThemeWrapper
 import io.github.sommepo.furoshiki.reader.ReaderSettings
+import io.github.sommepo.furoshiki.reader.ui.ConsoleLook
+import io.github.sommepo.furoshiki.reader.ui.ReaderFaces
 import org.json.JSONObject
 
 /**
@@ -14,7 +19,7 @@ import org.json.JSONObject
  * and the reader's own screens (reader/ui/ConsoleLook.dressScreen). The page's themes are the
  * desktop's files (`assets/front/themes/<key>.json`: Kon, Mono, Paper, Solarized), six colours
  * each; the one chosen on the page is kept for the reader as it leaves the front
- * (HomeActivity.keepShelfTheme, [ReaderSettings.KEY_SHELF_THEME]). The faces are the page's too
+ * (HomeActivity's keepTheme, [ReaderSettings.KEY_SHELF_THEME]). The faces are the page's too
  * (`assets/front/fonts`).
  */
 object ShelfLook {
@@ -71,13 +76,41 @@ object ShelfLook {
         }
     }
 
-    /** The page's text face (Zen Kaku Gothic New), medium or bold. */
-    fun text(context: Context, bold: Boolean = false): Typeface =
-        face(context, if (bold) "ZenKakuGothicNew-Bold.ttf" else "ZenKakuGothicNew-Medium.ttf", if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT)
+    /**
+     * The page's text face: Space Grotesk with Zen Kaku Gothic New for what it has no letters
+     * for, as front.css has them; bold is Zen Kaku Gothic New alone.
+     */
+    fun text(context: Context, bold: Boolean = false): Typeface {
+        val japanese = face(context, if (bold) "ZenKakuGothicNew-Bold.ttf" else "ZenKakuGothicNew-Medium.ttf", if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT)
+        return if (bold) japanese else pair(context, "SpaceGrotesk-Medium.ttf", japanese)
+    }
 
     /** The page's display face for titles (Michroma). */
     fun display(context: Context): Typeface = face(context, "Michroma-Regular.ttf", Typeface.SANS_SERIF)
 
-    /** The page's face for small capitals and figures (IBM Plex Mono). */
-    fun mono(context: Context): Typeface = face(context, "IBMPlexMono-Medium.ttf", Typeface.MONOSPACE)
+    /** The page's face for small capitals and figures (Chakra Petch). */
+    fun mono(context: Context): Typeface = pair(context, "ChakraPetch-Medium.ttf", text(context))
+
+    /** [file] with Zen Kaku Gothic New behind it; [otherwise] where it cannot be read. */
+    private fun pair(context: Context, file: String, otherwise: Typeface): Typeface = synchronized(faces) {
+        faces.getOrPut("$file+") {
+            runCatching {
+                val assets = context.applicationContext.assets
+                fun family(name: String) = FontFamily.Builder(Font.Builder(assets, "front/fonts/$name").build()).build()
+                Typeface.CustomFallbackBuilder(family(file)).addCustomFallback(family("ZenKakuGothicNew-Medium.ttf"))
+                    .setSystemFallback("sans-serif").build()
+            }.getOrDefault(otherwise)
+        }
+    }
+
+    /** Gives the shared screens and panels these faces and the page's colours, before any is made. */
+    fun install() {
+        ReaderFaces.text = { text(it) }
+        ReaderFaces.mono = { mono(it) }
+        ReaderFaces.themed = { context ->
+            ContextThemeWrapper(context, R.style.Theme_Reader).also { wrapped ->
+                ConsoleLook.overlay(context)?.let { wrapped.theme.applyStyle(it, true) }
+            }
+        }
+    }
 }

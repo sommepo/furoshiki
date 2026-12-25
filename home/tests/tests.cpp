@@ -82,6 +82,7 @@
 #include "dictionary_setup.h"
 #include "pc_launch.h"
 #include "pc_face_click.h"
+#include "setting_search.h"
 #include "shelf_time.h"
 #include "state_picture.h"
 #include "tea_check.h"
@@ -111,6 +112,31 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     QTemporaryDir folder;
     QDir().mkpath(folder.filePath(QStringLiteral("apps")));
+    {
+        // The search for a setting: by the start of a word of its label first, then by its page
+        // or the other words people use for it.
+        using Home::SettingSearch::Match;
+        const QString display = QStringLiteral("Display"), theme = QStringLiteral("Theme"), opacity = QStringLiteral("Opacity");
+        CHECK(Match(QStringLiteral("the"), theme, display) == 2);
+        CHECK(Match(QStringLiteral("THEME"), theme, display) == 2);
+        CHECK(Match(QStringLiteral("eme"), theme, display) == 0);
+        CHECK(Match(QStringLiteral("dark mode"), theme, display) == 1);
+        CHECK(Match(QStringLiteral("transparency"), opacity, QStringLiteral("Popup")) == 1);
+        CHECK(Match(QStringLiteral("popup opac"), opacity, QStringLiteral("Popup")) == 1);
+        CHECK(Match(QStringLiteral("popup theme"), opacity, QStringLiteral("Popup")) == 0);
+        CHECK(Match(QStringLiteral("rare"), QStringLiteral("Trigger"), {}, QStringLiteral("common rare")) == 1);
+        CHECK(Match(QStringLiteral("  "), theme, display) == 0);
+    }
+    {
+        // A step from between two steps goes to the next one on that side; the ends hold.
+        CHECK(Home::Stepped(1250, 1, 500, 0, 50000) == 1500);
+        CHECK(Home::Stepped(1250, -1, 500, 0, 50000) == 1000);
+        CHECK(Home::Stepped(1000, 1, 500, 0, 50000) == 1500);
+        CHECK(Home::Stepped(200, -1, 500, 0, 50000) == 0);
+        CHECK(Home::Stepped(98, 1, 5, 40, 100) == 100);
+        CHECK(Home::Stepped(40, -1, 5, 40, 100) == 40);
+        CHECK(std::abs(Home::Stepped(1.1, 1, 0.1, 0.2, 3.0) - 1.2) < 1e-9);
+    }
     {
         // Pictures by folder: only pictures, by their whole name.
         QTemporaryDir covers;
@@ -541,6 +567,20 @@ int main(int argc, char** argv) {
         CHECK(layered("reader_popup_css", "ps2") == QString());
         CHECK(layered("reader_popup_mark_unknown", "ps1") == QStringLiteral("false"));
         CHECK(!layered("reader_crt").has_value());
+        // A width of nothing is the look's own: a step up from it starts at the least there is,
+        // and a step down from the least gives the look's own back.
+        const auto width = std::find_if(popup.cbegin(), popup.cend(), [](const Home::PlaySetting& one) { return one.key == QStringLiteral("popup.width"); });
+        CHECK(width != popup.cend());
+        if (width != popup.cend()) {
+            CHECK(width->Moved(QStringLiteral("0"), 1) == QStringLiteral("280"));
+            CHECK(width->Moved(QStringLiteral("280"), 1) == QStringLiteral("300"));
+            CHECK(width->Moved(QStringLiteral("280"), -1) == QStringLiteral("0"));
+            CHECK(width->Moved(QStringLiteral("0"), -1) == QStringLiteral("0"));
+        }
+        // Text settings of the popup go by console and game too.
+        settings.Set(QStringLiteral("popup.audio_sources"), QStringLiteral("https://example.org/{term}"), QStringLiteral("ps1"));
+        CHECK(layered("reader_word_audio_sources", "ps1") == QStringLiteral("https://example.org/{term}"));
+        CHECK(!layered("reader_word_audio_sources", "ps2").has_value());
         // No core is handed the popup's.
         const Home::PlayConsole ps2{QStringLiteral("ps2"), QStringLiteral("PS2"), QStringLiteral("pcsx2-reader"), popup};
         CHECK(settings.ValuesFor(ps2, QStringLiteral("SLPM-65550")).isEmpty());
@@ -931,7 +971,7 @@ int main(int argc, char** argv) {
         const QList<Home::IconColours>& choices = Home::IconChoices();
         CHECK(choices.size() == 37);
         CHECK(Home::ChosenIcon() == QStringLiteral("37"));
-        CHECK(Home::IconLabel(QStringLiteral("30")) == QStringLiteral("30 Solarized"));
+        CHECK(Home::IconLabel(QStringLiteral("30")) == QStringLiteral("Solarized"));
         for (const Home::IconColours& colours : choices) {
             const QImage image = Home::IconImage(colours.key, 64);
             CHECK(image.pixelColor(2, 2) == colours.ground);   // the corner, off the mark

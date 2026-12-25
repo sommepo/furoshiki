@@ -89,10 +89,10 @@ If the lookup popup is still open when you undo a card, the add button returns r
 
 Furoshiki checks your Anki collection so you can tell which words you already know:
 
-- Turn on **Settings › Popup › Highlights › Highlight words not in Anki** (on Android, **Settings › Popup › Highlight words not in Anki**) to mark words that aren't in Anki yet.
+- Turn on **Settings › Popup › Highlights › Highlight words not in Anki** to mark words that aren't in Anki yet.
 - In the popup, a word that's already in your deck shows a **View in Anki** button instead of the add button, opening that note in Anki's browser.
 - In **Anki setup**, control duplicate handling with **Allow duplicate cards**, **Check duplicates in all decks**, and **Update existing card**.
-- In controller Lookup mode, `LB` and `RB` skip words already in Anki that meet your **Lookup review limit** (**Settings › Controls › Lookup mode**).
+- In controller Lookup mode, `LB` and `RB` skip words already in Anki once they reach the review count set in **Settings › Controls › Lookup mode › Skip words reviewed at least**.
 
 ## Lookup records
 

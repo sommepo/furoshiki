@@ -3,9 +3,14 @@
 
 #include "Common.h"
 
+#include "EECycleRate.h"
 #include "VUmicro.h"
+#include "microVU_Divtrace.h"
+#include "vu_capture.h"
 
+#include <atomic>
 #include <cfenv>
+#include <cstring>
 
 extern void _vuFlushAll(VURegs* VU);
 
@@ -29,6 +34,7 @@ static void _vu0Exec(VURegs* VU)
 	_VURegsNum lregs;
 	_VURegsNum uregs;
 	u32* ptr;
+	bool stopbit = false;
 
 	ptr = (u32*)&VU->Micro[VU->VI[REG_TPC].UL];
 	VU->VI[REG_TPC].UL += 8;
@@ -48,7 +54,7 @@ static void _vu0Exec(VURegs* VU)
 		{
 			VU0.VI[REG_VPU_STAT].UL |= 0x2;
 			hwIntcIrq(INTC_VU0);
-			VU->ebit = 1;
+			stopbit = true;
 		}
 	}
 	if (ptr[1] & 0x08000000) // T flag
@@ -57,7 +63,7 @@ static void _vu0Exec(VURegs* VU)
 		{
 			VU0.VI[REG_VPU_STAT].UL |= 0x4;
 			hwIntcIrq(INTC_VU0);
-			VU->ebit = 1;
+			stopbit = true;
 		}
 	}
 
@@ -164,6 +170,12 @@ static void _vu0Exec(VURegs* VU)
 	_vuAddUpperStalls(VU, &uregs);
 	_vuAddLowerStalls(VU, &lregs);
 
+	// A D- or T-bit stop cannot land between a branch and its delay slot, so
+	// on a branch the countdown gets the extra pair the E bit gets. One
+	// already running keeps its own schedule.
+	if (stopbit)
+		VU->ebit = (VU->ebit == 0 && lregs.pipe == VUPIPE_BRANCH) ? 2 : 1;
+
 	if (VU->branch > 0)
 	{
 		if (VU->branch-- == 1)
@@ -172,7 +184,7 @@ static void _vu0Exec(VURegs* VU)
 
 			if (VU->takedelaybranch)
 			{
-				//DevCon.Warning("VU0 - Branch/Jump in Delay Slot");
+				DevCon.Warning("VU0 - Branch/Jump in Delay Slot");
 				VU->branch = 1;
 				VU->branchpc = VU->delaybranchpc;
 				VU->takedelaybranch = false;
@@ -252,6 +264,17 @@ void InterpVU0::Execute(u32 cycles)
 
 	VU0.VI[REG_TPC].UL <<= 3;
 	VU0.flags &= ~VUFLAG_MFLAGSET;
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	// Live-game capture probe — mirror of the mVU JIT-side probe in mVUexecute
+	// (microVU-arm64.cpp) and the VU1 interp probe. Micro-mode VU0 programs
+	// only; COP2 macro-mode single ops don't route through here (same as JIT
+	// side). No-op unless PCSX2_VU_CAPTURE_DIR / PCSX2_VU_RANK_OUT is set.
+	vu_capture::MaybeCapture(0, VU0.VI[REG_TPC].UL & 0xff8, cycles,
+		(const u8*)VU0.Micro, VU0_PROGSIZE,
+		(const u8*)VU0.Mem, VU0_MEMSIZE, VU0);
+#endif
+
 	u64 startcycles = VU0.cycle;
 	while ((VU0.cycle - startcycles) < cycles)
 	{
@@ -268,15 +291,41 @@ void InterpVU0::Execute(u32 cycles)
 		if (VU0.flags & VUFLAG_MFLAGSET)
 			break;
 
+#ifdef PCSX2_RECOMPILER_TESTS
+		// REG_TPC was shifted to byte-PC at function entry; already a byte addr.
+		const u32 dt_pre_xPC = VU0.VI[REG_TPC].UL;
+#endif
 		vu0Exec(&VU0);
+
+#ifdef PCSX2_RECOMPILER_TESTS
+		// vudivtrace: snapshot VU0 architectural state after each interp op.
+		// Test-hook-only; release builds drop the per-op probe entirely.
+		if (mvu_divtrace::g_enabled.load(std::memory_order_relaxed)
+			&& mvu_divtrace::g_vu_index == 0
+			&& mvu_divtrace::g_interp_op_idx < mvu_divtrace::g_interp_fps.size())
+		{
+			const u32 idx = mvu_divtrace::g_interp_op_idx;
+			mvu_divtrace::g_interp_fps[idx] = mvu_divtrace::FingerprintRegs(vuRegs[0]);
+			mvu_divtrace::g_interp_xpc[idx] = dt_pre_xPC;
+			if (idx >= mvu_divtrace::g_full_lo && idx < mvu_divtrace::g_full_hi)
+			{
+				auto& snap = mvu_divtrace::g_interp_snaps[idx - mvu_divtrace::g_full_lo];
+				std::memcpy(&snap.regs, &vuRegs[0], sizeof(VURegs));
+				snap.meta_idx = 0xFFFF;
+				snap.pre_xPC  = dt_pre_xPC;
+			}
+			++mvu_divtrace::g_interp_op_idx;
+		}
+#endif
 	}
 	VU0.VI[REG_TPC].UL >>= 3;
 
-	if (EmuConfig.Speedhacks.EECycleRate != 0 && (!EmuConfig.Gamefixes.VUSyncHack || EmuConfig.Speedhacks.EECycleRate < 0))
+	const s8 ee_cycle_rate = EECycleRate::GetEffective();
+	if (ee_cycle_rate != 0 && (!EmuConfig.Gamefixes.VUSyncHack || ee_cycle_rate < 0))
 	{
 		u64 cycle_change = VU0.cycle - startcycles;
 		VU0.cycle -= cycle_change;
-		switch (std::min(static_cast<int>(EmuConfig.Speedhacks.EECycleRate), static_cast<int>(cycle_change)))
+		switch (std::min(static_cast<int>(ee_cycle_rate), static_cast<int>(cycle_change)))
 		{
 			case -3: // 50%
 				cycle_change *= 2.0f;

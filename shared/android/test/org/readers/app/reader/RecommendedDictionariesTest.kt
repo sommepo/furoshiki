@@ -90,32 +90,43 @@ class RecommendedDictionariesTest {
         RecommendedDictionaries.Entry(name, "words", url, file, 1024, 1024, titleStart)
 
     @Test
-    fun theTwoAreJitendexThenKanjidicFromTheirProjectsReleases() {
-        assertEquals(listOf("Jitendex", "KANJIDIC"), RecommendedDictionaries.ALL.map { it.name })
+    fun theThreeAreWordsKanjiAndFrequency() {
+        assertEquals(listOf("JMdict", "KANJIDIC", "Jiten"), RecommendedDictionaries.ALL.map { it.name })
         assertEquals(
             listOf(
-                "https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip",
+                "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMdict_english.zip",
                 "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/KANJIDIC_english.zip",
+                "https://api.jiten.moe/api/frequency-list/download?downloadType=yomitan",
             ),
             RecommendedDictionaries.ALL.map { it.url }
         )
-        assertEquals("said before the download starts", 40, RecommendedDictionaries.megabytes(RecommendedDictionaries.ALL))
+        assertEquals(listOf(15, 1, 8), RecommendedDictionaries.ALL.map { RecommendedDictionaries.megabytes(listOf(it)) })
+        assertEquals("said before the download starts", 24, RecommendedDictionaries.megabytes(RecommendedDictionaries.ALL))
     }
 
     @Test
     fun oneThatIsInstalledIsNotDownloadedAgain() {
-        val (jitendex, kanjidic) = RecommendedDictionaries.ALL
+        val (jmdict, kanjidic, jiten) = RecommendedDictionaries.ALL
         // Their titles carry the release's date: whatever it is.
-        assertTrue(RecommendedDictionaries.installed(jitendex, listOf("JMdict", "Jitendex.org [2025-06-01]")))
+        assertTrue(RecommendedDictionaries.installed(jmdict, listOf("KANJIDIC", "JMdict [2026-12-24]")))
         assertTrue(RecommendedDictionaries.installed(kanjidic, listOf("KANJIDIC [2024-328]")))
-        assertFalse(RecommendedDictionaries.installed(jitendex, listOf("JMdict", "KANJIDIC [2024-328]")))
+        assertTrue(RecommendedDictionaries.installed(jiten, listOf("Jiten")))
         assertFalse("another dictionary that only mentions it", RecommendedDictionaries.installed(kanjidic, listOf("Names (not KANJIDIC)")))
+        assertFalse("Jitendex is another dictionary", RecommendedDictionaries.installed(jiten, listOf("Jitendex.org [2026-11-01]")))
 
-        assertEquals(listOf(jitendex, kanjidic), RecommendedDictionaries.missing(emptyList()))
-        assertEquals(listOf(kanjidic), RecommendedDictionaries.missing(listOf("Jitendex.org [2026-11-01]")))
-        assertEquals(listOf(jitendex), RecommendedDictionaries.missing(listOf("KANJIDIC [2026-300]", "明鏡国語辞典")))
-        assertEquals(emptyList<RecommendedDictionaries.Entry>(), RecommendedDictionaries.missing(listOf("jitendex.org [x]", "KANJIDIC [y]")))
-        assertEquals("the kanji dictionary alone is small", 1, RecommendedDictionaries.megabytes(listOf(kanjidic)))
+        assertEquals(listOf(jmdict, kanjidic, jiten), RecommendedDictionaries.missing(emptyList()))
+        assertEquals(listOf(kanjidic, jiten), RecommendedDictionaries.missing(listOf("JMdict [2026-11-01]")))
+        assertEquals(emptyList<RecommendedDictionaries.Entry>(), RecommendedDictionaries.missing(listOf("jmdict [x]", "KANJIDIC [y]", "Jiten")))
+    }
+
+    @Test
+    fun aWordDictionaryIsNotChosenBesideJitendex() {
+        val (jmdict, kanjidic, jiten) = RecommendedDictionaries.ALL
+        val titles = listOf("Jitendex.org [2026-11-01]")
+        val missing = RecommendedDictionaries.missing(titles)
+        assertEquals("still offered", listOf(jmdict, kanjidic, jiten), missing)
+        assertEquals(listOf(kanjidic, jiten), RecommendedDictionaries.chosenAtFirst(missing, titles))
+        assertEquals(missing, RecommendedDictionaries.chosenAtFirst(missing, listOf("明鏡国語辞典")))
     }
 
     @Test
@@ -149,27 +160,28 @@ class RecommendedDictionariesTest {
     }
 
     @Test
-    fun theDictionariesScreenOffersThemWhileEitherIsNotInstalled() {
+    fun theDictionariesScreenOffersThemWhileOneIsNotInstalled() {
         val activity = Robolectric.buildActivity(DictionaryManagerActivity::class.java).setup().get()
-        TestSupport.await("empty hint") { text(activity).contains("No dictionaries yet") }
-        assertTrue(text(activity), text(activity).contains("Download recommended dictionaries (about 40 MB)"))
-        assertTrue(text(activity), text(activity).contains("Jitendex (words) and KANJIDIC (kanji)"))
+        TestSupport.await("empty page") { text(activity).contains("No dictionaries yet") }
+        for (said in listOf("JMdict", "KANJIDIC", "Jiten", "15 MB", "8 MB")) assertTrue(text(activity), text(activity).contains(said))
+        assertTrue(text(activity), text(activity).contains("Download 3 (24 MB)", ignoreCase = true))
+        // One left out: the button follows.
+        TestSupport.find(activity.findViewById(android.R.id.content), TextView::class.java) { it.text.toString() == "JMdict" }!!
+            .let { generateSequence(it as View) { view -> view.parent as? View }.first { view -> view.isClickable } }.performClick()
+        TestSupport.idle()
+        assertTrue(text(activity), text(activity).contains("Download 2 (9 MB)", ignoreCase = true))
         activity.finish()
 
-        // One installed: the other is still offered, with its own name and size.
+        // One installed: the others are offered from More.
         val importer = DictionaryImporter(DictionaryStore.get(context).database)
-        importer.import(File(context.cacheDir, "j.zip").apply { writeBytes(zipOf("Jitendex.org [2026-11-01]")) })
+        importer.import(File(context.cacheDir, "j.zip").apply { writeBytes(zipOf("JMdict [2026-11-01]")) })
         val one = Robolectric.buildActivity(DictionaryManagerActivity::class.java).setup().get()
-        TestSupport.await("the list") { text(one).contains("Jitendex.org") }
-        assertTrue(text(one), text(one).contains("Download KANJIDIC (about 1 MB)"))
-        assertTrue(text(one), text(one).contains("KANJIDIC (kanji). Free dictionary"))
+        TestSupport.await("the list") { text(one).contains("JMdict") }
+        one.offerRecommended()
+        TestSupport.idle()
+        val said = TestSupport.sheetText()
+        assertTrue(said, said.contains("KANJIDIC") && said.contains("Jiten") && !said.contains("JMdict"))
         one.finish()
-
-        // Both installed: no button.
-        importer.import(File(context.cacheDir, "k.zip").apply { writeBytes(zipOf("KANJIDIC [2026-300]")) })
-        val both = Robolectric.buildActivity(DictionaryManagerActivity::class.java).setup().get()
-        TestSupport.await("the list") { text(both).contains("KANJIDIC [2026-300]") }
-        assertFalse(shown(both, "Download recommended dictionaries"))
     }
 
     @Test
@@ -225,19 +237,18 @@ class RecommendedDictionariesTest {
         RecommendedDictionaries.downloader = { url, to, _, progress ->
             asked.add(url)
             to.parentFile?.mkdirs()
-            to.writeBytes(zipOf(if ("jitendex" in url) "Jitendex.org [2026-12-01]" else "KANJIDIC [2026-335]"))
+            to.writeBytes(zipOf(if ("JMdict" in url) "JMdict [2026-12-01]" else "KANJIDIC [2026-335]"))
             progress(to.length(), to.length())
         }
-        val intent = Intent(context, DictionaryManagerActivity::class.java).putExtra(DictionaryManagerActivity.EXTRA_RECOMMENDED, true)
+        val intent = Intent(context, DictionaryManagerActivity::class.java).putExtra(DictionaryManagerActivity.EXTRA_RECOMMENDED, RecommendedDictionaries.ALL.take(2).map { it.file }.toTypedArray())
         val activity = Robolectric.buildActivity(DictionaryManagerActivity::class.java, intent).setup().get()
         TestSupport.await("the import's end") { text(activity).contains("Import finished") }
-        assertEquals(RecommendedDictionaries.ALL.map { it.url }, asked.toList())
+        assertEquals("the chosen ones only", RecommendedDictionaries.ALL.take(2).map { it.url }, asked.toList())
         assertEquals(
-            listOf("Jitendex.org [2026-12-01]", "KANJIDIC [2026-335]"),
+            listOf("JMdict [2026-12-01]", "KANJIDIC [2026-335]"),
             DictionaryStore.get(context).database.dictionaries().map { it.title }
         )
         assertTrue(text(activity), text(activity).contains("Imported 2 dictionaries"))
-        assertFalse("both are installed: nothing more to offer", shown(activity, "Download recommended dictionaries"))
     }
 
     /** A stand-in for a release's download address: files by path, redirects, 404 for the rest. */

@@ -67,6 +67,10 @@ const QList<IconColours>& IconChoices() {
     return File().colours;
 }
 
+QString DefaultIcon() {
+    return File().default_key;
+}
+
 QString ChosenIcon() {
     const QString kept = QSettings().value(QStringLiteral("look/icon")).toString();
     return Find(kept) != nullptr ? kept : File().default_key;
@@ -83,7 +87,7 @@ void ApplyChosenIcon() {
 
 QString IconLabel(const QString& key) {
     const IconColours* colours = Find(key);
-    return colours != nullptr ? QStringLiteral("%1 %2").arg(colours->key, colours->name) : key;
+    return colours != nullptr ? colours->name : key;
 }
 
 QImage IconImage(const QString& key, int size) {

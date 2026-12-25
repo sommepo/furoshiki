@@ -20,17 +20,16 @@
     <string name="reader_show_panel">Show text panel</string>
     <string name="reader_copy_line">Copy line</string>
     <string name="reader_line_copied">Line copied</string>
+    <string name="reader_copied">Copied</string>
+    <string name="reader_open_address">Open in browser?</string>
+    <string name="reader_open_address_yes">Open</string>
+    <string name="reader_open_address_failed">Couldn\'t open the browser</string>
     <string name="reader_statistics">Statistics</string>
     <string name="reader_statistics_summary">Characters, speed, reading time</string>
     <string name="reader_statistics_today">Today: %1$s</string>
     <string name="reader_statistics_nothing_today">Nothing read today</string>
     <string name="reader_games">Game scripts</string>
     <string name="reader_games_summary">Supported games and game scripts</string>
-    <string name="reader_settings_more">More</string>
-    <plurals name="reader_settings_count">
-        <item quantity="one">%d setting</item>
-        <item quantity="other">%d settings</item>
-    </plurals>
     <plurals name="reader_games_count">
         <item quantity="one">%d game with a game script</item>
         <item quantity="other">%d games with a game script</item>
@@ -82,7 +81,8 @@
     <string name="reader_lookup_picked">On card</string>
     <string name="reader_lookup_add_audio">Add to Anki with audio</string>
     <string name="reader_lookup_in_deck">View in Anki</string>
-    <string name="reader_lookup_no_dictionaries">No dictionaries yet</string>
+    <string name="reader_lookup_no_dictionaries">No dictionaries installed</string>
+    <string name="reader_lookup_all_off">All dictionaries are off</string>
     <string name="reader_lookup_open_dictionaries">Open dictionaries</string>
     <string name="reader_lookup_no_entry">No results for “%1$s”</string>
 
@@ -90,6 +90,9 @@
     <string name="reader_card_added">Card added</string>
     <string name="reader_card_added_to">Card added to %1$s</string>
     <string name="reader_card_failed">Couldn\'t add card: %1$s</string>
+    <string name="reader_card_no_deck">The deck %1$s isn\'t in Anki. Choose another in Anki setup.</string>
+    <string name="reader_card_no_note_type">The note type %1$s isn\'t in Anki. Choose another in Anki setup.</string>
+    <string name="reader_card_first_empty">Anki needs text in the note type\'s first field. Set it in Anki setup.</string>
     <string name="reader_card_exists">Already in Anki</string>
     <string name="reader_card_updated">Card updated</string>
     <string name="reader_card_queued">Anki not reachable. Card saved for later</string>
@@ -215,12 +218,34 @@
     <string name="reader_dict_import_folders">Folders</string>
     <!-- Added to the empty list's line where an earlier version's dictionary file is still on the device. -->
     <string name="reader_dict_old_file">Dictionaries from an older version must be re-imported.</string>
-    <string name="reader_dict_none">No dictionaries yet. Download the recommended dictionaries, or import Yomitan dictionaries (.zip).</string>
+    <!-- android-empty -->
+    <string name="reader_dict_empty">No dictionaries yet</string>
+    <string name="reader_dict_empty_said">Add a dictionary to look up words. These are free.</string>
+    <string name="reader_dict_import_file">Import from file</string>
+    <string name="reader_dict_recommended_title">Recommended dictionaries</string>
+    <string name="reader_dict_recommended_said">%1$s \u00b7 %2$d MB</string>
+    <string name="reader_dict_recommended_words">Words</string>
+    <string name="reader_dict_recommended_kanji">Kanji</string>
+    <string name="reader_dict_recommended_frequency">Word frequency</string>
+    <string name="reader_dict_download">Download</string>
+    <plurals name="reader_dict_download_chosen">
+        <item quantity="one">Download (%2$d MB)</item>
+        <item quantity="other">Download %1$d (%2$d MB)</item>
+    </plurals>
+    <string name="reader_dict_folder">Dictionary folder</string>
+    <plurals name="reader_dict_marked_title">
+        <item quantity="one">%d dictionary</item>
+        <item quantity="other">%d dictionaries</item>
+    </plurals>
+    <plurals name="reader_dict_replace_ask">
+        <item quantity="one">Replace installed version?</item>
+        <item quantity="other">Replace %d installed versions?</item>
+    </plurals>
+    <string name="reader_dict_replace_pair">%1$s with %2$s</string>
+    <string name="reader_dict_replace_said">Name, category and list position will be kept.</string>
+    <string name="reader_dict_replace_yes">Replace</string>
+    <string name="reader_dict_replace_no">Not now</string>
     <!-- Recommended starter dictionaries (RecommendedDictionaries.kt), downloaded and imported when none are installed. -->
-    <string name="reader_dict_recommended">Download recommended dictionaries (about %1$d MB)</string>
-    <string name="reader_dict_recommended_one">Download %1$s (about %2$d MB)</string>
-    <string name="reader_dict_recommended_note">%1$s. Free dictionaries, downloaded from their projects on GitHub.</string>
-    <string name="reader_dict_recommended_note_one">%1$s. Free dictionary, downloaded from its project on GitHub.</string>
     <string name="reader_dict_recommended_installed">The recommended dictionaries are already installed</string>
     <string name="reader_dict_download_count">Downloading %1$d of %2$d</string>
     <string name="reader_dict_download_size">%1$s · %2$d of %3$d MB</string>
@@ -312,7 +337,6 @@
     <string name="reader_dict_lands_before">Before %1$s</string>
     <string name="reader_dict_lands_in">In %1$s</string>
     <string name="reader_dict_lands_not">Can\'t move into %1$s</string>
-    <string name="reader_dict_order_changed">Order updated</string>
     <string name="reader_dict_cell_auto">Auto</string>
     <string name="reader_dict_cell_expanded">Expanded</string>
     <string name="reader_dict_cell_collapsed">Collapsed</string>
@@ -390,6 +414,8 @@
     <string name="reader_anki_duplicates_anywhere">Check duplicates in all decks</string>
     <string name="reader_anki_update_existing">Update existing card</string>
     <string name="reader_anki_save">Save</string>
+    <string name="reader_anki_unsaved">Save your changes?</string>
+    <string name="reader_anki_discard_changes">Discard</string>
     <string name="reader_anki_saved">Saved</string>
     <!-- Save with every field of the note type empty: nothing is saved, and this says what to do. -->
     <string name="reader_anki_fields_empty_title">No fields mapped</string>
@@ -402,7 +428,7 @@
     <string name="reader_find_setting">Search settings</string>
     <string name="reader_section_text_panel">Text panel</string>
     <string name="reader_section_text_panel_summary">Furigana, text size, position</string>
-    <string name="reader_section_stats_line">Statistics in game</string>
+    <string name="reader_section_stats_line">Reading stats over the game</string>
     <string name="reader_section_stats_line_summary">Style, period, daily goal, size</string>
     <string name="reader_section_reading_clock">Reading clock</string>
     <string name="reader_section_reading_clock_summary">Pause, idle timeout</string>
@@ -414,65 +440,74 @@
     <string name="reader_section_sources_summary">Clipboard</string>
     <string name="reader_section_controller">Touch &amp; pointer</string>
     <string name="reader_section_controller_summary">On-screen buttons, pointer, Lookup mode</string>
-    <string name="reader_cat_appearance">Appearance</string>
-    <string name="reader_cat_content">Content</string>
     <string name="reader_cat_word_audio">Word audio</string>
-    <string name="reader_cat_behaviour">Behaviour</string>
-    <string name="reader_cat_touch">Touch &amp; screen</string>
+    <string name="reader_enabled">Enabled</string>
+    <string name="reader_popup_editor">Popup editor</string>
+    <string name="reader_group_lookups">Word lookups</string>
+    <string name="reader_group_highlights">Highlights</string>
+    <string name="reader_group_definitions">Definitions</string>
+    <string name="reader_group_details">Word details</string>
+    <string name="reader_group_style_files">Style files</string>
+    <string name="reader_group_card_audio">Card audio</string>
+    <string name="reader_group_screenshots">Screenshots</string>
+    <string name="reader_corners_of_style">Style default</string>
+    <string name="reader_number_less">Less</string>
+    <string name="reader_number_more">More</string>
+    <string name="reader_number_top">Top %1$s</string>
+    <string name="reader_number_range">%1$s to %2$s</string>
+    <string name="reader_reset_page">Reset this page</string>
+    <string name="reader_reset_page_ask">Reset %1$s?</string>
+    <string name="reader_reset_page_note">All settings on this page will be reset to default.</string>
+    <string name="reader_reset_page_note_anki">All settings on this page will be reset to default. Your deck, note type and fields are kept.</string>
+    <string name="reader_reset_page_note_lists">All settings on this page will be reset to default. Your custom CSS, text replacements and audio sources are kept.</string>
+    <string name="reader_reset">Reset</string>
+    <string name="reader_reset_done">%1$s reset to defaults</string>
+    <string name="reader_search_none">No settings found</string>
     <string name="reader_cat_pointer">Pointer</string>
     <string name="reader_cat_lookup_mode">Lookup mode</string>
-    <!-- The row that opens the rest of a page (androidx.preference's own name for it). -->
-    <string name="expand_button_title">More</string>
     <string name="reader_section_dictionaries_summary">Yomitan dictionaries</string>
     <string name="reader_section_cards_summary">Anki, screenshot, audio</string>
     <string name="reader_pref_screen_text">Tap to look up</string>
-    <string name="reader_pref_screen_text_summary"></string>
     <string name="reader_pref_popup_scale">Text size</string>
     <string name="reader_pref_popup_autohide">Auto-close after</string>
     <string name="reader_pref_popup_hide_on_exit">Close when pointer leaves</string>
-    <string name="reader_pref_popup_hide_on_exit_summary"></string>
     <string name="reader_pref_popup_fit">Fit height to entry</string>
     <string name="reader_pref_popup_height">Maximum height</string>
     <string name="reader_pref_screen_text_outline">Outline tappable text</string>
     <string name="reader_pref_touch_buttons">On-screen buttons</string>
-    <string name="reader_pref_touch_buttons_summary"></string>
     <string name="reader_pref_touch_play">Tap to advance</string>
-    <string name="reader_pref_touch_play_summary"></string>
     <string name="reader_touch_pick_unknown">Turn on On-screen buttons to pick a choice in this game</string>
     <string name="reader_touch_show">Show buttons</string>
     <string name="reader_touch_hide">Hide buttons</string>
     <string name="reader_pref_second_screen">Use second display</string>
     <string name="reader_pad_active">Trackpad</string>
     <string name="reader_pref_cursor_toggle">Pointer button toggles</string>
-    <string name="reader_pref_read_mark">Lookup mode mark</string>
-    <string name="reader_pref_read_hints">Lookup mode hints</string>
-    <string name="reader_pref_read_skip_rank">Lookup frequency limit</string>
+    <string name="reader_pref_read_mark">Mark</string>
+    <string name="reader_pref_read_hints">Hints</string>
+    <string name="reader_pref_read_skip_rank">Skip words more common than</string>
     <string name="reader_pref_read_skip_rank_off">Off</string>
-    <string name="reader_pref_read_step_skip_rank">D-pad frequency limit</string>
-    <string name="reader_pref_read_min_reviews">Lookup review limit</string>
+    <string name="reader_pref_read_step_skip_rank">D-pad skips words more common than</string>
+    <string name="reader_pref_read_min_reviews">Skip words reviewed at least</string>
     <string name="reader_pref_cursor_speed">Pointer speed</string>
     <string name="reader_pref_hover_delay">Pointer hover delay</string>
     <string name="reader_pref_cursor_frame">Highlight character under pointer</string>
     <string name="reader_pref_cursor_home">Move pointer to new lines</string>
-    <string name="reader_pref_panel_enabled">Text panel</string>
+    <string name="reader_pref_panel_enabled">Enabled</string>
     <string name="reader_panel_hide">Turn off text panel</string>
     <string name="reader_panel_settings">Text panel settings</string>
     <string name="reader_volume_advance">Volume buttons advance text</string>
-    <string name="reader_pref_panel_enabled_summary"></string>
     <string name="reader_pref_panel_auto_hide">Auto-hide when game text is tappable</string>
-    <string name="reader_pref_panel_display">Text panel display</string>
-    <string name="reader_pref_panel_position">Text panel position</string>
-    <string name="reader_pref_panel_height">Text panel maximum height</string>
-    <string name="reader_pref_panel_opacity">Text panel opacity</string>
-    <string name="reader_pref_font_size">Text panel text size</string>
+    <string name="reader_pref_panel_display">Display</string>
+    <string name="reader_pref_panel_position">Position</string>
+    <string name="reader_pref_panel_height">Maximum height</string>
+    <string name="reader_pref_panel_opacity">Opacity</string>
+    <string name="reader_pref_font_size">Text size</string>
     <string name="reader_pref_furigana">Furigana</string>
     <string name="reader_pref_show_choices">Show choices</string>
     <string name="reader_pref_reread_colour">Highlight previously seen lines</string>
     <string name="reader_pref_stats_paused">Pause stats</string>
-    <string name="reader_pref_stats_paused_summary"></string>
     <string name="reader_pref_idle_minutes">Idle timeout</string>
-    <string name="reader_pref_session_hud">Statistics in game</string>
-    <string name="reader_pref_session_hud_summary"></string>
+    <string name="reader_pref_session_hud">Enabled</string>
     <string name="reader_pref_stats_style">Style</string>
     <string name="reader_pref_stats_scope">Period</string>
     <string-array name="reader_stats_scope_entries">
@@ -527,7 +562,6 @@
     <string name="reader_pref_audio_voice_trim">Trim audio to the voice</string>
     <string name="reader_pref_card_context_lines">Context lines</string>
     <string name="reader_pref_screenshot_cache">Screenshots kept</string>
-    <string name="reader_pref_screenshot_cache_summary"></string>
     <string name="reader_pref_screenshot_width">Maximum screenshot width</string>
     <string name="reader_pref_picture_format">Screenshot format</string>
     <string-array name="reader_picture_format_entries">
@@ -584,7 +618,7 @@
     </string-array>
 
     <string name="reader_setup_dictionaries_title">Dictionaries</string>
-    <string name="reader_setup_dictionaries_description">A dictionary is needed to look up words. Download a Yomitan dictionary (.zip), such as Jitendex, then import the file.</string>
+    <string name="reader_setup_dictionaries_description">You need a dictionary to look up words. Download a Yomitan dictionary (.zip), such as JMdict, then import it.</string>
     <string name="reader_setup_dictionaries_button">Import dictionaries</string>
     <string name="reader_setup_dictionaries_button_description">Choose .zip files</string>
     <string name="reader_setup_anki_title">Anki cards</string>
@@ -599,7 +633,7 @@
     <string name="reader_pref_word_mark">Highlight looked-up word</string>
     <string name="reader_pref_popup_theme">Style</string>
     <string-array name="reader_popup_theme_entries">
-        <item>Match home theme</item>
+        <item>Match theme</item>
         <item>Console colours</item>
         <item>Yuka</item>
         <item>Serif noir</item>
@@ -676,7 +710,6 @@
     <string name="reader_value_all">All</string>
     <string name="reader_value_never">Never</string>
     <string name="reader_pref_popup_hide_tags">Hide grammar tags</string>
-    <string name="reader_pref_popup_hide_tags_summary"></string>
     <string name="reader_pref_popup_portrait">Character portraits</string>
     <string-array name="reader_popup_portrait_entries">
         <item>Small</item>
@@ -741,6 +774,13 @@
         <item>off</item>
     </string-array>
     <string name="reader_pref_word_audio_sources">Audio sources</string>
+    <string name="reader_audio_source_add">Add URL</string>
+    <string name="reader_audio_source_edit">Edit URL</string>
+    <string name="reader_audio_source_address_note">Use {term} for the word and {reading} for its reading.</string>
+    <string name="reader_audio_source_not_address">URL must start with http:// or https://</string>
+    <string name="reader_list_up">Move up</string>
+    <string name="reader_list_down">Move down</string>
+    <string name="reader_list_remove">Remove</string>
     <string name="reader_pref_word_audio_local">Offline word audio</string>
     <string name="reader_word_audio_local_off">Off</string>
     <string name="reader_word_audio_local_summary">%1$s · %2$s recordings</string>
@@ -751,6 +791,14 @@
     <string name="reader_word_audio_local_choose">Choose file…</string>
     <string name="reader_word_audio_local_turn_off">Turn off</string>
     <string name="reader_pref_scan_replacements">Text replacements</string>
+    <string name="reader_replacement_add">Add replacement</string>
+    <string name="reader_replacement_edit">Edit replacement</string>
+    <string name="reader_replacement_find">Find</string>
+    <string name="reader_replacement_with">Replace with</string>
+    <string name="reader_replacement_nothing">Nothing</string>
+    <string name="reader_replacement_pattern">Regular expression</string>
+    <string name="reader_replacement_empty">Enter text to find</string>
+    <string name="reader_replacement_not_pattern">This regular expression isn\'t valid</string>
     <plurals name="reader_pref_scan_replacements_count">
         <item quantity="one">%d rule</item>
         <item quantity="other">%d rules</item>
@@ -782,10 +830,9 @@
     <string name="reader_dict_fold_open">Always expanded</string>
     <string name="reader_dict_fold_folded">Always collapsed</string>
     <string name="reader_pref_popup_css">Custom CSS</string>
-    <string name="reader_pref_popup_css_summary"></string>
-    <string name="reader_pref_popup_import">Import style…</string>
-    <string name="reader_pref_popup_import_summary"></string>
-    <string name="reader_pref_popup_export">Export style…</string>
+    <string name="reader_pref_popup_import">Import style</string>
+    <string name="reader_pref_popup_export">Export style</string>
+    <string name="reader_popup_style_not_exported">Couldn\'t save the file. Choose another folder.</string>
     <string name="reader_popup_style_imported">Style imported</string>
     <string name="reader_popup_style_exported">Style exported</string>
     <string name="reader_popup_style_failed">Couldn\'t import style: %1$s</string>

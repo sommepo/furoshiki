@@ -16,7 +16,6 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontDatabase>
-#include <QInputDialog>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -29,6 +28,7 @@
 #include "../../cores/install_discs.h"
 #include "edition.h"
 #include "paint_util.h"
+#include "panel_paint.h"
 #include "shared_stats.h"
 #include "log_report.h"
 #include "pad_names.h"
@@ -49,6 +49,7 @@
 #include "window_list.h"
 #include "reader/desktop/json_file.h"
 #include "reader/desktop/reader_database.h"
+#include "reader/desktop/recommended_dictionaries.h"
 #include "reader/qt/reader_overlay.h"
 #include "reader/qt/reader_session.h"
 #include "stats/reading_history.h"
@@ -83,7 +84,10 @@
 #include "resume_note.h"
 #include "cores_panel.h"
 #include "box_art_box.h"
+#include "ask_card.h"
 #include "choice_picker.h"
+#include "setting_search.h"
+#include "panel_paint.h"
 #include "reader/desktop/japanese_text.h"
 #include "services.h"
 #include "look_paint.h"
@@ -280,6 +284,7 @@ struct SettingRow {
 };
 constexpr SettingRow SettingRows[] = {
     {"Popup theme", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
+    {"Customise the popup", "", nullptr, 0, 0, 0, 0, "Popup", 2, false},
     {"Corner radius", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
     {"How solid", "", nullptr, 0, 0, 0, 0, "Popup", 1, false},
     {"Group: Size", "", nullptr, 0, 0, 0, 0, "Popup", 4, false},
@@ -322,8 +327,6 @@ constexpr SettingRow SettingRows[] = {
     {"Offline word audio", "", nullptr, 0, 0, 0, 0, "Popup", 2, true, "Group: Word audio"},
     {"Audio sources", "", nullptr, 0, 0, 0, 0, "Popup", 2, true, "Group: Word audio"},
     {"Add button's corner", "", nullptr, 0, 0, 0, 0, "Popup", 1, true},
-    // The page's last row, drawn as a button under the popup's preview (PaintPages).
-    {"Customise the popup", "", nullptr, 0, 0, 0, 0, "Popup", 2, false},
     {"Anki", "", nullptr, 0, 0, 0, 0, "Anki", 2, false},
     {"Group: Audio on cards", "", nullptr, 0, 0, 0, 0, "Anki", 4, false},
     {"Line audio", "", nullptr, 0, 0, 0, 0, "Anki", 1, false, "Group: Audio on cards"},
@@ -380,9 +383,9 @@ constexpr SettingRow SettingRows[] = {
     {"Lookup mode with", "", nullptr, 0, 0, 0, 0, "Controls", 1, false, "Group: Lookup mode"},
     {"Lookup mode mark", "", nullptr, 0, 0, 0, 0, "Controls", 1, false, "Group: Lookup mode"},
     {"Lookup mode hints", "", nullptr, 0, 0, 0, 0, "Controls", 1, false, "Group: Lookup mode"},
-    {"Frequency threshold for Lookup mode", "", nullptr, 0, 0, 0, 0, "Controls", 3, true, "Group: Lookup mode"},
-    {"D-pad frequency threshold for Lookup mode", "skip common words particles", nullptr, 0, 0, 0, 0, "Controls", 3, true, "Group: Lookup mode"},
-    {"Reviews threshold for Lookup mode", "Anki reviews next new word", nullptr, 0, 0, 0, 0, "Controls", 3, true, "Group: Lookup mode"},
+    {"Frequency threshold for Lookup mode", "frequency limit rank rare", nullptr, 0, 0, 0, 0, "Controls", 3, true, "Group: Lookup mode"},
+    {"D-pad frequency threshold for Lookup mode", "frequency limit rank rare particles", nullptr, 0, 0, 0, 0, "Controls", 3, true, "Group: Lookup mode"},
+    {"Reviews threshold for Lookup mode", "Anki limit known mature next new", nullptr, 0, 0, 0, 0, "Controls", 3, true, "Group: Lookup mode"},
 #ifndef HOME_PUBLIC
     {"Show controller input", "buttons pressed lookup mode", nullptr, 0, 0, 0, 0, "Controls", 1, true, "Group: Lookup mode"},
 #endif
@@ -408,6 +411,7 @@ constexpr SettingRow SettingRows[] = {
     {"A card of the sentence", "Ctrl+D", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"A card of the word looked up", "Ctrl+W", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Play word audio", "Ctrl+P · Controller: L3", nullptr, 0, 0, 0, 0, "Keys", 0, false},
+    {"Copy the word or definition", "Ctrl+C · Mouse: right click", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Go through a word's dictionaries", "Controller: D-pad left and right, B opens or closes", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Take the last card back", "Ctrl+Z", nullptr, 0, 0, 0, 0, "Keys", 0, false},
 #ifndef READER_NO_EXPLAIN
@@ -473,7 +477,12 @@ constexpr SettingRow SettingRows[] = {
 #ifndef HOME_PUBLIC
     {"Home server's services", "", nullptr, 0, 0, 0, 0, "Integrations", 2, false},
 #endif
-    {"RetroAchievements", "", nullptr, 0, 0, 0, 0, "Integrations", 0, false},
+    {"RetroAchievements", "achievements hardcore", nullptr, 0, 0, 0, 0, "Integrations", 4, false},
+    {"RetroAchievements username", "", nullptr, 0, 0, 0, 0, "Integrations", 2, false, "RetroAchievements"},
+    {"RetroAchievements token", "", nullptr, 0, 0, 0, 0, "Integrations", 2, false, "RetroAchievements"},
+    {"RetroAchievements hardcore mode", "", nullptr, 0, 0, 0, 0, "Integrations", 1, false, "RetroAchievements"},
+    {"Sign in to RetroAchievements", "password login", nullptr, 0, 0, 0, 0, "Integrations", 2, false, "RetroAchievements"},
+    {"Sign out of RetroAchievements", "logout", nullptr, 0, 0, 0, 0, "Integrations", 2, false, "RetroAchievements"},
     {"Discord status", "", nullptr, 0, 0, 0, 0, "Integrations", 1, false},
     {"Lines address", "", nullptr, 0, 0, 0, 0, "Integrations", 0, false},
     {"Copy each line to the clipboard", "", nullptr, 0, 0, 0, 0, "Integrations", 1, false},
@@ -526,11 +535,12 @@ constexpr RowLabel RowLabels[] = {
     {"Group: Definitions", "Definitions"},
     {"Group: Word details", "Word details"},
     {"Group: Word audio", "Word audio"},
-    {"Word audio", "Source"},
+    {"Word audio", "Play"},
     {"Group: Audio on cards", "Audio on cards"},
     {"Group: Screenshots", "Screenshots"},
     {"Group: Game folders", "Game folders"},
-    {"Game folders", "All consoles"},
+    {"Library/Game folders", "All consoles"},
+    {"Consoles/Anki", "Anki deck and tags"},
     {"Group: Box art", "Box art"},
     {"Group: Pointer", "Pointer"},
     {"Group: Lookup mode", "Lookup mode"},
@@ -587,10 +597,12 @@ constexpr RowLabel RowLabels[] = {
     {"Read again what the reader apps say", "Refresh library"},
     {"Map the controller", "Button mapping"},
     {"Set up this controller again", "Re-run controller setup"},
-    {"Lookup mode with", "Lookup mode trigger"},
-    {"Frequency threshold for Lookup mode", "Lookup frequency limit"},
-    {"D-pad frequency threshold for Lookup mode", "D-pad frequency limit"},
-    {"Reviews threshold for Lookup mode", "Lookup review limit"},
+    {"Lookup mode with", "Trigger"},
+    {"Lookup mode mark", "Mark"},
+    {"Lookup mode hints", "Hints"},
+    {"Frequency threshold for Lookup mode", "Skip words more common than"},
+    {"D-pad frequency threshold for Lookup mode", "D-pad skips words more common than"},
+    {"Reviews threshold for Lookup mode", "Skip words reviewed at least"},
     {"Pointer button: press once", "Pointer button toggles"},
     {"Frame the character pointed at", "Highlight character under pointer"},
     {"Pointer jumps to each new line", "Move pointer to new lines"},
@@ -620,6 +632,12 @@ constexpr RowLabel RowLabels[] = {
     {"Moving cursor", "Animated cursor"},
     {"Often looked up", "Lookup records"},
     {"Exit", "Quit Furoshiki"},
+    {"About/Setup", "Run setup again"},
+    {"RetroAchievements username", "Username"},
+    {"RetroAchievements token", "API token"},
+    {"RetroAchievements hardcore mode", "Hardcore mode"},
+    {"Sign in to RetroAchievements", "Sign in"},
+    {"Sign out of RetroAchievements", "Sign out"},
     {"Statistics/Days in a row", "Day streak"},
     {"Statistics/Days with reading", "Reading days"},
     {"Statistics/Games begun", "Games started"},
@@ -642,11 +660,15 @@ QString OwnLabel(const QString& page, const QString& name) {
     return name;
 }
 
-/// Whether a row has no effect just now because of another setting, and is left off its page
-/// meanwhile (HomeWindow::SetRowIdle).
-std::function<bool(const QString& name)>& RowIdle() {
-    static std::function<bool(const QString&)> idle;
+/// The row whose setting makes this one do nothing just now, so that it is left off its page
+/// meanwhile (HomeWindow::SetRowIdle); empty for a row that does something.
+std::function<QString(const QString& name)>& RowIdle() {
+    static std::function<QString(const QString&)> idle;
     return idle;
+}
+
+bool Idle(int index) {
+    return RowIdle() && !RowIdle()(QString::fromLatin1(SettingRows[index].name)).isEmpty();
 }
 
 /// Whether a row is left out of the settings: Reading mode's own outside an edition, and what
@@ -695,12 +717,13 @@ int GroupOfSetting(int index) {
     return index;
 }
 
-/// Whether a group stands on its page: it has at least two rows that are of use now. With one,
-/// that row stands on the page by itself. (The CRT filter's rows are the program's.)
+/// Whether a group stands on its page: it has at least two rows, those left off meanwhile counted
+/// too, so that turning off what the others wait for does not take the group away. With one, that
+/// row stands on the page by itself. (The CRT filter's rows are the program's.)
 bool GroupShown(int group) {
     int used = IsSetting(group, "CRT picture") ? 2 : 0;
     for (int i = group + 1; i < SettingCount && SettingRows[i].group != nullptr; ++i) {
-        used += RowUnused(SettingRows[i]) || (RowIdle() && RowIdle()(QString::fromLatin1(SettingRows[i].name))) ? 0 : 1;
+        used += RowUnused(SettingRows[i]) ? 0 : 1;
     }
     return used >= 2;
 }
@@ -715,7 +738,7 @@ bool SettingShown(int index, const QString& section, bool more) {
     if (RowUnused(row)) {
         return false;
     }
-    if (RowIdle() && RowIdle()(QString::fromLatin1(row.name))) {
+    if (Idle(index)) {
         return false;
     }
     if (row.host == 4 && (section.isEmpty() ? !IsSetting(index, "CRT picture") : !GroupShown(index))) {
@@ -811,6 +834,12 @@ bool SystemWantsStillness() {
     }
 #endif
     return false;
+}
+
+/// The library's layouts, in the order of shelf/layout.
+QStringList LayoutNames() {
+    return {QStringLiteral("Spine shelf"), QStringLiteral("Case stage"), QStringLiteral("Cover flow"),
+            QStringLiteral("Shelf Neo"), QStringLiteral("Stage Neo"), QStringLiteral("Flow Neo")};
 }
 
 /// The menu text sizes' names, in MenuText::Sizes' order.
@@ -1018,7 +1047,7 @@ void HomeWindow::PlaceFirst() {
 
 HomeWindow::HomeWindow(QWidget* parent) : QWidget(parent) {
     setWindowTitle(QStringLiteral("Furoshiki"));
-    setMinimumSize(640, 360);
+    setMinimumSize(QSize(960, 540).boundedTo(QGuiApplication::primaryScreen() != nullptr ? QGuiApplication::primaryScreen()->availableSize() : QSize(960, 540)));
     resize(1280, 720);
     if (parent == nullptr) {
         PlaceFirst();
@@ -1026,6 +1055,12 @@ HomeWindow::HomeWindow(QWidget* parent) : QWidget(parent) {
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_OpaquePaintEvent);
     setMouseTracking(true); // the pointer shows what it is over
+    SetRowIdle({});
+    AskCard::Theme() = [this](QWidget* over) { return AskColours(over); };
+    AskCard::Sound() = [this](int which) {
+        static constexpr Sound all[] = {Sound::Move, Sound::Select, Sound::Back, Sound::Refuse};
+        sounds.Play(all[std::clamp(which, 0, 3)]);
+    };
     refresh_soon.setSingleShot(true);
     refresh_soon.setInterval(60);
     connect(&refresh_soon, &QTimer::timeout, this, [this] { Refresh(); });
@@ -1099,8 +1134,25 @@ HomeWindow::~HomeWindow() {
     RowIdle() = {};
 }
 
-void HomeWindow::SetRowIdle(std::function<bool(const QString& row)> idle) {
-    RowIdle() = std::move(idle);
+void HomeWindow::SetRowIdle(std::function<QString(const QString& row)> idle) {
+    RowIdle() = [this, idle = std::move(idle)](const QString& row) -> QString {
+        const auto on = [this](const char* key) {
+            return shared.value(QStringLiteral("steam")).toObject().value(QLatin1String(key)).toBool(true);
+        };
+        if (row == QStringLiteral("Glide length") && !on("trackball")) {
+            return QStringLiteral("Pointer rolls on");
+        }
+        if ((row == QStringLiteral("Tick strength") || row == QStringLiteral("Click strength")) && !on("haptics")) {
+            return QStringLiteral("Pad ticks");
+        }
+        if (row == QStringLiteral("ScreenScraper account") && !Art::LoadSources().screenscraper) {
+            return QStringLiteral("Box art from ScreenScraper");
+        }
+        if (row == QStringLiteral("Show daily goal") && DailyGoal() == 0) {
+            return QStringLiteral("Daily goal");
+        }
+        return idle ? idle(row) : QString();
+    };
 }
 
 QStringList HomeWindow::ThemeNames() const {
@@ -1444,12 +1496,14 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
         if (!core_mode) {
             rows.append({QStringLiteral("Settings for"), QStringLiteral(""), layer_name, {}, -1});
             rows.last().steps = true;
+            rows.last().sign = Sign::List;
         }
         if (console.isEmpty()) {
             // Folders of games of any console: each file goes to the console it is a game of.
             const QStringList folders = play->Folders(QStringLiteral("all"));
             rows.append({QStringLiteral("Game folders"), {},
                          folders.isEmpty() ? QStringLiteral("NONE") : QString::number(folders.size()), {}, -1});
+            rows.last().sign = Sign::Opens;
         }
         if (!console.isEmpty()) {
             const QList<ConsoleGame> games = console_games.value(console);
@@ -1458,14 +1512,18 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                                          : QStringLiteral("%1 GAMES").arg(games.size()),
                          game.isEmpty() ? QStringLiteral("ALL GAMES") : games[console_game - 1].title, {}, -1});
             rows.last().steps = true;
+            rows.last().sign = Sign::List;
             const QStringList folders = play->Folders(console);
             rows.append({QStringLiteral("Game folders"), {},
                          folders.isEmpty() ? QStringLiteral("NONE") : QString::number(folders.size()), {}, -1});
+            rows.last().sign = Sign::Opens;
             const ConsoleSetup setup = console_setup ? console_setup(console) : ConsoleSetup{};
             rows.append({QStringLiteral("System files"), QDir::toNativeSeparators(setup.system_folder).toUpper(),
                          setup.ready ? QStringLiteral("READY") : setup.status.toUpper(), {}, -1, setup.ready});
+            rows.last().sign = Sign::Opens;
             // What reads its games' text: installed from the console's published list.
             rows.append({QStringLiteral("Game scripts"), {}, {}, {}, -1});
+            rows.last().sign = Sign::Opens;
         }
         for (const PlaySetting& setting : LayerSettings()) {
             if (setting.kind == PlaySetting::Group) {
@@ -1514,6 +1572,8 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                 }
                 rows.append({label, meta, setting.Shown(value), {}, -1, dim, yours});
                 rows.last().steps = setting.kind != PlaySetting::Text;
+                rows.last().sign = SignOf(setting);
+                rows.last().on = value == QStringLiteral("1");
                 rows.last().nest = !setting.group.isEmpty() && setting.group == console_group ? 3 : 0;
                 continue;
             }
@@ -1541,6 +1601,8 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
             }
             rows.append({label, meta, setting.Shown(value), {}, -1, dim});
             rows.last().steps = true;
+            rows.last().sign = SignOf(setting);
+            rows.last().on = value == QStringLiteral("1");
             rows.last().nest = !setting.group.isEmpty() && setting.group == console_group ? 3 : 0;
         }
         // The open group's last setting ends the line that joins its settings to it.
@@ -1570,6 +1632,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                 const SubRow one = sub_rows[name].rows().value(line.sub);
                 rows.append({one.name, {}, one.value, {}, -1, !one.own});
                 rows.last().nest = 3;
+                rows.last().sign = Sign::Opens;
                 continue;
             }
             if (setting.host == 4) {
@@ -1605,19 +1668,11 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
             }
             // Mark rows that differ from their default value (either a modified trackpad setting
             // or a host setting with an explicit override stored).
-            const bool yours = setting.key != nullptr ? std::abs(Slide(i, 0) - setting.normal) > 1e-6
-                                                      : (setting.host == 1 || setting.host == 3) && setting_is_set && setting_is_set(name);
-            rows.append({name, meta, value, {}, i, false, yours});
-            rows.last().steps = setting.host == 1 || setting.host == 3 || (setting.key != nullptr && setting.step != 0) ||
-                                name == QStringLiteral("Look") || name == QStringLiteral("Library layout") || name == QStringLiteral("Icon") || name == QStringLiteral("Fuzz") ||
-                                name == QStringLiteral("Background") || name == QStringLiteral("Menu text size") ||
-                                name == QStringLiteral("Daily goal") || name == QStringLiteral("Sort by") ||
-                                name == QStringLiteral("Game titles") || name == QStringLiteral("Show games") || name == QStringLiteral("Reading mode") ||
-                                name == QStringLiteral("Window size") || name == QStringLiteral("Fit window to game") ||
-                                name == QStringLiteral("Find game folders") ||
-                                name == QStringLiteral("Box art from VNDB") || name == QStringLiteral("Box art from ScreenScraper") ||
-                                name == QStringLiteral("Box art from public collections") ||
-                                name == QStringLiteral("Import several dictionaries at once");
+            rows.append({name, meta, value, {}, i, false, RowChanged(i)});
+            Row& made = rows.last();
+            made.sign = SignOf(i);
+            made.on = value.startsWith(QStringLiteral("ON"));
+            made.steps = made.sign == Sign::Switch || made.sign == Sign::List || made.sign == Sign::Number || (made.sign == Sign::Typed && NumberOf(i));
             if (const int group = GroupOfSetting(i); group >= 0 && OpenGroups().contains(QString::fromLatin1(SettingRows[group].name)) &&
                                                      !item.system.isEmpty() && GroupShown(group)) {
                 rows.last().nest = 3;
@@ -1648,12 +1703,7 @@ QString HomeWindow::SettingSaid(int i) {
     } else if (name == QStringLiteral("Look")) {
         value = look->theme.Name().toUpper();
     } else if (name == QStringLiteral("Library layout")) {
-        value = shelf_layout == 1 ? QStringLiteral("CASE STAGE")
-                : shelf_layout == 2 ? QStringLiteral("COVER FLOW")
-                : shelf_layout == 3 ? QStringLiteral("SHELF NEO")
-                : shelf_layout == 4 ? QStringLiteral("STAGE NEO")
-                : shelf_layout == 5 ? QStringLiteral("FLOW NEO")
-                                    : QStringLiteral("SPINE SHELF");
+        value = LayoutNames().value(shelf_layout).toUpper();
     } else if (name == QStringLiteral("Background")) {
         for (const auto& [key, said] : Backgrounds()) {
             value = key == BackgroundShown() ? said.toUpper() : value;
@@ -1728,7 +1778,7 @@ QString HomeWindow::SettingSaid(int i) {
 
 QString HomeWindow::GroupSaid(int i) {
     const QString name = QString::fromLatin1(SettingRows[i].name);
-    if (name == QStringLiteral("CRT picture")) {
+    if (name == QStringLiteral("CRT picture") || name == QStringLiteral("RetroAchievements")) {
         return setting_value ? setting_value(name) : QString();
     }
     if (name == QStringLiteral("Group: Game folders")) {
@@ -1903,7 +1953,7 @@ int HomeWindow::DailyGoal() const {
 }
 
 void HomeWindow::SetDailyGoal(int characters) {
-    QSettings().setValue(QStringLiteral("stats/goal"), std::clamp(characters / GoalStep * GoalStep, 0, GoalMost));
+    QSettings().setValue(QStringLiteral("stats/goal"), std::clamp(characters, 0, GoalMost));
     goal_cache.reset();
     ShareGoals();
 }
@@ -1961,7 +2011,7 @@ double HomeWindow::Slide(int row, int steps) {
     }
     double value = steam.value(QLatin1String(setting.key)).toDouble(setting.normal);
     if (steps != 0) {
-        value = std::clamp(std::round((value + steps * setting.step) / setting.step) * setting.step, setting.low, setting.high);
+        value = Stepped(value, steps, setting.step, setting.low, setting.high);
         SetSlide(row, value);
     }
     return value;
@@ -2095,19 +2145,18 @@ void HomeWindow::AskAnkiSetting(const PlaySetting& setting) {
     const QString game = LayerGame();
     const auto keep = [this, key = setting.key, console, game](const QString& value) {
         play->Set(key, value, console, game);
-        if (!play->Save()) {
-            Say(QStringLiteral("Couldn't save settings to %1").arg(play->File()));
-        }
+        play->Save();
         sounds.Play(Sound::Select);
         Changed(PartCard | PartList);
     };
     if (setting.key != QStringLiteral("anki.deck")) {
-        bool ok = false;
-        const QString typed = QInputDialog::getText(this, QStringLiteral("Extra tags"), QStringLiteral("Tags to add, separated by spaces"),
-                                                    QLineEdit::Normal, play->Value(setting, console, game).value, &ok);
-        if (ok) {
-            keep(typed.simplified());
-        }
+        AskCard::Question ask;
+        ask.title = QStringLiteral("Extra tags");
+        ask.field = AskCard::Field::Line;
+        ask.text = play->Value(setting, console, game).value;
+        ask.hint = QStringLiteral("Separate tags with spaces");
+        sounds.Play(Sound::Select);
+        AskCard::Open(this, ask, [keep](const QString& typed) { keep(typed.simplified()); });
         return;
     }
     const QString usual = anki_decks.usual();
@@ -2156,7 +2205,7 @@ void HomeWindow::AskAnkiSetting(const PlaySetting& setting) {
             } else {
                 keep({});
             }
-        });
+        }, {}, RowPlace());
     });
 }
 
@@ -2269,9 +2318,7 @@ void HomeWindow::ChangeConsoleSetting(int row, int steps, bool clear) {
         play->Set(setting.key, next, console, game);
         sounds.Play(Sound::Move);
     }
-    if (!play->Save()) {
-        Say(QStringLiteral("Couldn't save settings to %1").arg(play->File()));
-    }
+    play->Save();
     Changed(PartCard | PartList);
 }
 
@@ -2389,7 +2436,7 @@ void HomeWindow::AskSystemFiles(const QString& console, const QString& title, co
                         Changed();
                     }
                 },
-                {}, false, note);
+                {}, note.isEmpty() ? RowPlace() : QRectF(), note);
 }
 
 void HomeWindow::GameFolders(const QString& console, const QString& full, bool remove) {
@@ -2398,9 +2445,7 @@ void HomeWindow::GameFolders(const QString& console, const QString& full, bool r
     }
     const auto save_folders = [this, console](const QStringList& folders) {
         play->SetFolders(console, folders);
-        if (!play->Save()) {
-            Say(QStringLiteral("Couldn't save settings to %1").arg(play->File()));
-        }
+        play->Save();
         sounds.Play(Sound::Select);
         if (console_folders_changed) {
             console_folders_changed(console);
@@ -2450,7 +2495,7 @@ void HomeWindow::GameFolders(const QString& console, const QString& full, bool r
                 now.removeAt(index - 1);
                 save_folders(now);
             }
-        });
+        }, {}, RowPlace());
     }
 }
 
@@ -2516,23 +2561,23 @@ QString HomeWindow::Labelled(const QString& page, const QString& name) {
 
 void HomeWindow::Rename(const QString& page, const QString& name) {
     LabelsLoad();
-    bool ok = false;
     const QString by_itself = OwnLabel(page, name);
-    const QString typed = QInputDialog::getText(this, QStringLiteral("Rename"),
-                                                QStringLiteral("New name for \"%1\" (leave empty to reset)").arg(by_itself), QLineEdit::Normal,
-                                                Labelled(page, name), &ok).trimmed();
-    if (!ok) {
-        return;
-    }
-    const QString key = page + QLatin1Char('/') + name;
-    if (typed.isEmpty() || typed == by_itself) {
-        labels.remove(key);
-    } else {
-        labels.insert(key, typed);
-    }
-    LabelsSave();
-    sounds.Play(Sound::Select);
-    update();
+    AskCard::Question ask;
+    ask.title = QStringLiteral("Rename %1").arg(QuotedName(by_itself));
+    ask.field = AskCard::Field::Line;
+    ask.text = Labelled(page, name);
+    ask.placeholder = by_itself;
+    ask.accept = QStringLiteral("Rename");
+    AskCard::Open(this, ask, [this, by_itself, key = page + QLatin1Char('/') + name](const QString& text) {
+        const QString typed = text.trimmed();
+        if (typed.isEmpty() || typed == by_itself) {
+            labels.remove(key);
+        } else {
+            labels.insert(key, typed);
+        }
+        LabelsSave();
+        update();
+    });
 }
 
 void HomeWindow::Say(const QString& text) {
@@ -2634,6 +2679,9 @@ HomeWindow::Pick HomeWindow::PickAt(int row) {
     if (row < 0 || row >= rows.size()) {
         return pick;
     }
+    if (rows[row].sign != Sign::List && (shelf_on || rows[row].sign == Sign::Switch)) {
+        return pick; // only a list opens as one
+    }
     pick.title = Labelled(item.kind == Item::Settings ? item.system : QStringLiteral("Consoles"), rows[row].title);
     const auto step_to = [this](std::function<void(int)> step) {
         return [this, step = std::move(step)](int index) {
@@ -2674,9 +2722,7 @@ HomeWindow::Pick HomeWindow::PickAt(int row) {
             pick.now = static_cast<int>(setting.choices.indexOf(play->Value(setting, LayerConsole(), LayerGame()).value));
             pick.take = step_to([this, setting](int chosen) {
                 play->Set(setting.key, setting.choices[chosen], LayerConsole(), LayerGame());
-                if (!play->Save()) {
-                    Say(QStringLiteral("Couldn't save settings to %1").arg(play->File()));
-                }
+                play->Save();
             });
         }
     } else if (item.kind == Item::Settings) {
@@ -2697,6 +2743,10 @@ HomeWindow::Pick HomeWindow::PickAt(int row) {
                 SetShelfTheme(keys[index], true);
                 sounds.Play(Sound::Select);
             };
+            // Tried on the page itself; leaving the list puts the one before back.
+            pick.focus = [this, keys, kept = ShelfThemeKey()](int index) {
+                SetShelfTheme(index >= 0 ? keys.value(index) : kept, false);
+            };
         } else if (name == QStringLiteral("Look")) {
             pick.said = ThemeNames();
             pick.now = theme_index;
@@ -2710,6 +2760,7 @@ HomeWindow::Pick HomeWindow::PickAt(int row) {
             pick.said = MenuTextNames();
             pick.now = MenuText::chosen;
             pick.take = step_to([this](int index) { SetMenuText(index, true); });
+            pick.focus = [this, kept = MenuText::chosen](int index) { SetMenuText(index >= 0 ? index : kept, false); };
         } else if (name == QStringLiteral("Background")) {
             const auto choices = Backgrounds();
             for (int i = 0; i < choices.size(); ++i) {
@@ -2719,6 +2770,23 @@ HomeWindow::Pick HomeWindow::PickAt(int row) {
                 }
             }
             pick.take = step_to([this, choices](int index) { SetBackground(choices[index].first, true); });
+            pick.focus = [this, choices, kept = background](int index) { SetBackground(index >= 0 ? choices[index].first : kept, false); };
+        } else if (name == QStringLiteral("Library layout")) {
+            pick.said = LayoutNames();
+            pick.now = shelf_layout;
+            pick.take = step_to([this](int index) { SetLayout(index); });
+        } else if (name == QStringLiteral("Game titles")) {
+            pick.said = {QStringLiteral("English first"), QStringLiteral("Japanese first")};
+            pick.now = JapaneseTitles() ? 1 : 0;
+            pick.take = step_to([this](int index) { ShowJapaneseTitles(index == 1); });
+        } else if (name == QStringLiteral("Show games")) {
+            pick.said = {QStringLiteral("All games"), QStringLiteral("Scripted only")};
+            pick.now = all_games ? 0 : 1;
+            pick.take = step_to([this](int index) { ShowAllGames(index == 0); });
+        } else if (name == QStringLiteral("Window size")) {
+            pick.said = {QStringLiteral("Automatic"), QStringLiteral("Remember last size")};
+            pick.now = sizing.Remember() ? 1 : 0;
+            pick.take = step_to([this](int index) { sizing.SetRemember(index == 1); });
         } else if (name == QStringLiteral("Icon")) {
             const QList<IconColours>& choices = IconChoices();
             for (int i = 0; i < choices.size(); ++i) {
@@ -2757,18 +2825,44 @@ HomeWindow::Pick HomeWindow::PickAt(int row) {
             }
             if (name == QStringLiteral("Popup theme") && popup_theme_preview) {
                 pick.focus = popup_theme_preview;
-                pick.keep_preview = true;
+            } else if (name == QStringLiteral("Corner radius") || name == QStringLiteral("Mark the word looked up") || name == QStringLiteral("Mark colour")) {
+                // Tried on the preview and the game under the pages; leaving the list puts the one
+                // before back, or nothing where nothing was set.
+                const auto shown = std::make_shared<int>(now);
+                const bool was_set = setting_is_set && setting_is_set(name);
+                const auto show = [this, name, shown](int index) {
+                    if (index != *shown) {
+                        setting_step(name, index - std::max(0, *shown));
+                        *shown = index;
+                        Changed();
+                    }
+                };
+                pick.focus = [this, name, now, was_set, show](int index) {
+                    if (index >= 0) {
+                        show(index);
+                    } else if (was_set) {
+                        show(now);
+                    } else if (setting_reset) {
+                        setting_reset(name);
+                        Changed();
+                    }
+                };
+                pick.take = step_to(show);
             }
         }
     }
-    if (pick.said.size() < 3) {
-        pick.said.clear(); // a switch, or a pair: Enter and the arrows are quicker
+    if (pick.said.size() < 2) {
+        pick.said.clear(); // a switch, or nothing to choose from
     }
     return pick;
 }
 
 void HomeWindow::Key(int key) {
     if (!running.isEmpty() || playing_game) {
+        return;
+    }
+    if (AskCard* card = AskCard::Current()) {
+        card->Key(key); // something is asked: the keys are the card's
         return;
     }
     if (box_art && box_art->IsOpen() && box_art->Key(key)) {
@@ -2810,10 +2904,13 @@ void HomeWindow::Key(int key) {
             ChangeConsoleSetting(row + ConsoleRowsHidden(), key == Qt::Key_Left ? -1 : 1);
             return;
         }
-        if (const SettingLine sub = SubOf(item, row); sub.setting >= 0 || (srow >= 0 && SettingRows[srow].host == 4)) {
+        if (srow >= 0 && SettingRows[srow].host == 4) {
             // Right shows the rows under a group, left puts them away.
-            OpenGroup(item, srow >= 0 ? srow : sub.setting, key == Qt::Key_Right);
+            OpenGroup(item, srow, key == Qt::Key_Right);
             return;
+        }
+        if (shelf_on && item.kind == Item::Settings && (srow < 0 || !Rows(item).value(row).steps)) {
+            return; // a row that opens something, or only says something
         }
         if (srow >= 0 && (SettingRows[srow].host == 1 || SettingRows[srow].host == 3)) {
             if (setting_step) {
@@ -2835,10 +2932,7 @@ void HomeWindow::Key(int key) {
             return;
         }
         if (IsSetting(srow, "Game titles")) {
-            // English or Japanese first on the shelf (ShelfTitleOf); the order by name follows.
-            SetJapaneseTitles(!JapaneseTitles());
-            QSettings().setValue(QStringLiteral("library/titles"), JapaneseTitles() ? QStringLiteral("japanese") : QStringLiteral("english"));
-            shelf_stale = true;
+            ShowJapaneseTitles(!JapaneseTitles());
             sounds.Play(Sound::Move);
             Changed();
             return;
@@ -2886,27 +2980,20 @@ void HomeWindow::Key(int key) {
             return;
         }
         if (IsSetting(srow, "Show games")) {
-            // Every game on the shelf, or only those something reads (ShelfShows).
-            // The console in hand stays by its name; one with no game left to show gives way to all.
-            const QString section = shelf_section > 0 ? ShelfSections().value(shelf_section - 1) : QString();
-            all_games = !all_games;
-            QSettings().setValue(QStringLiteral("library/all_games"), all_games);
-            shelf_section = section.isEmpty() ? 0 : static_cast<int>(ShelfSections().indexOf(section)) + 1;
-            shelf_stale = true;
+            ShowAllGames(!all_games);
             sounds.Play(Sound::Move);
             Changed();
             return;
         }
         if (IsSetting(srow, "Daily goal")) {
-            SetDailyGoal(DailyGoal() + (key == Qt::Key_Left ? -GoalStep : GoalStep));
+            SetDailyGoal(static_cast<int>(Stepped(DailyGoal(), key == Qt::Key_Left ? -1 : 1, GoalStep, 0, GoalMost)));
             sounds.Play(Sound::Move);
             Changed();
             return;
         }
         if (IsSetting(srow, "Library layout")) {
-            constexpr int layout_count = 6;
-            shelf_layout = (shelf_layout + (key == Qt::Key_Left ? layout_count - 1 : 1)) % layout_count;
-            QSettings().setValue(QStringLiteral("shelf/layout"), shelf_layout);
+            const int layout_count = static_cast<int>(LayoutNames().size());
+            SetLayout((shelf_layout + (key == Qt::Key_Left ? layout_count - 1 : 1)) % layout_count);
             sounds.Play(Sound::Move);
             Changed();
             return;
@@ -2991,15 +3078,8 @@ void HomeWindow::Key(int key) {
         return;
     case Qt::Key_Backspace:
     case Qt::Key_Delete:
-        // Reset a customized setting back to its default value.
-        if (srow >= 0 && SettingRows[srow].key != nullptr) {
-            SetSlide(srow, SettingRows[srow].normal);
-            sounds.Play(Sound::Back);
-            Changed(PartCard | PartList);
-            return;
-        }
-        if (srow >= 0 && (SettingRows[srow].host == 1 || SettingRows[srow].host == 3) && setting_reset) {
-            setting_reset(QString::fromLatin1(SettingRows[srow].name));
+        // Puts a changed setting back to what it was at first.
+        if (srow >= 0 && ResetRow(srow)) {
             sounds.Play(Sound::Back);
             Changed();
             return;
@@ -3058,7 +3138,7 @@ void HomeWindow::Accept() {
     const Item& item = items[axis_choice];
     const int row = RowChoice(item);
     if (OpenPick(row)) {
-        return; // a choice of three or more: all of them at once
+        return; // a choice: all of them at once
     }
     if (item.kind == Item::System) {
         const QList<Game> games = GamesOf(item.system);
@@ -3109,7 +3189,18 @@ void HomeWindow::Accept() {
             ToggleConsoleGroup(settings[index].group, console_group != settings[index].group);
         } else if (index < settings.size() && settings[index].kind == PlaySetting::Text) {
             AskAnkiSetting(settings[index]);
-        } else if (index < settings.size() && settings[index].kind != PlaySetting::Number) {
+        } else if (index < settings.size() && settings[index].kind == PlaySetting::Number) {
+            const PlaySetting setting = settings[index];
+            const QString console = LayerConsole(), game = LayerGame();
+            sounds.Play(Sound::Select);
+            AskCard::Number(this, setting.label.isEmpty() ? CommonLabel(setting.key) : setting.label,
+                            static_cast<int>(std::lround(play->Value(setting, console, game).value.toDouble())), static_cast<int>(setting.low),
+                            static_cast<int>(setting.high), static_cast<int>(setting.step), [this, setting, console, game](int typed) {
+                                play->Set(setting.key, QString::number(setting.Nearest(typed)), console, game);
+                                play->Save();
+                                Changed();
+                            });
+        } else if (index < settings.size()) {
             ChangeConsoleSetting(at, 1);
         }
     } else if (const SettingLine sub = SubOf(item, row); sub.setting >= 0) {
@@ -3141,12 +3232,8 @@ void HomeWindow::Accept() {
                 sounds.Play(Sound::Refuse);
                 Say(QStringLiteral("This setting needs an emulator, and this build has none"));
             }
-        } else if (SettingRows[srow].host == 3) {
-            // A number: the arrows change it. One that can be typed is asked for.
-            if (setting_step) {
-                setting_step(name, 0);
-                Changed();
-            }
+        } else if (OpenNumber(srow)) {
+            return; // a number is typed
         } else if (SettingRows[srow].key != nullptr) {
             if (SettingRows[srow].step == 0) {
                 Slide(srow, 1);
@@ -3177,11 +3264,8 @@ void HomeWindow::Accept() {
             SetMotion(!motion, true);
             sounds.Play(Sound::Select);
         } else if (name == QStringLiteral("Library layout")) {
-            constexpr int layout_count = 6;
-            shelf_layout = (shelf_layout + 1) % layout_count;
-            settings.setValue(QStringLiteral("shelf/layout"), shelf_layout);
-            sounds.Play(Sound::Select);
-            update();
+            Key(Qt::Key_Right);
+            return;
         } else if (name == QStringLiteral("Show statistics tab")) {
             show_stats_tab = !show_stats_tab;
             settings.setValue(QStringLiteral("shelf/show_stats"), show_stats_tab);
@@ -3238,27 +3322,25 @@ void HomeWindow::Accept() {
                 Say(QStringLiteral("Save sync needs an emulator, and this build has none"));
             }
         } else if (name == QStringLiteral("Lines address")) {
-            Lines::Sources sources = Lines::Load(SharedFolder());
-            bool ok = false;
-            const QString address = QInputDialog::getText(this, QStringLiteral("Texthooker address"), QStringLiteral("WebSocket address"),
-                                                          QLineEdit::Normal, sources.address, &ok).trimmed();
-            if (ok && !address.isEmpty()) {
-                SetLinesAddress(address);
-            }
+            AskCard::Question ask;
+            ask.title = QStringLiteral("Texthooker address");
+            ask.field = AskCard::Field::Line;
+            ask.text = Lines::Load(SharedFolder()).address;
+            ask.placeholder = Lines::DefaultAddress;
+            ask.hint = QStringLiteral("A WebSocket address, such as %1").arg(Lines::DefaultAddress);
+            ask.check = [](const QString& typed) -> AskCard::Checked {
+                const QUrl url(typed.trimmed());
+                const bool good = url.isValid() && url.scheme() == QStringLiteral("ws") && !url.host().isEmpty();
+                return good ? AskCard::Checked{} : AskCard::Checked{QStringLiteral("Must start with ws:// followed by a hostname or IP address"), true, true};
+            };
+            sounds.Play(Sound::Select);
+            AskCard::Open(this, ask, [this](const QString& typed) { SetLinesAddress(typed); });
         } else if (name == QStringLiteral("Add a title")) {
             // The shelf's own (wizard_page.inc); from the save menu, the shelf comes with it.
             if (!shelf_on) {
                 SetShelf(true, false);
             }
             OpenWizard(0);
-        } else if (name == QStringLiteral("RetroAchievements")) {
-            if (open_settings) {
-                sounds.Play(Sound::Select);
-                open_settings(QStringLiteral("Achievements"));
-            } else {
-                sounds.Play(Sound::Refuse);
-                Say(QStringLiteral("This setting needs an emulator, and this build has none"));
-            }
         } else if (name == QStringLiteral("Exit")) {
             AskQuit("Settings");
         } else if (name == QStringLiteral("Setup")) {
@@ -3483,19 +3565,21 @@ void HomeWindow::keyPressEvent(QKeyEvent* event) {
         qInfo("key from the keyboard: %s (virtual key %u, scan code %u%s)", qPrintable(QKeySequence(event->key()).toString()),
               event->nativeVirtualKey(), event->nativeScanCode(), event->isAutoRepeat() ? ", repeated" : "");
     }
+    const QString typed = event->matches(QKeySequence::Paste) ? QGuiApplication::clipboard()->text() : event->text();
     if (TraceFrames()) {
         Trace().Key();
         QElapsedTimer took;
         took.start();
-        if (!WizardText(event->key(), event->matches(QKeySequence::Paste) ? QGuiApplication::clipboard()->text() : event->text())) {
+        if (!WizardText(event->key(), typed) && !SearchText(event->key(), typed)) {
             Key(event->key());
         }
         qInfo("key %s%s %.1f ms", qPrintable(QKeySequence(event->key()).toString()), event->isAutoRepeat() ? " (repeated)" : "",
               took.nsecsElapsed() / 1e6);
         return;
     }
-    // A line of the wizard being typed on takes what types; every other key is the page's.
-    if (!WizardText(event->key(), event->matches(QKeySequence::Paste) ? QGuiApplication::clipboard()->text() : event->text())) {
+    // A line of the wizard being typed on takes what types, as does the search for a setting;
+    // every other key is the page's.
+    if (!WizardText(event->key(), typed) && !SearchText(event->key(), typed)) {
         Key(event->key());
     }
 }
@@ -3517,7 +3601,7 @@ void HomeWindow::mousePressEvent(QMouseEvent* event) {
     }
     const QPointF at = ToSheet(event->position());
     if (shelf_on) {
-        ShelfClick(at);
+        ShelfClick(at, true);
         return;
     }
     const QList<Item> items = Items();
@@ -3617,6 +3701,7 @@ void HomeWindow::mouseReleaseEvent(QMouseEvent* event) {
         WizardDrag(ToSheet(event->position()), true);
     }
     if (event->button() == Qt::LeftButton) {
+        LetArrowGo();
         dragging = -1;
         if (pages_drag != 0) {
             pages_drag = 0;
@@ -3721,8 +3806,8 @@ void HomeWindow::wheelEvent(QWheelEvent* event) {
             // The pages: the list of rows goes, by a touchpad's small turns too.
             const int rows = static_cast<int>(wheel_side / 40);
             wheel_side -= rows * 40;
-            if (rows != 0 && find_text.isNull()) {
-                pages_first -= rows; // held to the list's ends where it is drawn
+            if (rows != 0) {
+                (find_text.isNull() ? pages_first : find_first) -= rows; // held to the list's ends where it is drawn
                 update();
             }
             return;
@@ -4593,7 +4678,7 @@ void HomeWindow::paintEvent(QPaintEvent*) {
         if (popup_preview) {
             const double scale = std::min(width() / SheetW, height() / SheetH);
             const bool there = !popup_preview_area.isEmpty() && shelf_pages && pages_at > 0.98 && !wizard_on &&
-                               (picker == nullptr || picker_keeps_preview);
+                               (picker == nullptr || !popup_preview_said.isEmpty()) && AskCard::Current() == nullptr;
             const QRect place = there ? QRectF((width() - SheetW * scale) / 2 + popup_preview_area.x() * scale,
                                                (height() - SheetH * scale) / 2 + popup_preview_area.y() * scale,
                                                popup_preview_area.width() * scale, popup_preview_area.height() * scale).toRect()
@@ -4935,6 +5020,9 @@ void HomeWindow::NextScriptLine() {
                          (height() - SheetH * scale) / 2 + rest.section(QLatin1Char(' '), 1, 1).toDouble() * scale);
         QMouseEvent press(QEvent::MouseButtonPress, at, mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
         mousePressEvent(&press);
+        // Let go at once, or an arrow of a number would be held.
+        QMouseEvent release(QEvent::MouseButtonRelease, at, mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        mouseReleaseEvent(&release);
     } else if (word == QStringLiteral("shape")) {
         SetShelf(rest == QStringLiteral("shelf"), false);
     } else if (word == QStringLiteral("shelf-theme")) {
@@ -4953,6 +5041,14 @@ void HomeWindow::NextScriptLine() {
         }
     } else if (word == QStringLiteral("wait")) {
         wait = rest.toInt();
+    } else if (word == QStringLiteral("type")) {
+        // type TEXT: into the card that asks for something ("type 1024"), which "key" then takes;
+        // with none, on the wizard's line in hand or into the search for a setting.
+        if (AskCard* card = AskCard::Current()) {
+            card->Type(rest);
+        } else if (!WizardText(0, rest)) {
+            SearchText(0, rest);
+        }
     } else if (word == QStringLiteral("shot")) {
         grab().save(rest); // as it is this moment, moving or not
     } else if (word == QStringLiteral("core-options")) {
@@ -4962,19 +5058,23 @@ void HomeWindow::NextScriptLine() {
         // A section of the settings pages by its name ("section Popup"), its rows in hand.
         ShowSettingsSection(rest);
     } else if (word == QStringLiteral("pick")) {
-        // pick NAME: the picker of that row of the settings section in hand ("pick Backlog font").
+        // pick NAME: that row of the settings section in hand taken, as Enter does: its list
+        // ("pick Backlog font"), the card it is typed in, or what it opens.
         const QList<Item> items = Items();
         bool opened = false;
         if (axis_choice >= 0 && axis_choice < items.size()) {
             const QList<Row> rows = Rows(items[axis_choice]);
             for (int i = 0; i < rows.size() && !opened; ++i) {
                 if (rows[i].setting >= 0 && QLatin1String(SettingRows[rows[i].setting].name) == rest) {
-                    opened = OpenPick(i); // a row in a closed group is not here: "group NAME" first
+                    RowChoice(items[axis_choice]) = i; // a row in a closed group is not here: "group NAME" first
+                    pages_rows = true;
+                    Accept();
+                    opened = true;
                 }
             }
         }
         if (!opened) {
-            qWarning("pick: no row \"%s\" with choices here", qUtf8Printable(rest));
+            qWarning("pick: no row \"%s\" here", qUtf8Printable(rest));
         }
     } else if (word == QStringLiteral("search-games")) {
         // search-games TEXT: the search for a game with that typed; "key" goes on from there.
@@ -5068,6 +5168,9 @@ void HomeWindow::NextScriptLine() {
         }
     } else if (word == QStringLiteral("fuzz")) {
         SetFuzz(rest, false);
+    } else if (word == QStringLiteral("window-size")) {
+        // window-size W H: the program's window at that size, for pictures of small and wide ones.
+        window()->resize(rest.section(QLatin1Char(' '), 0, 0).toInt(), rest.section(QLatin1Char(' '), 1, 1).toInt());
     } else if (word == QStringLiteral("menu-text")) {
         SetMenuText(rest.toInt(), false);
     } else if (word == QStringLiteral("reduce-motion")) {
@@ -5240,9 +5343,6 @@ void HomeWindow::NextScriptLine() {
     } else if (word == QStringLiteral("wizard-window")) {
         // The game window whose title has these words, chosen among the wizard's (for its pictures).
         WizardChooseWindow(rest);
-    } else if (word == QStringLiteral("type")) {
-        // Text typed on the wizard's line in hand.
-        WizardText(0, rest);
     } else if (word == QStringLiteral("drag")) {
         // drag X1 Y1 X2 Y2 (on the sheet): the pointer pressed, moved and let go.
         const QStringList at = rest.split(QLatin1Char(' '), Qt::SkipEmptyParts);
@@ -5289,6 +5389,7 @@ void HomeWindow::NextScriptLine() {
 }
 
 #include "shelf_page.inc"
+#include "setting_rows.inc"
 #include "history_page.inc"
 #include "wizard_page.inc"
 #include "wizard_hooks.inc"
@@ -5301,26 +5402,27 @@ bool HomeWindow::OpenPick(int row) {
     if (pick.said.isEmpty() || !pick.take) {
         return false;
     }
-    OpenChoices(pick.title, pick.said, pick.now, pick.take, pick.focus, pick.keep_preview);
+    OpenChoices(pick.title, pick.said, pick.now, pick.take, pick.focus, RowPlace());
     if (picker != nullptr && pick.sample.paint) {
         picker->SetSample(pick.sample);
     }
     return true;
 }
 
-void HomeWindow::OpenChoices(const QString& title, const QStringList& said, int now, std::function<void(int)> take,
-                             std::function<void(int)> focus, bool keep_preview, const QString& note) {
-    if (said.isEmpty()) {
-        return;
+QRectF HomeWindow::RowPlace() {
+    if (!shelf_on || !shelf_pages) {
+        return {};
     }
-    if (picker) {
-        // Close any fading picker immediately so it isn't captured in the new blur or able to steal focus later.
-        picker->hide();
-        delete picker;
-        picker = nullptr;
-        picker_keeps_preview = false;
+    const QRectF row = row_places.value(RowChoice(Items()[axis_choice]));
+    if (row.isEmpty()) {
+        return {};
     }
-    // In the page's own colours and type: the shelf's theme, or the save menu's look.
+    const double scale = std::min(width() / SheetW, height() / SheetH);
+    return {(width() - SheetW * scale) / 2 + row.x() * scale, (height() - SheetH * scale) / 2 + row.y() * scale, row.width() * scale, row.height() * scale};
+}
+
+ChoicePicker::Colours HomeWindow::PickerColours() {
+    // The page's own colours and type: the shelf's theme, or the save menu's look.
     ChoicePicker::Colours colours;
     colours.scale = std::min(width() / SheetW, height() / SheetH);
     if (shelf_on || !look) {
@@ -5346,20 +5448,40 @@ void HomeWindow::OpenChoices(const QString& title, const QStringList& said, int 
         colours.title = look->note;
         colours.row = look->row;
     }
+    return colours;
+}
+
+void HomeWindow::OpenChoices(const QString& title, const QStringList& said, int now, std::function<void(int)> take,
+                             std::function<void(int)> focus, const QRectF& beside, const QString& note) {
+    if (said.isEmpty()) {
+        return;
+    }
+    if (picker) {
+        // Close any fading picker immediately so it isn't captured in the new blur or able to steal focus later.
+        picker->hide();
+        delete picker;
+        picker = nullptr;
+    }
+    ChoicePicker::Colours colours = PickerColours();
+    if (!beside.isEmpty()) {
+        colours.beside = beside;
+        colours.row = shelf_look ? ShelfFont(shelf_look->text, 14, 0, colours.scale) : colours.row;
+    }
     HoverNone();
     sounds.Play(Sound::Select);
-    const QRect keep_clear = keep_preview && !popup_preview_said.isEmpty() ? popup_preview_said : QRect();
-    picker_keeps_preview = !keep_clear.isEmpty();
-    picker = ChoicePicker::Open(this, title, said, now, colours, std::move(take), std::move(focus), keep_clear, note);
-    if (picker_keeps_preview && popup_preview) {
-        connect(picker, &QObject::destroyed, this, [this] {
-            picker_keeps_preview = false;
+    if (focus && !beside.isEmpty()) {
+        // What is tried can be the page's own look: the list follows it.
+        focus = [this, focus = std::move(focus)](int index) {
+            focus(index);
+            if (picker != nullptr && shelf_look) {
+                ChoicePicker::Colours now = PickerColours();
+                now.row = ShelfFont(shelf_look->text, 14, 0, now.scale);
+                picker->SetColours(now);
+            }
             update();
-        });
-        // Re-raise the live popup preview above the picker overlay.
-        const QRect place = popup_preview_said;
-        QTimer::singleShot(0, this, [this, place] { popup_preview(place); });
+        };
     }
+    picker = ChoicePicker::Open(this, title, said, now, colours, std::move(take), std::move(focus), note);
 }
 
 } // namespace Home

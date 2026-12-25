@@ -16,19 +16,25 @@ target_sources(common PRIVATE
 	Error.cpp
 	FastJmp.cpp
 	FileSystem.cpp
+	HostVFS.cpp
 	HostSys.cpp
 	Image.cpp
 	HTTPDownloader.cpp
+	HTTPDownloaderThreaded.cpp
 	MemoryInterface.cpp
 	MemorySettingsInterface.cpp
 	MD5Digest.cpp
+	ModuleMap.cpp
 	PrecompiledHeader.cpp
 	Perf.cpp
+	PmuCounters.cpp
 	ProgressCallback.cpp
 	ReadbackSpinManager.cpp
 	Semaphore.cpp
 	SettingsWrapper.cpp
+	SHA256.cpp
 	SmallString.cpp
+	SpinTime.cpp
 	StringUtil.cpp
 	TextureDecompress.cpp
 	Timer.cpp
@@ -39,6 +45,7 @@ target_sources(common PRIVATE
 
 target_sources(common PRIVATE
 	AlignedMalloc.h
+	ARCADE.h
 	Assertions.h
 	boost_spsc_queue.hpp
 	BitUtils.h
@@ -52,18 +59,23 @@ target_sources(common PRIVATE
 	FPControl.h
 	FastJmp.h
 	FileSystem.h
+	HostVFS.h
 	HashCombine.h
 	HostSys.h
+	SpinTime.h
 	HeterogeneousContainers.h
 	Image.h
 	LRUCache.h
 	HeapArray.h
 	HTTPDownloader.h
+	HTTPDownloaderThreaded.h
 	MemoryInterface.h
 	MemorySettingsInterface.h
 	MD5Digest.h
+	ModuleMap.h
 	MRCHelpers.h
 	Path.h
+	PmuCounters.h
 	PrecompiledHeader.h
 	ProgressCallback.h
 	ReadbackSpinManager.h
@@ -72,6 +84,7 @@ target_sources(common PRIVATE
 	ScopedGuard.h
 	SettingsInterface.h
 	SettingsWrapper.h
+	SHA256.h
 	SingleRegisterTypes.h
 	SmallString.h
 	StringUtil.h
@@ -126,9 +139,16 @@ if(ARCH_X86)
 endif()
 
 if(WIN32)
-	enable_language(ASM_MASM)
+	# FastJmp is hand-written assembly (MSVC has no inline asm). x86 uses MASM
+	# (ml64); arm64 uses the Microsoft ARM assembler (armasm64 / ASM_MARMASM).
+	if(ARCH_ARM64)
+		enable_language(ASM_MARMASM)
+		target_sources(common PRIVATE FastJmp.aarch64.asm)
+	else()
+		enable_language(ASM_MASM)
+		target_sources(common PRIVATE FastJmp.asm)
+	endif()
 	target_sources(common PRIVATE
-		FastJmp.asm
 		HTTPDownloaderWinHTTP.cpp
 		HTTPDownloaderWinHTTP.h
 		StackWalker.cpp
@@ -141,6 +161,19 @@ if(WIN32)
 		WIL::WIL
 		winmm
 		pathcch
+	)
+elseif(APPLE AND IOS)
+	target_sources(common PRIVATE
+		Darwin/DarwinThreads.cpp
+		Darwin/DarwinMisc.cpp
+		Darwin/DarwinMisc.h
+		Linux/LnxHostSys.cpp
+	)
+	target_compile_options(common PRIVATE -fobjc-arc)
+	target_link_options(common PRIVATE -fobjc-link-runtime)
+	target_link_libraries(common PRIVATE
+		"-framework Foundation"
+		"-framework UIKit"
 	)
 elseif(APPLE)
 	target_sources(common PRIVATE
@@ -157,21 +190,37 @@ elseif(APPLE)
 		"-framework Foundation"
 		"-framework IOKit"
 	)
+elseif(ANDROID)
+	# Android reuses the Linux host layer plus a JNI-backed HTTP downloader
+	# (relocated from the former android core fork). Source wiring only:
+	# validate against a real NDK build.
+	target_sources(common PRIVATE
+		Linux/LnxHostSys.cpp
+		Linux/LnxThreads.cpp
+		Linux/LnxMisc.cpp
+		HTTPDownloaderAndroid.cpp
+		HTTPDownloaderAndroid.h
+	)
 else()
 	target_sources(common PRIVATE
 		Linux/LnxHostSys.cpp
 		Linux/LnxThreads.cpp
 		Linux/LnxMisc.cpp
 	)
+	# Empty on Android, where LnxMisc.cpp leaves the D-Bus path out entirely.
 	target_include_directories(common PRIVATE
 		${DBUS_INCLUDE_DIRS}
 	)
 	target_link_libraries(common PRIVATE
 		${DBUS_LINK_LIBRARIES}
-		X11::X11
-		X11::Xrandr
-		X11::Xi
 	)
+	if(X11_API)
+		target_link_libraries(common PRIVATE
+			X11::X11
+			X11::Xrandr
+			X11::Xi
+		)
+	endif()
 	if(USE_BACKTRACE)
 		target_compile_definitions(common PRIVATE "HAS_LIBBACKTRACE=1")
 		target_link_libraries(common PRIVATE libbacktrace::libbacktrace)
@@ -189,8 +238,8 @@ if (USE_GCC AND CMAKE_INTERPROCEDURAL_OPTIMIZATION)
 	set_source_files_properties(FastJmp.cpp PROPERTIES COMPILE_FLAGS -fno-lto)
 endif()
 
-if(NOT WIN32)
-	# libcurl-based HTTPDownloader
+if(NOT WIN32 AND NOT ANDROID AND NOT IOS)
+	# libcurl-based HTTPDownloader (Android uses HTTPDownloaderAndroid instead)
 	target_sources(common PRIVATE
 		HTTPDownloaderCurl.cpp
 		HTTPDownloaderCurl.h
@@ -206,12 +255,13 @@ target_link_libraries(common PRIVATE
 	PNG::PNG
 	WebP::libwebp
 	cpuinfo
+	LZMA::LZMA
 )
 
 target_link_libraries(common PUBLIC
 	fmt::fmt
 	fast_float
-	ryml::ryml
+	rapidyaml::rapidyaml
 )
 
 fixup_file_properties(common)

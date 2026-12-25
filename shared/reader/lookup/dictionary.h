@@ -66,6 +66,8 @@ struct LookupResult {
     }
 };
 
+/// The rows come from reader_dict.db. Another store derives from this and overrides FindTerms and
+/// FindFrequencies; built with READER_LOOKUP_NO_SQLITE, the class has no store of its own.
 class Dictionary {
 public:
     /// The page cache the connection keeps, in KiB.
@@ -74,7 +76,7 @@ public:
     static constexpr int MaxScanLength = 20;
 
     Dictionary() = default;
-    ~Dictionary();
+    virtual ~Dictionary();
     Dictionary(const Dictionary&) = delete;
     Dictionary& operator=(const Dictionary&) = delete;
 
@@ -87,8 +89,8 @@ public:
 
     /// Term rows of enabled dictionaries whose expression or reading is one of `terms`: of the
     /// dictionaries for every game, and of those scoped to `game` (a game ID) when one is given.
-    [[nodiscard]] std::vector<TermEntry> FindTerms(const std::vector<std::string>& terms,
-                                                   const std::string& game = {});
+    [[nodiscard]] virtual std::vector<TermEntry> FindTerms(const std::vector<std::string>& terms,
+                                                           const std::string& game = {});
 
     /// The words starting at the first character of `text` (UTF-8): at most `max_results`,
     /// best first. `game` as the desktop's: its names dictionaries are used and come first.
@@ -98,7 +100,7 @@ public:
     /// A stored glossary as its JSON (a first byte 0: as it is; 1: deflated).
     [[nodiscard]] static std::string Unpack(const void* blob, std::size_t size);
 
-private:
+protected:
     /// One rank-based frequency row of an enabled dictionary: the word, the
     /// dictionary and the row's JSON.
     struct FrequencyRow {
@@ -106,7 +108,9 @@ private:
         std::string dictionary;
         std::string data;
     };
-    [[nodiscard]] std::vector<FrequencyRow> FindFrequencies(const std::vector<std::string>& expressions);
+    [[nodiscard]] virtual std::vector<FrequencyRow> FindFrequencies(const std::vector<std::string>& expressions);
+
+private:
 
     sqlite3* db = nullptr;
     /// Whether the file knows scopes (version 2 of its tables): an older one has none.

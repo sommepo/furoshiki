@@ -160,12 +160,12 @@ QString Rules(const QString& key, const QJsonValue& value) {
     if (key == QStringLiteral("reading.show")) return shown(QStringLiteral(".head > .reading"), QStringLiteral("inline"));
     if (key == QStringLiteral("reading.size")) return rule(QStringLiteral(".head > .reading"), QStringLiteral("font-size: ") + Scaled(n));
     if (key == QStringLiteral("reading.colour") && !c.isEmpty()) return rule(QStringLiteral(".head > .reading"), QStringLiteral("color: ") + c);
-    // Pitch: covers the number, graph, and text beside the word, plus the overline drawn above
-    // the reading in the default "over" pitch mode (which inherits the reading's font size).
+    // Pitch: the number, graph and text beside the word, and the line over a kana word. "--pitch:
+    // off" tells the page to draw none, so that the plain reading takes the place of the pitch's.
     if (key == QStringLiteral("pitch.show")) {
         return shown(QStringLiteral(".head > .pitch, .head > .reasons"), QStringLiteral("inline")) +
                shown(QStringLiteral(".head > .pitch-accent"), QStringLiteral("inline-flex")) +
-               (on ? QString() : rule(QStringLiteral(".pitch-text.over .mora"), QStringLiteral("border-color: transparent")));
+               (on ? QString() : rule(QStringLiteral(".popup"), QStringLiteral("--pitch: off")));
     }
     if (key == QStringLiteral("pitch.size")) {
         return rule(QStringLiteral(".head > .pitch, .head > .reasons, .head > .pitch-accent"), QStringLiteral("font-size: ") + Scaled(n));

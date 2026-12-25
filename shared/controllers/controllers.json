@@ -142,6 +142,11 @@
    "label": "Add word card"
   },
   {
+   "id": "reader_copy",
+   "label": "Copy from popup",
+   "desktop": true
+  },
+  {
    "id": "reader_undo_card",
    "label": "Undo last card"
   },

@@ -166,20 +166,22 @@ void FillInfo(DictionaryInfo& out, const Json::Value& info) {
 template <typename Record>
 struct Table {
     MappedFile file;
-    const Record* records = nullptr;
     std::uint32_t count = 0;
+
+    [[nodiscard]] const Record& operator[](std::uint64_t at) const {
+        return *reinterpret_cast<const Record*>(file.At(sizeof(Header) + at * sizeof(Record), sizeof(Record)));
+    }
 
     bool Open(const fs::path& path, const char (&magic)[8]) {
         if (!file.Open(U8(path)) || file.Size() < sizeof(Header)) {
             return false;
         }
         Header header{};
-        std::memcpy(&header, file.Data(), sizeof header);
+        file.Copy(0, &header, sizeof header);
         if (std::memcmp(header.magic, magic, 8) != 0 || header.version != Version ||
             sizeof(Header) + static_cast<std::uint64_t>(header.count) * sizeof(Record) > file.Size()) {
             return false;
         }
-        records = reinterpret_cast<const Record*>(file.Data() + sizeof(Header));
         count = header.count;
         return true;
     }
@@ -212,7 +214,31 @@ struct Library::Loaded {
     }
 
     [[nodiscard]] std::string_view String(std::uint32_t offset) const {
+#ifdef READER_DICT_PAGED
+        // The length (at most 5 bytes) first, then the text it says.
+        if (offset >= strings.Size()) {
+            return {};
+        }
+        const std::size_t left = strings.Size() - offset;
+        const std::size_t head = std::min<std::size_t>(left, 5);
+        const std::uint8_t* bytes = strings.At(offset, head);
+        std::uint32_t length = 0;
+        for (std::size_t i = 0; i < head; ++i) {
+            if (i == 4 && (bytes[i] & 0x70) != 0) {
+                return {};
+            }
+            length |= static_cast<std::uint32_t>(bytes[i] & 0x7F) << (7 * i);
+            if ((bytes[i] & 0x80) == 0) {
+                if (length > left - i - 1) {
+                    return {};
+                }
+                return std::string_view(reinterpret_cast<const char*>(strings.At(offset + i + 1, length)), length);
+            }
+        }
+        return {};
+#else
         return StringAt(strings.Data(), strings.Size(), offset);
+#endif
     }
 
     bool Open(const fs::path& folder) {
@@ -252,7 +278,7 @@ struct Library::Loaded {
         std::vector<std::pair<std::string_view, int>> seen;
         for (std::uint32_t i = 0; i < samples; ++i) {
             const std::uint64_t at = static_cast<std::uint64_t>(i) * rows.count / samples;
-            const std::string_view mode = String(rows.records[at].mode);
+            const std::string_view mode = String(rows[at].mode);
             auto it = std::find_if(seen.begin(), seen.end(), [&](const auto& one) { return one.first == mode; });
             if (it == seen.end()) {
                 seen.emplace_back(mode, 1);
@@ -268,12 +294,18 @@ struct Library::Loaded {
     /// Items of keys.bin (or meta_keys.bin) with this hash.
     template <typename Each>
     void ItemsOf(const Table<KeyRecord>& table, std::uint64_t hash, Each&& each) const {
-        const KeyRecord* begin = table.records;
-        const KeyRecord* end = begin + table.count;
-        const KeyRecord* at = std::lower_bound(begin, end, hash,
-                                               [](const KeyRecord& record, std::uint64_t h) { return record.hash < h; });
-        for (; at < end && at->hash == hash; ++at) {
-            each(at->item);
+        std::uint32_t at = 0;
+        for (std::uint32_t left = table.count; left > 0;) {
+            const std::uint32_t half = left / 2;
+            if (table[at + half].hash < hash) {
+                at += half + 1;
+                left -= half + 1;
+            } else {
+                left = half;
+            }
+        }
+        for (; at < table.count && table[at].hash == hash; ++at) {
+            each(table[at].item);
         }
     }
 };
@@ -281,8 +313,7 @@ struct Library::Loaded {
 /// terms.idx or metas.idx: every dictionary's keys in one table.
 struct Library::Index {
     MappedFile file;
-    const IndexBucket* buckets = nullptr;
-    const Posting* postings = nullptr;
+    std::uint64_t postings_at = 0;
     std::uint32_t mask = 0;
     std::uint64_t posting_count = 0;
 
@@ -291,7 +322,7 @@ struct Library::Index {
             return false;
         }
         IndexHeader header{};
-        std::memcpy(&header, file.Data(), sizeof header);
+        file.Copy(0, &header, sizeof header);
         if (std::memcmp(header.magic, IndexMagic, 8) != 0 || header.version != Version || header.buckets == 0 ||
             (header.buckets & (header.buckets - 1)) != 0) {
             return false;
@@ -301,8 +332,7 @@ struct Library::Index {
         if (bucket_bytes > available || header.postings > (available - bucket_bytes) / sizeof(Posting)) {
             return false;
         }
-        buckets = reinterpret_cast<const IndexBucket*>(file.Data() + sizeof(IndexHeader));
-        postings = reinterpret_cast<const Posting*>(buckets + header.buckets);
+        postings_at = sizeof(IndexHeader) + bucket_bytes;
         mask = header.buckets - 1;
         posting_count = header.postings;
         return true;
@@ -313,7 +343,8 @@ struct Library::Index {
         const std::uint32_t limit = mask + 1;
         for (std::uint32_t probe = 0, at = static_cast<std::uint32_t>(hash) & mask; probe < limit;
              ++probe, at = (at + 1) & mask) {
-            const IndexBucket& bucket = buckets[at];
+            const IndexBucket& bucket = *reinterpret_cast<const IndexBucket*>(
+                file.At(sizeof(IndexHeader) + static_cast<std::uint64_t>(at) * sizeof(IndexBucket), sizeof(IndexBucket)));
             if (bucket.count == 0) {
                 return;
             }
@@ -322,7 +353,8 @@ struct Library::Index {
                     return;
                 }
                 for (std::uint32_t i = 0; i < bucket.count; ++i) {
-                    each(postings[static_cast<std::uint64_t>(bucket.start) + i]);
+                    each(*reinterpret_cast<const Posting*>(
+                        file.At(postings_at + (static_cast<std::uint64_t>(bucket.start) + i) * sizeof(Posting), sizeof(Posting))));
                 }
                 return;
             }
@@ -408,6 +440,7 @@ Library::Library(std::string folder_) : folder{std::move(folder_)} {
 }
 
 void Library::RefreshLocked(bool have_lock) {
+    MappedFile::NewRead();
     if (StateOf(PathOf(folder)) != seen_state) {
         LoadLocked(have_lock);
     }
@@ -693,20 +726,42 @@ void Library::BuildIndexLocked() {
     fs::remove(root / "index.stamp", error);
     // Every dictionary's keys are sorted by hash: merged in one pass.
     const auto build = [&](const char* name, Table<KeyRecord> Loaded::* member) {
-        struct Cursor {
-            const KeyRecord* at;
-            const KeyRecord* end;
-            std::uint32_t dictionary;
+        struct Keys {
+            const Table<KeyRecord>* table;
+            std::uint32_t next = 0; // the first one not in `piece` yet
+            std::vector<KeyRecord> piece;
+            std::size_t at = 0;
+
+            bool Fill() {
+                constexpr std::uint32_t Piece = 4096;
+                piece.resize(std::min(Piece, table->count - next));
+                if (piece.empty()) {
+                    return false;
+                }
+                table->file.Copy(sizeof(Header) + static_cast<std::uint64_t>(next) * sizeof(KeyRecord), piece.data(),
+                                 piece.size() * sizeof(KeyRecord));
+                next += static_cast<std::uint32_t>(piece.size());
+                at = 0;
+                return true;
+            }
         };
+        struct Cursor {
+            KeyRecord key;
+            std::uint32_t dictionary;
+            std::size_t keys;
+        };
+        std::vector<Keys> sources;
         const auto later = [](const Cursor& a, const Cursor& b) {
-            return a.at->hash != b.at->hash ? a.at->hash > b.at->hash : a.dictionary > b.dictionary;
+            return a.key.hash != b.key.hash ? a.key.hash > b.key.hash : a.dictionary > b.dictionary;
         };
         std::priority_queue<Cursor, std::vector<Cursor>, decltype(later)> queue(later);
         std::uint64_t total = 0;
         for (const auto& loaded : dictionaries) {
             const Table<KeyRecord>& keys = (*loaded).*member;
             if (keys.count > 0) {
-                queue.push(Cursor{keys.records, keys.records + keys.count, static_cast<std::uint32_t>(loaded->info.id)});
+                sources.push_back(Keys{&keys, 0, {}, 0});
+                sources.back().Fill();
+                queue.push(Cursor{sources.back().piece[0], static_cast<std::uint32_t>(loaded->info.id), sources.size() - 1});
                 total += keys.count;
             }
         }
@@ -716,11 +771,13 @@ void Library::BuildIndexLocked() {
         while (!queue.empty()) {
             Cursor cursor = queue.top();
             queue.pop();
-            if (groups.empty() || groups.back().first != cursor.at->hash) {
-                groups.emplace_back(cursor.at->hash, static_cast<std::uint32_t>(postings.size()));
+            if (groups.empty() || groups.back().first != cursor.key.hash) {
+                groups.emplace_back(cursor.key.hash, static_cast<std::uint32_t>(postings.size()));
             }
-            postings.push_back(Posting{cursor.dictionary, cursor.at->item});
-            if (++cursor.at < cursor.end) {
+            postings.push_back(Posting{cursor.dictionary, cursor.key.item});
+            Keys& from = sources[cursor.keys];
+            if (++from.at < from.piece.size() || from.Fill()) {
+                cursor.key = from.piece[from.at];
                 queue.push(cursor);
             }
         }
@@ -806,6 +863,40 @@ bool Library::HasEnabled() {
                        [](const auto& loaded) { return loaded->info.enabled; });
 }
 
+std::string TitleWithoutDate(std::string_view title) {
+    const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    const auto trim = [](std::string_view& text, std::string_view off) {
+        while (!text.empty() && off.find(text.back()) != std::string_view::npos) {
+            text.remove_suffix(1);
+        }
+    };
+    std::string_view rest = title;
+    trim(rest, " ])");
+    // The date's figures from its end: day, month, year, with one kind of separator or none.
+    std::string figures;
+    char between = 0;
+    while (!rest.empty() && figures.size() < 8) {
+        const char c = rest.back();
+        if (digit(c)) {
+            figures.insert(figures.begin(), c);
+        } else if ((c == '-' || c == '.' || c == '/' || c == '_') && (figures.size() == 2 || figures.size() == 4) &&
+                   (figures.size() == 2 ? between == 0 : between == c)) {
+            between = c;
+        } else {
+            return std::string(title);
+        }
+        rest.remove_suffix(1);
+    }
+    const std::string century = figures.substr(0, 2);
+    if (figures.size() != 8 || (century != "19" && century != "20") || figures.substr(4, 2) < "01" ||
+        figures.substr(4, 2) > "12" || figures.substr(6) < "01" || figures.substr(6) > "31" ||
+        (!rest.empty() && digit(rest.back()))) {
+        return std::string(title);
+    }
+    trim(rest, " -_.([");
+    return rest.empty() ? std::string(title) : std::string(rest);
+}
+
 bool Library::SetEnabled(std::int64_t id, bool enabled) {
     return SetEnabled(std::vector<std::int64_t>{id}, enabled);
 }
@@ -832,6 +923,32 @@ bool Library::SetOrder(const std::vector<std::int64_t>& ids) {
         LoadLocked(true); // as last saved
         return false;
     }
+    return true;
+}
+
+bool Library::TakePlace(std::int64_t id, std::int64_t old_id) {
+    std::lock_guard lock(mutex);
+    ProcessLock shared(folder);
+    RefreshLocked(true);
+    const auto at = [this](std::int64_t wanted) {
+        return std::find_if(dictionaries.begin(), dictionaries.end(),
+                            [wanted](const auto& loaded) { return loaded->info.id == wanted; });
+    };
+    if (id == old_id || at(id) == dictionaries.end() || at(old_id) == dictionaries.end()) {
+        return false;
+    }
+    std::iter_swap(at(id), at(old_id));
+    const auto old = at(old_id);
+    (*at(id))->info.enabled = (*old)->info.enabled;
+    const std::string gone = (*old)->info.folder;
+    dictionaries.erase(old); // its files are unmapped before the folder goes
+    removing.insert(gone);
+    if (!SaveLocked()) {
+        removing.erase(gone);
+        LoadLocked(true); // as last saved
+        return false;
+    }
+    RemoveFoldersLocked({gone});
     return true;
 }
 
@@ -937,23 +1054,50 @@ ImportResult Library::ImportFrom(Source& source, const ImportOptions& options) {
     });
 }
 
+namespace {
+
+std::string NewImportFolder() {
+    std::random_device random;
+    return ".import-" + std::to_string(random()) + "-" + std::to_string(random());
+}
+
+} // namespace
+
+bool Library::BeginImport(Detail::Steps& steps, const std::string& zip_path, std::int64_t replace_id) {
+    DropImport();
+    replacing = replace_id;
+    importing = U8(PathOf(folder) / NewImportFolder());
+    return steps.Open(zip_path, [this, replace_id](const std::string& title) { return Taken(title, replace_id); }) && steps.Train() && steps.Write(importing);
+}
+
+ImportResult Library::EndImport(Detail::Steps& steps) {
+    const Detail::Written written = steps.Finish();
+    ImportOptions options;
+    options.replace_id = std::exchange(replacing, 0);
+    return Join(written, std::exchange(importing, {}), options);
+}
+
+void Library::DropImport() {
+    if (!importing.empty()) {
+        std::error_code error;
+        fs::remove_all(PathOf(std::exchange(importing, {})), error);
+    }
+}
+
+bool Library::Taken(const std::string& title, std::int64_t replace_id) {
+    std::lock_guard lock(mutex);
+    RefreshLocked();
+    return std::any_of(dictionaries.begin(), dictionaries.end(), [&title, replace_id](const auto& loaded) {
+        return loaded->info.title == title && (replace_id <= 0 || loaded->info.id != replace_id);
+    });
+}
+
 ImportResult Library::ImportWith(
     const ImportOptions& options,
     const std::function<Detail::Written(const std::string&, const ImportOptions&,
                                         const std::function<bool(const std::string&)>&)>& write) {
-    ImportResult result;
-    const fs::path root = PathOf(folder);
-    std::random_device random;
     // Its id is taken when it joins the library (another process may import meanwhile).
-    const std::string temporary = ".import-" + std::to_string(random()) + "-" + std::to_string(random());
-    const fs::path work = root / temporary;
-    const auto taken = [this, replace_id = options.replace_id](const std::string& title) {
-        std::lock_guard lock(mutex);
-        RefreshLocked();
-        return std::any_of(dictionaries.begin(), dictionaries.end(), [&title, replace_id](const auto& loaded) {
-            return loaded->info.title == title && (replace_id <= 0 || loaded->info.id != replace_id);
-        });
-    };
+    const std::string work = U8(PathOf(folder) / NewImportFolder());
     ImportOptions given = options;
     if (const char* ahead = std::getenv("FUROSHIKI_DICT_AHEAD_MB")) { // for the benches
         const long long mb = std::atoll(ahead);
@@ -961,7 +1105,25 @@ ImportResult Library::ImportWith(
             given.ahead_bytes = mb * 1024 * 1024;
         }
     }
-    Detail::Written written = write(U8(work), given, taken);
+    return Join(write(work, given, [this, &options](const std::string& title) {
+        return !options.replace_same_title && Taken(title, options.replace_id);
+    }), work, options);
+}
+
+void Library::NoteSameTitleLocked(const Detail::Written& written, ImportResult& result) const {
+    for (const auto& loaded : dictionaries) {
+        if (loaded->info.title == written.title) {
+            result.same_title_id = loaded->info.id;
+            result.newer = loaded->info.revision != written.revision;
+            return;
+        }
+    }
+}
+
+ImportResult Library::Join(const Detail::Written& written, const std::string& written_to, const ImportOptions& options) {
+    ImportResult result;
+    const fs::path root = PathOf(folder);
+    const fs::path work = PathOf(written_to);
     result.title = written.title;
     result.already_there = written.already_there;
     result.not_dictionary = written.not_dictionary;
@@ -969,10 +1131,14 @@ ImportResult Library::ImportWith(
     if (!written.ok) {
         fs::remove_all(work, error);
         result.error = written.error;
-        if (written.already_there && !written.index_url.empty() && options.replace_id <= 0) {
+        if (written.already_there && options.replace_id <= 0) {
             std::lock_guard lock(mutex);
             ProcessLock shared(folder);
             RefreshLocked(true);
+            NoteSameTitleLocked(written, result);
+            if (written.index_url.empty()) {
+                return result;
+            }
             result.update_address_added = AddUpdateAddressesLocked(written.title, written.index_url, written.download_url);
         }
         return result;
@@ -988,12 +1154,18 @@ ImportResult Library::ImportWith(
     std::lock_guard lock(mutex);
     ProcessLock shared(folder);
     RefreshLocked(true);
+    std::int64_t replace_id = options.replace_id;
+    if (replace_id <= 0 && options.replace_same_title) {
+        NoteSameTitleLocked(written, result);
+        replace_id = std::exchange(result.same_title_id, 0);
+        result.newer = false;
+    }
     if (std::any_of(dictionaries.begin(), dictionaries.end(), [&](const auto& loaded) {
-            return loaded->info.title == written.title &&
-                   (options.replace_id <= 0 || loaded->info.id != options.replace_id);
+            return loaded->info.title == written.title && (replace_id <= 0 || loaded->info.id != replace_id);
         })) {
         fs::remove_all(work, error);
         result.already_there = true;
+        NoteSameTitleLocked(written, result);
         result.error = "\"" + written.title + "\" is already installed";
         if (!written.index_url.empty() && options.replace_id <= 0) {
             result.update_address_added = AddUpdateAddressesLocked(written.title, written.index_url, written.download_url);
@@ -1001,9 +1173,9 @@ ImportResult Library::ImportWith(
         return result;
     }
     auto old_it = dictionaries.end();
-    if (options.replace_id > 0) {
+    if (replace_id > 0) {
         old_it = std::find_if(dictionaries.begin(), dictionaries.end(),
-                              [&](const auto& loaded) { return loaded->info.id == options.replace_id; });
+                              [&](const auto& loaded) { return loaded->info.id == replace_id; });
         if (old_it == dictionaries.end()) {
             fs::remove_all(work, error);
             result.error = "The dictionary to replace is no longer installed";
@@ -1088,6 +1260,15 @@ ImportResult Library::ImportWith(
     RemoveFoldersLocked(gone);
     result.ok = true;
     result.id = id;
+    if (replace_id <= 0) {
+        const std::string plain = TitleWithoutDate(written.title);
+        for (const auto& other : dictionaries) {
+            if (other->info.id != id && TitleWithoutDate(other->info.title) == plain) {
+                result.older_edition_id = other->info.id;
+                break;
+            }
+        }
+    }
     result.terms = written.terms;
     result.metas = written.metas;
     result.media = written.media;
@@ -1156,7 +1337,7 @@ std::vector<Term> Library::FindTerms(const std::vector<std::string>& keys, const
     }
     std::unordered_set<std::uint64_t> seen;
     const auto term_of = [](const Loaded& loaded, std::uint32_t entry) {
-        const EntryRecord& record = loaded.entries.records[entry];
+        const EntryRecord& record = loaded.entries[entry];
         Term term;
         term.dictionary_id = loaded.info.id;
         term.entry = entry;
@@ -1209,7 +1390,7 @@ std::vector<Term> Library::FindTerms(const std::vector<std::string>& keys, const
                     if (item >= loaded.entries.count) {
                         continue;
                     }
-                    const EntryRecord& record = loaded.entries.records[item];
+                    const EntryRecord& record = loaded.entries[item];
                     const std::string_view field = loaded.String(by_reading ? record.reading : record.expression);
                     if (field != chunk[k]) {
                         continue;
@@ -1235,16 +1416,16 @@ std::string Library::Definition(std::int64_t dictionary_id, std::uint32_t entry)
     if (loaded == nullptr || entry >= loaded->entries.count) {
         return "[]";
     }
-    const std::uint32_t index = loaded->entries.records[entry].definition;
+    const std::uint32_t index = loaded->entries[entry].definition;
     if (index >= loaded->definitions.count) {
         return "[]";
     }
-    const DefinitionRecord& record = loaded->definitions.records[index];
+    const DefinitionRecord& record = loaded->definitions[index];
     const std::size_t file_size = loaded->definition_bytes.Size();
     if (record.offset > file_size || record.stored_size > file_size - record.offset) {
         return "[]";
     }
-    const char* bytes = reinterpret_cast<const char*>(loaded->definition_bytes.Data() + record.offset);
+    const char* bytes = reinterpret_cast<const char*>(loaded->definition_bytes.At(record.offset, record.stored_size));
     const std::uint32_t size = record.size & ~Compressed;
     if ((record.size & Compressed) == 0) {
         return std::string(bytes, record.stored_size);
@@ -1303,7 +1484,7 @@ std::vector<Meta> Library::FindMeta(const std::vector<std::string>& expressions)
             const std::uint64_t hash = Hash(chunk[k]);
             const auto take = [&](std::uint32_t id, std::uint32_t item) {
                 const Loaded& loaded = *usable.at(id);
-                if (item < loaded.metas.count && loaded.String(loaded.metas.records[item].expression) == chunk[k]) {
+                if (item < loaded.metas.count && loaded.String(loaded.metas[item].expression) == chunk[k]) {
                     found.push_back(Found{loaded.info.priority, id, k, item});
                 }
             };
@@ -1330,7 +1511,7 @@ std::vector<Meta> Library::FindMeta(const std::vector<std::string>& expressions)
         });
         for (const Found& f : found) {
             const Loaded& loaded = *usable.at(f.dictionary);
-            const MetaRecord& record = loaded.metas.records[f.item];
+            const MetaRecord& record = loaded.metas[f.item];
             out.push_back(Meta{loaded.info.title, loaded.info.frequency_mode, std::string(loaded.String(record.expression)),
                                std::string(loaded.String(record.mode)), std::string(loaded.String(record.data))});
         }
@@ -1351,7 +1532,7 @@ std::vector<Kanji> Library::FindKanji(const std::string& character) {
             if (item >= loaded->kanji.count) {
                 return;
             }
-            const KanjiRecord& record = loaded->kanji.records[item];
+            const KanjiRecord& record = loaded->kanji[item];
             if (loaded->String(record.character) != character) {
                 return;
             }
@@ -1377,7 +1558,7 @@ std::vector<Meta> Library::FindKanjiMeta(const std::string& character) {
             if (item >= loaded->kanji_metas.count) {
                 return;
             }
-            const MetaRecord& record = loaded->kanji_metas.records[item];
+            const MetaRecord& record = loaded->kanji_metas[item];
             if (loaded->String(record.expression) == character) {
                 out.push_back(Meta{loaded->info.title, loaded->info.frequency_mode, character,
                                    std::string(loaded->String(record.mode)), std::string(loaded->String(record.data))});
@@ -1397,17 +1578,23 @@ std::optional<std::string> Library::Media(std::int64_t dictionary_id, const std:
     if (loaded == nullptr || loaded->media.count == 0) {
         return std::nullopt;
     }
-    const MediaRecord* begin = loaded->media.records;
-    const MediaRecord* end = begin + loaded->media.count;
-    const MediaRecord* at = std::lower_bound(begin, end, path, [loaded](const MediaRecord& record, const std::string& p) {
-        return loaded->String(record.path) < std::string_view(p);
-    });
+    std::uint32_t place = 0;
+    for (std::uint32_t left = loaded->media.count; left > 0;) {
+        const std::uint32_t half = left / 2;
+        if (loaded->String(loaded->media[place + half].path) < std::string_view(path)) {
+            place += half + 1;
+            left -= half + 1;
+        } else {
+            left = half;
+        }
+    }
+    const MediaRecord* at = place < loaded->media.count ? &loaded->media[place] : nullptr;
     const std::size_t media_size = loaded->media_bytes.Size();
-    if (at == end || loaded->String(at->path) != path ||
+    if (at == nullptr || loaded->String(at->path) != path ||
         at->offset > media_size || at->size > media_size - at->offset) {
         return std::nullopt;
     }
-    return std::string(reinterpret_cast<const char*>(loaded->media_bytes.Data() + at->offset), at->size);
+    return std::string(reinterpret_cast<const char*>(loaded->media_bytes.At(at->offset, at->size)), at->size);
 }
 
 std::vector<std::pair<std::string, std::string>> Library::Styles() {
@@ -1435,7 +1622,7 @@ Term Library::TermAt(std::int64_t dictionary_id, std::uint32_t entry) {
     if (loaded == nullptr || entry >= loaded->entries.count) {
         return term;
     }
-    const EntryRecord& record = loaded->entries.records[entry];
+    const EntryRecord& record = loaded->entries[entry];
     term.dictionary_id = dictionary_id;
     term.entry = entry;
     term.dictionary = loaded->info.title;
@@ -1463,7 +1650,7 @@ Meta Library::MetaAt(std::int64_t dictionary_id, std::uint32_t item) {
     if (loaded == nullptr || item >= loaded->metas.count) {
         return {};
     }
-    const MetaRecord& record = loaded->metas.records[item];
+    const MetaRecord& record = loaded->metas[item];
     return Meta{loaded->info.title, loaded->info.frequency_mode, std::string(loaded->String(record.expression)),
                 std::string(loaded->String(record.mode)), std::string(loaded->String(record.data))};
 }
@@ -1473,7 +1660,7 @@ std::vector<std::string> Library::MediaPaths(std::int64_t dictionary_id) {
     std::vector<std::string> out;
     if (const Loaded* loaded = FindLocked(dictionary_id)) {
         for (std::uint32_t i = 0; i < loaded->media.count; ++i) {
-            out.emplace_back(loaded->String(loaded->media.records[i].path));
+            out.emplace_back(loaded->String(loaded->media[i].path));
         }
     }
     return out;

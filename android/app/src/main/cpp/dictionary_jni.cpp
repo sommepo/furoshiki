@@ -263,6 +263,10 @@ JNIEXPORT void JNICALL DICT(setOrder)(JNIEnv* env, jclass, jlong handle, jlongAr
     });
 }
 
+JNIEXPORT jboolean JNICALL DICT(takePlace)(JNIEnv* env, jclass, jlong handle, jlong id, jlong old_id) {
+    return Guarded(env, [&]() -> jboolean { return Of(handle)->TakePlace(id, old_id) ? JNI_TRUE : JNI_FALSE; });
+}
+
 JNIEXPORT void JNICALL DICT(delete)(JNIEnv* env, jclass, jlong handle, jlongArray ids) {
     Guarded(env, [&]() -> int {
         Of(handle)->Delete(Ids(env, ids));
@@ -409,7 +413,8 @@ JNIEXPORT jstring JNICALL DICT(styles)(JNIEnv* env, jclass, jlong handle) {
  * Imports the zip at `path`. `progress` (DictionaryNative.Progress) is told the banks done and
  * their total and asked whether to go on, from any thread. The result: ok, already there,
  * not a dictionary (each 0 or 1), error, title, id, terms, metas, pictures, kanji,
- * update address added (0 or 1).
+ * update address added (0 or 1), the installed dictionary of the same title, whether the file is
+ * another revision of it (0 or 1), an installed edition whose title differs in its date alone.
  */
 JNIEXPORT jstring JNICALL DICT(importZip)(JNIEnv* env, jclass, jlong handle, jstring path, jobject progress, jint threads,
                                           jint ahead_mb, jlong replace_id) {
@@ -435,6 +440,9 @@ JNIEXPORT jstring JNICALL DICT(importZip)(JNIEnv* env, jclass, jlong handle, jst
         Add(out, result.media);
         Add(out, result.kanji);
         Add(out, result.update_address_added ? 1 : 0);
+        Add(out, result.same_title_id);
+        Add(out, result.newer ? 1 : 0);
+        Add(out, result.older_edition_id);
         EndRecord(out);
         return ToJava(env, out);
     });

@@ -40,9 +40,15 @@ object WordAudio {
     private const val KEPT = 600
     private const val LISTED = 6
 
-    /** The sources of the setting's lines, in order; JapanesePod101 where it names none. */
-    fun sourcesOf(setting: String): List<String> =
-        setting.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.ifEmpty { listOf(JPOD) }
+    /**
+     * The sources of the setting's lines, in order; JapanesePod101 where it names none. A source
+     * behind "#" is turned off: with every one of them off, there is none.
+     */
+    fun sourcesOf(setting: String): List<String> {
+        val lines = setting.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val on = lines.filter { !it.startsWith("#") }
+        return if (on.isEmpty() && lines.none { AudioSources.off(it) != null }) listOf(JPOD) else on
+    }
 
     /** The same, with the local audio file [local] (a path, blank for none) asked first. */
     fun sourcesOf(setting: String, local: String): List<String> =

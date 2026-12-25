@@ -702,6 +702,12 @@ Miner::Outcome Failed(const QString& message) {
     return Miner::Outcome{Miner::Outcome::Kind::Failed, {}, message};
 }
 
+/// A refusal as the user is told it: what to change, else Anki's own text.
+QString Told(const QString& said, const QString& deck, const QString& note_type) {
+    const QString advice = ReaderApp::RefusalAdviceText(said, deck, note_type);
+    return advice.isEmpty() ? said : advice;
+}
+
 // ---- Anki at more than one address, and cards that wait for it ----
 
 ReaderApp::CardQueue& Queue() {
@@ -876,6 +882,11 @@ Miner::Outcome Send(const Setup& given, const CardContext& card, const QByteArra
         outcome.address_field = delivered.address_field;
         outcome.deck = setup.deck == setup.usual_deck ? QString() : setup.deck;
         return outcome;
+    } catch (const ReaderApp::AnkiRefused& error) {
+        LOG_WARNING(Frontend, "[Reader] Anki refused a card: {}", error.Message().toStdString());
+        Miner::Outcome outcome = Failed(Told(error.Message(), job.deck, job.model));
+        outcome.says_all = outcome.message != error.Message();
+        return outcome;
     } catch (const ReaderApp::AnkiError& error) {
         return Failed(error.Message());
     } catch (const std::exception& error) {
@@ -942,7 +953,7 @@ QList<Miner::Pending> Miner::PendingCards() {
         pending.id = entry.id;
         pending.title = entry.job.Title();
         pending.deck = entry.job.deck;
-        pending.refused = entry.job.refused;
+        pending.refused = entry.job.refused.isEmpty() ? QString() : Told(entry.job.refused, entry.job.deck, entry.job.model);
         pending.missing_picture = entry.job.missing.contains(QStringLiteral("picture"));
         pending.missing_clip = entry.job.missing.contains(QStringLiteral("clip"));
         out.append(pending);
@@ -971,8 +982,10 @@ std::function<QString()> Miner::AnswerPending(const QString& id, Answer answer) 
         };
         try {
             AnkiConnectClient client(setup.url, setup.key);
-            return answer == Answer::Retry ? Queue().Retry(id, client, OptionsOf(setup), learn)
-                                           : Queue().SendWithoutMissing(id, client, OptionsOf(setup), learn);
+            const QString said = answer == Answer::Retry
+                                     ? Queue().Retry(id, client, OptionsOf(setup), learn)
+                                     : Queue().SendWithoutMissing(id, client, OptionsOf(setup), learn);
+            return Told(said, setup.deck, setup.model);
         } catch (const std::exception& error) {
             return QString::fromUtf8(error.what());
         }

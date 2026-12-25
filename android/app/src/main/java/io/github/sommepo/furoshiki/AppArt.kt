@@ -90,6 +90,7 @@ object AppArt {
      * A title nothing was found for is not looked for again for a week. Returns whether any came.
      */
     fun fetchMissing(context: Context): Boolean {
+        if (!UnaskedDownloads.allowed(context)) return false
         val titles = AppTitles.list(context)
         val tried = triedFile(context)
         val before = runCatching { JSONObject(tried.readText()) }.getOrDefault(JSONObject())

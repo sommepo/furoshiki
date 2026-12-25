@@ -4,6 +4,9 @@
     <Filter Include="Misc">
       <UniqueIdentifier>{d1e5f218-107b-4e8c-9527-55cb9388b544}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Misc\Catalog">
+      <UniqueIdentifier>{4c0e63a0-cad6-4a95-8a70-f069c08cb79f}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Misc\Utilities">
       <UniqueIdentifier>{acd41072-b36e-4653-a430-40ade53fb78a}</UniqueIdentifier>
     </Filter>
@@ -336,10 +339,19 @@
     <None Include="x86\microVU_Upper.inl">
       <Filter>System\Ps2\EmotionEngine\VU\Dynarec\microVU</Filter>
     </None>
+    <None Include="GS\Renderers\Vulkan\VKEntryPoints.inl">
+      <Filter>System\Ps2\GS\Renderers\Vulkan</Filter>
+    </None>
     <None Include="..\bin\resources\shaders\common\fxaa.fx">
       <Filter>System\Ps2\GS\Shaders\Common</Filter>
     </None>
+    <None Include="..\bin\resources\shaders\opengl\cas.glsl">
+      <Filter>System\Ps2\GS\Shaders\OpenGL</Filter>
+    </None>
     <None Include="..\bin\resources\shaders\opengl\convert.glsl">
+      <Filter>System\Ps2\GS\Shaders\OpenGL</Filter>
+    </None>
+    <None Include="..\bin\resources\shaders\opengl\imgui.glsl">
       <Filter>System\Ps2\GS\Shaders\OpenGL</Filter>
     </None>
     <None Include="..\bin\resources\shaders\opengl\interlace.glsl">
@@ -348,53 +360,41 @@
     <None Include="..\bin\resources\shaders\opengl\merge.glsl">
       <Filter>System\Ps2\GS\Shaders\OpenGL</Filter>
     </None>
-    <None Include="..\bin\resources\shaders\opengl\tfx_vgs.glsl">
-      <Filter>System\Ps2\GS\Shaders\OpenGL</Filter>
-    </None>
-    <None Include="..\bin\resources\shaders\opengl\tfx_fs.glsl">
+    <None Include="..\bin\resources\shaders\opengl\present.glsl">
       <Filter>System\Ps2\GS\Shaders\OpenGL</Filter>
     </None>
     <None Include="..\bin\resources\shaders\opengl\shadeboost.glsl">
       <Filter>System\Ps2\GS\Shaders\OpenGL</Filter>
     </None>
-    <None Include="..\bin\resources\shaders\opengl\imgui.glsl">
+    <None Include="..\bin\resources\shaders\opengl\tfx_fs.glsl">
       <Filter>System\Ps2\GS\Shaders\OpenGL</Filter>
     </None>
-    <None Include="..\bin\resources\shaders\opengl\present.glsl">
+    <None Include="..\bin\resources\shaders\opengl\tfx_vgs.glsl">
       <Filter>System\Ps2\GS\Shaders\OpenGL</Filter>
     </None>
-    <None Include="..\bin\resources\shaders\vulkan\interlace.glsl">
+    <None Include="..\bin\resources\shaders\vulkan\cas.glsl">
       <Filter>System\Ps2\GS\Shaders\Vulkan</Filter>
     </None>
     <None Include="..\bin\resources\shaders\vulkan\convert.glsl">
       <Filter>System\Ps2\GS\Shaders\Vulkan</Filter>
     </None>
-    <None Include="..\bin\resources\shaders\vulkan\merge.glsl">
+    <None Include="..\bin\resources\shaders\vulkan\imgui.glsl">
       <Filter>System\Ps2\GS\Shaders\Vulkan</Filter>
     </None>
-    <None Include="..\bin\resources\shaders\vulkan\tfx.glsl">
+    <None Include="..\bin\resources\shaders\vulkan\interlace.glsl">
+      <Filter>System\Ps2\GS\Shaders\Vulkan</Filter>
+    </None>
+    <None Include="..\bin\resources\shaders\vulkan\merge.glsl">
       <Filter>System\Ps2\GS\Shaders\Vulkan</Filter>
     </None>
     <None Include="..\bin\resources\shaders\vulkan\present.glsl">
       <Filter>System\Ps2\GS\Shaders\Vulkan</Filter>
     </None>
-    <None Include="..\bin\resources\shaders\vulkan\imgui.glsl">
-      <Filter>System\Ps2\GS\Shaders\Vulkan</Filter>
-    </None>
     <None Include="..\bin\resources\shaders\vulkan\shadeboost.glsl">
       <Filter>System\Ps2\GS\Shaders\Vulkan</Filter>
     </None>
-    <None Include="..\bin\resources\shaders\dx11\tfx.fx">
-      <Filter>System\Ps2\GS\Shaders\Direct3D</Filter>
-    </None>
-    <None Include="..\bin\resources\shaders\dx11\shadeboost.fx">
-      <Filter>System\Ps2\GS\Shaders\Direct3D</Filter>
-    </None>
-    <None Include="..\bin\resources\shaders\dx11\merge.fx">
-      <Filter>System\Ps2\GS\Shaders\Direct3D</Filter>
-    </None>
-    <None Include="..\bin\resources\shaders\dx11\interlace.fx">
-      <Filter>System\Ps2\GS\Shaders\Direct3D</Filter>
+    <None Include="..\bin\resources\shaders\vulkan\tfx.glsl">
+      <Filter>System\Ps2\GS\Shaders\Vulkan</Filter>
     </None>
     <None Include="..\bin\resources\shaders\dx11\convert.fx">
       <Filter>System\Ps2\GS\Shaders\Direct3D</Filter>
@@ -402,11 +402,23 @@
     <None Include="..\bin\resources\shaders\dx11\imgui.fx">
       <Filter>System\Ps2\GS\Shaders\Direct3D</Filter>
     </None>
+    <None Include="..\bin\resources\shaders\dx11\interlace.fx">
+      <Filter>System\Ps2\GS\Shaders\Direct3D</Filter>
+    </None>
+    <None Include="..\bin\resources\shaders\dx11\merge.fx">
+      <Filter>System\Ps2\GS\Shaders\Direct3D</Filter>
+    </None>
     <None Include="..\bin\resources\shaders\dx11\present.fx">
       <Filter>System\Ps2\GS\Shaders\Direct3D</Filter>
     </None>
-    <None Include="GS\Renderers\Vulkan\VKEntryPoints.inl">
-      <Filter>System\Ps2\GS\Renderers\Vulkan</Filter>
+    <None Include="..\bin\resources\shaders\dx11\shadeboost.fx">
+      <Filter>System\Ps2\GS\Shaders\Direct3D</Filter>
+    </None>
+    <None Include="..\bin\resources\shaders\dx11\tfx.fx">
+      <Filter>System\Ps2\GS\Shaders\Direct3D</Filter>
+    </None>
+    <None Include="..\bin\resources\shaders\dx11\cas.hlsl">
+      <Filter>System\Ps2\GS\Shaders\Direct3D</Filter>
     </None>
   </ItemGroup>
   <ItemGroup>
@@ -423,6 +435,9 @@
       <Filter>Misc</Filter>
     </ClCompile>
     <ClCompile Include="SaveState.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="SaveStateLegacy.cpp">
       <Filter>System</Filter>
     </ClCompile>
     <ClCompile Include="SourceLog.cpp">
@@ -533,6 +548,9 @@
     <ClCompile Include="Gif.cpp">
       <Filter>System\Ps2\EmotionEngine\DMAC\Gif</Filter>
     </ClCompile>
+    <ClCompile Include="R5900IssueModel.cpp">
+      <Filter>System\Ps2\EmotionEngine\EE</Filter>
+    </ClCompile>
     <ClCompile Include="R5900OpcodeTables.cpp">
       <Filter>System\Ps2\EmotionEngine\EE</Filter>
     </ClCompile>
@@ -617,6 +635,27 @@
     <ClCompile Include="IopMem.cpp">
       <Filter>System\Ps2\Iop</Filter>
     </ClCompile>
+    <ClCompile Include="IopThread\IopChannels.cpp">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClCompile>
+    <ClCompile Include="IopThread\IopLagControl.cpp">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClCompile>
+    <ClCompile Include="IopThread\IopLagRules.cpp">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClCompile>
+    <ClCompile Include="IopThread\IopPlacement.cpp">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClCompile>
+    <ClCompile Include="IopThread\IopThread.cpp">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClCompile>
+    <ClCompile Include="IopThread\IopThreadMode.cpp">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClCompile>
+    <ClCompile Include="IopThread\IopThreadVm.cpp">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClCompile>
     <ClCompile Include="R3000A.cpp">
       <Filter>System\Ps2\Iop</Filter>
     </ClCompile>
@@ -666,6 +705,9 @@
       <Filter>System\Ps2\IPU</Filter>
     </ClCompile>
     <ClCompile Include="GS.cpp">
+      <Filter>System\Ps2\GS\GIF</Filter>
+    </ClCompile>
+    <ClCompile Include="GSPace.cpp">
       <Filter>System\Ps2\GS\GIF</Filter>
     </ClCompile>
     <ClCompile Include="MTGS.cpp">
@@ -729,6 +771,63 @@
       <Filter>System\ISO</Filter>
     </ClCompile>
     <ClCompile Include="DebugTools\DebugInterface.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineArtifacts.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineFrames.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineModules.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineDraw.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineGS.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineTrace.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineEntry.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineImage.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineCode.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PinePacket.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineRegister.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineStep.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineOrder.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineCheckpoint.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineRetire.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineRun.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineMachine.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineInspect.cpp">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClCompile>
+    <ClCompile Include="DebugTools\PineSession.cpp">
       <Filter>System\Ps2\Debug</Filter>
     </ClCompile>
     <ClCompile Include="DebugTools\DisassemblyManager.cpp">
@@ -809,6 +908,9 @@
     <ClCompile Include="SPU2\spu2freeze.cpp">
       <Filter>System\Ps2\SPU2</Filter>
     </ClCompile>
+    <ClCompile Include="SPU2\spu2freeze-legacy.cpp">
+      <Filter>System\Ps2\SPU2</Filter>
+    </ClCompile>
     <ClCompile Include="SPU2\spu2sys.cpp">
       <Filter>System\Ps2\SPU2</Filter>
     </ClCompile>
@@ -829,6 +931,36 @@
     </ClCompile>
     <ClCompile Include="SPU2\Wavedump_wav.cpp">
       <Filter>System\Ps2\SPU2</Filter>
+    </ClCompile>
+    <ClCompile Include="DEV9\ACATA.cpp">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClCompile>
+    <ClCompile Include="DEV9\ACATAPI.cpp">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClCompile>
+    <ClCompile Include="DEV9\ACATA_IO.cpp">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClCompile>
+    <ClCompile Include="DEV9\ACATA_IO_CHD.cpp">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClCompile>
+    <ClCompile Include="DEV9\ACCORE.cpp">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClCompile>
+    <ClCompile Include="DEV9\ACJV.cpp">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClCompile>
+    <ClCompile Include="DEV9\ACRAM.cpp">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClCompile>
+    <ClCompile Include="DEV9\ACSRAM.cpp">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClCompile>
+    <ClCompile Include="DEV9\ACUART.cpp">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClCompile>
+    <ClCompile Include="DEV9\ACUART_GLUE.cpp">
+      <Filter>System\Ps2\DEV9</Filter>
     </ClCompile>
     <ClCompile Include="DEV9\AdapterUtils.cpp">
       <Filter>System\Ps2\DEV9</Filter>
@@ -974,10 +1106,22 @@
     <ClCompile Include="GS\GSBlock.cpp">
       <Filter>System\Ps2\GS</Filter>
     </ClCompile>
+    <ClCompile Include="GS\GSCacheFile.cpp">
+      <Filter>System\Ps2\GS</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\GSBlockId.cpp">
+      <Filter>System\Ps2\GS</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\GSCompileQueue.cpp">
+      <Filter>System\Ps2\GS</Filter>
+    </ClCompile>
     <ClCompile Include="GS\GSClut.cpp">
       <Filter>System\Ps2\GS</Filter>
     </ClCompile>
     <ClCompile Include="GS\GSDump.cpp">
+      <Filter>System\Ps2\GS</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\GSDumpBundle.cpp">
       <Filter>System\Ps2\GS</Filter>
     </ClCompile>
     <ClCompile Include="GS\GSLocalMemory.cpp">
@@ -1019,6 +1163,12 @@
     <ClCompile Include="CDVD\ChdFileReader.cpp">
       <Filter>System\ISO</Filter>
     </ClCompile>
+    <ClCompile Include="CDVD\ChdWriter.cpp">
+      <Filter>System\ISO</Filter>
+    </ClCompile>
+    <ClCompile Include="CDVD\ChdWriterImage.cpp">
+      <Filter>System\ISO</Filter>
+    </ClCompile>
     <ClCompile Include="GS\Renderers\DX11\GSDevice11.cpp">
       <Filter>System\Ps2\GS\Renderers\Direct3D11</Filter>
     </ClCompile>
@@ -1058,7 +1208,16 @@
     <ClCompile Include="GS\Renderers\Null\GSRendererNull.cpp">
       <Filter>System\Ps2\GS\Renderers\Null</Filter>
     </ClCompile>
+    <ClCompile Include="GS\Renderers\HW\GSLineRuns.cpp">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClCompile>
     <ClCompile Include="GS\Renderers\HW\GSRendererHW.cpp">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\HW\GSRendererHWBurstMemo.cpp">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\HW\GSRendererHWCopyRuns.cpp">
       <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
     </ClCompile>
     <ClCompile Include="GS\Renderers\HW\GSRendererHWMultiISA.cpp">
@@ -1076,7 +1235,13 @@
     <ClCompile Include="GS\Renderers\Common\GSDirtyRect.cpp">
       <Filter>System\Ps2\GS\Renderers\Common</Filter>
     </ClCompile>
+    <ClCompile Include="GS\Renderers\Common\GSFieldShiftDetector.cpp">
+      <Filter>System\Ps2\GS\Renderers\Common</Filter>
+    </ClCompile>
     <ClCompile Include="GS\Renderers\Common\GSDevice.cpp">
+      <Filter>System\Ps2\GS\Renderers\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\Common\GSHeadlessPresent.cpp">
       <Filter>System\Ps2\GS\Renderers\Common</Filter>
     </ClCompile>
     <ClCompile Include="GS\Renderers\Common\GSTexture.cpp">
@@ -1091,11 +1256,50 @@
     <ClCompile Include="GS\Renderers\Common\GSFunctionMap.cpp">
       <Filter>System\Ps2\GS\Renderers\Common</Filter>
     </ClCompile>
+    <ClCompile Include="GS\DriverReport\GSDriverReport.cpp">
+      <Filter>System\Ps2\GS</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\DriverReport\GSDriverReportActive.cpp">
+      <Filter>System\Ps2\GS</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\DriverReport\GSDriverReportClassify.cpp">
+      <Filter>System\Ps2\GS</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\DriverReport\GSDriverReportJson.cpp">
+      <Filter>System\Ps2\GS</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\DriverReport\GSDriverReportProfile.cpp">
+      <Filter>System\Ps2\GS</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\DriverReport\GSDriverReportSystem.cpp">
+      <Filter>System\Ps2\GS</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\DriverReport\GSDriverReportVulkan.cpp">
+      <Filter>System\Ps2\GS</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\Common\GSGPUDriverProfile.cpp">
+      <Filter>System\Ps2\GS\Renderers\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\Common\GSGPUProfile.cpp">
+      <Filter>System\Ps2\GS\Renderers\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\Common\GSGPUProfileMali.cpp">
+      <Filter>System\Ps2\GS\Renderers\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\Common\GSGPUProfileAdreno.cpp">
+      <Filter>System\Ps2\GS\Renderers\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\Common\GSGPUProfilePowerVR.cpp">
+      <Filter>System\Ps2\GS\Renderers\Common</Filter>
+    </ClCompile>
     <ClCompile Include="GS\GSCapture.cpp">
       <Filter>System\Ps2\GS\Window</Filter>
     </ClCompile>
     <ClCompile Include="GS\Renderers\DX11\D3D.cpp">
       <Filter>System\Ps2\GS\Renderers\Direct3D11</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\Vulkan\GSRunEmitterVK.cpp">
+      <Filter>System\Ps2\GS\Renderers\Vulkan</Filter>
     </ClCompile>
     <ClCompile Include="GS\Renderers\Vulkan\GSTextureVK.cpp">
       <Filter>System\Ps2\GS\Renderers\Vulkan</Filter>
@@ -1107,6 +1311,9 @@
       <Filter>System</Filter>
     </ClCompile>
     <ClCompile Include="GS\Renderers\HW\GSTextureReplacements.cpp">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\HW\GSTextureUpscaler.cpp">
       <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
     </ClCompile>
     <ClCompile Include="GS\Renderers\HW\GSTextureReplacementLoaders.cpp">
@@ -1301,10 +1508,25 @@
     <ClCompile Include="Counters.cpp">
       <Filter>System\Ps2\EmotionEngine\Hardware</Filter>
     </ClCompile>
+    <ClCompile Include="EECycleRate.cpp">
+      <Filter>System\Ps2\EmotionEngine\Hardware</Filter>
+    </ClCompile>
+    <ClCompile Include="EECycleRateController.cpp">
+      <Filter>System\Ps2\EmotionEngine\Hardware</Filter>
+    </ClCompile>
+    <ClCompile Include="EECycleRateSampler.cpp">
+      <Filter>System\Ps2\EmotionEngine\Hardware</Filter>
+    </ClCompile>
     <ClCompile Include="ps2\BiosTools.cpp">
       <Filter>Misc</Filter>
     </ClCompile>
     <ClCompile Include="PerformanceMetrics.cpp">
+      <Filter>Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\HostView.cpp">
+      <Filter>Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\ThreadObserver.cpp">
       <Filter>Tools</Filter>
     </ClCompile>
     <ClCompile Include="Input\InputSource.cpp">
@@ -1334,6 +1556,93 @@
     <ClCompile Include="Achievements.cpp">
       <Filter>Tools</Filter>
     </ClCompile>
+    <ClCompile Include="Arcade\AcGameFile.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Arcade\ArcadeFiles.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Arcade\ArcadeInput.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Arcade\ArcadeSetup.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="AutoTune\AutoTuneApplier.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="AutoTune\AutoTuneController.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="AutoTune\AutoTuneSampler.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="AutoTune\AutoTuneStore.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Autosave.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\CoverAutoDownload.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\CoverDownloadJob.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\CoverSources.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\DriverPacks.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\FileUtil.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\HttpFetcher.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\HttpTransportWinHTTP.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\Json.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\LocalLinkSettings.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\PatchRepo.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\PnachText.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\ResponseCache.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\TarGz.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\TarZstdExtractor.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\TextureArchivePath.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\TexturePackCatalog.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\TexturePackEngine.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\TexturePackInstaller.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\TexturePackState.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
+    <ClCompile Include="Catalog\ZipTextureExtractor.cpp">
+      <Filter>Misc\Catalog</Filter>
+    </ClCompile>
     <ClCompile Include="Hotkeys.cpp">
       <Filter>Misc</Filter>
     </ClCompile>
@@ -1352,10 +1661,37 @@
     <ClCompile Include="ImGui\FullscreenUI.cpp">
       <Filter>Misc\ImGui</Filter>
     </ClCompile>
+    <ClCompile Include="ImGui\FullscreenUI_Arcade.cpp">
+      <Filter>Misc\ImGui</Filter>
+    </ClCompile>
+    <ClCompile Include="ImGui\FullscreenUI_Drivers.cpp">
+      <Filter>Misc\ImGui</Filter>
+    </ClCompile>
+    <ClCompile Include="ImGui\FullscreenUI_OnlinePatches.cpp">
+      <Filter>Misc\ImGui</Filter>
+    </ClCompile>
+    <ClCompile Include="ImGui\FullscreenUI_Packs.cpp">
+      <Filter>Misc\ImGui</Filter>
+    </ClCompile>
+    <ClCompile Include="ImGui\FullscreenUI_Saves.cpp">
+      <Filter>Misc\ImGui</Filter>
+    </ClCompile>
     <ClCompile Include="ImGui\FullscreenUI_Settings.cpp">
       <Filter>Misc\ImGui</Filter>
     </ClCompile>
+    <ClCompile Include="ImGui\FullscreenUI_TexturePacks.cpp">
+      <Filter>Misc\ImGui</Filter>
+    </ClCompile>
+    <ClCompile Include="ImGui\FullscreenUIShot.cpp">
+      <Filter>Misc\ImGui</Filter>
+    </ClCompile>
     <ClCompile Include="ImGui\ImGuiFullscreen.cpp">
+      <Filter>Misc\ImGui</Filter>
+    </ClCompile>
+    <ClCompile Include="ImGui\ImGuiFullscreen_Keyboard.cpp">
+      <Filter>Misc\ImGui</Filter>
+    </ClCompile>
+    <ClCompile Include="ImGui\OnScreenKeyboardModel.cpp">
       <Filter>Misc\ImGui</Filter>
     </ClCompile>
     <ClCompile Include="CDVD\IsoHasher.cpp">
@@ -1366,6 +1702,9 @@
     </ClCompile>
     <ClCompile Include="SIO\Multitap\MultitapProtocol.cpp">
       <Filter>System\Ps2\Iop\SIO\Multitap</Filter>
+    </ClCompile>
+    <ClCompile Include="SIO\Memcard\MemcardBackup.cpp">
+      <Filter>System\Ps2\Iop\SIO\Memcard</Filter>
     </ClCompile>
     <ClCompile Include="SIO\Memcard\MemoryCardFile.cpp">
       <Filter>System\Ps2\Iop\SIO\Memcard</Filter>
@@ -1402,6 +1741,9 @@
     </ClCompile>
     <ClCompile Include="SPU2\ReverbResample.cpp" />
     <ClCompile Include="SIO\Pad\PadPopn.cpp">
+      <Filter>System\Ps2\Iop\SIO\PAD</Filter>
+    </ClCompile>
+    <ClCompile Include="SIO\Pad\PadScript.cpp">
       <Filter>System\Ps2\Iop\SIO\PAD</Filter>
     </ClCompile>
     <ClCompile Include="DebugTools\SymbolGuardian.cpp">
@@ -1478,6 +1820,9 @@
     <ClInclude Include="SaveState.h">
       <Filter>System\Include</Filter>
     </ClInclude>
+    <ClInclude Include="SaveStateLegacy.h">
+      <Filter>System\Include</Filter>
+    </ClInclude>
     <ClInclude Include="Dmac.h">
       <Filter>System\Ps2\EmotionEngine\Hardware</Filter>
     </ClInclude>
@@ -1523,6 +1868,9 @@
     <ClInclude Include="VUops.h">
       <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
     </ClInclude>
+    <ClInclude Include="VuMulBand.h">
+      <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
+    </ClInclude>
     <ClInclude Include="Sif.h">
       <Filter>System\Ps2\EmotionEngine\DMAC\Sif</Filter>
     </ClInclude>
@@ -1553,46 +1901,16 @@
     <ClInclude Include="R5900.h">
       <Filter>System\Ps2\EmotionEngine\EE</Filter>
     </ClInclude>
+    <ClInclude Include="R5900IssueModel.h">
+      <Filter>System\Ps2\EmotionEngine\EE</Filter>
+    </ClInclude>
     <ClInclude Include="R5900OpcodeTables.h">
       <Filter>System\Ps2\EmotionEngine\EE</Filter>
     </ClInclude>
     <ClInclude Include="COP0.h">
       <Filter>System\Ps2\EmotionEngine\EE</Filter>
     </ClInclude>
-    <ClInclude Include="x86\iCOP0.h">
-      <Filter>System\Ps2\EmotionEngine\EE\Dynarec</Filter>
-    </ClInclude>
-    <ClInclude Include="x86\iFPU.h">
-      <Filter>System\Ps2\EmotionEngine\EE\Dynarec</Filter>
-    </ClInclude>
-    <ClInclude Include="x86\iMMI.h">
-      <Filter>System\Ps2\EmotionEngine\EE\Dynarec</Filter>
-    </ClInclude>
     <ClInclude Include="x86\iR5900.h">
-      <Filter>System\Ps2\EmotionEngine\EE\Dynarec</Filter>
-    </ClInclude>
-    <ClInclude Include="x86\iR5900Arit.h">
-      <Filter>System\Ps2\EmotionEngine\EE\Dynarec</Filter>
-    </ClInclude>
-    <ClInclude Include="x86\iR5900AritImm.h">
-      <Filter>System\Ps2\EmotionEngine\EE\Dynarec</Filter>
-    </ClInclude>
-    <ClInclude Include="x86\iR5900Branch.h">
-      <Filter>System\Ps2\EmotionEngine\EE\Dynarec</Filter>
-    </ClInclude>
-    <ClInclude Include="x86\iR5900Jump.h">
-      <Filter>System\Ps2\EmotionEngine\EE\Dynarec</Filter>
-    </ClInclude>
-    <ClInclude Include="x86\iR5900LoadStore.h">
-      <Filter>System\Ps2\EmotionEngine\EE\Dynarec</Filter>
-    </ClInclude>
-    <ClInclude Include="x86\iR5900Move.h">
-      <Filter>System\Ps2\EmotionEngine\EE\Dynarec</Filter>
-    </ClInclude>
-    <ClInclude Include="x86\iR5900MultDiv.h">
-      <Filter>System\Ps2\EmotionEngine\EE\Dynarec</Filter>
-    </ClInclude>
-    <ClInclude Include="x86\iR5900Shift.h">
       <Filter>System\Ps2\EmotionEngine\EE\Dynarec</Filter>
     </ClInclude>
     <ClInclude Include="IopBios.h">
@@ -1605,6 +1923,39 @@
       <Filter>System\Ps2\Iop</Filter>
     </ClInclude>
     <ClInclude Include="IopMem.h">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClInclude>
+    <ClInclude Include="IopThread\EeBridge.h">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClInclude>
+    <ClInclude Include="IopThread\IopBridge.h">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClInclude>
+    <ClInclude Include="IopThread\IopChannels.h">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClInclude>
+    <ClInclude Include="IopThread\IopLagControl.h">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClInclude>
+    <ClInclude Include="IopThread\IopLagRules.h">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClInclude>
+    <ClInclude Include="IopThread\IopPlacement.h">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClInclude>
+    <ClInclude Include="IopThread\IopThread.h">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClInclude>
+    <ClInclude Include="IopThread\IopThreadMode.h">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClInclude>
+    <ClInclude Include="IopThread\IopThreadVm.h">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClInclude>
+    <ClInclude Include="IopThread\OwnerAsserts.h">
+      <Filter>System\Ps2\Iop</Filter>
+    </ClInclude>
+    <ClInclude Include="IopThread\SharedWord.h">
       <Filter>System\Ps2\Iop</Filter>
     </ClInclude>
     <ClInclude Include="R3000A.h">
@@ -1682,6 +2033,66 @@
     <ClInclude Include="DebugTools\DebugInterface.h">
       <Filter>System\Ps2\Debug</Filter>
     </ClInclude>
+    <ClInclude Include="DebugTools\PineArtifacts.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineFrames.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineModules.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineDraw.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineGS.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineTrace.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineEntry.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineImage.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineCode.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PinePacket.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineRegister.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PinePoint.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineStep.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineOrder.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineCheckpoint.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineRetire.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineRun.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineMachine.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineInspect.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
+    <ClInclude Include="DebugTools\PineSession.h">
+      <Filter>System\Ps2\Debug</Filter>
+    </ClInclude>
     <ClInclude Include="DebugTools\DisassemblyManager.h">
       <Filter>System\Ps2\Debug</Filter>
     </ClInclude>
@@ -1715,6 +2126,9 @@
     <ClInclude Include="CDVD\ChdFileReader.h">
       <Filter>System\ISO</Filter>
     </ClInclude>
+    <ClInclude Include="CDVD\ChdWriter.h">
+      <Filter>System\ISO</Filter>
+    </ClInclude>
     <ClInclude Include="CDVD\CsoFileReader.h">
       <Filter>System\ISO</Filter>
     </ClInclude>
@@ -1736,6 +2150,9 @@
     <ClInclude Include="PINE.h">
       <Filter>System\Include</Filter>
     </ClInclude>
+    <ClInclude Include="PineWire.h">
+      <Filter>System\Include</Filter>
+    </ClInclude>
     <ClInclude Include="FW.h">
       <Filter>System\Ps2\Iop\FW</Filter>
     </ClInclude>
@@ -1753,6 +2170,48 @@
     </ClInclude>
     <ClInclude Include="SPU2\spdif.h">
       <Filter>System\Ps2\SPU2</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACATA.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACATAPI.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACATA_IO_CHD.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACATA_IO_WRITES.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACATA_internal.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACCORE.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACDEV.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACJV.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACJV_Inputs.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACMACROS.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACRAM.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACSRAM.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACUART.h">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClInclude>
+    <ClInclude Include="DEV9\ACUART_GLUE.h">
+      <Filter>System\Ps2\DEV9</Filter>
     </ClInclude>
     <ClInclude Include="DEV9\AdapterUtils.h">
       <Filter>System\Ps2\DEV9</Filter>
@@ -1889,6 +2348,18 @@
     <ClInclude Include="GS\GSExtra.h">
       <Filter>System\Ps2\GS</Filter>
     </ClInclude>
+    <ClInclude Include="GS\GSFieldShow.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\PanelClock.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\PanelSync.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\PanelWorkClock.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
     <ClInclude Include="GS\GSGL.h">
       <Filter>System\Ps2\GS</Filter>
     </ClInclude>
@@ -1901,16 +2372,34 @@
     <ClInclude Include="GS\GSBlock.h">
       <Filter>System\Ps2\GS</Filter>
     </ClInclude>
+    <ClInclude Include="GS\GSCacheFile.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\GSBlockId.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
     <ClInclude Include="GS\GSClut.h">
       <Filter>System\Ps2\GS</Filter>
     </ClInclude>
     <ClInclude Include="GS\GSDump.h">
       <Filter>System\Ps2\GS</Filter>
     </ClInclude>
+    <ClInclude Include="GS\GSDumpBundle.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
     <ClInclude Include="GS\GSLocalMemory.h">
       <Filter>System\Ps2\GS</Filter>
     </ClInclude>
+    <ClInclude Include="GS\GSCompileQueue.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\GSCompileStats.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
     <ClInclude Include="GS\GSPerfMon.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\GSSpriteCover.h">
       <Filter>System\Ps2\GS</Filter>
     </ClInclude>
     <ClInclude Include="GS\GSState.h">
@@ -1991,13 +2480,49 @@
     <ClInclude Include="GS\Renderers\SW\GSRendererSW.h">
       <Filter>System\Ps2\GS\Renderers\Software</Filter>
     </ClInclude>
+    <ClInclude Include="GS\Renderers\SW\GSBlockWalk.h">
+      <Filter>System\Ps2\GS\Renderers\Software</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\SW\GSColourWalk.h">
+      <Filter>System\Ps2\GS\Renderers\Software</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\SW\GSCoordinateLag.h">
+      <Filter>System\Ps2\GS\Renderers\Software</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\SW\GSCoordinateWalk.h">
+      <Filter>System\Ps2\GS\Renderers\Software</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\SW\GSDepthWalk.h">
+      <Filter>System\Ps2\GS\Renderers\Software</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\SW\GSLevelOfDetail.h">
+      <Filter>System\Ps2\GS\Renderers\Software</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\SW\GSPerspectivePlane.h">
+      <Filter>System\Ps2\GS\Renderers\Software</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\SW\GSStqExtremes.h">
+      <Filter>System\Ps2\GS\Renderers\Software</Filter>
+    </ClInclude>
     <ClInclude Include="GS\Renderers\SW\GSScanlineEnvironment.h">
+      <Filter>System\Ps2\GS\Renderers\Software</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\SW\GSVertexQDivide.h">
       <Filter>System\Ps2\GS\Renderers\Software</Filter>
     </ClInclude>
     <ClInclude Include="GS\Renderers\SW\GSSetupPrimCodeGenerator.all.h">
       <Filter>System\Ps2\GS\Renderers\Software</Filter>
     </ClInclude>
     <ClInclude Include="GS\Renderers\SW\GSTextureCacheSW.h">
+      <Filter>System\Ps2\GS\Renderers\Software</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\SW\GSSwTextureDirty.h">
+      <Filter>System\Ps2\GS\Renderers\Software</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\SW\GSSwTargetAlias.h">
+      <Filter>System\Ps2\GS\Renderers\Software</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\SW\GSSwTextureReaders.h">
       <Filter>System\Ps2\GS\Renderers\Software</Filter>
     </ClInclude>
     <ClInclude Include="GS\Renderers\SW\GSVertexSW.h">
@@ -2021,10 +2546,19 @@
     <ClInclude Include="GS\Renderers\Common\GSRenderer.h">
       <Filter>System\Ps2\GS\Renderers\Common</Filter>
     </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSSwPrimRender.h">
+      <Filter>System\Ps2\GS\Renderers\Common</Filter>
+    </ClInclude>
     <ClInclude Include="GS\Renderers\Common\GSDirtyRect.h">
       <Filter>System\Ps2\GS\Renderers\Common</Filter>
     </ClInclude>
     <ClInclude Include="GS\Renderers\Common\GSDevice.h">
+      <Filter>System\Ps2\GS\Renderers\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\LibretroHandoff.h">
+      <Filter>System\Ps2\GS\Renderers\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSHeadlessPresent.h">
       <Filter>System\Ps2\GS\Renderers\Common</Filter>
     </ClInclude>
     <ClInclude Include="GS\Renderers\Common\GSShaderEnums.h">
@@ -2042,6 +2576,12 @@
     <ClInclude Include="GS\Renderers\Common\GSFunctionMap.h">
       <Filter>System\Ps2\GS\Renderers\Common</Filter>
     </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSGPUProfile.h">
+      <Filter>System\Ps2\GS\Renderers\Common</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSGPUProfilePrivate.h">
+      <Filter>System\Ps2\GS\Renderers\Common</Filter>
+    </ClInclude>
     <ClInclude Include="GS\GSCapture.h">
       <Filter>System\Ps2\GS\Window</Filter>
     </ClInclude>
@@ -2050,6 +2590,15 @@
     </ClInclude>
     <ClInclude Include="PerformanceMetrics.h">
       <Filter>System\Include</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\HostView.h">
+      <Filter>System\Include</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\ThreadObserver.h">
+      <Filter>System\Include</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Vulkan\GSRunEmitterVK.h">
+      <Filter>System\Ps2\GS\Renderers\Vulkan</Filter>
     </ClInclude>
     <ClInclude Include="GS\Renderers\Vulkan\GSTextureVK.h">
       <Filter>System\Ps2\GS\Renderers\Vulkan</Filter>
@@ -2061,7 +2610,16 @@
     <ClInclude Include="VMManager.h">
       <Filter>System</Filter>
     </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSTexelAddressedDraw.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
     <ClInclude Include="GS\Renderers\HW\GSTextureReplacements.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSTextureUpscaleSupport.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSTextureUpscaler.h">
       <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
     </ClInclude>
     <ClInclude Include="x86\iR5900Analysis.h">
@@ -2268,8 +2826,119 @@
     <ClInclude Include="Counters.h">
       <Filter>System\Ps2\EmotionEngine\Hardware</Filter>
     </ClInclude>
+    <ClInclude Include="EECycleRate.h">
+      <Filter>System\Ps2\EmotionEngine\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="EECycleRateController.h">
+      <Filter>System\Ps2\EmotionEngine\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="EECycleRateSampler.h">
+      <Filter>System\Ps2\EmotionEngine\Hardware</Filter>
+    </ClInclude>
     <ClInclude Include="Achievements.h">
       <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="LeaderboardEntries.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Arcade\AcGameFile.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Arcade\ArcadeFiles.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Arcade\ArcadeInput.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Arcade\ArcadeSetup.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="AutoTune\AutoTuneApplier.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="AutoTune\AutoTuneController.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="AutoTune\AutoTuneSampler.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="AutoTune\AutoTuneStore.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Autosave.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\BlockingAnswer.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\CancelToken.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\CoverAutoDownload.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\CoverDownloadJob.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\CoverSources.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\DriverPacks.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\Fetch.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\FileOps.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\FileUtil.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\HttpFetcher.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\Json.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\LocalLinkSettings.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\PatchRepo.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\PnachText.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\ResponseCache.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\TarGz.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\TarZstdExtractor.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\TextureArchivePath.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\TexturePackCatalog.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\TexturePackEngine.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\TexturePackInstaller.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\TexturePackState.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Catalog\ZipTextureExtractor.h">
+      <Filter>Misc\Catalog</Filter>
+    </ClInclude>
+    <ClInclude Include="Input\AndroidNativeRumble.h">
+      <Filter>Misc\Input</Filter>
     </ClInclude>
     <ClInclude Include="Input\InputManager.h">
       <Filter>Misc\Input</Filter>
@@ -2313,7 +2982,19 @@
     <ClInclude Include="ImGui\FullscreenUI_Internal.h">
       <Filter>Misc\ImGui</Filter>
     </ClInclude>
+    <ClInclude Include="ImGui\FullscreenUI_PageDwell.h">
+      <Filter>Misc\ImGui</Filter>
+    </ClInclude>
+    <ClInclude Include="ImGui\FullscreenUIShot.h">
+      <Filter>Misc\ImGui</Filter>
+    </ClInclude>
     <ClInclude Include="ImGui\ImGuiFullscreen.h">
+      <Filter>Misc\ImGui</Filter>
+    </ClInclude>
+    <ClInclude Include="ImGui\ImGuiFullscreen_Keyboard.h">
+      <Filter>Misc\ImGui</Filter>
+    </ClInclude>
+    <ClInclude Include="ImGui\OnScreenKeyboardModel.h">
       <Filter>Misc\ImGui</Filter>
     </ClInclude>
     <ClInclude Include="CDVD\IsoHasher.h">
@@ -2325,6 +3006,9 @@
     <ClInclude Include="SIO\Multitap\MultitapProtocol.h">
       <Filter>System\Ps2\Iop\SIO\Multitap</Filter>
     </ClInclude>
+    <ClInclude Include="SIO\Memcard\MemcardBackup.h">
+      <Filter>System\Ps2\Iop\SIO\Memcard</Filter>
+    </ClInclude>
     <ClInclude Include="SIO\Memcard\MemoryCardFile.h">
       <Filter>System\Ps2\Iop\SIO\Memcard</Filter>
     </ClInclude>
@@ -2335,6 +3019,9 @@
       <Filter>System\Ps2\Iop\SIO\Memcard</Filter>
     </ClInclude>
     <ClInclude Include="SIO\Pad\PadBase.h">
+      <Filter>System\Ps2\Iop\SIO\PAD</Filter>
+    </ClInclude>
+    <ClInclude Include="SIO\Pad\PadButtons.h">
       <Filter>System\Ps2\Iop\SIO\PAD</Filter>
     </ClInclude>
     <ClInclude Include="SIO\Pad\PadDualshock2.h">
@@ -2365,6 +3052,9 @@
       <Filter>System\Ps2\Iop\SIO\PAD</Filter>
     </ClInclude>
     <ClInclude Include="SIO\Pad\PadPopn.h">
+      <Filter>System\Ps2\Iop\SIO\PAD</Filter>
+    </ClInclude>
+    <ClInclude Include="SIO\Pad\PadScript.h">
       <Filter>System\Ps2\Iop\SIO\PAD</Filter>
     </ClInclude>
     <ClInclude Include="SupportURLs.h" />
@@ -2447,5 +3137,287 @@
     <Natvis Include="GS\GS.natvis">
       <Filter>System\Ps2\GS</Filter>
     </Natvis>
+    <ClCompile Include="DEV9\LocalLinkAdapter.cpp">
+      <Filter>System\Ps2\DEV9</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\Common\GSPassScheduler.cpp">
+      <Filter>System\Ps2\GS\Renderers\Common</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\HW\GSBurstMemo.cpp">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\HW\GSDrawRow.cpp">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\HW\GSDrawLog.cpp">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClCompile>
+    <ClCompile Include="GS\Renderers\Null\GSDeviceNone.cpp">
+      <Filter>System\Ps2\GS\Renderers\Null</Filter>
+    </ClCompile>
+    <ClCompile Include="VU1Trace.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="ee_divtrace.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="microVU_Divtrace.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="no-jit-improvements.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="vu_capture.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="PerGameOverrides.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\Placement.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\PlacementApplier.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\PlacementRuntime.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\PlacementStore.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\PlacementController.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\PlacementDemand.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\PlacementScore.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClCompile Include="Placement\WaitPolicy.cpp">
+      <Filter>Misc</Filter>
+    </ClCompile>
+    <ClInclude Include="GS\GSBackQueue.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\GSVertexKick.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\GSVertexKickKernel.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSFieldShiftDetector.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSFieldShiftPolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSBlendCarry.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSBlendConstantPolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSRunsPolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSBackThreadPolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSCopyRoadBlendingPolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSAlphaBitLogicOp.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSRunSnapshot.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSReplacementAlphaSnap.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSFastStencilShadow.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSStencilCounter.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSFramebufferFetchPolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSMeasurementOverrides.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSDynamicFeedbackLoopPolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSDrawRoad.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSSelfReadRoadPolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSInterlaceModePolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSNativeTexelGridPolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSPassScheduler.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSPresentationPolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSSnapshotPolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSTargetSizePolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSStreamRingFlushRange.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSStreamRingGrowth.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\DriverReport\GSDriverReport.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\DriverReport\GSDriverReportActive.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\DriverReport\GSDriverReportClassify.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\DriverReport\GSDriverReportJson.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\DriverReport\GSDriverReportProfile.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\DriverReport\GSDriverReportSystem.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\DriverReport\GSDriverReportVulkan.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSStreamRingMemoryPolicy.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSRawBindCache.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSShortRunTextures.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSRowEmitter.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Common\GSStreamRingRegistry.h">
+      <Filter>System\Ps2\GS</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSAlphaKnownBits.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSAlphaKnownRects.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSTargetRebase.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSDepthCoverage.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSDrawAlphaMask.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSBurstMemo.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSDrawRow.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSDepthFormatMove.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSDrawLog.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSLineRuns.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSLineWalk.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSPointPlace.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\HW\GSSpriteEdgeSnap.h">
+      <Filter>System\Ps2\GS\Renderers\Hardware</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Null\GSDeviceNone.h">
+      <Filter>System\Ps2\GS\Renderers\Null</Filter>
+    </ClInclude>
+    <ClInclude Include="GS\Renderers\Null\GSNullDeviceProfile.h">
+      <Filter>System\Ps2\GS\Renderers\Null</Filter>
+    </ClInclude>
+    <ClInclude Include="GSPace.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="MTGS.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="VU1Trace.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="ee_divtrace.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="microVU_Divtrace.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="no-jit-improvements.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="vu_capture.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="EeFpuFormat.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="EeFpuModel.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="VuEfuModel.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="PerGameOverrides.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\Placement.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementApplier.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementRuntime.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementStore.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementController.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementDemand.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\PlacementScore.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
+    <ClInclude Include="Placement\WaitPolicy.h">
+      <Filter>Misc</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

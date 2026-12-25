@@ -163,8 +163,9 @@ public:
         Kind kind{Kind::Failed};
         /// Added: the new note. Exists: the notes Anki has already.
         QList<qint64> notes;
-        /// Failed: what went wrong.
+        /// Failed: what went wrong, and whether that says it all (it names what to change).
         QString message;
+        bool says_all{};
         /// Added: the field VN Library's media add-on wanted a web address in, when the card
         /// went through it and this was not known yet. It is remembered for the next card.
         QString address_field;

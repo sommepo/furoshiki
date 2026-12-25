@@ -36,9 +36,11 @@ case "$id" in
   melonds) core="$forks/melonds/build-core/bin/reader_core_melonds.so" ;;
   xsystem4) core="$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ;;
   xsystem4_rancex) core="$forks/xsystem4/build-core/out/reader_core_xsystem4_rancex.so" ;;
+  xsystem4_dohna) core="$forks/xsystem4-dohna/build-core/out/reader_core_xsystem4_dohna.so" ;;
   lucifen) core="$forks/lucifen/build-core/out/reader_core_lucifen.so" ;;
   kirikiri) core="$forks/kirikiri/build-core/out/reader_core_kirikiri.so" ;;
   nscripter) core="$forks/nscripter/build-core/out/reader_core_nscripter.so" ;;
+  catsystem2) core="$forks/catsystem2/build-core/out/reader_core_catsystem2.so" ;;
   openbgi) core="$forks/openbgi/build-core/out/reader_core_openbgi.so" ;;
   *) echo "core-folder-linux: no core called $id" >&2; exit 1 ;;
 esac
@@ -82,6 +84,7 @@ case "$id" in
   vita3k) cp -r "$forks/vita3k/build-core/bin/vita3k" "$out/vita3k" ;;
   xsystem4) cp -r "$forks/xsystem4-upstream/build-core/out/xsystem4" "$out/xsystem4" ;;
   xsystem4_rancex) cp -r "$forks/xsystem4/build-core/out/xsystem4_rancex" "$out/xsystem4_rancex" ;;
+  xsystem4_dohna) cp -r "$forks/xsystem4-dohna/build-core/out/xsystem4_dohna" "$out/xsystem4_dohna" ;;
 esac
 "$python" "$here/elf_rpath.py" '$ORIGIN:$ORIGIN/lib' "$out/reader_core_$id.so"
 if compgen -G "$out/lib/*" > /dev/null; then

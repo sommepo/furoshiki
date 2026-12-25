@@ -1,46 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- In-game reading stats overlay settings (Settings › Statistics › Statistics in game). -->
+<!-- In-game reading stats overlay settings (Settings › Statistics › Reading stats over the game). -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <SwitchPreferenceCompat
+    <org.readers.app.reader.ui.SwitchRow
         app:key="reader_session_hud"
         app:defaultValue="true"
         app:title="@string/reader_pref_session_hud"
-        app:summary="@string/reader_pref_session_hud_summary"
         app:iconSpaceReserved="false" />
-    <ListPreference
+    <org.readers.app.reader.ui.ListRow
         app:key="reader_stats_style"
         app:defaultValue="popup"
         app:dependency="reader_session_hud"
         app:entries="@array/reader_stats_style_entries"
         app:entryValues="@array/reader_stats_style_values"
         app:title="@string/reader_pref_stats_style"
-        app:useSimpleSummaryProvider="true"
         app:iconSpaceReserved="false" />
-    <ListPreference
+    <org.readers.app.reader.ui.ListRow
         app:key="reader_stats_scope"
         app:defaultValue="session"
         app:dependency="reader_session_hud"
         app:entries="@array/reader_stats_scope_entries"
         app:entryValues="@array/reader_stats_scope_values"
         app:title="@string/reader_pref_stats_scope"
-        app:useSimpleSummaryProvider="true"
         app:iconSpaceReserved="false" />
-    <SwitchPreferenceCompat
+    <org.readers.app.reader.ui.SwitchRow
         app:key="reader_stats_goal"
         app:defaultValue="false"
         app:dependency="reader_session_hud"
         app:title="@string/reader_pref_stats_goal"
         app:iconSpaceReserved="false" />
-    <SeekBarPreference
+    <org.readers.app.reader.ui.NumberRow
         app:key="reader_stats_scale"
         app:defaultValue="100"
         app:dependency="reader_session_hud"
         app:min="60"
         android:max="200"
         app:seekBarIncrement="5"
-        app:showSeekBarValue="true"
         app:title="@string/reader_pref_stats_scale"
         app:iconSpaceReserved="false" />
 </PreferenceScreen>

@@ -35,7 +35,15 @@ data class PresentedLine(
     val backlogId: Long,
     /** The game's ID for a line out of the backlog; empty for one of the game being read. */
     val game: String = ""
-)
+) {
+    companion object {
+        /**
+         * The [backlogId] of a menu's text, which is not in the backlog: below -1, and another for
+         * each window, so that a word looked up in one entry is not marked in the others too.
+         */
+        fun menuId(window: String): Long = -2L - (window.hashCode().toLong() and 0xffffffffL)
+    }
+}
 
 /** Whether a text profile is active for the running game. */
 data class ProfileStatus(
@@ -694,7 +702,8 @@ object ReaderSession {
     private fun handleLine(line: TextLine, now: Long) {
         if (line.isMenu) {
             // Not read: only placed on the screen, for a tap to pick an entry.
-            val presented = PresentedLine(line, LineAccounting(0, reread = true, counted = false, sessionId = null), -1L)
+            val presented = PresentedLine(line, LineAccounting(0, reread = true, counted = false, sessionId = null),
+                PresentedLine.menuId(line.window))
             main.post { if (isActive && line.window.isNotEmpty()) adoptWindowLine(presented) }
             return
         }

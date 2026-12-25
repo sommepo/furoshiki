@@ -428,8 +428,8 @@
   }
 
   // ---- The definitions chosen for the card ----
-  // A dictionary's name or one of its senses is chosen with the mark that shows under the pointer,
-  // a held finger, or a controller's button; the card then has those definitions in place of the
+  // A dictionary's name or one of its senses is chosen with the mark that shows under the pointer
+  // (on Android always beside the name), or a controller's button; the card then has those definitions in place of the
   // first dictionary's (the "add" message's "entries": their numbers among the word's entries).
   // Chosen again, it is taken back. Offered only where a word has more than one definition.
   const picks = new Map(); // an entry's index → the numbers chosen
@@ -470,7 +470,8 @@
   popup.addEventListener("pointerdown", (event) => {
     letGoOfPick();
     heldPick = false;
-    if (event.pointerType !== "touch" || !event.target.closest || event.target.closest("button")) return;
+    // Where the page offers Copy, a held finger is for that alone.
+    if (model.copy || event.pointerType !== "touch" || !event.target.closest || event.target.closest("button")) return;
     const node = event.target.closest("[data-pick]");
     if (!node) return;
     heldAt = { x: event.clientX, y: event.clientY };
@@ -1087,6 +1088,9 @@
     if (!insideArea(target)) return;
     const selected = window.getSelection && String(window.getSelection());
     const link = target.closest(".link");
+    // A browser's popup: text that was selected is there to be copied, and an address is opened.
+    if (model.browser && selected) return;
+    if ((model.browser || model.links) && link && link.dataset.address) { post({ type: "open", address: link.dataset.address }); return; }
     let text = selected && JAPANESE.test(selected) ? selected.replace(/\s+/g, "").slice(0, INSIDE_LENGTH) : "";
     if (!text && link) text = linkText(link);
     if (!text || !JAPANESE.test(text)) text = textAt(event.clientX, event.clientY);
@@ -1095,6 +1099,89 @@
     post({ type: "lookup", text: text, whole: !!link });
     post({ type: "feedback", kind: "step" });
   });
+
+  // ---- Copying (model.copy) ----
+  // A right click or a held finger on a word or a definition shows a Copy key there; Reader.copy
+  // copies at once, for a key of the keyboard or a controller.
+  const COPY_HOLD_MS = 500, COPY_SLIP = 10;
+  let copyKey = null, copyTimer = null, copyFrom = null, copyHeld = false;
+  /** What a copy at [target] takes: {node, text}, or null. */
+  function copied(target) {
+    if (!target || !target.closest || target.closest("button, .tag, .tab, .trail, .actions")) return null;
+    const section = target.closest(".entry[data-index]");
+    const entry = section && (model.entries || [])[Number(section.dataset.index)];
+    if (entry && target.closest(".head")) return { node: section.querySelector(".headword") || section, text: entry.expression };
+    const node = target.closest(".gloss, .sc-definition, li, td, th, dd, .notes, .sense, .kanji, .name-card, .grammar");
+    if (!node) return null;
+    const plain = node.cloneNode(true);
+    plain.querySelectorAll("rt, rp, .key-mark, .more, .sense-more, .pick, button").forEach((one) => one.remove());
+    const text = (plain.textContent || "").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+    return text ? { node, text } : null;
+  }
+  function dropCopyKey() {
+    clearTimeout(copyTimer);
+    if (!copyKey) return;
+    copyKey.key.remove();
+    copyKey.node.classList.remove("copying");
+    copyKey = null;
+  }
+  function offerCopy(target, x, y) {
+    const found = copied(target);
+    dropCopyKey();
+    if (!found) return false;
+    const key = element("button", "copy-key", (model.labels && model.labels.copy) || "Copy");
+    key.type = "button";
+    key.addEventListener("click", (event) => {
+      event.stopPropagation();
+      post({ type: "copy", text: found.text });
+      dropCopyKey();
+    });
+    found.node.classList.add("copying");
+    // Beside the popup, not in it: a blurred popup would place it by its own box.
+    document.body.appendChild(key);
+    const box = key.getBoundingClientRect(), frame = popup.getBoundingClientRect();
+    key.style.left = Math.max(frame.left + 4, Math.min(x - box.width / 2, frame.right - box.width - 4)) + "px";
+    const above = y - box.height - 10;
+    key.style.top = (above > frame.top + 2 ? above : Math.min(y + 14, frame.bottom - box.height - 4)) + "px";
+    copyKey = { key, node: found.node };
+    post({ type: "feedback", kind: "step" });
+    return true;
+  }
+  /** The definition the cursor is on, or the word. */
+  function copyNow() {
+    const line = wordAt && wordAt.node.isConnected ? wordAt.node.parentElement : null;
+    const found = line ? copied(line) : null;
+    const entry = (model.entries || [])[Math.max(0, chosen)];
+    const text = found ? found.text : entry && entry.expression;
+    if (text) post({ type: "copy", text });
+  }
+  popup.addEventListener("contextmenu", (event) => {
+    if (!model.copy) return;
+    event.preventDefault();
+    if (!copyHeld) offerCopy(event.target, event.clientX, event.clientY);
+  });
+  popup.addEventListener("pointerdown", (event) => {
+    copyHeld = false;
+    if (copyKey && !copyKey.key.contains(event.target)) dropCopyKey();
+    if (!model.copy || event.pointerType === "mouse") return;
+    copyFrom = { x: event.clientX, y: event.clientY };
+    const target = event.target;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => { copyHeld = offerCopy(target, copyFrom.x, copyFrom.y); }, COPY_HOLD_MS);
+  });
+  popup.addEventListener("pointermove", (event) => {
+    if (copyFrom && Math.hypot(event.clientX - copyFrom.x, event.clientY - copyFrom.y) > COPY_SLIP) clearTimeout(copyTimer);
+  });
+  ["pointerup", "pointercancel"].forEach((kind) => popup.addEventListener(kind, () => clearTimeout(copyTimer)));
+  popup.addEventListener("scroll", dropCopyKey, { passive: true, capture: true });
+  // The tap that a held finger ends with looks nothing up.
+  popup.addEventListener("click", (event) => {
+    if (!copyHeld) return;
+    copyHeld = false;
+    if (copyKey && copyKey.key.contains(event.target)) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  }, { capture: true });
 
   function linkText(link) {
     return (link.dataset.query || link.textContent || "").replace(/\s+/g, "").slice(0, INSIDE_LENGTH);
@@ -1386,10 +1473,25 @@
     return /url\s*\(|image-set\s*\(|expression\s*\(|javascript\s*:|-moz-binding|@import/i.test(plain);
   }
 
+  /**
+   * The long arrow that dictionaries put before the word an entry leads to. Drawn, not written: few
+   * fonts have it (U+27F6), and those that do have it at a height of their own, off the middle of
+   * the characters beside it.
+   */
+  function arrow() {
+    const node = element("span", "sc-arrow");
+    node.setAttribute("aria-hidden", "true");
+    node.innerHTML = '<svg viewBox="0 0 24 16"><path d="M1.5 8H22M16.5 2.5 22 8l-5.5 5.5"/></svg>';
+    return node;
+  }
+
   function content(node, out, media) {
     if (node === null || node === undefined) return;
     if (typeof node === "string" || typeof node === "number") {
-      out.appendChild(document.createTextNode(String(node)));
+      String(node).split("\u27f6").forEach((text, at) => {
+        if (at) out.appendChild(arrow());
+        if (text) out.appendChild(document.createTextNode(text));
+      });
       return;
     }
     if (Array.isArray(node)) {
@@ -1423,6 +1525,15 @@
         made.style[key] = typeof value === "number" && /^(margin|padding|fontSize|borderWidth|borderRadius)/.test(key) ? value + "em" : text;
       });
     }
+    // Text on a box of the dictionary's own colour keeps its colour, and so does what is in the box.
+    const css = node.style && typeof node.style === "object" ? node.style : {};
+    const boxed = [css.background, css.backgroundColor].some((one) => one && fills(String(one)));
+    const cut = /^var\(--background-color(?![\w-])/.test(String(css.color || ""));
+    if (boxed || cut) made.classList.add("own-box");
+    if (css.color && (cut || !(boxed || boxesOpen)) && made.style.color) {
+      made.dataset.ink = String(css.color);
+      ink(made);
+    }
     if (node.lang && /^[A-Za-z-]{2,12}$/.test(node.lang)) made.lang = node.lang;
     // Arabic, Hebrew, Persian or Urdu runs right to left; any block finds its own direction from
     // its first letters, so a line of Arabic with Japanese in it reads in the right order.
@@ -1439,11 +1550,26 @@
       const query = /[?&]query=([^&#]*)/.exec(String(node.href || ""));
       if (query) {
         try { made.dataset.query = decodeURIComponent(query[1].replace(/\+/g, " ")); } catch (error) { /* its text is used */ }
+      } else if (/^https?:\/\//i.test(String(node.href || ""))) {
+        made.dataset.address = String(node.href);
       }
     }
+    if (boxed) boxesOpen++;
     content(node.content, made, media);
+    if (boxed) boxesOpen--;
     out.appendChild(made);
   }
+  const filling = new Map(); // a background as the dictionary gives it → whether it hides the ground
+  function fills(background) {
+    let known = filling.get(background);
+    if (known === undefined) {
+      const colour = resolved(background);
+      known = colour ? colour[3] >= 0.5 : /gradient|url\(/i.test(background);
+      filling.set(background, known);
+    }
+    return known;
+  }
+  let boxesOpen = 0; // the dictionary's own coloured boxes round what is being made
 
   /**
    * Converts a Yomitan structured-content data key into its HTML attribute name, matching
@@ -1697,7 +1823,8 @@
         const name = String(title).replace(/["\\]/g, "\\$&").replace(/\n/g, " ");
         const out = [];
         writeCss(parseCss(css), ['.sense[data-dictionary="' + name + '"] .sc'], out);
-        scoped = out.join("\n");
+        // Text in the page's own ground is a sign cut out of a filled box: it needs a real colour.
+        scoped = out.join("\n").replace(/(^|[{;\s])color:\s*var\(--background-color(?![\w-])[^)]*\)/g, "$1color: var(--ground)");
       }
       kept.set(title, { css, scoped });
       parts.push(scoped);
@@ -1707,7 +1834,92 @@
     if (text !== stylesShown) {
       stylesShown = text;
       node.textContent = text;
+      inkSheets();
     }
+  }
+
+  // ---- A dictionary's own colours, made to be read on the popup's ground ----
+  // Dictionaries choose the colours of their text for white paper. A colour that is hard to read on
+  // the style's ground is made lighter, or darker on a light ground, as far as it needs to be. Each
+  // colour is worked out once for a style and an opacity.
+  const READABLE = 4.5;
+  const inks = new Map();        // a colour as the dictionary gives it → as the popup shows it
+  const authored = new WeakMap(); // a stylesheet's rule → its colour as the dictionary gives it
+  let paper = null;              // the ground over the scene that suits it least; null where it has no plain colour
+  let inkEnd = [255, 255, 255];
+  let probe = null;
+  const lightOf = (rgb) => [0.2126, 0.7152, 0.0722].reduce((sum, part, at) => {
+    const value = rgb[at] / 255;
+    return sum + part * (value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4));
+  }, 0);
+  const contrastOf = (a, b) => {
+    const one = lightOf(a), other = lightOf(b);
+    return (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
+  };
+  const between = (a, b, part) => [0, 1, 2].map((at) => a[at] * (1 - part) + b[at] * part);
+  /** Any colour of a dictionary as [red, green, blue, alpha], or null: names and variables too. */
+  function resolved(colour) {
+    if (!probe) {
+      const place = element("div", "sc");
+      place.hidden = true;
+      probe = place.appendChild(document.createElement("i"));
+      document.body.appendChild(place);
+    }
+    probe.style.color = "";
+    probe.style.color = colour;
+    if (!probe.style.color) return null;
+    const said = getComputedStyle(probe).color;
+    // A mixed colour is computed as color(srgb red green blue / alpha), each from 0 to 1.
+    const mixed = /^color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.e-]+))?\)$/.exec(said);
+    return mixed ? [mixed[1] * 255, mixed[2] * 255, mixed[3] * 255, mixed[4] === undefined ? 1 : Number(mixed[4])] : parseRgb(said);
+  }
+  function readable(colour) {
+    if (!paper) return colour;
+    let shown = inks.get(colour);
+    if (shown === undefined) {
+      const from = resolved(colour);
+      shown = colour;
+      if (from && from[3] > 0.5 && contrastOf(from, paper) < READABLE) {
+        let made = from;
+        for (let step = 1; step <= 10 && contrastOf(made, paper) < READABLE; step++) made = between(from, inkEnd, step / 10);
+        shown = "rgb(" + made.slice(0, 3).map(Math.round).join(", ") + ")";
+      }
+      inks.set(colour, shown);
+    }
+    return shown;
+  }
+  /** The colour of one element's text. */
+  function ink(node) {
+    const own = node.dataset.ink;
+    node.style.color = /^var\(--background-color(?![\w-])/.test(own) ? "var(--ground)" : readable(own);
+  }
+  function inkSheets() {
+    const node = document.getElementById("dictionaries");
+    if (!paper || !node || !node.sheet) return;
+    const walk = (rules) => Array.from(rules || []).forEach((rule) => {
+      const style = rule.style;
+      if (style && style.color && !style.background && !style.backgroundColor) {
+        if (!authored.has(rule)) authored.set(rule, style.color);
+        const colour = authored.get(rule);
+        if (!/inherit|currentcolor|transparent|initial|unset|var\(--(ground|text|fg)\b/i.test(colour)) {
+          style.setProperty("color", readable(colour), style.getPropertyPriority("color"));
+        }
+      }
+      if (rule.cssRules) walk(rule.cssRules);
+    });
+    walk(node.sheet.cssRules);
+  }
+  /** After a change of the style or of its opacity ([ground] as parseRgb gives it, or null). */
+  function inkGround(ground, opacity) {
+    inks.clear();
+    filling.clear();
+    if (ground) {
+      const scene = lightOf(ground) < 0.2 ? [255, 255, 255] : [0, 0, 0];
+      paper = between(scene, ground, Math.min(1, Math.max(0.2, ground[3] * opacity)));
+      inkEnd = lightOf(paper) < 0.2 ? [255, 255, 255] : [0, 0, 0];
+    } else paper = null;
+    popup.querySelectorAll("[data-ink]").forEach(ink);
+    inkSheets();
   }
   /** For the tests: a stylesheet as this page puts it under [scope]. */
   function scopedCss(css, scope) {
@@ -1949,6 +2161,9 @@
     // The dictionary the d-pad's left and right are on: opened, or collapsed again.
     const line = cursorLine(section);
     if (line && !section.classList.contains("recall")) return () => { line.click(); markLine(section, line); step(); reportSoon(); };
+    // An entry that only leads to another word: that word.
+    const lead = section.querySelector(".link.lead");
+    if (lead && !section.classList.contains("recall")) return () => { post({ type: "lookup", text: linkText(lead), whole: true }); step(); };
     // Definitions first, then the tags and the frequency lists behind their "+N".
     const seen = (query) => Array.from(section.querySelectorAll(query)).find((node) => node.offsetParent !== null);
     const more = seen(".more, .sense-more, .dictionary-name.folded") || seen(".more-tags, .more-frequencies");
@@ -1974,17 +2189,22 @@
   function headline(entry) {
     const head = element("div", "head");
     const word = element("ruby", "headword");
-    // look.pitch "over" (the default): the pitch line is drawn over the reading's kana, where the
-    // reading is (the furigana, the reading beside the word, or a kana word itself).
+    // look.pitch "over" (the default): the pitch line is drawn over the kana of a kana word, and
+    // over the full reading beside a word with kanji. The furigana itself carries no line.
     const first = overReading(entry);
-    // When a kanji word has multiple pitch accents for its reading, leave the reading plain and
-    // render all pitch variants in a single uniform row beside the headword rather than drawing
-    // the first over the furigana and the rest beside it. Kana-only headwords still render the
-    // first pitch line on the headword itself to avoid repeating the word.
-    const row = !!(first && entry.reading && first.several);
+    // A word with kanji has its furigana over the kanji alone, which leaves no whole reading to
+    // draw a line over, so every pitch of the reading is in one row beside the headword. Kana-only
+    // headwords have the first pitch line on the headword itself, to avoid repeating the word.
+    const row = !!(first && entry.reading);
     const over = row ? null : first;
-    word.appendChild(over && !entry.reading ? over.draw() : document.createTextNode(entry.expression));
-    if (entry.reading) {
+    if (!over && entry.reading && entry.furigana) {
+      // The reading given out over the kanji: [[text, its reading or ""], ...].
+      entry.furigana.forEach(([text, reading]) => {
+        word.appendChild(document.createTextNode(text));
+        word.appendChild(element("rt", null, reading));
+      });
+    } else word.appendChild(over && !entry.reading ? over.draw() : document.createTextNode(entry.expression));
+    if (entry.reading && (over || !entry.furigana)) {
       const rt = element("rt", null, over ? null : entry.reading);
       if (over) rt.appendChild(over.draw());
       word.appendChild(rt);
@@ -1994,7 +2214,7 @@
     // "all" modes (or multi-pitch "over" rows), omit the plain .reading span so the reading is
     // not duplicated beside the pitch-annotated reading; furigana (<rt>) above the headword is
     // still kept.
-    const form = (model.look || {}).pitch || "over";
+    const form = pitchForm();
     const pitches = pitchesOf(entry, first, row);
     const readingHira = toHiragana(entry.reading || "");
     const own = entry.reading && (form === "text" || form === "all" || (form === "over" && first))
@@ -2150,12 +2370,21 @@
   }
 
   /**
+   * How pitch is drawn (look.pitch). A style that hides pitch says so with "--pitch: off" on the
+   * popup, so that a style with its reading beside the word gets the plain reading back.
+   */
+  function pitchForm() {
+    if (getComputedStyle(popup).getPropertyValue("--pitch").trim() === "off") return "off";
+    return (model.look || {}).pitch || "over";
+  }
+
+  /**
    * The pitch accent to draw over the entry's reading (look.pitch "over"): the first position a
    * dictionary gives for this very reading, as {position, several, draw()}; null when there is
    * none or another form is chosen. `several`: the reading has more than one fall.
    */
   function overReading(entry) {
-    if (((model.look || {}).pitch || "over") !== "over") return null;
+    if (pitchForm() !== "over") return null;
     const reading = entry.reading || entry.expression;
     const readingHira = toHiragana(reading);
     const accents = Array.isArray(entry.pitchAccents) ? entry.pitchAccents : [];
@@ -2190,7 +2419,7 @@
    * `withFirst` keeps the first too (a word said in several ways: all of them in one row).
    */
   function pitchesOf(entry, over, withFirst) {
-    let form = ((model.look || {}).pitch || "over");
+    let form = pitchForm();
     if (form === "off") return [];
     if (form === "over") form = "text";
     const accents = Array.isArray(entry.pitchAccents) ? entry.pitchAccents : [];
@@ -2524,7 +2753,11 @@
       if (most && ++count > most) item.classList.add("later");
       list.appendChild(item);
     });
-    if (most && count > most) {
+    // One short sense left over takes no more room than the "more" that would hide it.
+    const later = most && count === most + 1 ? out.querySelector(".sense.later") : null;
+    const short = !!later && later.textContent.length > 0 && later.textContent.length <= 60;
+    if (short) later.classList.remove("later");
+    if (most && count > most && !short) {
       const more = element("div", "link more", "+" + (count - most) + " " + ((model.labels && model.labels.more) || "more"));
       if (keyOf("more")) more.appendChild(keyMark(keyOf("more")));
       more.addEventListener("click", (event) => {
@@ -2538,7 +2771,26 @@
       out.appendChild(more);
     }
     if (choosable) dressPicks(out, (model.entries || []).indexOf(entry));
+    markLead(out);
     return out;
+  }
+
+  /**
+   * An entry that only leads to another word ("⟶層が厚い") has nothing for east to open, so east
+   * follows its link (moreWork), and the link has the button's mark after it.
+   */
+  function markLead(out) {
+    const items = Array.from(out.querySelectorAll(".sense"));
+    const bare = (item) => {
+      const body = item.querySelector(".sc");
+      const links = body ? Array.from(body.querySelectorAll(".link")).filter((link) => link.dataset.query) : [];
+      const rest = links.reduce((text, link) => text.replace(link.textContent, ""), body ? body.textContent : "");
+      return links.length && /^[\s\u2192\u21d2\u27a1\u27f6:：,;、。・]*$/.test(rest) ? links[0] : null;
+    };
+    if (!items.length || out.querySelector(".folded") || !items.every(bare)) return;
+    const link = bare(items[0]);
+    link.classList.add("lead");
+    link.after(keyMark(keyOf("more"), "lead-key"));
   }
 
   /**
@@ -2643,8 +2895,9 @@
       || getComputedStyle(document.documentElement).getPropertyValue("--ground").trim());
     if (solid) root.setProperty("--halo", seeThrough([solid[0], solid[1], solid[2], 1], 1));
     else root.removeProperty("--halo");
-    if (supportsColorMix) return;
     const opacity = opacityVal ? Number(opacityVal) : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--opacity")) || 1);
+    inkGround(solid, opacity);
+    if (supportsColorMix) return;
     const alpha = Math.min(1, Math.max(0, opacity));
     const popStyle = getComputedStyle(popup);
     const rootStyle = getComputedStyle(document.documentElement);
@@ -2977,8 +3230,10 @@
    * Compact (look.glossary "compact"): a sense longer than a few lines (a monolingual
    * dictionary's, an encyclopedia's, a grammar's with its pictures) is cut there (base.css) and
    * a "more" under it opens it whole. Checked as the page reports its size, so a sense drawn a
-   * moment later or a picture that loaded is seen too.
+   * moment later or a picture that loaded is seen too. A sense that is only a little longer stays
+   * whole ("nearly"): the "more" takes a line itself, so cutting one or two lines saves nothing.
    */
+  const CLAMP_EM = 6, WORTH_EM = 3.2; // base.css has the same 6em
   function clampSenses() {
     if (popup.dataset.glossary !== "compact") return;
     const candidates = Array.from(activeRoot().querySelectorAll(".sense.laid-out:not(.open):not(.clipped):not(.uncut)"));
@@ -2986,17 +3241,21 @@
     // Two passes: measure all items first, then mutate classes/DOM so Blink doesn't reflow per sense.
     const uncut = [];
     const clip = [];
+    const nearly = [];
     for (const item of candidates) {
       if (item.querySelector('[data-sc-content="glossary"]')) {
         uncut.push(item);
-      } else if (item.scrollHeight > item.clientHeight + 4) {
-        clip.push(item);
+      } else if (item.classList.contains("nearly") || item.scrollHeight > item.clientHeight + 4) {
+        const em = parseFloat(getComputedStyle(item).fontSize) || 13.5;
+        (item.scrollHeight - CLAMP_EM * em > WORTH_EM * em ? clip : nearly).push(item);
       }
     }
     for (const item of uncut) item.classList.add("uncut");
+    for (const item of nearly) item.classList.add("nearly");
     const moreLabel = (model.labels && model.labels.more) || "more";
     const moreKey = keyOf("more");
     for (const item of clip) {
+      item.classList.remove("nearly");
       item.classList.add("clipped");
       const more = element("div", "link more sense-more", moreLabel);
       if (moreKey) more.appendChild(keyMark(moreKey));
@@ -3181,7 +3440,10 @@
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(remeasureMarks);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(reportSoon);
   // Clicks between the buttons answer nothing, and never reach the game.
-  document.addEventListener("mousedown", (event) => { if (!event.target.closest(".card, .link, .tab")) event.preventDefault(); });
+  document.addEventListener("mousedown", (event) => {
+    if (event.target.closest(".card, .link, .tab") || (model.browser && event.target.closest(".senses, .headword, .reading, .kanji, .part-says"))) return;
+    event.preventDefault();
+  });
 
   // The question about a card's audio, in the place of the entry's buttons: listen (stop while
   // it plays), with the audio, without. The press that asked for the card is not an answer.
@@ -3223,6 +3485,9 @@
     askPlaying(on) {
       if (asking >= 0) drawAsk(!!on);
     },
+    copy() { copyNow(); },
+    /** A dictionary's colour as the popup shows it. */
+    readable(colour) { return readable(colour); },
     askDone() {
       const index = asking;
       asking = -1;
@@ -3248,6 +3513,7 @@
     },
     show(next) {
       asking = -1;
+      dropCopyKey();
       picks.clear();
       partsAt = null;
       partsHeld = false;
@@ -3519,7 +3785,7 @@
         const right = popup.querySelector(".tabs .key-mark.right");
         if (left) left.textContent = keyOf("left") || "L";
         if (right) right.textContent = keyOf("right") || "R";
-        popup.querySelectorAll(".hold-key").forEach((mark) => { mark.textContent = keyOf("more"); });
+        popup.querySelectorAll(".hold-key, .lead-key").forEach((mark) => { mark.textContent = keyOf("more"); });
       }
       remeasureMarks(); // the L and R marks came or went, and the tabs moved with them
     },
@@ -3607,7 +3873,10 @@
     },
     setStyle(id, css) {
       const node = document.getElementById(id);
+      const pitch = pitchForm();
       if (node) node.textContent = css || "";
+      // A style that begins or ceases to hide pitch changes what the headline is made of.
+      if (pitch !== pitchForm() && model && (model.entries || []).length) draw(false);
       // Recompute rgba fallback background colours after theme, console, or custom CSS changes.
       if (id === "theme" || id === "console" || id === "user") {
         styleEpoch++;

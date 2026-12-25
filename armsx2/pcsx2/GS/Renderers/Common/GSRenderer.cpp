@@ -1,21 +1,39 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "DebugTools/PineDraw.h"
 #include "ImGui/FullscreenUI.h"
 #include "reader/core/crt.h" // Reader fork
 #include "ImGui/ImGuiManager.h"
+#include "DebugTools/PineImage.h"
 #include "GS/Renderers/Common/GSRenderer.h"
-#include "GS/GSCapture.h"
+#include "GS/Renderers/Common/GSFieldShiftPolicy.h"
+#include "GS/Renderers/Common/GSInterlaceModePolicy.h"
+#include "GS/Renderers/Common/GSPresentationPolicy.h"
+#include "GS/Renderers/Common/GSSnapshotPolicy.h"
+#include "GS/Renderers/Common/LibretroHandoff.h"
+#include "GS/DriverReport/GSDriverReport.h"
 #include "GS/GSDump.h"
+#include "GS/GSDumpBundle.h"
 #include "GS/GSGL.h"
 #include "GS/GSPerfMon.h"
+#include "GS/GSRemotePlay.h"
 #include "GS/GSUtil.h"
 #include "GSDumpReplayer.h"
+#ifdef ENABLE_VULKAN
+#include "GS/Renderers/Vulkan/GSLsfg.h"
+#include "GS/Renderers/Vulkan/VKLibretro.h"
+#endif
+#ifdef ENABLE_OPENGL
+#include "GS/Renderers/OpenGL/GLLibretro.h"
+#endif
 #include "Host.h"
 #include "PerformanceMetrics.h"
+#include "common/HostSys.h" // GetCPUTicks — present-cap pacer
 #include "pcsx2/Config.h"
 #include "VMManager.h"
 
+#include "common/Console.h"
 #include "common/FileSystem.h"
 #include "common/Image.h"
 #include "common/Path.h"
@@ -27,6 +45,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <ctime>
 #include <deque>
 #include <thread>
 #include <mutex>
@@ -50,6 +70,29 @@ static PresentShader ReaderPresentShader()
 static std::deque<std::thread> s_screenshot_threads;
 static std::mutex s_screenshot_threads_mutex;
 
+// Where the last GS dump request is, for GSGetDumpStatus(). The GS thread writes these (QueueSnapshot
+// and VSync both run on it) and any thread reads. The counts are stored before the phase that makes
+// them meaningful, with release, so a reader that sees the phase sees its counts.
+static std::atomic<u32> s_dump_phase{static_cast<u32>(GSDumpPhase::Idle)};
+static std::atomic<u32> s_dump_vsyncs_to_open{0};
+static std::atomic<u32> s_dump_vsyncs_to_recorded{0};
+// GS thread only: vsyncs seen, and the count when the current dump request was accepted.
+static u32 s_vsync_count = 0;
+static u32 s_dump_request_vsync = 0;
+
+static void SetDumpPhase(GSDumpPhase phase)
+{
+	s_dump_phase.store(static_cast<u32>(phase), std::memory_order_release);
+}
+
+GSDumpStatus GSGetDumpStatus()
+{
+	// The phase first: the counts it vouches for were stored before it was.
+	const GSDumpPhase phase = static_cast<GSDumpPhase>(s_dump_phase.load(std::memory_order_acquire));
+	return GSDumpStatus{phase, s_dump_vsyncs_to_open.load(std::memory_order_relaxed),
+		s_dump_vsyncs_to_recorded.load(std::memory_order_relaxed)};
+}
+
 std::unique_ptr<GSRenderer> g_gs_renderer;
 
 // Since we read this on the EE thread, we can't put it in the renderer, because
@@ -60,10 +103,34 @@ static GSVector4 s_last_draw_rect;
 static Common::Timer::Value s_last_gpu_reset_time;
 
 // Screen alignment
-static GSDisplayAlignment s_display_alignment = GSDisplayAlignment::Center;
+// Android portrait (GitHub #375): top-align the render instead of vertically centering it,
+// so the bottom of a tall screen is free for touch controls. Applied only when the window
+// is portrait (height > width); read live per-present. Default on; user can switch to Center.
+static bool s_portrait_render_top = true;
+// Pixels to leave clear at the top of a portrait window when top-aligning. Supplied by the Android
+// side from the display cutout, so a punch-hole or notch camera does not sit on top of the image.
+// Zero everywhere else; only consulted on the top-align path, which by definition has spare room
+// below it (that space is what the touch controls occupy).
+static int s_portrait_render_top_inset = 0;
+// Android landscape: top-align the render instead of vertically centering it. Foldables and
+// clamshell controllers (Backbone and friends) open the screen DOWNWARD, so a centred image sits
+// awkwardly low and the letterbox lands where the hinge/controller is — reported as the one thing
+// keeping those users on another emulator. Default off (centre), so nothing changes unless asked.
+static bool s_landscape_render_top = false;
+// Side-by-side VR (GSSetSideBySideVR): the frame drawn once in each half of the window, for phone
+// headsets. Off unless a frontend turns it on.
+static bool s_sbs_vr = false;
+static int s_sbs_vr_size = 80;
+static int s_sbs_vr_distance = 0;
+static int s_sbs_vr_height = 0;
+
+// Defined further down alongside the present path. Forward-declared because Merge() needs the
+// frame's on-screen rect to size the RetroArch shader chain, and it runs before them.
+static GSVector4i CalculateDrawSrcRect(const GSTexture* src, const GSVector2i real_size);
+static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const GSVector4i& src_rect,
+	const GSVector2i& src_size, bool flip_y, bool is_progressive, bool align_top_left = false);
 
 GSRenderer::GSRenderer()
-	: m_shader_time_start(Common::Timer::GetCurrentValue())
 {
 	s_last_draw_rect = GSVector4::zero();
 }
@@ -76,31 +143,46 @@ void GSRenderer::Reset(bool hardware_reset)
 	if (hardware_reset)
 		g_gs_device->ClearCurrent();
 
+	// Whatever the field-shift detector had in flight belonged to the old device state.
+	m_field_shift.Reset();
+
 	GSState::Reset(hardware_reset);
 }
 
 void GSRenderer::Destroy()
 {
-	GSCapture::EndCapture();
+	// A request that was still waiting or recording will not be served; a poller must not wait on it.
+	SetDumpPhase(GSDumpPhase::Idle);
+
+	// The probe target and its readback buffer belong to the device, which is torn down right
+	// after this. Hand them back while it still exists.
+	m_field_shift.Reset();
+}
+
+void GSRenderer::ReleaseDeviceObjects()
+{
+	// The field-shift detector keeps its probe target between rounds, and the CLUT keeps its GPU
+	// palette textures between draws.
+	m_field_shift.Reset();
+	m_mem.m_clut.ReleaseGPUTextures();
+	if (m_mem_target != this)
+		m_mem_target->m_mem.m_clut.ReleaseGPUTextures();
 }
 
 void GSRenderer::UpdateRenderFixes()
 {
 }
 
+template <GSRenderer::MergeMode merge_mode>
 bool GSRenderer::Merge(int field)
 {
+	// Before anything below can reallocate the target it points at or return early.
+	g_gs_device->ClearShaderChainSource();
 	GSVector2i fs(0, 0);
 	GSTexture* tex[3] = { nullptr, nullptr, nullptr };
 	float tex_scale[3] = { 0.0f, 0.0f, 0.0f };
 	int y_offset[3] = { 0, 0, 0 };
 	const bool feedback_merge = m_regs->EXTWRITE.WRITE == 1;
-
-	if (!PCRTCDisplays.PCRTCDisplays[0].enabled && !PCRTCDisplays.PCRTCDisplays[1].enabled)
-	{
-		m_real_size = GSVector2i(0, 0);
-		return false;
-	}
 
 	// Need to do this here, if the user has Anti-Blur enabled, these offsets can get wiped out/changed.
 	const bool game_deinterlacing = (PCRTCDisplays.PCRTCDisplays[0].prevFramebufferOffsets.y != PCRTCDisplays.PCRTCDisplays[0].framebufferOffsets.y) !=
@@ -145,8 +227,6 @@ bool GSRenderer::Merge(int field)
 
 	if (!tex[0] && !tex[1])
 	{
-		m_real_size = GSVector2i(0, 0);
-
 		// Clear out the MAD buffer as some remnants of the previously shown frame came be left over, causing a flash for one frame.
 		if (GSConfig.InterlaceMode == GSInterlaceMode::Automatic || GSConfig.InterlaceMode >= GSInterlaceMode::AdaptiveTFF)
 		{
@@ -158,26 +238,104 @@ bool GSRenderer::Merge(int field)
 				mad_tex = nullptr;
 			}
 		}
-		return false;
+
+		// Both circuits off still outputs BGCOLOR on real hardware.
+		if (PCRTCDisplays.PCRTCDisplays[0].enabled || PCRTCDisplays.PCRTCDisplays[1].enabled)
+		{
+			m_real_size = GSVector2i(0, 0);
+			return false;
+		}
 	}
 
 	s_n++;
 
-	GSVector4 src_gs_read[2];
-	GSVector4 dst[3];
+	// Progressive frames have no temporal deinterlacing state to preserve. Once the active
+	// outputs have been resolved, a frame which will not be presented can therefore omit the
+	// display merge and all following post-processing without affecting emulated GS memory.
+	if constexpr (merge_mode == MergeMode::SkipFinalComposition)
+	{
+		if (m_scanmask_used)
+			m_scanmask_used--;
+		return true;
+	}
+
+	GSVector4 src_gs_read[2] = {};
+	GSVector4 dst[3] = {};
+	// Filled in only for a circuit whose shifted read would fall above its own rect in the texture,
+	// where the sampler's clamp cannot supply the rect's first row (see below).
+	GSDevice::MergeTopBand top_band[2] = {};
+	// Device rows at the top of the merge target each circuit's picture was pushed past. The target
+	// is cleared, so for the field that moved down, nothing drew those rows.
+	GSFieldPadRows top_pad[2] = {};
 
 	// Use offset for bob deinterlacing always, extra offset added later for FFMD mode.
 	const bool scanmask_frame = m_scanmask_used && abs(PCRTCDisplays.PCRTCDisplays[0].displayRect.y - PCRTCDisplays.PCRTCDisplays[1].displayRect.y) != 1;
-	int field2 = 0;
-	int mode = 3; // If the game is manually deinterlacing then we need to bob (if we want to get away with no deinterlacing).
-	bool is_bob = GSConfig.InterlaceMode == GSInterlaceMode::BobTFF || GSConfig.InterlaceMode == GSInterlaceMode::BobBFF;
+
+	// At an integer upscale of 2 or more a field render has that many device rows per field line,
+	// and the s'th of them is the scene at display line 2j+f+s -- so the render already holds EVERY
+	// display line of the screen at that field's moment. A weave can only replace half of them with
+	// lines from a different moment. Present it as it stands instead, and let the FFMD offset be
+	// the only correction (see below). Requires every enabled circuit to actually be at that scale:
+	// a target that was downscaled back to native holds half the lines and still needs the weave.
+	const float upscale = GetUpscaleMultiplier();
+	const int upscale_rows = static_cast<int>(upscale);
+	bool field_render_is_whole_picture =
+		(upscale_rows >= 2) && (static_cast<float>(upscale_rows) == upscale) && !feedback_merge;
+	for (int i = 0; i < 2 && field_render_is_whole_picture; i++)
+	{
+		if (PCRTCDisplays.PCRTCDisplays[i].enabled && tex[i] && tex_scale[i] != upscale)
+			field_render_is_whole_picture = false;
+	}
+	field_render_is_whole_picture &= isReallyInterlaced() && !m_scanmask_used;
+
+	// A movie is playing while the IPU keeps decoding pictures (see SelectGSInterlaceMode).
+	const u32 video_decodes = GSGetVideoDecodeCount();
+	if (video_decodes != m_video_decode_count)
+	{
+		m_video_decode_count = video_decodes;
+		m_video_merges_left = VIDEO_MERGES;
+	}
+	else if (m_video_merges_left > 0)
+	{
+		m_video_merges_left--;
+	}
 
 	// FFMD (half frames) requires blend deinterlacing, so automatically use that. Same when SCANMSK is used but not blended in the merge circuit (Alpine Racer 3).
-	if (GSConfig.InterlaceMode != GSInterlaceMode::Automatic || (!game_deinterlacing && !m_regs->SMODE2.FFMD && !scanmask_frame))
+	// Centralised in GSInterlaceModePolicy.h so the progressive pass-through case (shader_mode -1)
+	// is pinned by static_assert and unit tests rather than resting on the sign behaviour of a
+	// shift. Ported from sashkinbro/EmuCoreX.
+	const GSInterlaceModeSelection interlace_selection = SelectGSInterlaceMode(
+		static_cast<int>(GSConfig.InterlaceMode),
+		GSConfig.InterlaceMode == GSInterlaceMode::Automatic,
+		game_deinterlacing,
+		m_regs->SMODE2.FFMD,
+		scanmask_frame,
+		field_render_is_whole_picture,
+		GSConfig.MovieCombDeinterlace && m_video_merges_left > 0);
+	const int field2 = interlace_selection.field_offset;
+	const bool present_field_direct = interlace_selection.present_field_direct;
+	int mode = interlace_selection.shader_mode;
+	bool is_bob = GSConfig.InterlaceMode == GSInterlaceMode::BobTFF || GSConfig.InterlaceMode == GSInterlaceMode::BobBFF;
+
+	// Half the field-mode titles move their projection half a display line between fields, so their
+	// consecutive field renders are one native line apart and need the offset to line up; the rest
+	// draw the identical picture on both fields, and giving them the offset is what makes a still
+	// picture jitter a line every frame. The detector watches the frames and says, defaulting to
+	// shift until it has an answer.
+	bool apply_field_shift = false;
+	if (present_field_direct && !GSConfig.DisableInterlaceOffset)
 	{
-		field2 = ((static_cast<int>(GSConfig.InterlaceMode) - 2) & 1);
-		mode = ((static_cast<int>(GSConfig.InterlaceMode) - 2) >> 1);
+		apply_field_shift = m_field_shift.WantsShift();
 	}
+
+	// FastMAD (mode 3) stores four fields in a two-bank history target. Older Mali-G57 Vulkan drivers
+	// can expose stale/alternating banks during reconstruction; Bob isn't a safe fallback (its
+	// alternating field phase makes the whole picture move vertically). Use weave+blend (mode 2)
+	// instead, and suppress the FFMD merge offset so both passes keep a fixed coordinate system.
+	// Ported from sashkinbro/EmuCoreX.
+	const bool stable_mad_fallback = (mode == 3 && g_gs_device->Features().broken_mad_deinterlace);
+	if (stable_mad_fallback)
+		mode = 2;
 
 	for (int i = 0; i < 2; i++)
 	{
@@ -190,12 +348,20 @@ bool GSRenderer::Merge(int field)
 
 		// dst is the final destination rect with offset on the screen.
 		dst[i] = scale * GSVector4(curCircuit.displayRect);
+		const float unshifted_top = dst[i].y;
 
 		// src_gs_read is the size which we're really reading from GS memory.
 		src_gs_read[i] = ((GSVector4(curCircuit.framebufferRect) + GSVector4(0, y_offset[i], 0, y_offset[i])) * scale) / GSVector4(tex[i]->GetSize()).xyxy();
 
 		float interlace_offset = 0.0f;
-		if (isReallyInterlaced() && m_regs->SMODE2.FFMD && !is_bob && !GSConfig.DisableInterlaceOffset && GSConfig.InterlaceMode != GSInterlaceMode::Off)
+		if (present_field_direct)
+		{
+			// The offset is no longer a nudge before a deinterlace pass; it is the entire
+			// correction, so it is applied only to the games that move between fields.
+			if (apply_field_shift)
+				interlace_offset = (scale.y) * static_cast<float>(field ^ field2);
+		}
+		else if (isReallyInterlaced() && m_regs->SMODE2.FFMD && !is_bob && !stable_mad_fallback && !GSConfig.DisableInterlaceOffset && GSConfig.InterlaceMode != GSInterlaceMode::Off)
 		{
 			interlace_offset = (scale.y) * static_cast<float>(field ^ field2);
 		}
@@ -213,7 +379,59 @@ bool GSRenderer::Merge(int field)
 			}
 		}
 
-		dst[i] += GSVector4(0.0f, interlace_offset, 0.0f, interlace_offset);
+		if (present_field_direct)
+		{
+			// Move what is READ rather than where it is drawn. Screen row r gets the source content
+			// of row r - offset either way, so every drawn pixel is identical; the difference is at
+			// the top edge, where shifting the destination leaves rows the cleared merge target
+			// never drew (AC5's black row 1) and shifting the source asks the sampler for rows
+			// above the rect and gets the clamp -- the first drawn row, repeated, which is the fill
+			// the interlace shaders do by hand. Every backend's merge sampler clamps on both axes.
+			// The bottom is the same under both: the shifted field's last rows of source content
+			// fall off the screen, and no band appears.
+			const float dst_span = dst[i].w - dst[i].y;
+			if (interlace_offset != 0.0f && dst_span > 0.0f)
+			{
+				const float src_per_dst_row = (src_gs_read[i].w - src_gs_read[i].y) / dst_span;
+				const float src_shift = interlace_offset * src_per_dst_row;
+
+				// The clamp is at the TEXTURE's edge, which is the rect's own first row only when
+				// the rect starts at the texture top. When DISPFB.DBY (or a whole-page offset into
+				// the target) puts it lower, the clamp would hand back rows this circuit does not
+				// own, so the merge draws the band itself. Every field-mode title in the corpus
+				// that shifts has DBY = 0, so this costs them nothing and cannot move their pixels.
+				const GSFieldShiftTopBand band = GSComputeFieldShiftTopBand(
+					curCircuit.framebufferRect.y + y_offset[i], src_gs_read[i].y, dst[i].y,
+					interlace_offset, tex[i]->GetHeight());
+				if (band.enabled)
+				{
+					top_band[i].src = GSVector4(src_gs_read[i].x, band.src_v, src_gs_read[i].z, band.src_v);
+					top_band[i].dst = GSVector4(dst[i].x, band.dst_top, dst[i].z, band.dst_bottom);
+					top_band[i].enabled = true;
+				}
+
+				src_gs_read[i] -= GSVector4(0.0f, src_shift, 0.0f, src_shift);
+
+				// The band owns its rows, so the main draw starts below it.
+				const GSFieldShiftMainTop main_top =
+					GSFieldShiftMainDrawBelowBand(band, dst[i].y, src_gs_read[i].y, src_shift);
+				dst[i].y = main_top.dst_top;
+				src_gs_read[i].y = main_top.src_top_v;
+			}
+
+			// The shift here moves what is read, so no destination row is left undrawn above the
+			// picture and there is nothing for the deinterlacer to pad.
+			top_pad[i] = {};
+		}
+		else
+		{
+			dst[i] += GSVector4(0.0f, interlace_offset, 0.0f, interlace_offset);
+
+			// Whole rows, from where this circuit's rect starts: at a fractional scale the offset is
+			// not a whole number of rows, and a rect lower on the screen leaves its hole lower too.
+			// 2 rows at 2x, 1 at 1.5x.
+			top_pad[i] = GSComputeFieldPadRows(unshifted_top, dst[i].y);
+		}
 	}
 
 	if (feedback_merge && tex[2])
@@ -235,7 +453,7 @@ bool GSRenderer::Merge(int field)
 
 	m_real_size = GSVector2i(fs.x, fs.y);
 
-	if ((tex[0] == tex[1]) && (src_gs_read[0] == src_gs_read[1]).alltrue() && (dst[0] == dst[1]).alltrue() &&
+	if ((tex[0] || tex[1]) && (tex[0] == tex[1]) && (src_gs_read[0] == src_gs_read[1]).alltrue() && (dst[0] == dst[1]).alltrue() &&
 		(PCRTCDisplays.PCRTCDisplays[0].displayRect == PCRTCDisplays.PCRTCDisplays[1].displayRect).alltrue() &&
 		(PCRTCDisplays.PCRTCDisplays[0].framebufferRect == PCRTCDisplays.PCRTCDisplays[1].framebufferRect).alltrue() &&
 		!feedback_merge && !m_regs->PMODE.SLBG)
@@ -245,13 +463,43 @@ bool GSRenderer::Merge(int field)
 	}
 
 	const u32 c = (m_regs->BGCOLOR.U32[0] & 0x00FFFFFFu) | (m_regs->PMODE.ALP << 24);
-	g_gs_device->Merge(tex, src_gs_read, dst, fs, m_regs->PMODE, m_regs->EXTBUF, c);
+	g_gs_device->Merge(tex, src_gs_read, dst, top_band, fs, m_regs->PMODE, m_regs->EXTBUF, c);
 
-	if (isReallyInterlaced() && GSConfig.InterlaceMode != GSInterlaceMode::Off)
+	// Show the detector this field, offset and all. It is told which offset was applied so it can
+	// take it back out and measure what the GAME did between fields. Costs nothing once decided.
+	if (present_field_direct && (tex[0] || tex[1]) && !GSConfig.DisableInterlaceOffset)
+	{
+		m_field_shift.Update(g_gs_device->GetCurrent(), fs, upscale_rows,
+			apply_field_shift ? (upscale_rows * (field ^ field2)) : 0, field ^ field2);
+	}
+
+	if ((tex[0] || tex[1]) && isReallyInterlaced() && GSConfig.InterlaceMode != GSInterlaceMode::Off)
 	{
 		const float offset = is_bob ? (tex[1] ? tex_scale[1] : tex_scale[0]) : 0.0f;
 
-		g_gs_device->Interlace(fs, field ^ field2, mode, offset);
+		// Device rows at the top of the merge that nothing drew for this field. In FFMD mode the
+		// loop above pushed one field's picture down by a native line, and the merge target is
+		// cleared, so the weave and MAD passes would otherwise read a hole there. Read from the same
+		// circuit the bob offset is taken from.
+		const GSFieldPadRows field_pad = top_pad[tex[1] ? 1 : 0];
+
+		// The comb pass works in the native lines of the circuit's picture. The field on screen shows
+		// the framebuffer lines of its parity, which start at the framebuffer rect's top.
+		const int circuit = tex[1] ? 1 : 0;
+		const int fb_top = PCRTCDisplays.PCRTCDisplays[circuit].framebufferRect.y + y_offset[circuit];
+		const int interlace_field = (mode == 4) ? (field ^ field2 ^ (fb_top & 1)) : (field ^ field2);
+		g_gs_device->Interlace(fs, interlace_field, mode, offset, field_pad, tex_scale[circuit], dst[circuit].y);
+		if (PineImage::Pending()) [[unlikely]]
+			PineImage::Interlace(mode, interlace_field);
+	}
+
+	// Adaptive deinterlacing consumes prior fields. A skipped interlaced frame must update that
+	// history, but it does not need optional visual filters or output-size shader work.
+	if constexpr (merge_mode == MergeMode::InterlaceHistoryOnly)
+	{
+		if (m_scanmask_used)
+			m_scanmask_used--;
+		return true;
 	}
 
 	if (GSConfig.ShadeBoost)
@@ -260,10 +508,48 @@ bool GSRenderer::Merge(int field)
 	if (GSConfig.FXAA)
 		g_gs_device->FXAA();
 
-	// Sharpens biinear at lower resolutions, almost nearest but with more uniform pixels.
-	if (GSConfig.LinearPresent == GSPostBilinearMode::BilinearSharp && (g_gs_device->GetWindowWidth() > fs.x || g_gs_device->GetWindowHeight() > fs.y))
+	// RetroArch (.slangp) shader chain runs last in the post-process chain, so it sees the
+	// finished frame the way the user actually sees it (ShadeBoost/FXAA included).
+	//
+	// It renders at the frame's ON-SCREEN size, not the internal one. Shaders that generate
+	// detail per output pixel — CRT scanlines above all — must run at display pixel density:
+	// generated at 640x448 and then upscaled to a 1080p window, one scanline lands on ~2.4
+	// screen pixels, so the presenter's filtering smears them into the uneven, wrong-looking
+	// pattern reported on an AYN Thor. RetroArch itself renders the chain into the viewport
+	// for exactly this reason.
+	//
+	// The target MUST be the aspect-corrected draw rect, not the raw window. librashader maps
+	// the whole input to the whole viewport, so a 16:9 target for a 4:3 frame stretches the
+	// picture — and CalculateDrawDstRect derives its rect from the aspect-ratio SETTING, not
+	// from the texture, so it would then letterbox the already-stretched result instead of
+	// correcting it. Matching the draw rect keeps the final present a 1:1 blit.
+	//
+	// m_real_size is left alone: in CalculateDrawSrcRect it only scales the Crop
+	// values (with no crop the src rect is the whole texture either way), so holding it at the
+	// internal size keeps crop proportional to the frame rather than to the shaded target.
+	if (GSConfig.ShaderChainEnabled && !GSConfig.ShaderChainPreset.empty())
 	{
-		g_gs_device->Resize(g_gs_device->GetWindowWidth(), g_gs_device->GetWindowHeight());
+		if (GSTexture* const pre_chain = g_gs_device->GetCurrent())
+		{
+			// Laid out like the present lays it out: in the presentation size, which is the window's
+			// with the axes swapped under a 90 or 270 degree display rotation.
+			const GSVector4i pre_src(CalculateDrawSrcRect(pre_chain, m_real_size));
+			const GSVector2i pres_size = g_gs_device->GetPresentationSize();
+			const GSVector4 pre_dst(CalculateDrawDstRect(pres_size.x,
+				pres_size.y, pre_src, pre_chain->GetSize(),
+				g_gs_device->UsesLowerLeftOrigin(), GetVideoMode() == GSVideoMode::SDTV_480P));
+			const GSVector2i on_screen(
+				static_cast<int>(std::floor((pre_dst.z - pre_dst.x) + 0.5f)),
+				static_cast<int>(std::floor((pre_dst.w - pre_dst.y) + 0.5f)));
+			g_gs_device->ApplyShaderChain(on_screen);
+		}
+	}
+
+	// Sharpens biinear at lower resolutions, almost nearest but with more uniform pixels.
+	const GSVector2i pres_size = g_gs_device->GetPresentationSize();
+	if (GSConfig.LinearPresent == GSPostBilinearMode::BilinearSharp && (pres_size.x > fs.x || pres_size.y > fs.y))
+	{
+		g_gs_device->Resize(pres_size.x, pres_size.y);
 	}
 
 	if (m_scanmask_used)
@@ -317,10 +603,19 @@ static float GetCurrentAspectRatioFloat(bool is_progressive)
 			return 16.0f / 9.0f;
 		case AspectRatioType::R10_7:
 			return 10.0f / 7.0f;
+		case AspectRatioType::R21_9:
+			return 21.0f / 9.0f;
+		case AspectRatioType::R20_9:
+			return 20.0f / 9.0f;
+		case AspectRatioType::R19_5_9:
+			return 19.5f / 9.0f;
+		case AspectRatioType::Custom:
+			// Clamped, not trusted: a 0 or negative would divide by zero downstream.
+			return std::clamp(GSConfig.CustomAspectRatio, 0.5f, 5.0f);
 	}
 }
 
-static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const GSVector4i& src_rect, const GSVector2i& src_size, GSDisplayAlignment alignment, bool flip_y, bool is_progressive)
+static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const GSVector4i& src_rect, const GSVector2i& src_size, bool flip_y, bool is_progressive, bool align_top_left)
 {
 	const float f_width = static_cast<float>(window_width);
 	const float f_height = static_cast<float>(window_height);
@@ -349,6 +644,22 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 	{
 		targetAr = 10.0f / 7.0f;
 	}
+	else if (EmuConfig.CurrentAspectRatio == AspectRatioType::R21_9)
+	{
+		targetAr = 21.0f / 9.0f;
+	}
+	else if (EmuConfig.CurrentAspectRatio == AspectRatioType::R20_9)
+	{
+		targetAr = 20.0f / 9.0f;
+	}
+	else if (EmuConfig.CurrentAspectRatio == AspectRatioType::R19_5_9)
+	{
+		targetAr = 19.5f / 9.0f;
+	}
+	else if (EmuConfig.CurrentAspectRatio == AspectRatioType::Custom)
+	{
+		targetAr = std::clamp(GSConfig.CustomAspectRatio, 0.5f, 5.0f);
+	}
 
 	const float crop_adjust = (static_cast<float>(src_rect.width()) / static_cast<float>(src_size.x)) /
 		(static_cast<float>(src_rect.height()) / static_cast<float>(src_size.y));
@@ -365,8 +676,7 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 
 	if (GSConfig.IntegerScaling)
 	{
-		// make target width/height an integer multiple of the texture width/height
-		float t_width = static_cast<double>(src_rect.width());
+		// make the target height a whole multiple of the picture's height
 		float t_height = static_cast<double>(src_rect.height());
 
 		// If using Bilinear (Shape) the image will be prescaled to larger than the window, so we need to unscale it.
@@ -376,20 +686,18 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 			const GSVector2i fs = GSVector2i(static_cast<int>(static_cast<float>(resolution.x) * g_gs_renderer->GetUpscaleMultiplier()),
 				static_cast<int>(static_cast<float>(resolution.y) * g_gs_renderer->GetUpscaleMultiplier()));
 
-			if (g_gs_device->GetWindowWidth() > fs.x || g_gs_device->GetWindowHeight() > fs.y)
-			{
-				t_width *= static_cast<float>(fs.x) / src_rect.width();
+			const GSVector2i pres_size = g_gs_device->GetPresentationSize();
+			if (pres_size.x > fs.x || pres_size.y > fs.y)
 				t_height *= static_cast<float>(fs.y) / src_rect.height();
-			}
 		}
 
-		float scale;
-		if ((t_width / t_height) >= 1.0)
-			scale = target_width / t_width;
-		else
-			scale = target_height / t_height;
-
-		if (scale > 1.0)
+		// A whole number of screen rows for each line of the picture, with the width following
+		// the aspect ratio. PS2 pixels are not square and the picture's width differs from game
+		// to game (512, 640, 704...) while it is shown at one aspect ratio, so a factor taken
+		// from the width gives two games with the same number of lines different sizes, and
+		// lines of uneven height.
+		const float scale = (t_height > 0.0f) ? (target_height / t_height) : 0.0f;
+		if (scale > 1.0f)
 		{
 			const float adjust = std::floor(scale) / scale;
 			target_width = target_width * adjust;
@@ -404,38 +712,40 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 	}
 	else
 	{
-		switch (alignment)
-		{
-			case GSDisplayAlignment::Center:
-				target_x = (f_width - target_width) * 0.5f;
-				break;
-			case GSDisplayAlignment::RightOrBottom:
-				target_x = (f_width - target_width);
-				break;
-			case GSDisplayAlignment::LeftOrTop:
-			default:
-				target_x = 0.0f;
-				break;
-		}
+		target_x = align_top_left ? 0.0f : ((f_width - target_width) * 0.5f);
 	}
+	const bool is_portrait_window = window_height > window_width;
 	if (target_height >= f_height)
 	{
-		target_y = -((target_height - f_height) * 0.5f);
+		// The render is TALLER than the window, so the overflow is normally split evenly and the
+		// image is cropped at both edges. Top-align instead when asked: anchor the top edge and let
+		// the crop fall entirely at the bottom.
+		//
+		// ★ This branch is the one landscape actually takes. A 4:3 game on a wide phone fills the
+		// height and pillarboxes the sides, so there is no vertical slack and the `else` below never
+		// runs — which is exactly why the landscape setting appeared to do nothing at first.
+		target_y = (s_landscape_render_top && !is_portrait_window)
+			? 0.0f
+			: -((target_height - f_height) * 0.5f);
 	}
 	else
 	{
-		switch (alignment)
+		// Android #375: top-align the render in a PORTRAIT window (bottom stays free for
+		// touch controls). Vertical only — horizontal alignment (target_x) is unchanged.
+		if (s_portrait_render_top && is_portrait_window)
 		{
-			case GSDisplayAlignment::Center:
-				target_y = (f_height - target_height) * 0.5f;
-				break;
-			case GSDisplayAlignment::RightOrBottom:
-				target_y = (f_height - target_height);
-				break;
-			case GSDisplayAlignment::LeftOrTop:
-			default:
-				target_y = 0.0f;
-				break;
+			// Push clear of a notch/punch-hole camera when the host asked for it. This branch
+			// already knows the render is shorter than the window, so shifting it down cannot
+			// clip the bottom.
+			target_y = static_cast<float>(s_portrait_render_top_inset);
+		}
+		else if (align_top_left || (s_landscape_render_top && !is_portrait_window))
+		{
+			target_y = 0.0f;
+		}
+		else
+		{
+			target_y = (f_height - target_height) * 0.5f;
 		}
 	}
 
@@ -451,15 +761,68 @@ static GSVector4 CalculateDrawDstRect(s32 window_width, s32 window_height, const
 	return ret;
 }
 
+/// The two eye rects of side-by-side VR. Each half of the window holds a box s_sbs_vr_size percent
+/// of the half, moved within the room left over by the distance and height settings; the frame is
+/// fitted into each box at its aspect ratio and centred there. The render-top options do not apply: a
+/// headset's lenses are centred on its halves.
+static void CalculateSideBySideRects(s32 window_width, s32 window_height, const GSVector4i& src_rect,
+	const GSVector2i& src_size, bool flip_y, bool is_progressive, GSVector4* left, GSVector4* right)
+{
+	const float half_w = static_cast<float>(window_width) * 0.5f;
+	const float full_h = static_cast<float>(window_height);
+	const float scale = static_cast<float>(std::clamp(s_sbs_vr_size, 30, 100)) / 100.0f;
+	const float box_w = std::max(half_w * scale, 1.0f);
+	const float box_h = std::max(full_h * scale, 1.0f);
+	const float room_x = (half_w - box_w) * 0.5f;
+	const float room_y = (full_h - box_h) * 0.5f;
+	const float apart = room_x * static_cast<float>(std::clamp(s_sbs_vr_distance, -100, 100)) / 100.0f;
+	const float box_y = room_y + room_y * static_cast<float>(std::clamp(s_sbs_vr_height, -100, 100)) / 100.0f;
+	const float left_box_x = room_x - apart;
+	const float right_box_x = half_w + room_x + apart;
+
+	const GSVector4 fit = CalculateDrawDstRect(static_cast<s32>(box_w), static_cast<s32>(box_h), src_rect, src_size,
+		false, is_progressive);
+	const float fit_w = fit.z - fit.x;
+	const float fit_h = fit.w - fit.y;
+	const float in_x = (box_w - fit_w) * 0.5f;
+	float top = box_y + (box_h - fit_h) * 0.5f;
+	if (flip_y)
+		top = full_h - (top + fit_h);
+	*left = GSVector4(left_box_x + in_x, top, left_box_x + in_x + fit_w, top + fit_h);
+	*right = GSVector4(right_box_x + in_x, top, right_box_x + in_x + fit_w, top + fit_h);
+}
+
+/// Draws [current] at [draw_rect], or at both eye rects while side-by-side VR is on.
+static void PresentFrameRects(GSTexture* current, const GSVector4i& src_rect, const GSVector4& src_uv,
+	const GSVector4& draw_rect, bool is_progressive, bool force_linear = false)
+{
+	const PresentShader shader = ReaderPresentShader(); // Reader fork
+	const Filter filter = BilnIf(force_linear || GSConfig.LinearPresent != GSPostBilinearMode::Off || Reader::Crt::Enabled());
+	if (!s_sbs_vr)
+	{
+		g_gs_device->PresentRect(current, src_uv, draw_rect, shader, filter);
+		return;
+	}
+	const GSVector2i pres_size = g_gs_device->GetPresentationSize();
+	GSVector4 left, right;
+	CalculateSideBySideRects(pres_size.x, pres_size.y, src_rect, current->GetSize(), g_gs_device->UsesLowerLeftOrigin(),
+		is_progressive, &left, &right);
+	g_gs_device->PresentRect(current, src_uv, left, shader, filter);
+	g_gs_device->PresentRect(current, src_uv, right, shader, filter);
+}
+
 static GSVector4i CalculateDrawSrcRect(const GSTexture* src, const GSVector2i real_size)
 {
 	const GSVector2i size(src->GetSize());
 	const GSVector2 scale = GSVector2(size.x, size.y) / GSVector2(real_size.x, real_size.y).max(GSVector2(0.1f, 0.1f));
 	const float upscale = GSIsHardwareRenderer() ? GSConfig.UpscaleMultiplier : 1;
-	const int left = static_cast<int>(static_cast<float>(GSConfig.Crop[0] * scale.x) * upscale);
-	const int top = static_cast<int>(static_cast<float>(GSConfig.Crop[1] * scale.y) * upscale);
-	const int right =  size.x - static_cast<int>(static_cast<float>(GSConfig.Crop[2] * scale.x) * upscale);
-	const int bottom = size.y - static_cast<int>(static_cast<float>(GSConfig.Crop[3] * scale.y) * upscale);
+	// Upscaled hardware rendering often leaves garbage in the outermost row/column, so trim one
+	// native pixel off every edge.
+	const int trim = (GSConfig.TrimUpscaledEdges && upscale >= 2.0f) ? 1 : 0;
+	const int left = static_cast<int>(static_cast<float>((GSConfig.Crop[0] + trim) * scale.x) * upscale);
+	const int top = static_cast<int>(static_cast<float>((GSConfig.Crop[1] + trim) * scale.y) * upscale);
+	const int right =  size.x - static_cast<int>(static_cast<float>((GSConfig.Crop[2] + trim) * scale.x) * upscale);
+	const int bottom = size.y - static_cast<int>(static_cast<float>((GSConfig.Crop[3] + trim) * scale.y) * upscale);
 	return GSVector4i(left, top, right, bottom);
 }
 
@@ -470,14 +833,17 @@ static const char* GetScreenshotSuffix()
 	return suffixes[static_cast<u8>(GSConfig.ScreenshotFormat)];
 }
 
-static void CompressAndWriteScreenshot(std::string filename, u32 width, u32 height, std::vector<u32> pixels)
+// `announce` false is a screenshot that goes into a dump's zip: the file is gone by the time the OSD
+// would name it, and the dump's own message names the zip. `quiet` also drops the failure message.
+static void CompressAndWriteScreenshot(std::string filename, u32 width, u32 height, std::vector<u32> pixels, bool announce = true,
+	bool quiet = false)
 {
 	RGBA8Image image;
 	image.SetPixels(width, height, std::move(pixels));
 
 	std::string key(fmt::format("GSScreenshot_{}", filename));
 
-	if (!GSDumpReplayer::IsRunner())
+	if (announce && !GSDumpReplayer::IsRunner())
 	{
 		Host::AddIconOSDMessage(key, ICON_FA_CAMERA,
 			fmt::format(TRANSLATE_FS("GS", "Saving screenshot to '{}'."), Path::GetFileName(filename)), 60.0f);
@@ -486,17 +852,17 @@ static void CompressAndWriteScreenshot(std::string filename, u32 width, u32 heig
 	// maybe std::async would be better here.. but it's definitely worth threading, large screenshots take a while to compress.
 	std::unique_lock lock(s_screenshot_threads_mutex);
 	s_screenshot_threads.emplace_back([key = std::move(key), filename = std::move(filename), image = std::move(image),
-										  quality = GSConfig.ScreenshotQuality]() {
+										  quality = GSConfig.ScreenshotQuality, announce, quiet]() {
 		if (image.SaveToFile(filename.c_str(), quality))
 		{
-			if (!GSDumpReplayer::IsRunner())
+			if (announce && !GSDumpReplayer::IsRunner())
 			{
 				Host::AddIconOSDMessage(std::move(key), ICON_FA_CAMERA,
 					fmt::format(TRANSLATE_FS("GS", "Saved screenshot to '{}'."), Path::GetFileName(filename)),
 					Host::OSD_INFO_DURATION);
 			}
 		}
-		else
+		else if (!quiet)
 		{
 			Host::AddIconOSDMessage(std::move(key), ICON_FA_CAMERA,
 				fmt::format(TRANSLATE_FS("GS", "Failed to save screenshot to '{}'."), Path::GetFileName(filename),
@@ -531,6 +897,59 @@ void GSJoinSnapshotThreads()
 	}
 }
 
+// What was live when the GPU died, as one greppable block for the emulog.
+//
+// A lost device is almost always the driver refusing something we asked it to do, and the ask is
+// visible in the feature set rather than in the crash. The Mali r44p1 blob is the worked example:
+// it loses the Vulkan device under attachment-feedback-loop and mishandles in-tile framebuffer
+// fetch on GL, both of which are the accurate-blending destination read. Neither is deducible from
+// "host GPU lost" -- and nothing else in the log says which blend path the device had picked,
+// because that decision is made from driver strings at startup and never restated.
+//
+// So this exists to make the report actionable rather than to change behaviour: a user who says
+// "it crashed on my handheld" now hands us the driver build and the exact blend configuration that
+// killed it. Keep it to facts we can act on -- identity, the destination-read path, and the
+// settings that steer it.
+static std::string DescribeDeviceForLossReport()
+{
+	static constexpr const char* blend_level_names[] = {
+		"Minimum", "Basic", "Medium", "High", "Full", "Maximum"};
+
+	const GSDevice::FeatureSupport& f = g_gs_device->Features();
+
+	// The destination read is the thing most likely to have killed us, so name the path in words
+	// rather than making a reader reconstruct it from three booleans.
+	const char* blend_path;
+	if (f.framebuffer_fetch)
+		blend_path = f.framebuffer_fetch_orders_overlap ? "in-tile framebuffer fetch (orders overlap)" :
+														 "in-tile framebuffer fetch (barrier still taken on overlap)";
+	else if (f.texture_barrier)
+		blend_path = "texture barrier";
+	else if (f.multidraw_fb_copy)
+		blend_path = "render-target copy per primitive group";
+	else
+		blend_path = "render-target copy per draw";
+
+	const u8 blend_level = static_cast<u8>(GSConfig.AccurateBlendingUnit);
+
+	// Every backend's driver info is several lines (the GL version string, the Vulkan driver and
+	// conformance versions, the device name), and the driver build is the single most useful field
+	// in here -- it is what identifies r44p1. Indent its continuation lines so the block stays one
+	// visually contiguous report instead of three lines that look like unrelated log output.
+	const std::string driver_info = StringUtil::ReplaceAll(g_gs_device->GetDriverInfo(), "\n", "\n  ");
+
+	return fmt::format(
+		"  Renderer: {}\n"
+		"  {}\n"
+		"  Destination read: {}\n"
+		"  framebuffer_fetch={} texture_barrier={} multidraw_fb_copy={} depth_feedback={}\n"
+		"  Blending accuracy: {}, DisableFramebufferFetch={}, OverrideTextureBarriers={}",
+		Pcsx2Config::GSOptions::GetRendererName(GSGetCurrentRenderer()), driver_info, blend_path,
+		f.framebuffer_fetch, f.texture_barrier, f.multidraw_fb_copy, f.depth_feedback,
+		(blend_level < std::size(blend_level_names)) ? blend_level_names[blend_level] : "?",
+		static_cast<bool>(GSConfig.DisableFramebufferFetch), static_cast<int>(GSConfig.OverrideTextureBarriers));
+}
+
 bool GSRenderer::BeginPresentFrame(bool frame_skip)
 {
 	Host::BeginPresentFrame();
@@ -549,14 +968,42 @@ bool GSRenderer::BeginPresentFrame(bool frame_skip)
 		return true;
 	}
 
+	// Describe the device BEFORE anything below touches it. The abort path never returns and the
+	// recovery path destroys the device, so this is the last point at which the driver identity and
+	// the feature set that caused the loss can still be read.
+	const std::string device_description = DescribeDeviceForLossReport();
+	Console.Error(fmt::format("Host GPU device lost. Configuration in use at the time:\n{}", device_description));
+
+	// Frame generation's compute passes are the likeliest cause when they were running: drivers that
+	// run the renderer fine have faulted in them. They stay off on this GPU and driver from here on,
+	// so the reopen below and the next game start run without them instead of losing the device
+	// again. Recorded before the abort check, so the next start is clean even if this one aborts.
+	// Such a loss is exempt from that check: turning frame generation off already breaks the loop,
+	// and a user who switches it back on soon after an earlier loss should get the same fallback.
+#ifdef ENABLE_VULKAN
+	const bool frame_generation_was_running = GSLsfg::IsActive();
+	if (frame_generation_was_running)
+		GSLsfg::NoteDeviceLost();
+#else
+	constexpr bool frame_generation_was_running = false;
+#endif
+
 	// If we're constantly crashing on something in particular, we don't want to end up in an
 	// endless reset loop.. that'd probably end up leaking memory and/or crashing us for other
 	// reasons. So just abort in such case.
+	//
+	// A configuration the driver cannot survive reaches this deterministically: the recovery below
+	// rebuilds the identical device, so the second loss follows the first within a frame or two.
+	// That makes this the normal end state for such a device rather than the rare one, and it fires
+	// before the OSD warning further down -- so from the user's side it is an unexplained crash and
+	// this message is the whole bug report. Say what died.
 	const Common::Timer::Value current_time = Common::Timer::GetCurrentValue();
-	if (s_last_gpu_reset_time != 0 &&
+	if (!frame_generation_was_running && s_last_gpu_reset_time != 0 &&
 		Common::Timer::ConvertValueToSeconds(current_time - s_last_gpu_reset_time) < 15.0f)
 	{
-		pxFailRel("Host GPU lost too many times, device is probably completely wedged.");
+		pxFailRel(fmt::format("Host GPU lost too many times, device is probably completely wedged.\n{}",
+			device_description)
+					  .c_str());
 	}
 	s_last_gpu_reset_time = current_time;
 
@@ -564,13 +1011,16 @@ bool GSRenderer::BeginPresentFrame(bool frame_skip)
 	// Let's just toss out everything, and try to hobble on.
 	if (!GSreopen(true, false, GSGetCurrentRenderer(), std::nullopt))
 	{
-		pxFailRel("Failed to recreate GS device after loss.");
+		pxFailRel(
+			fmt::format("Failed to recreate GS device after loss.\n{}", device_description).c_str());
 		return false;
 	}
 
 	// First frame after reopening is definitely going to be trash, so skip it.
 	Host::AddIconOSDMessage("GSDeviceLost", ICON_FA_TRIANGLE_EXCLAMATION,
-		TRANSLATE_SV("GS", "Host GPU device encountered an error and was recovered. This may have broken rendering."),
+		frame_generation_was_running ?
+			TRANSLATE_SV("GS", "Frame generation made the GPU fail and has been turned off. The game continues without it. To try it again, switch it off and on in the settings.") :
+			TRANSLATE_SV("GS", "Host GPU device encountered an error and was recovered. This may have broken rendering."),
 		Host::OSD_CRITICAL_ERROR_DURATION);
 	return false;
 }
@@ -586,42 +1036,76 @@ void GSRenderer::EndPresentFrame()
 	ImGuiManager::NewFrame();
 }
 
-void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
+void GSRenderer::SubmitVsync(u32 field, bool registers_written, const std::optional<GSFieldShow::Field>& show)
 {
-	if (GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
+	m_show_at_vsync = show;
+
+	// The vsync is never queued: present runs on the MTGS thread behind a drain, so
+	// the back thread stays off the GSDevice on present paths entirely (which
+	// is also what keeps SW + GL-present devices legal in queued modes).
+	DrainBackQueue();
+
+	// The back thread advances the draw and transfer serials as it executes records, so IsIdleFrame()
+	// has to follow the drain.
+	VSync(field, registers_written, IsIdleFrame());
+}
+
+#ifdef __ANDROID__
+// Remote play: where the picture goes in the stream's frame, as fractions of it (x, y, width,
+// height). The aspect ratio is kept, with black around the picture; a stretched picture fills the
+// frame, since the viewer's screen does its own stretching.
+static GSVector4 RemotePlayArea(const GSVector4& draw_rect)
+{
+	const u32 size = GSRemotePlay::g_max_size.load(std::memory_order_relaxed);
+	const float frame_w = static_cast<float>(size >> 16);
+	const float frame_h = static_cast<float>(size & 0xffff);
+	const float draw_w = draw_rect.z - draw_rect.x;
+	const float draw_h = draw_rect.w - draw_rect.y;
+	if (GSConfig.AspectRatio == AspectRatioType::Stretch || frame_w <= 0.0f || frame_h <= 0.0f || draw_w <= 0.0f ||
+		draw_h <= 0.0f)
 	{
-		if (GSConfig.SaveInfo)
-		{
-			DumpGSPrivRegs(*m_regs, GetDrawDumpPath("%05lld_f%05lld_vsync_gs_reg.txt", s_n, g_perfmon.GetFrame()));
-
-			DumpDrawInfo(false, false, true);
-		}
-
-		if (GSConfig.SaveTransferImages)
-			DumpTransferImages();
-
-		if (GSConfig.SaveFrameStats)
-		{
-			m_perfmon_frame = g_perfmon - m_perfmon_frame;
-			m_perfmon_frame.Dump(GetDrawDumpPath("%05lld_f%05lld_frame_stats.txt", s_n, g_perfmon.GetFrame()), GSIsHardwareRenderer());
-			m_perfmon_frame = g_perfmon;
-		}
+		return GSVector4(0.0f, 0.0f, 1.0f, 1.0f);
 	}
 
-	const int fb_sprite_blits = g_perfmon.GetDisplayFramebufferSpriteBlits();
-	const bool fb_sprite_frame = (fb_sprite_blits > 0);
+	// draw_rect is in the window as the player holds it, so a rotated screen needs no correction.
+	const float ratio = (draw_w / draw_h) / (frame_w / frame_h);
+	if (ratio >= 1.0f)
+		return GSVector4(0.0f, (1.0f - 1.0f / ratio) * 0.5f, 1.0f, 1.0f / ratio);
+	return GSVector4((1.0f - ratio) * 0.5f, 0.0f, ratio, 1.0f);
+}
+#endif
+
+static bool HasLibretroCanvas()
+{
+#ifdef ENABLE_VULKAN
+	if (VKLibretro::Active)
+		return true;
+#endif
+#ifdef ENABLE_OPENGL
+	if (GLLibretro::Active)
+		return true;
+#endif
+	return false;
+}
+
+void GSRenderer::ShowField(const GSFieldShow::Field& show)
+{
+	const u32 field = show.field;
+	const bool idle_frame = IsIdleFrame();
+	m_new_picture |= show.new_picture;
+	m_picture_since_present |= show.new_picture;
 
 	bool skip_frame = false;
-	if (GSConfig.SkipDuplicateFrames && !GSCapture::IsCapturingVideo())
+	if (GSConfig.SkipDuplicateFrames)
 	{
 		bool is_unique_frame;
 		switch (PerformanceMetrics::GetInternalFPSMethod())
 		{
 		case PerformanceMetrics::InternalFPSMethod::GSPrivilegedRegister:
-			is_unique_frame = registers_written;
+			is_unique_frame = show.new_picture || show.registers_changed;
 			break;
 		case PerformanceMetrics::InternalFPSMethod::DISPFBBlit:
-			is_unique_frame = fb_sprite_frame;
+			is_unique_frame = show.new_picture;
 			break;
 		default:
 			is_unique_frame = true;
@@ -639,23 +1123,138 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 		}
 	}
 
-	const bool blank_frame = !Merge(field);
-
-	m_last_draw_n = s_n;
-	m_last_transfer_n = s_transfer_n;
-
-	// Skip presentation when running uncapped while vsync is on.
-	if (skip_frame || g_gs_device->ShouldSkipPresentingFrame())
+	// Frame Skip N presents one in every N + 1 of the fields duplicate skipping keeps. A field that was left out above is
+	// not counted: if it were, a game that repeats each picture could have a repeat at every field that is due, and none
+	// of its pictures would be presented.
+	if (!skip_frame)
 	{
-		if (BeginPresentFrame(true))
-			EndPresentFrame();
+		m_manual_frameskip_phase = (m_manual_frameskip_phase + 1) % (GSGetManualFrameSkip() + 1);
+		skip_frame = m_manual_frameskip_phase != 0;
+	}
 
-		PerformanceMetrics::Update(registers_written, fb_sprite_frame, skip_frame);
+	// The presented-FPS cap thins what is left. Duplicate skipping and Frame Skip omit presentation only. A field the cap
+	// leaves out may also go without its final composition, on platforms that opt in, once Merge() has verified the current
+	// outputs. Emulation and GS writes always run.
+	m_fps_cap_present_skip = false;
+	if (!skip_frame)
+	{
+		if (!GSGetPresentCapSuspended())
+		{
+			const u64 interval = GSGetMaxPresentInterval();
+			if (interval == 0)
+				m_present_cap.Reset();
+			else if (!m_present_cap.ShouldPresent(GetCPUTicks(), interval))
+				skip_frame = m_fps_cap_present_skip = true;
+		}
+		else
+		{
+			// Turbo owns presentation cadence while a custom cap is active. Re-prime
+			// from the next normal frame instead of carrying a stale deadline forward.
+			m_present_cap.Reset();
+		}
+	}
+
+	// The GS has already processed draw commands and framebuffer writes before VSync. A cap-skipped
+	// frame can omit display-only work when no image consumer is active.
+	// Interlaced frames take a separate history-only path below so temporal deinterlacing remains
+	// correct. Requiring an actual cap-created skip keeps duplicate/manual skips on master's
+	// original full-render path when the default 60 FPS mode is selected.
+	const bool request_skipped_final_render =
+		m_fps_cap_present_skip && GSGetPresentCapRenderSkip() &&
+		GSIsHardwareRenderer() &&
+		m_regs->EXTWRITE.WRITE == 0 &&
+		m_snapshot.empty() && !m_dump && m_dump_frames == 0 &&
+		!GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()) && g_gs_device->GetCurrent() != nullptr;
+
+	const u64 draws_before = s_n;
+	const u64 transfers_before = s_transfer_n;
+	bool merged_frame;
+	if (!request_skipped_final_render)
+	{
+		// Compile-time specialization leaves the default 60 FPS path with the same
+		// full Merge() work and no per-frame merge-mode checks.
+		merged_frame = Merge<MergeMode::Full>(field);
+	}
+	else if (isReallyInterlaced() && GSConfig.InterlaceMode != GSInterlaceMode::Off)
+	{
+		merged_frame = Merge<MergeMode::InterlaceHistoryOnly>(field);
 	}
 	else
 	{
-		if (!idle_frame)
-			g_gs_device->AgePool();
+		merged_frame = Merge<MergeMode::SkipFinalComposition>(field);
+	}
+	const bool skipped_final_render = request_skipped_final_render && merged_frame;
+	const bool blank_frame = !merged_frame;
+	if (PineDraw::Active()) [[unlikely]]
+		PineDraw::Frame(merged_frame && !skipped_final_render ? g_gs_device->GetCurrent() : nullptr, field);
+	if (PineImage::Pending()) [[unlikely]]
+	{
+		PineImage::Frame frame;
+		frame.field = field;
+		frame.draw = draws_before;
+		frame.transfer = transfers_before;
+		frame.pmode = m_regs->PMODE.U64;
+		frame.smode2 = m_regs->SMODE2.U64;
+		frame.dispfb = {m_regs->DISP[0].DISPFB.U64, m_regs->DISP[1].DISPFB.U64};
+		frame.display = {m_regs->DISP[0].DISPLAY.U64, m_regs->DISP[1].DISPLAY.U64};
+		frame.interlaced = isReallyInterlaced();
+		frame.newPicture = show.new_picture;
+		frame.registersChanged = show.registers_changed;
+		GSTexture* const current = g_gs_device->GetCurrent();
+		if (current && merged_frame && !skipped_final_render)
+		{
+			frame.width = current->GetWidth();
+			frame.height = current->GetHeight();
+			const GSVector4i rect = CalculateDrawSrcRect(current, m_real_size);
+			frame.src = {rect.x, rect.y, rect.z, rect.w};
+		}
+		PineImage::Capture(frame, merged_frame, skipped_final_render);
+	}
+	// Run length, not just "was blank": the policy below distinguishes a single alternating blank
+	// (an interlaced-field artefact, safe to drop) from a run of them (a fade the game is actually
+	// drawing, which must be presented).
+	if (!skipped_final_render)
+		m_consecutive_blank_frames = blank_frame ? (m_consecutive_blank_frames + 1) : 0;
+
+	// Merge counts as a draw, and is not one the game made.
+	m_last_draw_n += s_n - draws_before;
+
+#ifdef __ANDROID__
+	// Suppress only startup blanks, before the GS has produced any output. Mid-game blank/fade
+	// frames must take the normal present path: explicit APIs such as Vulkan need that path to
+	// submit the recorded command buffer and finalize texture state for the following frame.
+	// See GSPresentationPolicy.h. Ported from sashkinbro/EmuCoreX.
+	//
+	// ...but never suppress a blank that has an OSD message or a toast on top of it. With Skip BIOS
+	// on there is no boot animation, so the game shows a black screen with no GS output for a while,
+	// and the RetroAchievements "achievements loaded" toast posts into exactly that window. Skipping
+	// the present means EndPresentFrame() — and with it the OSD/notification draw — never runs, so
+	// the toast is queued but invisible until something forces a real present (opening the pause
+	// menu, which is why it appears there and vanishes on back-out). Presenting a blank with content
+	// on it is precisely what the pause menu already does here, and is safe: the swapchain image is
+	// acquired and ImGui draws over black.
+	const bool skip_blank = ShouldSkipAndroidBlankFrame(
+		blank_frame,
+		g_gs_device->GetCurrent() != nullptr,
+		g_gs_device->GetRenderAPI() == RenderAPI::Vulkan,
+		m_consecutive_blank_frames) &&
+		!ImGuiManager::HasPresentableOverlayContent();
+#else
+	constexpr bool skip_blank = false;
+#endif
+
+	// Skip presentation when running uncapped while vsync is on. ShouldSkipPresentingFrame()
+	// consumes the present-throttle credit when it answers "present", so it belongs last in
+	// this disjunction and nowhere else in the function — see its declaration.
+	if (skip_frame || skip_blank || g_gs_device->ShouldSkipPresentingFrame())
+	{
+		BeginPresentFrame(true);
+
+		if (!skip_frame)
+			PerformanceMetrics::OnFrameShown();
+	}
+	else
+	{
 
 		g_perfmon.EndFrame(idle_frame);
 
@@ -666,24 +1265,117 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 		GSVector4i src_rect;
 		GSVector4 src_uv, draw_rect;
 		GSTexture* current = g_gs_device->GetCurrent();
+		bool metalfx_ran = false;
 		if (current && !blank_frame)
 		{
+			// Libretro: the output canvas is a backbuffer this side sizes, not
+			// a real window, so track the merged frame — expanded to the target
+			// aspect ratio (the internal-resolution screenshot rule) and
+			// clamped to the geometry advertised to the frontend — so internal
+			// upscale survives the present pass. Resize before the draw rect
+			// below is computed so the whole frame stays consistent.
+			if (HasLibretroCanvas())
+			{
+				const float aspect = GetCurrentAspectRatioFloat(GetVideoMode() == GSVideoMode::SDTV_480P);
+				float fwidth = static_cast<float>(current->GetWidth());
+				float fheight = static_cast<float>(current->GetHeight());
+				if (fwidth / fheight >= aspect)
+					fheight = fwidth / aspect;
+				else
+					fwidth = fheight * aspect;
+				const float clamp_scale = std::min({1.0f,
+					static_cast<float>(LIBRETRO_MAX_CANVAS_WIDTH) / fwidth,
+					static_cast<float>(LIBRETRO_MAX_CANVAS_HEIGHT) / fheight});
+				const u32 canvas_width = std::max(1, static_cast<int>(std::lround(fwidth * clamp_scale)));
+				const u32 canvas_height = std::max(1, static_cast<int>(std::lround(fheight * clamp_scale)));
+				if (canvas_width != static_cast<u32>(g_gs_device->GetWindowWidth()) ||
+					canvas_height != static_cast<u32>(g_gs_device->GetWindowHeight()))
+				{
+					g_gs_device->ResizeWindow(canvas_width, canvas_height, g_gs_device->GetWindowScale());
+					ImGuiManager::WindowResized();
+				}
+			}
+
 			src_rect = CalculateDrawSrcRect(current, m_real_size);
 			src_uv = GSVector4(src_rect) / GSVector4(current->GetSize()).xyxy();
-			draw_rect = CalculateDrawDstRect(g_gs_device->GetWindowWidth(), g_gs_device->GetWindowHeight(),
-				src_rect, current->GetSize(), s_display_alignment, g_gs_device->UsesLowerLeftOrigin(),
+			const GSVector2i pres_size = g_gs_device->GetPresentationSize();
+			draw_rect = CalculateDrawDstRect(pres_size.x, pres_size.y,
+				src_rect, current->GetSize(), g_gs_device->UsesLowerLeftOrigin(),
 				GetVideoMode() == GSVideoMode::SDTV_480P);
 			s_last_draw_rect = draw_rect;
 
-			if (GSConfig.CASMode != GSCASMode::Disabled)
+			// MetalFX spatial upscale runs before CAS/present. CAS can still sharpen afterward.
+			if (GSConfig.Upscaler == GSUpscaler::MetalFXSpatial)
+			{
+				static bool mfx_log_once = false;
+				if (g_gs_device->Features().metalfx_spatial)
+				{
+					metalfx_ran = g_gs_device->MetalFXUpscale(current, src_rect, draw_rect);
+				}
+				else if (!mfx_log_once)
+				{
+					Host::AddIconOSDMessage("MetalFXUnsupported", ICON_FA_TRIANGLE_EXCLAMATION,
+						TRANSLATE_SV("GS", "MetalFX upscaling is not available on this system (requires a supported GPU and macOS 13 or iOS 16 or newer)."),
+						10.0f);
+					mfx_log_once = true;
+				}
+			}
+
+			// FSR1 runs here for the same reason MetalFX does - its passes are compute, and the
+			// present render pass is already open by the time DoBeginPresent runs.
+			// It is CAS's `if`, not a second branch beside it: FSR's second pass *is* RCAS, a
+			// contrast-adaptive sharpener, so letting CAS run afterward sharpens twice.
+			// SGSR sits in the same place and under the same rule as FSR1 below: a single
+			// compute pass before the present render pass opens, and inside CAS's `if` rather
+			// than beside it, because SGSR sharpens as part of upscaling and letting CAS run
+			// afterwards would sharpen twice.
+			if (GSConfig.Upscaler == GSUpscaler::SGSR || GSConfig.Upscaler == GSUpscaler::SGSREdge)
+			{
+				static bool sgsr_log_once = false;
+				if (g_gs_device->Features().sgsr)
+				{
+					const int draw_w = static_cast<int>(std::ceil(draw_rect.z - draw_rect.x));
+					const int draw_h = static_cast<int>(std::ceil(draw_rect.w - draw_rect.y));
+					if (current->GetWidth() < draw_w && current->GetHeight() < draw_h)
+						g_gs_device->SGSRUpscale(current, src_rect, src_uv, draw_rect,
+							GSConfig.Upscaler == GSUpscaler::SGSREdge);
+				}
+				else if (!sgsr_log_once)
+				{
+					Host::AddIconOSDMessage("SGSRUnsupported", ICON_FA_TRIANGLE_EXCLAMATION,
+						TRANSLATE_SV("GS", "SGSR upscaling is not available, your graphics driver does not support the required functionality."),
+						10.0f);
+					sgsr_log_once = true;
+				}
+			}
+
+			if (GSConfig.Upscaler == GSUpscaler::FSR1)
+			{
+				static bool fsr1_log_once = false;
+				if (g_gs_device->Features().fsr1)
+				{
+					const int draw_w = static_cast<int>(std::ceil(draw_rect.z - draw_rect.x));
+					const int draw_h = static_cast<int>(std::ceil(draw_rect.w - draw_rect.y));
+					if (current->GetWidth() < draw_w && current->GetHeight() < draw_h)
+						g_gs_device->FSR1Upscale(current, src_rect, src_uv, draw_rect);
+				}
+				else if (!fsr1_log_once)
+				{
+					Host::AddIconOSDMessage("FSR1Unsupported", ICON_FA_TRIANGLE_EXCLAMATION,
+						TRANSLATE_SV("GS", "FSR1 upscaling is not available, your graphics driver does not support the required functionality."),
+						10.0f);
+					fsr1_log_once = true;
+				}
+			}
+			else if (GSConfig.CASMode != GSCASMode::Disabled)
 			{
 				static bool cas_log_once = false;
 				if (g_gs_device->Features().cas_sharpening)
 				{
-					// sharpen only if the IR is higher than the display resolution
-					const bool sharpen_only = (GSConfig.CASMode == GSCASMode::SharpenOnly ||
-					                           (current->GetWidth() > g_gs_device->GetWindowWidth() &&
-					                            current->GetHeight() > g_gs_device->GetWindowHeight()));
+					// sharpen only if the IR is higher than the display resolution, or MetalFX did the resize
+					const bool sharpen_only = (metalfx_ran || GSConfig.CASMode == GSCASMode::SharpenOnly ||
+					                           (current->GetWidth() > pres_size.x &&
+					                            current->GetHeight() > pres_size.y));
 					g_gs_device->CAS(current, src_rect, src_uv, draw_rect, sharpen_only);
 				}
 				else if (!cas_log_once)
@@ -696,31 +1388,101 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			}
 		}
 
+#ifdef __ANDROID__
+		// Remote play takes the frame as it will be shown (upscaled and sharpened), before the
+		// present pass opens. A blank frame goes out black.
+		if (current && !blank_frame)
+			g_gs_device->RemotePlayVSync(current, src_uv, RemotePlayArea(draw_rect));
+		else
+			g_gs_device->RemotePlayVSync(nullptr, GSVector4::zero(), GSVector4::zero());
+#endif
+
 		if (BeginPresentFrame(false))
 		{
+			if (std::exchange(m_picture_since_present, false))
+				g_gs_device->NotePresentHasNewPicture();
+
 			if (current && !blank_frame)
 			{
-				const u64 current_time = Common::Timer::GetCurrentValue();
-				const float shader_time = static_cast<float>(Common::Timer::ConvertValueToSeconds(current_time - m_shader_time_start));
-
-				g_gs_device->PresentRect(current, src_uv, nullptr, draw_rect,
-					ReaderPresentShader(), shader_time, BilnIf(GSConfig.LinearPresent != GSPostBilinearMode::Off || Reader::Crt::Enabled()));
+				PresentFrameRects(current, src_rect, src_uv, draw_rect, GetVideoMode() == GSVideoMode::SDTV_480P,
+					metalfx_ran && GSConfig.MetalFXQuality != GSMetalFXQuality::Sharpest);
+				// This condition IS "the GS produced a frame this vsync" — every other present
+				// path either has no output to draw or redraws the previous one. Frame generation
+				// reads it so it does not interpolate motion into frames the game never drew.
+				g_gs_device->NotePresentHasNewFrame();
+				// Frame generation repeats this blit for its generated frames, so it needs the present
+				// to be only that blit: the upscalers and CAS above draw it themselves, a TV shader
+				// filters it. A turned present is fine: frame generation turns its frames the same way.
+				g_gs_device->NotePresentGeometry(src_rect, draw_rect, GSConfig.LinearPresent != GSPostBilinearMode::Off,
+					GSConfig.Upscaler == GSUpscaler::Off && GSConfig.CASMode == GSCASMode::Disabled &&
+						ReaderPresentShader() == PresentShader::COPY && !s_sbs_vr &&
+						GSConfig.LinearPresent != GSPostBilinearMode::BilinearSharp &&
+						!g_gs_device->UsesLowerLeftOrigin());
 			}
 
 			EndPresentFrame();
 
-			if (GSConfig.OsdShowGPU || GSDumpReplayer::IsReplayingDump())
-				PerformanceMetrics::OnGPUPresent(g_gs_device->GetAndResetAccumulatedGPUTime());
+			const float gpu_time = g_gs_device->GetAndResetAccumulatedGPUTime();
+			GPUPipelineStatistics gpu_stats = g_gs_device->GetAndResetAccumulatedGPUPipelineStatistics();
+			PerformanceMetrics::OnGPUPresent(gpu_time, gpu_stats.vs_invocations, gpu_stats.ps_invocations);
 		}
 
-		PerformanceMetrics::Update(registers_written, fb_sprite_frame, false);
+		PerformanceMetrics::OnFrameShown();
+	}
+}
+
+void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
+{
+	s_vsync_count++;
+	if (PineDraw::Active()) [[unlikely]]
+		PineDraw::Field(s_n, g_perfmon.GetFrame(), s_transfer_n, field);
+	if (PineImage::Active()) [[unlikely]]
+		PineImage::Field(field, !m_show_at_vsync);
+
+	if (GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
+	{
+		if (GSConfig.SaveInfo)
+		{
+			DumpGSPrivRegs(*m_regs, GetDrawDumpPath("%05lld_f%05lld_vsync_gs_reg.txt", s_n, g_perfmon.GetFrame()));
+
+			DumpDrawInfo(false, false, true);
+		}
+
+		if (GSConfig.SaveTransferImages)
+			DumpTransferImages();
+
+		if (GSConfig.SaveFrameStats)
+			(g_perfmon - m_perfmon_frame).Dump(GetDrawDumpPath("%05lld_f%05lld_frame_stats.txt", s_n, g_perfmon.GetFrame()), GSIsHardwareRenderer());
+	}
+	m_perfmon_frame = g_perfmon;
+
+	if (m_show_at_vsync)
+		ShowField(*m_show_at_vsync);
+
+	m_last_draw_n = s_n;
+	m_last_transfer_n = s_transfer_n;
+
+	// Only cap-created skips may defer the maintenance scan. Native 60 FPS,
+	// duplicate-frame skips, and manual skips retain master's AgePool() behavior.
+	if (!idle_frame)
+	{
+		if (m_fps_cap_present_skip && GSGetPresentCapRenderSkip())
+			g_gs_device->AgePoolAfterPresentCapSkip();
+		else
+			g_gs_device->AgePool();
 	}
 
+	PerformanceMetrics::Update(registers_written, std::exchange(m_new_picture, false));
+
 	// snapshot
+	const GSSnapshotAction snapshot_action =
+		SelectGSSnapshotAction(!m_snapshot.empty(), m_snapshot_dump_frames, static_cast<bool>(m_dump), m_dump_frames);
+
 	if (!m_snapshot.empty())
 	{
 		u32 screenshot_width, screenshot_height;
 		std::vector<u32> screenshot_pixels;
+		const std::string screenshot_path = fmt::format("{}.{}", m_snapshot, GetScreenshotSuffix());
 
 		if (GSConfig.LinearPresent == GSPostBilinearMode::BilinearSharp)
 		{
@@ -731,15 +1493,39 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 				g_gs_device->Resize(internal_res.x, internal_res.y);
 		}
 
-		if (!m_dump && m_dump_frames > 0)
+		if (snapshot_action.refuse_dump)
 		{
-			if (GSConfig.UserHacks_ReadTCOnClose)
-				ReadbackTextureCache();
+			// The screenshot below still gets written -- it is the part of the request that can
+			// be served. Saying so beats leaving the caller to wonder where the dump went.
+			Host::AddKeyedOSDMessage("GSDump",
+				TRANSLATE_STR("GS", "A GS dump is already recording; only a screenshot was saved."),
+				Host::OSD_WARNING_DURATION);
+		}
 
+		if (snapshot_action.open_dump)
+		{
+			m_dump_frames = m_snapshot_dump_frames;
+			m_dump_quiet = m_snapshot_quiet;
+
+			// Always, not under UserHacks_ReadTCOnClose: a dump's local memory has to be what
+			// the game had, and the hardware renderer keeps drawn targets on the GPU -- only EE
+			// uploads, explicit readbacks and constant clears ever reach GS memory. Freeze the
+			// state without reading the targets back and every address the hardware drew to is
+			// stale residue in the dump, which the software renderer, a console replay (which
+			// uploads the dump's memory before it replays) and any memory-honouring hardware
+			// path all render faithfully. Sly 3 dumps captured that way held one constant word
+			// across a whole 512x224 buffer, and it looked like a scene to everything that read it.
+			// On the software renderer this is a no-op, so the call is unconditional here.
+			ReadbackTextureCache();
+
+			// The dump replays from this state forward, so it has to be the state a
+			// savestate would record here: parse registers from the front object under
+			// the split, local memory from the back. m_parse_target->Freeze() is the
+			// same call GSfreeze makes, and it drains before serializing.
 			freezeData fd = {0, nullptr};
-			Freeze(&fd, true);
+			m_parse_target->Freeze(&fd, true);
 			fd.data = new u8[fd.size];
-			Freeze(&fd, false);
+			m_parse_target->Freeze(&fd, false);
 
 			// keep the screenshot relatively small so we don't bloat the dump
 			static constexpr u32 DUMP_SCREENSHOT_WIDTH = 640;
@@ -747,36 +1533,52 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			SaveSnapshotToMemory(DUMP_SCREENSHOT_WIDTH, DUMP_SCREENSHOT_HEIGHT, true, false,
 				&screenshot_width, &screenshot_height, &screenshot_pixels);
 
+			const GSPrivRegSet dump_regs = GSGetDumpRegisters();
 			std::string_view compression_str;
 			if (GSConfig.GSDumpCompression == GSDumpCompressionMethod::Uncompressed)
 			{
 				m_dump = GSDumpBase::CreateUncompressedDump(m_snapshot, VMManager::GetDiscSerial(),
 					VMManager::GetDiscCRC(), screenshot_width, screenshot_height,
-					screenshot_pixels.empty() ? nullptr : screenshot_pixels.data(), fd, m_regs);
+					screenshot_pixels.empty() ? nullptr : screenshot_pixels.data(), fd, &dump_regs);
 				compression_str = TRANSLATE_SV("GS", "with no compression");
 			}
 			else if (GSConfig.GSDumpCompression == GSDumpCompressionMethod::LZMA)
 			{
 				m_dump = GSDumpBase::CreateXzDump(m_snapshot, VMManager::GetDiscSerial(),
 					VMManager::GetDiscCRC(), screenshot_width, screenshot_height,
-					screenshot_pixels.empty() ? nullptr : screenshot_pixels.data(), fd, m_regs);
+					screenshot_pixels.empty() ? nullptr : screenshot_pixels.data(), fd, &dump_regs);
 				compression_str = TRANSLATE_SV("GS", "with LZMA compression");
 			}
 			else
 			{
 				m_dump = GSDumpBase::CreateZstDump(m_snapshot, VMManager::GetDiscSerial(),
 					VMManager::GetDiscCRC(), screenshot_width, screenshot_height,
-					screenshot_pixels.empty() ? nullptr : screenshot_pixels.data(), fd, m_regs);
+					screenshot_pixels.empty() ? nullptr : screenshot_pixels.data(), fd, &dump_regs);
 				compression_str = TRANSLATE_SV("GS", "with Zstandard compression");
 			}
 
 			delete[] fd.data;
 
-			Host::AddKeyedOSDMessage("GSDump",
-				fmt::format(TRANSLATE_FS("GS", "Saving {0} GS dump {1} to '{2}'"),
-					(m_dump_frames == 1) ? TRANSLATE_SV("GS", "single frame") : TRANSLATE_SV("GS", "multi-frame"), compression_str,
-					Path::GetFileName(m_dump->GetPath())),
-				Host::OSD_INFO_DURATION);
+			// Which driver drew this, beside the dump. Never fails the dump.
+			GSDriverReport::WriteSidecarForDump(m_snapshot);
+
+			// The dump, the driver report and the screenshot reach the user as one zip. The dump
+			// streams to disk now and packs them when it closes, which is the first moment all
+			// three are complete.
+			m_dump->SetBundle(GSDumpBundle::ZipPath(m_snapshot),
+				{GSDriverReport::SidecarPath(m_snapshot), screenshot_path}, m_dump_quiet);
+
+			if (!m_dump_quiet)
+			{
+				Host::AddKeyedOSDMessage("GSDump",
+					fmt::format(TRANSLATE_FS("GS", "Saving {0} GS dump {1} to '{2}'"),
+						(m_dump_frames == 1) ? TRANSLATE_SV("GS", "single frame") : TRANSLATE_SV("GS", "multi-frame"), compression_str,
+						Path::GetFileName(m_dump->GetFinalPath())),
+					Host::OSD_INFO_DURATION);
+			}
+
+			s_dump_vsyncs_to_open.store(s_vsync_count - s_dump_request_vsync, std::memory_order_relaxed);
+			SetDumpPhase(GSDumpPhase::Recording);
 		}
 
 		const bool internal_resolution = (GSConfig.ScreenshotSize >= GSScreenshotSize::InternalResolution);
@@ -788,65 +1590,49 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			aspect_correct, true,
 			&screenshot_width, &screenshot_height, &screenshot_pixels))
 		{
-			CompressAndWriteScreenshot(fmt::format("{}.{}", m_snapshot, GetScreenshotSuffix()),
-				screenshot_width, screenshot_height, std::move(screenshot_pixels));
+			CompressAndWriteScreenshot(screenshot_path,
+				screenshot_width, screenshot_height, std::move(screenshot_pixels), !snapshot_action.open_dump, m_snapshot_quiet);
 		}
-		else
+		else if (!m_snapshot_quiet)
 		{
 			Host::AddIconOSDMessage("GSScreenshot", ICON_FA_CAMERA,
 				TRANSLATE_SV("GS", "Failed to render/download screenshot."), Host::OSD_ERROR_DURATION);
 		}
 
 		m_snapshot = {};
-	}
-	else if (m_dump)
-	{
-		const bool last = (m_dump_frames == 0);
-		if (m_dump->VSync(field, last, m_regs))
-		{
-			Host::AddKeyedOSDMessage("GSDump",
-				fmt::format(TRANSLATE_FS("GS", "Saved GS dump to '{}'."), Path::GetFileName(m_dump->GetPath())),
-				Host::OSD_INFO_DURATION);
-			m_dump.reset();
-		}
-		else if (!last)
-		{
-			m_dump_frames--;
-		}
+		m_snapshot_dump_frames = 0;
+		m_snapshot_quiet = false;
 	}
 
-	// capture
-	if (GSCapture::IsCapturingVideo())
+	// Independent of the request above: a recording takes this frame whether or not a snapshot
+	// landed on it. Making these two alternatives is what dropped the frame boundary.
+	if (snapshot_action.record_vsync)
 	{
-		const GSVector2i size = GSCapture::GetSize();
-		if (GSTexture* current = g_gs_device->GetCurrent())
+		const GSPrivRegSet dump_regs = GSGetDumpRegisters();
+		if (m_dump->VSync((dump_regs.CSR.U32[0] & 0x2000) ? 0 : 1, snapshot_action.dump_is_last, &dump_regs))
 		{
-			// TODO: Maybe avoid this copy in the future? We can use swscale to fix it up on the dumping thread..
-			if (current->GetSize() != size)
+			// Every frame is in the dump. What follows (writing the screenshot, finishing the
+			// compressed stream, building the zip) takes seconds on a handheld and needs no running
+			// game, so a poller that wants the game to stop at the recorded frame must not wait for
+			// the zip.
+			s_dump_vsyncs_to_recorded.store(s_vsync_count - s_dump_request_vsync, std::memory_order_relaxed);
+			SetDumpPhase(GSDumpPhase::Packing);
+			Console.WriteLn("GSDump: recorded; opened %u vsync(s) and finished %u vsync(s) after the request.",
+				s_dump_vsyncs_to_open.load(std::memory_order_relaxed), s_dump_vsyncs_to_recorded.load(std::memory_order_relaxed));
+
+			if (!m_dump_quiet)
 			{
-				GSTexture* temp = g_gs_device->CreateRenderTarget(size.x, size.y, GSTexture::Format::Color, false);
-				if (temp)
-				{
-					g_gs_device->StretchRect(current, temp, GSVector4(0, 0, size.x, size.y), ShaderConvert::COPY, Biln);
-					GSCapture::DeliverVideoFrame(temp);
-					g_gs_device->Recycle(temp);
-				}
+				Host::AddKeyedOSDMessage("GSDump",
+					fmt::format(TRANSLATE_FS("GS", "Saved GS dump to '{}'."), Path::GetFileName(m_dump->GetFinalPath())),
+					Host::OSD_INFO_DURATION);
 			}
-			else
-			{
-				GSCapture::DeliverVideoFrame(current);
-			}
+			// Closes the dump and packs the zip. A failed pack replaces the message above.
+			m_dump.reset();
+			SetDumpPhase(GSDumpPhase::Done);
 		}
-		else
+		else if (!snapshot_action.dump_is_last)
 		{
-			// Bit janky, but unless we want to make variable frame rate files, we need to deliver *a* frame to
-			// the video file, so just grab a blank RT.
-			GSTexture* temp = g_gs_device->CreateRenderTarget(size.x, size.y, GSTexture::Format::Color, true);
-			if (temp)
-			{
-				GSCapture::DeliverVideoFrame(temp);
-				g_gs_device->Recycle(temp);
-			}
+			m_dump_frames--;
 		}
 	}
 
@@ -854,10 +1640,10 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 		DumpTransferImages();
 }
 
-void GSRenderer::QueueSnapshot(const std::string& path, const u32 gsdump_frames)
+bool GSRenderer::QueueSnapshot(const std::string& path, const u32 gsdump_frames, bool quiet)
 {
 	if (!m_snapshot.empty())
-		return;
+		return false;
 
 	// Allows for providing a complete path
 	if (path.size() > 4 && StringUtil::EndsWithNoCase(path, ".png"))
@@ -866,7 +1652,19 @@ void GSRenderer::QueueSnapshot(const std::string& path, const u32 gsdump_frames)
 		m_snapshot = GSGetBaseSnapshotFilename();
 
 	// this is really gross, but wx we get the snapshot request after shift...
-	m_dump_frames = gsdump_frames;
+	m_snapshot_dump_frames = gsdump_frames;
+	m_snapshot_quiet = quiet;
+
+	// A dump request starts a new status. One that lands on a recording already running is refused
+	// at the VSync that serves it and must not reset what that recording reports.
+	if (gsdump_frames > 0 && !m_dump)
+	{
+		s_dump_vsyncs_to_open.store(0, std::memory_order_relaxed);
+		s_dump_vsyncs_to_recorded.store(0, std::memory_order_relaxed);
+		s_dump_request_vsync = s_vsync_count;
+		SetDumpPhase(GSDumpPhase::Queued);
+	}
+	return true;
 }
 
 static std::string GSGetBaseFilename()
@@ -936,31 +1734,21 @@ std::string GSGetBaseSnapshotFilename()
 	return Path::Combine(EmuFolders::Snapshots, GSGetBaseFilename());
 }
 
-std::string GSGetBaseVideoFilename()
+void GSRenderer::StopGSDump(bool close_now)
 {
-	// If organize by game is enabled, use or create a game-specific folder.
-	if (GSConfig.OrganizeVideoCaptureByGame)
+	if (close_now && m_dump)
 	{
-		const bool prefer_english = Host::GetBaseBoolSettingValue("UI", "PreferEnglishGameList", false);
-		std::string game_name = VMManager::GetTitle(prefer_english);
-		if (!game_name.empty())
-		{
-			Path::SanitizeFileName(&game_name);
-			const std::string game_dir = Path::Combine(EmuFolders::Videos, game_name);
-
-			// Make sure the per-game directory exists or that we can successfully create it.
-			if (FileSystem::DirectoryExists(game_dir.c_str()) || FileSystem::CreateDirectoryPath(game_dir.c_str(), false))
-				return Path::Combine(game_dir, GSGetBaseFilename());
-		}
+		SetDumpPhase(GSDumpPhase::Packing);
+		m_dump.reset();
+		SetDumpPhase(GSDumpPhase::Done);
 	}
-	// prepend video directory
-	return Path::Combine(EmuFolders::Videos, GSGetBaseFilename());
-}
-
-void GSRenderer::StopGSDump()
-{
 	m_snapshot = {};
+	m_snapshot_dump_frames = 0;
+	m_snapshot_quiet = false;
 	m_dump_frames = 0;
+	// A queued request is dropped; an open dump still closes at its next frame.
+	if (!m_dump && s_dump_phase.load(std::memory_order_acquire) == static_cast<u32>(GSDumpPhase::Queued))
+		SetDumpPhase(GSDumpPhase::Idle);
 }
 
 void GSRenderer::PresentCurrentFrame()
@@ -972,16 +1760,13 @@ void GSRenderer::PresentCurrentFrame()
 		{
 			const GSVector4i src_rect(CalculateDrawSrcRect(current, m_real_size));
 			const GSVector4 src_uv(GSVector4(src_rect) / GSVector4(current->GetSize()).xyxy());
-			const GSVector4 draw_rect(CalculateDrawDstRect(g_gs_device->GetWindowWidth(), g_gs_device->GetWindowHeight(),
-				src_rect, current->GetSize(), s_display_alignment, g_gs_device->UsesLowerLeftOrigin(),
+			const GSVector2i pres_size = g_gs_device->GetPresentationSize();
+			const GSVector4 draw_rect(CalculateDrawDstRect(pres_size.x, pres_size.y,
+				src_rect, current->GetSize(), g_gs_device->UsesLowerLeftOrigin(),
 				GetVideoMode() == GSVideoMode::SDTV_480P));
 			s_last_draw_rect = draw_rect;
 
-			const u64 current_time = Common::Timer::GetCurrentValue();
-			const float shader_time = static_cast<float>(Common::Timer::ConvertValueToSeconds(current_time - m_shader_time_start));
-
-			g_gs_device->PresentRect(current, src_uv, nullptr, draw_rect,
-				ReaderPresentShader(), shader_time, BilnIf(GSConfig.LinearPresent != GSPostBilinearMode::Off || Reader::Crt::Enabled()));
+			PresentFrameRects(current, src_rect, src_uv, draw_rect, GetVideoMode() == GSVideoMode::SDTV_480P);
 		}
 
 		EndPresentFrame();
@@ -1005,27 +1790,61 @@ void GSTranslateWindowToDisplayCoordinates(float window_x, float window_y, float
 	*display_y = rel_y / draw_height;
 }
 
-void GSSetDisplayAlignment(GSDisplayAlignment alignment)
+void GSGetLastDrawRect(float rect[4]) // Reader fork
 {
-	s_display_alignment = alignment;
+	const GSVector4 last = s_last_draw_rect;
+	rect[0] = last.x;
+	rect[1] = last.y;
+	rect[2] = last.z;
+	rect[3] = last.w;
 }
 
-bool GSRenderer::BeginCapture(std::string filename, const GSVector2i& size)
+// Inverse of the above: the window position of a normalized display position (an arcade light gun's
+// crosshair).
+void GSTranslateDisplayToWindowCoordinates(float display_x, float display_y, float* window_x, float* window_y)
 {
-	const GSVector2i capture_resolution = (size.x != 0 && size.y != 0) ?
-											  size :
-											  (GSConfig.VideoCaptureAutoResolution ?
-													  GetInternalResolution() :
-													  GSVector2i(GSConfig.VideoCaptureWidth, GSConfig.VideoCaptureHeight));
-
-	return GSCapture::BeginCapture(GetTvRefreshRate(), capture_resolution,
-		GetCurrentAspectRatioFloat(GetVideoMode() == GSVideoMode::SDTV_480P),
-		std::move(filename));
+	*window_x = s_last_draw_rect.x + display_x * (s_last_draw_rect.z - s_last_draw_rect.x);
+	*window_y = s_last_draw_rect.y + display_y * (s_last_draw_rect.w - s_last_draw_rect.y);
 }
 
-void GSRenderer::EndCapture()
+// Same mapping, but a position off the picture returns coordinates outside [0,1] instead of
+// (-1,-1), for an arcade light gun aimed beside the screen.
+void GSTranslateWindowToDisplayCoordinatesUnclamped(float window_x, float window_y, float* display_x, float* display_y)
 {
-	GSCapture::EndCapture();
+	const float draw_width = s_last_draw_rect.z - s_last_draw_rect.x;
+	const float draw_height = s_last_draw_rect.w - s_last_draw_rect.y;
+	if (draw_width <= 0.0f || draw_height <= 0.0f)
+	{
+		*display_x = -1.0f;
+		*display_y = -1.0f;
+		return;
+	}
+
+	*display_x = (window_x - s_last_draw_rect.x) / draw_width;
+	*display_y = (window_y - s_last_draw_rect.y) / draw_height;
+}
+
+void GSSetPortraitRenderTopInset(int pixels)
+{
+	s_portrait_render_top_inset = (pixels > 0) ? pixels : 0;
+}
+
+void GSSetPortraitRenderTopAlign(bool enabled)
+{
+	s_portrait_render_top = enabled;
+}
+
+void GSSetLandscapeRenderTopAlign(bool enabled)
+{
+	s_landscape_render_top = enabled;
+}
+
+void GSSetSideBySideVR(bool enabled, int size_percent, int distance_percent, int height_percent)
+{
+	s_sbs_vr_size = std::clamp(size_percent, 30, 100);
+	s_sbs_vr_distance = std::clamp(distance_percent, -100, 100);
+	s_sbs_vr_height = std::clamp(height_percent, -100, 100);
+	s_sbs_vr = enabled;
 }
 
 GSTexture* GSRenderer::LookupPaletteSource(u32 CBP, u32 CPSM, u32 CBW, GSVector2i& offset, float* scale, const GSVector2i& size)
@@ -1041,6 +1860,11 @@ bool GSRenderer::IsIdleFrame() const
 bool GSRenderer::SaveSnapshotToMemory(u32 window_width, u32 window_height, bool apply_aspect, bool crop_borders,
 	u32* width, u32* height, std::vector<u32>* pixels)
 {
+	// A mid-frame screenshot issues device calls (CreateRenderTarget /
+	// StretchRect) on the MTGS thread; the back thread may be mid-draw on the
+	// same device. The vsync-path callers are already post-drain (no-op there).
+	DrainBackQueue();
+
 	GSTexture* const current = g_gs_device->GetCurrent();
 	if (!current)
 	{
@@ -1080,7 +1904,7 @@ bool GSRenderer::SaveSnapshotToMemory(u32 window_width, u32 window_height, bool 
 	else
 	{
 		draw_rect = CalculateDrawDstRect(window_width, window_height, src_rect, current->GetSize(),
-			GSDisplayAlignment::LeftOrTop, false, is_progressive);
+			false, is_progressive, true);
 	}
 	const u32 draw_width = static_cast<u32>(draw_rect.z - draw_rect.x);
 	const u32 draw_height = static_cast<u32>(draw_rect.w - draw_rect.y);

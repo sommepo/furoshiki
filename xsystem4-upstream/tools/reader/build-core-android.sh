@@ -19,7 +19,7 @@ host="${XSYSTEM4_HOST_PREFIX:-$HOME/.local/share/xsystem4-reader/host}"
 libs="${XSYSTEM4_ANDROID_PREFIX:-$HOME/.local/share/xsystem4-reader/android}/$abi"
 sdk="${ANDROID_HOME:-$HOME/.local/share/azahar-reader/android-sdk}"
 ndk="$sdk/ndk/${READER_NDK:-28.2.13676358}"
-build="$root/build-core-android/$abi"
+build="${READER_CORE_ANDROID_BUILD:-$root/build-core-android}/$abi"
 jobs="${READER_JOBS:-4}"
 [ -f "$libs/.done-ffi" ] || { echo "no Android libraries: run $here/setup-android.sh $abi" >&2; exit 1; }
 case "$abi" in

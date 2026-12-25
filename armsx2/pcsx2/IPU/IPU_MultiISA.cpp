@@ -208,167 +208,13 @@ __ri static u8 getBits8(u8 *address, bool advance)
 
 __fi static void BUTTERFLY(int& t0, int& t1, int w0, int w1, int d0, int d1)
 {
-	// Expands to: t0 = w0*d0 + w1*d1,  t1 = w0*d1 - w1*d0
 	int tmp = w0 * (d0 + d1);
 	t0 = tmp + (w1 - w0) * d1;
 	t1 = tmp - (w1 + w0) * d0;
 }
 
-#if defined(ARCH_ARM64)
-// NEON IDCT column pass: process 4 consecutive columns simultaneously.
-// col_start = 0 handles cols 0-3, col_start = 4 handles cols 4-7.
-// Replaces the inner scalar loop for 4 columns at once using int32x4 butterfly.
-__ri static void IDCT_ColPass_NEON(s16* block, int col_start)
+__ri static void IDCT_Block_Scalar(s16* block)
 {
-	// Load row[k], cols [col_start..col_start+3] → widen to int32x4
-	int32x4_t d0 = vmovl_s16(vld1_s16(block + 0*8 + col_start));
-	int32x4_t d1 = vmovl_s16(vld1_s16(block + 1*8 + col_start));
-	int32x4_t d2 = vmovl_s16(vld1_s16(block + 2*8 + col_start));
-	int32x4_t d3 = vmovl_s16(vld1_s16(block + 3*8 + col_start));
-	int32x4_t d4 = vmovl_s16(vld1_s16(block + 4*8 + col_start));
-	int32x4_t d5 = vmovl_s16(vld1_s16(block + 5*8 + col_start));
-	int32x4_t d6 = vmovl_s16(vld1_s16(block + 6*8 + col_start));
-	int32x4_t d7 = vmovl_s16(vld1_s16(block + 7*8 + col_start));
-
-	// Even part — a0..a3
-	// dd0 = (d0 << 11) + 65536, dd2 = d2 << 11
-	int32x4_t dd0 = vaddq_s32(vshlq_n_s32(d0, 11), vdupq_n_s32(65536));
-	int32x4_t dd2 = vshlq_n_s32(d2, 11);
-	int32x4_t t0  = vaddq_s32(dd0, dd2);
-	int32x4_t t1  = vsubq_s32(dd0, dd2);
-	// BUTTERFLY(t2, t3, W6, W2, d3, d1): t2 = W6*d3 + W2*d1, t3 = W6*d1 - W2*d3
-	int32x4_t t2  = vmlaq_n_s32(vmulq_n_s32(d3, W6), d1, W2);
-	int32x4_t t3  = vmlsq_n_s32(vmulq_n_s32(d1, W6), d3, W2);
-	int32x4_t a0  = vaddq_s32(t0, t2);
-	int32x4_t a1  = vaddq_s32(t1, t3);
-	int32x4_t a2  = vsubq_s32(t1, t3);
-	int32x4_t a3  = vsubq_s32(t0, t2);
-
-	// Odd part — b0..b3
-	// BUTTERFLY(bt0, bt1, W7, W1, d7, d4): bt0 = W7*d7 + W1*d4, bt1 = W7*d4 - W1*d7
-	int32x4_t bt0 = vmlaq_n_s32(vmulq_n_s32(d7, W7), d4, W1);
-	int32x4_t bt1 = vmlsq_n_s32(vmulq_n_s32(d4, W7), d7, W1);
-	// BUTTERFLY(bt2, bt3, W3, W5, d5, d6): bt2 = W3*d5 + W5*d6, bt3 = W3*d6 - W5*d5
-	int32x4_t bt2 = vmlaq_n_s32(vmulq_n_s32(d5, W3), d6, W5);
-	int32x4_t bt3 = vmlsq_n_s32(vmulq_n_s32(d6, W3), d5, W5);
-	int32x4_t b0  = vaddq_s32(bt0, bt2);
-	int32x4_t b3  = vaddq_s32(bt1, bt3);
-	// bta = (bt0 - bt2) >> 8, btb = (bt1 - bt3) >> 8
-	int32x4_t bta = vshrq_n_s32(vsubq_s32(bt0, bt2), 8);
-	int32x4_t btb = vshrq_n_s32(vsubq_s32(bt1, bt3), 8);
-	int32x4_t b1  = vmulq_n_s32(vaddq_s32(bta, btb), 181);
-	int32x4_t b2  = vmulq_n_s32(vsubq_s32(bta, btb), 181);
-
-	// Combine and narrow (>> 17), store 4 s16 per row
-	vst1_s16(block + 0*8 + col_start, vmovn_s32(vshrq_n_s32(vaddq_s32(a0, b0), 17)));
-	vst1_s16(block + 1*8 + col_start, vmovn_s32(vshrq_n_s32(vaddq_s32(a1, b1), 17)));
-	vst1_s16(block + 2*8 + col_start, vmovn_s32(vshrq_n_s32(vaddq_s32(a2, b2), 17)));
-	vst1_s16(block + 3*8 + col_start, vmovn_s32(vshrq_n_s32(vaddq_s32(a3, b3), 17)));
-	vst1_s16(block + 4*8 + col_start, vmovn_s32(vshrq_n_s32(vsubq_s32(a3, b3), 17)));
-	vst1_s16(block + 5*8 + col_start, vmovn_s32(vshrq_n_s32(vsubq_s32(a2, b2), 17)));
-	vst1_s16(block + 6*8 + col_start, vmovn_s32(vshrq_n_s32(vsubq_s32(a1, b1), 17)));
-	vst1_s16(block + 7*8 + col_start, vmovn_s32(vshrq_n_s32(vsubq_s32(a0, b0), 17)));
-}
-
-// NEON row pass: process 4 rows simultaneously (row_start = 0 or 4).
-// Uses a 4×8 ↔ 8×4 transpose to gather column vectors, applies the same butterfly
-// as the column pass but with the row-pass constants: bias=128, shift=8.
-__ri static void IDCT_RowPass_NEON(s16* block, int row_start)
-{
-	// Load 4 rows
-	int16x8_t r0 = vld1q_s16(block + (row_start+0)*8);
-	int16x8_t r1 = vld1q_s16(block + (row_start+1)*8);
-	int16x8_t r2 = vld1q_s16(block + (row_start+2)*8);
-	int16x8_t r3 = vld1q_s16(block + (row_start+3)*8);
-
-	// 4×8 → 8×4 transpose: gather one column per vector across 4 rows.
-	// Step 1: interleave s16 pairs from adjacent rows (low/high halves separately)
-	int16x4x2_t t01_lo = vtrn_s16(vget_low_s16(r0), vget_low_s16(r1));
-	int16x4x2_t t23_lo = vtrn_s16(vget_low_s16(r2), vget_low_s16(r3));
-	int16x4x2_t t01_hi = vtrn_s16(vget_high_s16(r0), vget_high_s16(r1));
-	int16x4x2_t t23_hi = vtrn_s16(vget_high_s16(r2), vget_high_s16(r3));
-	// After step 1 (example for lo):
-	//   t01_lo.val[0] = {r0[0],r1[0], r0[2],r1[2]}   t23_lo.val[0] = {r2[0],r3[0], r2[2],r3[2]}
-	//   t01_lo.val[1] = {r0[1],r1[1], r0[3],r1[3]}   t23_lo.val[1] = {r2[1],r3[1], r2[3],r3[3]}
-
-	// Step 2: interleave s32 pairs to merge row-pairs, giving 8 column vectors
-	int32x2x2_t u02_lo = vtrn_s32(vreinterpret_s32_s16(t01_lo.val[0]), vreinterpret_s32_s16(t23_lo.val[0]));
-	int32x2x2_t u13_lo = vtrn_s32(vreinterpret_s32_s16(t01_lo.val[1]), vreinterpret_s32_s16(t23_lo.val[1]));
-	int32x2x2_t u46_hi = vtrn_s32(vreinterpret_s32_s16(t01_hi.val[0]), vreinterpret_s32_s16(t23_hi.val[0]));
-	int32x2x2_t u57_hi = vtrn_s32(vreinterpret_s32_s16(t01_hi.val[1]), vreinterpret_s32_s16(t23_hi.val[1]));
-	// Reinterpreted as s16x4: u02_lo.val[0]=col0, .val[1]=col2
-	//   u13_lo.val[0]=col1, .val[1]=col3
-	//   u46_hi.val[0]=col4, .val[1]=col6
-	//   u57_hi.val[0]=col5, .val[1]=col7
-
-	// Widen column vectors to s32 for arithmetic
-	int32x4_t d0 = vmovl_s16(vreinterpret_s16_s32(u02_lo.val[0]));
-	int32x4_t d1 = vmovl_s16(vreinterpret_s16_s32(u13_lo.val[0]));
-	int32x4_t d2 = vmovl_s16(vreinterpret_s16_s32(u02_lo.val[1]));
-	int32x4_t d3 = vmovl_s16(vreinterpret_s16_s32(u13_lo.val[1]));
-	int32x4_t d4 = vmovl_s16(vreinterpret_s16_s32(u46_hi.val[0]));
-	int32x4_t d5 = vmovl_s16(vreinterpret_s16_s32(u57_hi.val[0]));
-	int32x4_t d6 = vmovl_s16(vreinterpret_s16_s32(u46_hi.val[1]));
-	int32x4_t d7 = vmovl_s16(vreinterpret_s16_s32(u57_hi.val[1]));
-
-	// Even part — same butterfly as IDCT_ColPass_NEON, row-pass bias=128
-	int32x4_t dd0 = vaddq_s32(vshlq_n_s32(d0, 11), vdupq_n_s32(128));
-	int32x4_t dd2 = vshlq_n_s32(d2, 11);
-	int32x4_t t0  = vaddq_s32(dd0, dd2);
-	int32x4_t t1  = vsubq_s32(dd0, dd2);
-	int32x4_t t2  = vmlaq_n_s32(vmulq_n_s32(d3, W6), d1, W2);
-	int32x4_t t3  = vmlsq_n_s32(vmulq_n_s32(d1, W6), d3, W2);
-	int32x4_t a0  = vaddq_s32(t0, t2);
-	int32x4_t a1  = vaddq_s32(t1, t3);
-	int32x4_t a2  = vsubq_s32(t1, t3);
-	int32x4_t a3  = vsubq_s32(t0, t2);
-
-	// Odd part
-	int32x4_t bt0 = vmlaq_n_s32(vmulq_n_s32(d7, W7), d4, W1);
-	int32x4_t bt1 = vmlsq_n_s32(vmulq_n_s32(d4, W7), d7, W1);
-	int32x4_t bt2 = vmlaq_n_s32(vmulq_n_s32(d5, W3), d6, W5);
-	int32x4_t bt3 = vmlsq_n_s32(vmulq_n_s32(d6, W3), d5, W5);
-	int32x4_t b0  = vaddq_s32(bt0, bt2);
-	int32x4_t b3  = vaddq_s32(bt1, bt3);
-	int32x4_t bta = vshrq_n_s32(vsubq_s32(bt0, bt2), 8);
-	int32x4_t btb = vshrq_n_s32(vsubq_s32(bt1, bt3), 8);
-	int32x4_t b1  = vmulq_n_s32(vaddq_s32(bta, btb), 181);
-	int32x4_t b2  = vmulq_n_s32(vsubq_s32(bta, btb), 181);
-
-	// Narrow with row-pass shift=8 → 8 output column vectors
-	int16x4_t out0 = vmovn_s32(vshrq_n_s32(vaddq_s32(a0, b0), 8));
-	int16x4_t out1 = vmovn_s32(vshrq_n_s32(vaddq_s32(a1, b1), 8));
-	int16x4_t out2 = vmovn_s32(vshrq_n_s32(vaddq_s32(a2, b2), 8));
-	int16x4_t out3 = vmovn_s32(vshrq_n_s32(vaddq_s32(a3, b3), 8));
-	int16x4_t out4 = vmovn_s32(vshrq_n_s32(vsubq_s32(a3, b3), 8));
-	int16x4_t out5 = vmovn_s32(vshrq_n_s32(vsubq_s32(a2, b2), 8));
-	int16x4_t out6 = vmovn_s32(vshrq_n_s32(vsubq_s32(a1, b1), 8));
-	int16x4_t out7 = vmovn_s32(vshrq_n_s32(vsubq_s32(a0, b0), 8));
-
-	// 8×4 → 4×8 inverse transpose: reconstruct 4 row vectors from 8 column vectors
-	int16x4x2_t rt01 = vtrn_s16(out0, out1);
-	int16x4x2_t rt23 = vtrn_s16(out2, out3);
-	int16x4x2_t rt45 = vtrn_s16(out4, out5);
-	int16x4x2_t rt67 = vtrn_s16(out6, out7);
-
-	int32x2x2_t rs02 = vtrn_s32(vreinterpret_s32_s16(rt01.val[0]), vreinterpret_s32_s16(rt23.val[0]));
-	int32x2x2_t rs13 = vtrn_s32(vreinterpret_s32_s16(rt01.val[1]), vreinterpret_s32_s16(rt23.val[1]));
-	int32x2x2_t rs46 = vtrn_s32(vreinterpret_s32_s16(rt45.val[0]), vreinterpret_s32_s16(rt67.val[0]));
-	int32x2x2_t rs57 = vtrn_s32(vreinterpret_s32_s16(rt45.val[1]), vreinterpret_s32_s16(rt67.val[1]));
-
-	vst1q_s16(block + (row_start+0)*8, vcombine_s16(vreinterpret_s16_s32(rs02.val[0]), vreinterpret_s16_s32(rs46.val[0])));
-	vst1q_s16(block + (row_start+1)*8, vcombine_s16(vreinterpret_s16_s32(rs13.val[0]), vreinterpret_s16_s32(rs57.val[0])));
-	vst1q_s16(block + (row_start+2)*8, vcombine_s16(vreinterpret_s16_s32(rs02.val[1]), vreinterpret_s16_s32(rs46.val[1])));
-	vst1q_s16(block + (row_start+3)*8, vcombine_s16(vreinterpret_s16_s32(rs13.val[1]), vreinterpret_s16_s32(rs57.val[1])));
-}
-#endif // ARCH_ARM64
-
-__ri static void IDCT_Block(s16* block)
-{
-#if defined(ARCH_ARM64)
-	IDCT_RowPass_NEON(block, 0);
-	IDCT_RowPass_NEON(block, 4);
-#else
 	for (int i = 0; i < 8; i++)
 	{
 		s16* const rblock = block + 8 * i;
@@ -426,12 +272,7 @@ __ri static void IDCT_Block(s16* block)
 		rblock[6] = (a1 - b1) >> 8;
 		rblock[7] = (a0 - b0) >> 8;
 	}
-#endif
 
-#if defined(ARCH_ARM64)
-	IDCT_ColPass_NEON(block, 0);
-	IDCT_ColPass_NEON(block, 4);
-#else
 	for (int i = 0; i < 8; i++)
 	{
 		s16* const cblock = block + i;
@@ -479,21 +320,161 @@ __ri static void IDCT_Block(s16* block)
 		cblock[8 * 6] = (a1 - b1) >> 17;
 		cblock[8 * 7] = (a0 - b0) >> 17;
 	}
+}
+
+#if defined(ARCH_ARM64)
+namespace
+{
+	// Eight 32-bit lanes as two vectors: the transform's sums need more than 16 bits.
+	struct IdctLanes
+	{
+		int32x4_t l, h;
+	};
+
+	__fi IdctLanes IdctWide(int16x8_t v) { return {vmovl_s16(vget_low_s16(v)), vmovl_s16(vget_high_s16(v))}; }
+	__fi IdctLanes IdctAdd(IdctLanes a, IdctLanes b) { return {vaddq_s32(a.l, b.l), vaddq_s32(a.h, b.h)}; }
+	__fi IdctLanes IdctSub(IdctLanes a, IdctLanes b) { return {vsubq_s32(a.l, b.l), vsubq_s32(a.h, b.h)}; }
+	__fi IdctLanes IdctMul(IdctLanes a, int n) { return {vmulq_n_s32(a.l, n), vmulq_n_s32(a.h, n)}; }
+	__fi IdctLanes IdctAddN(IdctLanes a, int n) { return {vaddq_s32(a.l, vdupq_n_s32(n)), vaddq_s32(a.h, vdupq_n_s32(n))}; }
+	template <int S>
+	__fi IdctLanes IdctShl(IdctLanes a) { return {vshlq_n_s32(a.l, S), vshlq_n_s32(a.h, S)}; }
+	template <int S>
+	__fi IdctLanes IdctShr(IdctLanes a) { return {vshrq_n_s32(a.l, S), vshrq_n_s32(a.h, S)}; }
+	// >> S, then the s16 store's truncation.
+	template <int S>
+	__fi int16x8_t IdctNarrow(IdctLanes a) { return vcombine_s16(vmovn_s32(vshrq_n_s32(a.l, S)), vmovn_s32(vshrq_n_s32(a.h, S))); }
+
+	__fi void IdctButterfly(IdctLanes& t0, IdctLanes& t1, int w0, int w1, IdctLanes d0, IdctLanes d1)
+	{
+		const IdctLanes tmp = IdctMul(IdctAdd(d0, d1), w0);
+		t0 = IdctAdd(tmp, IdctMul(d1, w1 - w0));
+		t1 = IdctSub(tmp, IdctMul(d0, w1 + w0));
+	}
+
+	__fi void IdctTranspose(int16x8_t r[8])
+	{
+		const int16x8_t t0 = vtrn1q_s16(r[0], r[1]), t1 = vtrn2q_s16(r[0], r[1]);
+		const int16x8_t t2 = vtrn1q_s16(r[2], r[3]), t3 = vtrn2q_s16(r[2], r[3]);
+		const int16x8_t t4 = vtrn1q_s16(r[4], r[5]), t5 = vtrn2q_s16(r[4], r[5]);
+		const int16x8_t t6 = vtrn1q_s16(r[6], r[7]), t7 = vtrn2q_s16(r[6], r[7]);
+		const int32x4_t u0 = vtrn1q_s32(vreinterpretq_s32_s16(t0), vreinterpretq_s32_s16(t2));
+		const int32x4_t u2 = vtrn2q_s32(vreinterpretq_s32_s16(t0), vreinterpretq_s32_s16(t2));
+		const int32x4_t u1 = vtrn1q_s32(vreinterpretq_s32_s16(t1), vreinterpretq_s32_s16(t3));
+		const int32x4_t u3 = vtrn2q_s32(vreinterpretq_s32_s16(t1), vreinterpretq_s32_s16(t3));
+		const int32x4_t u4 = vtrn1q_s32(vreinterpretq_s32_s16(t4), vreinterpretq_s32_s16(t6));
+		const int32x4_t u6 = vtrn2q_s32(vreinterpretq_s32_s16(t4), vreinterpretq_s32_s16(t6));
+		const int32x4_t u5 = vtrn1q_s32(vreinterpretq_s32_s16(t5), vreinterpretq_s32_s16(t7));
+		const int32x4_t u7 = vtrn2q_s32(vreinterpretq_s32_s16(t5), vreinterpretq_s32_s16(t7));
+		r[0] = vreinterpretq_s16_s64(vtrn1q_s64(vreinterpretq_s64_s32(u0), vreinterpretq_s64_s32(u4)));
+		r[4] = vreinterpretq_s16_s64(vtrn2q_s64(vreinterpretq_s64_s32(u0), vreinterpretq_s64_s32(u4)));
+		r[1] = vreinterpretq_s16_s64(vtrn1q_s64(vreinterpretq_s64_s32(u1), vreinterpretq_s64_s32(u5)));
+		r[5] = vreinterpretq_s16_s64(vtrn2q_s64(vreinterpretq_s64_s32(u1), vreinterpretq_s64_s32(u5)));
+		r[2] = vreinterpretq_s16_s64(vtrn1q_s64(vreinterpretq_s64_s32(u2), vreinterpretq_s64_s32(u6)));
+		r[6] = vreinterpretq_s16_s64(vtrn2q_s64(vreinterpretq_s64_s32(u2), vreinterpretq_s64_s32(u6)));
+		r[3] = vreinterpretq_s16_s64(vtrn1q_s64(vreinterpretq_s64_s32(u3), vreinterpretq_s64_s32(u7)));
+		r[7] = vreinterpretq_s16_s64(vtrn2q_s64(vreinterpretq_s64_s32(u3), vreinterpretq_s64_s32(u7)));
+	}
+
+	// One IDCT_Block_Scalar pass over eight lanes, x[k] holding input k of each lane. Rows round with 128 and
+	// shift by 8; columns round with 65536 and shift by 17.
+	template <bool Row>
+	__fi void IdctPass(int16x8_t x[8])
+	{
+		const IdctLanes x0 = IdctWide(x[0]), x1 = IdctWide(x[1]), x2 = IdctWide(x[2]), x3 = IdctWide(x[3]);
+		const IdctLanes x4 = IdctWide(x[4]), x5 = IdctWide(x[5]), x6 = IdctWide(x[6]), x7 = IdctWide(x[7]);
+
+		const IdctLanes d0 = IdctAddN(IdctShl<11>(x0), Row ? 128 : 65536);
+		const IdctLanes d2 = IdctShl<11>(x2);
+		const IdctLanes e0 = IdctAdd(d0, d2);
+		const IdctLanes e1 = IdctSub(d0, d2);
+		IdctLanes e2, e3;
+		IdctButterfly(e2, e3, W6, W2, x3, x1);
+		const IdctLanes a0 = IdctAdd(e0, e2), a1 = IdctAdd(e1, e3), a2 = IdctSub(e1, e3), a3 = IdctSub(e0, e2);
+
+		IdctLanes t0, t1, t2, t3;
+		IdctButterfly(t0, t1, W7, W1, x7, x4);
+		IdctButterfly(t2, t3, W3, W5, x5, x6);
+		const IdctLanes b0 = IdctAdd(t0, t2);
+		const IdctLanes b3 = IdctAdd(t1, t3);
+		IdctLanes b1, b2;
+		if constexpr (Row)
+		{
+			const IdctLanes u0 = IdctSub(t0, t2), u1 = IdctSub(t1, t3);
+			b1 = IdctShr<8>(IdctMul(IdctAdd(u0, u1), 181));
+			b2 = IdctShr<8>(IdctMul(IdctSub(u0, u1), 181));
+		}
+		else
+		{
+			const IdctLanes u0 = IdctShr<8>(IdctSub(t0, t2)), u1 = IdctShr<8>(IdctSub(t1, t3));
+			b1 = IdctMul(IdctAdd(u0, u1), 181);
+			b2 = IdctMul(IdctSub(u0, u1), 181);
+		}
+
+		constexpr int S = Row ? 8 : 17;
+		x[0] = IdctNarrow<S>(IdctAdd(a0, b0));
+		x[1] = IdctNarrow<S>(IdctAdd(a1, b1));
+		x[2] = IdctNarrow<S>(IdctAdd(a2, b2));
+		x[3] = IdctNarrow<S>(IdctAdd(a3, b3));
+		x[4] = IdctNarrow<S>(IdctSub(a3, b3));
+		x[5] = IdctNarrow<S>(IdctSub(a2, b2));
+		x[6] = IdctNarrow<S>(IdctSub(a1, b1));
+		x[7] = IdctNarrow<S>(IdctSub(a0, b0));
+	}
+} // namespace
+
+// NEON IDCT_Block_Scalar: transpose, do all eight rows, transpose back, do the columns. Integer math with
+// no overflow, so it matches the scalar code exactly.
+__ri static void IDCT_Block_Neon(s16* block)
+{
+	int16x8_t r[8];
+	for (int i = 0; i < 8; i++)
+		r[i] = vld1q_s16(block + 8 * i);
+	IdctTranspose(r);
+	IdctPass<true>(r);
+	IdctTranspose(r);
+	IdctPass<false>(r);
+	for (int i = 0; i < 8; i++)
+		vst1q_s16(block + 8 * i, r[i]);
+}
 #endif
+
+__ri static void IDCT_Block(s16* block)
+{
+#if defined(ARCH_ARM64)
+	IDCT_Block_Neon(block);
+#else
+	IDCT_Block_Scalar(block);
+#endif
+}
+
+void ipu_idct_block(s16* block)
+{
+	IDCT_Block(block);
+}
+
+void ipu_idct_block_reference(s16* block)
+{
+	IDCT_Block_Scalar(block);
 }
 
 __ri static void IDCT_Copy(s16* block, u8* dest, const int stride)
 {
 	IDCT_Block(block);
 
+#if defined(ARCH_ARM64)
+	// The clip table is just a clamp to 0..255, so use a saturating narrow (also fine outside the table).
 	for (int i = 0; i < 8; i++)
 	{
-#if defined(ARCH_ARM64)
-		// vqmovun_s16: saturating narrow s16→u8, clamping to [0,255].
-		// Equivalent to the LUT but handles the full s16 range safely.
 		vst1_u8(dest, vqmovun_s16(vld1q_s16(block)));
 		vst1q_s16(block, vdupq_n_s16(0));
-#else
+		dest += stride;
+		block += 8;
+	}
+	return;
+#endif
+
+	for (int i = 0; i < 8; i++)
+	{
 		dest[0] = (g_idct_clip_lut.data() + 384)[block[0]];
 		dest[1] = (g_idct_clip_lut.data() + 384)[block[1]];
 		dest[2] = (g_idct_clip_lut.data() + 384)[block[2]];
@@ -502,8 +483,9 @@ __ri static void IDCT_Copy(s16* block, u8* dest, const int stride)
 		dest[5] = (g_idct_clip_lut.data() + 384)[block[5]];
 		dest[6] = (g_idct_clip_lut.data() + 384)[block[6]];
 		dest[7] = (g_idct_clip_lut.data() + 384)[block[7]];
+
 		std::memset(block, 0, 16);
-#endif
+
 		dest += stride;
 		block += 8;
 	}
@@ -546,8 +528,25 @@ __ri static void IDCT_Add(const int last, s16* block, s16* dest, const int strid
 	into 1st slot is copied to the 2nd slot. Which will later be copied
 	back to the 1st slot when 128bits have been read.
 */
-static const DCTtab * tab;
-static int mbaCount = 0;
+
+// While a block waits for input between a coefficient's VLC code and the bits after it, ipu_cmd.pos[5]
+// holds what the code decoded to, so a save state carries it: DCT_PENDING_ESCAPE for an escape code,
+// otherwise DCT_PENDING with the level from bit 8 up. 0 means no coefficient is pending.
+static constexpr int DCT_PENDING = 1;
+static constexpr int DCT_PENDING_ESCAPE = 2;
+
+__fi static int dct_pending(const DCTtab* tab)
+{
+	return (tab->run == 65) ? DCT_PENDING_ESCAPE : (DCT_PENDING | (tab->level << 8));
+}
+
+// A state saved by an older build has DCT_PENDING alone: its entry was not saved. Every level in the
+// tables is at least 1, so that value cannot come from this build; it is resumed as level 1.
+__fi static void dct_pending_from_older_state()
+{
+	if (ipu_cmd.pos[5] == DCT_PENDING)
+		ipu_cmd.pos[5] = DCT_PENDING | (1 << 8);
+}
 
 __ri static int BitstreamInit ()
 {
@@ -782,11 +781,15 @@ __ri static bool get_intra_block()
 	int quantizer_scale = decoder.quantizer_scale;
 	s16 * dest = decoder.DCTblock;
 	u16 code;
+	const DCTtab * tab;
+
+	dct_pending_from_older_state();
 
 	/* decode AC coefficients */
   for (int i=1 + ipu_cmd.pos[4]; ; i++)
   {
-	  switch (ipu_cmd.pos[5])
+	  int pending = ipu_cmd.pos[5];
+	  switch (pending)
 	  {
 	  case 0:
 		if (!GETWORD())
@@ -869,21 +872,22 @@ __ri static bool get_intra_block()
 			ipu_cmd.pos[4] = 0;
 			return true;
 		}
+		pending = dct_pending(tab);
 		[[fallthrough]];
 
-	  case 1:
+	  default:
 	  {
 			if (!GETWORD())
 			{
 				ipu_cmd.pos[4] = i - 1;
-				ipu_cmd.pos[5] = 1;
+				ipu_cmd.pos[5] = pending;
 				return false;
 			}
 
 			uint j = scan[i];
 			int val;
 
-			if (tab->run==65) /* escape */
+			if (pending == DCT_PENDING_ESCAPE)
 			{
 				if(!decoder.mpeg1)
 				{
@@ -906,7 +910,7 @@ __ri static bool get_intra_block()
 			}
 			else
 			{
-				val = (tab->level * quantizer_scale * quant_matrix[i]) >> 4;
+				val = ((pending >> 8) * quantizer_scale * quant_matrix[i]) >> 4;
 				if(decoder.mpeg1)
 				{
 					/* oddification */
@@ -940,11 +944,15 @@ __ri static bool get_non_intra_block(int * last)
 	int quantizer_scale = decoder.quantizer_scale;
 	s16 * dest = decoder.DCTblock;
 	u16 code;
+	const DCTtab * tab;
+
+	dct_pending_from_older_state();
 
 	/* decode AC coefficients */
 	for (i= ipu_cmd.pos[4] ; ; i++)
 	{
-		switch (ipu_cmd.pos[5])
+		int pending = ipu_cmd.pos[5];
+		switch (pending)
 		{
 		case 0:
 			if (!GETWORD())
@@ -1022,19 +1030,20 @@ __ri static bool get_non_intra_block(int * last)
 				ipu_cmd.pos[4] = 0;
 				return true;
 			}
+			pending = dct_pending(tab);
 			[[fallthrough]];
 
-		case 1:
+		default:
 			if (!GETWORD())
 			{
 			  ipu_cmd.pos[4] = i;
-			  ipu_cmd.pos[5] = 1;
+			  ipu_cmd.pos[5] = pending;
 			  return false;
 			}
 
 			j = scan[i];
 
-			if (tab->run==65) /* escape */
+			if (pending == DCT_PENDING_ESCAPE)
 			{
 				if (!decoder.mpeg1)
 				{
@@ -1058,7 +1067,7 @@ __ri static bool get_non_intra_block(int * last)
 			else
 			{
 				int bit1 = SBITS(1);
-				val = ((2 * tab->level + 1) * quantizer_scale * quant_matrix[i]) >> 5;
+				val = ((2 * (pending >> 8) + 1) * quantizer_scale * quant_matrix[i]) >> 5;
 				val = (val ^ bit1) - bit1;
 				DUMPBITS(1);
 			}
@@ -1125,7 +1134,6 @@ __fi static void finishmpeg2sliceIDEC()
 __ri static bool mpeg2sliceIDEC()
 {
 	u16 code;
-	static bool ready_to_decode = true;
 	switch (ipu_cmd.pos[0])
 	{
 	case 0:
@@ -1259,19 +1267,16 @@ __ri static bool mpeg2sliceIDEC()
 					ipu_dither(rgb32, rgb16, decoder.dte);
 					decoder.SetOutputTo(rgb16);
 				}
+
+				// Wait as long as the decode takes, then send the macroblock.
+				IPUCoreStatus.WaitingOnIPUFrom = false;
+				IPUCoreStatus.WaitingOnIPUTo = false;
+				IPU_INT_PROCESS( 64); // Should probably be much higher, but myst 3 doesn't like it right now.
 				ipu_cmd.pos[1] = 2;
-				[[fallthrough]];
+				return false;
+
 			case 2:
 			{
-				if (ready_to_decode == true)
-				{
-					ready_to_decode = false;
-					IPUCoreStatus.WaitingOnIPUFrom = false;
-					IPUCoreStatus.WaitingOnIPUTo = false;
-					IPU_INT_PROCESS( 64); // Should probably be much higher, but myst 3 doesn't like it right now.
-					ipu_cmd.pos[1] = 2;
-					return false;
-				}
 				pxAssert(decoder.ipu0_data > 0);
 				uint read = ipu_fifo.out.write((u32*)decoder.GetIpuDataPtr(), decoder.ipu0_data);
 				decoder.AdvanceIpuDataBy(read);
@@ -1284,7 +1289,6 @@ __ri static bool mpeg2sliceIDEC()
 					return false;
 				}
 
-				mbaCount = 0;
 				if (read)
 				{
 					IPUCoreStatus.WaitingOnIPUFrom = true;
@@ -1294,8 +1298,8 @@ __ri static bool mpeg2sliceIDEC()
 			}
 				[[fallthrough]];
 
+			// pos[3] is 0 after the six blocks. Here it adds up the macroblock_escape codes read so far.
 			case 3:
-				ready_to_decode = true;
 				while (1)
 				{
 					if (!GETWORD())
@@ -1318,7 +1322,7 @@ __ri static bool mpeg2sliceIDEC()
 					else switch (UBITS(11))
 					{
 						case 8:		/* macroblock_escape */
-							mbaCount += 33;
+							ipu_cmd.pos[3] += 33;
 							[[fallthrough]];
 
 						case 15:	/* macroblock_stuffing (MPEG1 only) */
@@ -1333,14 +1337,14 @@ __ri static bool mpeg2sliceIDEC()
 				}
 
 				DUMPBITS(mba->len);
-				mbaCount += mba->mba;
 
-				if (mbaCount)
+				if (ipu_cmd.pos[3] + mba->mba)
 				{
 					decoder.dc_dct_pred[0] =
 					decoder.dc_dct_pred[1] =
 					decoder.dc_dct_pred[2] = 128 << decoder.intra_dc_precision;
 				}
+				ipu_cmd.pos[3] = 0;
 				[[fallthrough]];
 
 			case 4:
@@ -1420,7 +1424,6 @@ finish_idec:
 __fi static bool mpeg2_slice()
 {
 	int DCT_offset, DCT_stride;
-	static bool ready_to_decode = true;
 
 	macroblock_8& mb8 = decoder.mb8;
 	macroblock_16& mb16 = decoder.mb16;
@@ -1674,19 +1677,16 @@ __fi static bool mpeg2_slice()
 		coded_block_pattern = decoder.coded_block_pattern;
 
 		decoder.SetOutputTo(mb16);
-		[[fallthrough]];
+
+		// Wait as long as the decode takes, then send the macroblock.
+		IPUCoreStatus.WaitingOnIPUFrom = false;
+		IPUCoreStatus.WaitingOnIPUTo = false;
+		IPU_INT_PROCESS( 64); // Should probably be much higher, but myst 3 doesn't like it right now.
+		ipu_cmd.pos[0] = 3;
+		return false;
+
 	case 3:
 	{
-		if (ready_to_decode == true)
-		{
-			ipu_cmd.pos[0] = 3;
-			ready_to_decode = false;
-			IPUCoreStatus.WaitingOnIPUFrom = false;
-			IPUCoreStatus.WaitingOnIPUTo = false;
-			IPU_INT_PROCESS( 64); // Should probably be much higher, but myst 3 doesn't like it right now.
-			return false;
-		}
-
 		pxAssert(decoder.ipu0_data > 0);
 		uint read = ipu_fifo.out.write((u32*)decoder.GetIpuDataPtr(), decoder.ipu0_data);
 		decoder.AdvanceIpuDataBy(read);
@@ -1699,7 +1699,6 @@ __fi static bool mpeg2_slice()
 			return false;
 		}
 
-		mbaCount = 0;
 		if (read)
 		{
 			IPUCoreStatus.WaitingOnIPUFrom = true;
@@ -1759,7 +1758,6 @@ __fi static bool mpeg2_slice()
 		break;
 	}
 
-	ready_to_decode = true;
 	return true;
 }
 
@@ -1794,7 +1792,29 @@ __fi static bool ipuVDEC(u32 val)
 				case 1://Macroblock Type
 					decoder.frame_pred_frame_dct = 1;
 					decoder.coding_type = ipuRegs.ctrl.PCT > 0 ? ipuRegs.ctrl.PCT : 1; // Kaiketsu Zorro Mezase doesn't set a Picture type, seems happy with I
-					ipuRegs.cmd.DATA = GetMacroblockModes();
+					{
+						// Hardware returns the code length in the upper 16 bits, like MBAI
+						// (I '1' -> 0x00010001, P '000001' -> 0x00060011). GetMacroblockModes()
+						// already does this for B/D types; I/P are added here so IDEC's use is unchanged.
+						u32 len = 0;
+						if (decoder.coding_type == I_TYPE)
+						{
+							const u32 code = UBITS(2);
+							if (code)
+								len = MB_I[code >> 1].len;
+						}
+						else if (decoder.coding_type == P_TYPE)
+						{
+							const u32 code = UBITS(6);
+							if (code)
+								len = MB_P[code >> 1].len;
+						}
+
+						u32 modes = GetMacroblockModes();
+						if (modes && len)
+							modes = (modes & 0xFFFF) | (len << 16);
+						ipuRegs.cmd.DATA = modes;
+					}
 					break;
 
 				case 2://Motion Code
@@ -1819,7 +1839,9 @@ __fi static bool ipuVDEC(u32 val)
 							const int sign = SBITS(1);
 							DUMPBITS(1);
 
-							ipuRegs.cmd.DATA = (((delta ^ sign) - sign) | (tab->len << 16));
+							// Length is data + sign bit read.
+							// Be sure to mask the data value in case it's negative, otherwise it tries to share space with the length.
+							ipuRegs.cmd.DATA = ((((delta ^ sign) - sign) & 0xFFFF) | ((tab->len + 1) << 16));
 						}
 					}
 					break;
@@ -2042,10 +2064,14 @@ __ri static bool ipuPACK(tIPU_CMD_CSC csc)
 
 __fi static void ipu_csc(macroblock_8& mb8, macroblock_rgb32& rgb32, int sgn)
 {
+	yuv2rgb();
+	ipu_csc_alpha_and_sign(rgb32, sgn);
+}
+
+void ipu_csc_alpha_and_sign(macroblock_rgb32& rgb32, int sgn)
+{
 	int i;
 	u8* p = (u8*)&rgb32;
-
-	yuv2rgb();
 
 	if (g_ipu_thresh[0] > 0)
 	{
@@ -2067,6 +2093,8 @@ __fi static void ipu_csc(macroblock_8& mb8, macroblock_rgb32& rgb32, int sgn)
 	}
 	if (sgn)
 	{
+		// From the start again: the threshold loops above leave `p` at the end of the block.
+		p = (u8*)&rgb32;
 		for (i = 0; i < 16*16; i++, p += 4)
 		{
 			*(u32*)p ^= 0x808080;

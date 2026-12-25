@@ -15,6 +15,7 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.progressindicator.LinearProgressIndicator
@@ -78,6 +79,126 @@ object ListParts {
             setPadding(dp(context, 10f), 0, dp(context, 10f), 0)
             setOnClickListener { action() }
         }
+
+    /** A framed button ([strong]: filled with the accent, what the page is for), as [ReaderSheet] draws its own. */
+    fun framed(context: Context, said: CharSequence, strong: Boolean = false, action: () -> Unit): TextView = TextView(context).apply {
+        id = android.R.id.summary
+        text = said
+        isAllCaps = true
+        letterSpacing = .08f
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        gravity = Gravity.CENTER
+        minimumHeight = dp(context, 50f)
+        setPadding(dp(context, 20f), 0, dp(context, 20f), 0)
+        isFocusable = true
+        isClickable = true
+        setTextColor(if (strong) colour(this, com.google.android.material.R.attr.colorOnPrimary) else ink(this))
+        val lines = listOf(ink(this), accent(this), colour(this, com.google.android.material.R.attr.colorOutline))
+        fun face(focused: Boolean) {
+            background = GradientDrawable().apply {
+                if (strong) setColor(lines[1])
+                setStroke(dp(context, if (focused) 2f else 1f), if (focused) lines[0] else if (strong) lines[1] else lines[2])
+            }
+        }
+        face(false)
+        setOnFocusChangeListener { _, has -> face(has) }
+        setOnClickListener { action() }
+    }
+
+    /** A row of a page: its [name], what is [said] of it at the right, and a [widget]; a tap anywhere on it acts. */
+    fun choice(context: Context, name: CharSequence, said: CharSequence, widget: View?, action: () -> Unit): View {
+        val line = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(context, 52f)
+            setPadding(dp(context, 14f), 0, dp(context, 10f), 0)
+            isFocusable = true
+            isClickable = true
+            setBackgroundResource(R.drawable.reader_row_ground)
+            setOnClickListener { action() }
+        }
+        line.addView(TextView(context).apply {
+            text = name
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(ink(this))
+        }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        if (said.isNotEmpty()) line.addView(caps(context, said, 13f), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(context, 14f) })
+        if (widget != null) line.addView(widget, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(context, 14f) })
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(line, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(hairline(context))
+        }
+    }
+
+    /**
+     * The tabs of a page in [row]: words in small capitals, the one at [on] in ink over an accent
+     * line, those of [hot] in the accent. [pick] is told which one was chosen.
+     */
+    fun tabs(row: LinearLayout, names: List<String>, on: Int, hot: Set<Int> = emptySet(), pick: (Int) -> Unit) {
+        val context = row.context
+        val focused = (0 until row.childCount).firstOrNull { row.getChildAt(it).isFocused }
+        row.removeAllViews()
+        names.forEachIndexed { at, said ->
+            row.addView(caps(context, said, 13f).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(context, 12f), 0, dp(context, 12f), 0)
+                setTextColor(if (at == on) ink(this) else if (at in hot) accent(this) else muted(this))
+                if (at == on) foreground = android.graphics.drawable.LayerDrawable(
+                    arrayOf(android.graphics.drawable.ColorDrawable(accent(this)))
+                ).apply { setLayerInset(0, 0, dp(context, 46f), 0, 0) }
+                setBackgroundResource(R.drawable.reader_row_ground)
+                isSelected = at == on
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { if (at != on) pick(at) }
+            }, LinearLayout.LayoutParams(WRAP, dp(context, 48f)))
+        }
+        if (focused != null) row.getChildAt(focused.coerceAtMost(row.childCount - 1))?.requestFocus()
+    }
+
+    /** Every word of [view] in [colour]. */
+    fun tint(view: View, colour: Int) {
+        if (view is TextView) view.setTextColor(colour)
+        if (view is ViewGroup) for (at in 0 until view.childCount) tint(view.getChildAt(at), colour)
+    }
+
+    /** What a page has while there is nothing in it: a heading, a sentence, [rows] of choices and [button]s for what to do next. */
+    class Empty(context: Context, title: CharSequence, said: CharSequence) : ScrollView(context) {
+        val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        private val wide = resources.configuration.screenWidthDp >= 600
+        private val buttons = LinearLayout(context).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+
+        init {
+            isFillViewport = false
+            // Only its rows and buttons are stops for a controller.
+            isFocusable = false
+            val column = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                val side = resources.getDimensionPixelSize(R.dimen.shelf_margin)
+                setPadding(side, dp(context, 34f), side, dp(context, 24f))
+            }
+            column.addView(TextView(context).apply {
+                text = title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                setTextColor(ink(this))
+                androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
+            })
+            column.addView(TextView(context).apply {
+                text = said
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setLineSpacing(0f, 1.3f)
+                setTextColor(muted(this))
+                maxWidth = dp(context, 640f)
+            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(context, 10f) })
+            column.addView(rows, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(context, 14f) })
+            column.addView(buttons, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(context, 14f) })
+            addView(column, ViewGroup.LayoutParams(MATCH, WRAP))
+        }
+
+        fun button(said: CharSequence, strong: Boolean = false, action: () -> Unit): TextView =
+            framed(context, said, strong, action).also { buttons.addView(it, LinearLayout.LayoutParams(if (wide) WRAP else MATCH, WRAP).apply { if (wide) marginEnd = dp(context, 12f) else bottomMargin = dp(context, 10f) }) }
+    }
 
     /** A plain row of the screen's hairline. */
     fun hairline(context: Context): View = View(context).apply {

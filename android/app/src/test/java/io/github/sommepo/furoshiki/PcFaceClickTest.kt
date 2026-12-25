@@ -13,7 +13,7 @@ import org.junit.Test
 class PcFaceClickTest {
     @Test
     fun takesFaceButtonsOnlyForPcEngines() {
-        for (console in listOf("system4", "bgi", "lucifen", "kirikiri", "nscripter")) {
+        for (console in listOf("system4", "bgi", "lucifen", "kirikiri", "nscripter", "catsystem2")) {
             assertTrue(PcFaceClick.takes(console, KeyEvent.KEYCODE_BUTTON_A))
             assertTrue(PcFaceClick.takes(console, KeyEvent.KEYCODE_BUTTON_B))
             assertTrue(PcFaceClick.takes(console, KeyEvent.KEYCODE_BUTTON_X))

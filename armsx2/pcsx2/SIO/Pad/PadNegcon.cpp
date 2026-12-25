@@ -7,6 +7,7 @@
 
 #include "Common.h"
 #include "Input/InputManager.h"
+#include "IopThread/EeBridge.h"
 #include "Host.h"
 
 #include "IconsPromptFont.h"
@@ -88,7 +89,7 @@ u8 PadNegcon::ButtonQuery(u8 commandByte)
 
 u8 PadNegcon::Poll(u8 commandByte)
 {
-	const u32 buttons = GetButtons();
+	const u32 buttons = PollButtons();
 	u8 largeMotor = 0x00;
 	u8 smallMotor = 0x00;
 
@@ -129,7 +130,7 @@ u8 PadNegcon::Poll(u8 commandByte)
 			}
 
 			// Order is reversed here - SetPadVibrationIntensity takes large motor first, then small. PS2 orders small motor first, large motor second.
-			InputManager::SetPadVibrationIntensity(this->unifiedSlot,
+			EeBridge::SetPadVibration(this->unifiedSlot,
 				std::min(static_cast<float>(largeMotor) * GetVibrationScale(1) * (1.0f / 255.0f), 1.0f),
 				// Small motor on the PS2 is either on full power or zero power, it has no variable speed. If the game supplies any value here at all,
 				// the pad in turn supplies full power to the motor, or no power at all if zero.
@@ -307,7 +308,7 @@ const Pad::ControllerInfo& PadNegcon::GetInfo() const
 
 void PadNegcon::Set(u32 index, float value)
 {
-	if (index > Inputs::LENGTH)
+	if (index >= Inputs::LENGTH)
 	{
 		return;
 	}
@@ -327,25 +328,18 @@ void PadNegcon::Set(u32 index, float value)
 		switch (index)
 		{
 			case PAD_I:
-				this->analogs.i = this->rawInputs[index];
+				this->analogs.i = static_cast<u8>(this->rawInputs[index]);
 				break;
 			case PAD_II:
-				this->analogs.ii = this->rawInputs[index];
+				this->analogs.ii = static_cast<u8>(this->rawInputs[index]);
 				break;
 			case PAD_L:
-				this->analogs.l = this->rawInputs[index];
+				this->analogs.l = static_cast<u8>(this->rawInputs[index]);
 				break;
 		}
 	}
 
-	if (this->rawInputs[index] > 0.0f)
-	{
-		this->buttons &= ~(1u << bitmaskMapping[index]);
-	}
-	else
-	{
-		this->buttons |= (1u << bitmaskMapping[index]);
-	}
+	this->buttons.Set(bitmaskMapping[index], this->rawInputs[index] > 0.0f);
 }
 
 void PadNegcon::SetRawAnalogs(const std::tuple<u8, u8> left, const std::tuple<u8, u8> right)
@@ -359,20 +353,17 @@ void PadNegcon::SetRawAnalogs(const std::tuple<u8, u8> left, const std::tuple<u8
 void PadNegcon::SetRawPressureButton(u32 index, const std::tuple<bool, u8> value)
 {
 	this->rawInputs[index] = std::get<1>(value);
-	if (std::get<0>(value))
-	{
-		this->buttons &= ~(1u << bitmaskMapping[index]);
-	}
-	else
-	{
-		this->buttons |= (1u << bitmaskMapping[index]);
-	}
+	this->buttons.Set(bitmaskMapping[index], std::get<0>(value));
 }
 
 void PadNegcon::SetAxisScale(float deadzone, float scale)
 {
 	this->twistDeadzone = deadzone;
 	this->twistScale = scale;
+}
+
+void PadNegcon::SetDiagonalScaleCorrection(bool enabled)
+{
 }
 
 float PadNegcon::GetVibrationScale(u32 motor) const
@@ -450,7 +441,7 @@ std::tuple<u8, u8> PadNegcon::GetRawRightAnalog() const
 
 u32 PadNegcon::GetButtons() const
 {
-	return buttons;
+	return buttons.HostState();
 }
 
 u8 PadNegcon::GetPressure(u32 index) const

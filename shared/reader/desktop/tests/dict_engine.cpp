@@ -19,6 +19,7 @@
 #include <quazipfile.h>
 #include <zlib.h>
 #include "dict/format.h"
+#include "dict/json.h"
 #include "dict/library.h"
 #include "dict/zip_reader.h"
 #include "reader/desktop/dictionary.h"
@@ -672,4 +673,120 @@ TEST_CASE("Zip: a deflated bank whose recorded CRC is wrong is still read", "[re
     const Dict::ImportResult result = library.Import(path.toStdString());
     CHECK(result.ok);
     CHECK(library.Dictionaries().at(0).meta_mode == "pitch");
+}
+
+TEST_CASE("Dictionary JSON: a value ends where a byte-by-byte reading says", "[reader][dictionary][library-files]") {
+    const auto plain = [](const std::string& text) -> std::ptrdiff_t {
+        int depth = 0;
+        bool in_string = false;
+        for (std::size_t i = 0; i < text.size(); ++i) {
+            const char c = text[i];
+            if (in_string) {
+                if (c == '\\') {
+                    ++i;
+                } else if (c == '"') {
+                    in_string = false;
+                }
+            } else if (c == '"') {
+                in_string = true;
+            } else if (c == '[' || c == '{') {
+                ++depth;
+            } else if ((c == ']' || c == '}') && --depth == 0) {
+                return static_cast<std::ptrdiff_t>(i) + 1;
+            }
+        }
+        return -1;
+    };
+    std::uint32_t state = 7;
+    const auto random = [&state](std::uint32_t below) {
+        state = state * 1664525u + 1013904223u;
+        return (state >> 8) % below;
+    };
+    int whole = 0;
+    for (int round = 0; round < 40000; ++round) {
+        std::string text = "[";
+        const std::uint32_t pieces = random(60);
+        for (std::uint32_t i = 0; i < pieces; ++i) {
+            switch (random(6)) {
+            case 0: text += "{\"a\":"; break;
+            case 1: text += "["; break;
+            case 2: text += random(2) != 0 ? "]" : "}"; break;
+            case 3: text += "\"" + std::string(random(70), 'x') + std::string(random(4) * 2, '\\') + "\\\"]}\""; break;
+            case 4: text += "\"\xE6\x97\xA5[{" + std::string(random(6) * 2, '\\') + "\""; break;
+            default: text += ",12 "; break;
+            }
+        }
+        text += random(4) != 0 ? std::string(70, ']') : std::string();
+        const std::ptrdiff_t expected = plain(text);
+        std::ptrdiff_t found = -1;
+        // A copy of its own length, so that a read past the end is one past an allocation.
+        const std::vector<char> copy(text.begin(), text.end());
+        try {
+            found = Dict::Json::ValueEnd(copy.data(), copy.data() + copy.size()) - copy.data();
+        } catch (const Dict::Json::Malformed&) {
+        }
+        whole += found > 0 ? 1 : 0;
+        if (found != expected) {
+            FAIL(text << ": " << found << " instead of " << expected);
+        }
+    }
+    REQUIRE(whole > 20000);
+}
+
+TEST_CASE("Library: another revision takes the installed dictionary's place", "[reader][dictionary][library-files]") {
+    QTemporaryDir folder;
+    const fs::path root = fs::path(folder.path().toStdString()) / "library";
+    Dict::Library library(root.string());
+    REQUIRE(library.Import(SmallDictionary(folder, "One", "一語").toStdString()).ok);
+    REQUIRE(library.Import(SmallDictionary(folder, "Two", "二語").toStdString()).ok);
+    REQUIRE(library.SetEnabled(1, false));
+
+    const std::string later = SmallDictionary(folder, "One", "一語新", false, "r2").toStdString();
+    const Dict::ImportResult refused = library.Import(later);
+    CHECK_FALSE(refused.ok);
+    CHECK(refused.already_there);
+    CHECK(refused.same_title_id == 1);
+    CHECK(refused.newer);
+    CHECK(library.Dictionaries()[0].revision == "r1");
+
+    const Dict::ImportResult replaced = library.Import(later, {.replace_same_title = true});
+    REQUIRE(replaced.ok);
+    CHECK_FALSE(replaced.already_there);
+    CHECK(replaced.older_edition_id == 0);
+    CHECK(Titles(library) == std::vector<std::string>{"One", "Two"});
+    CHECK(library.Dictionaries()[0].revision == "r2");
+    CHECK_FALSE(library.Dictionaries()[0].enabled);
+
+    // The same revision again is not another one; a title that is not installed is imported.
+    const Dict::ImportResult same = library.Import(later);
+    CHECK(same.already_there);
+    CHECK_FALSE(same.newer);
+    CHECK(library.Import(SmallDictionary(folder, "Three", "三語").toStdString(), {.replace_same_title = true}).ok);
+    CHECK(Titles(library) == std::vector<std::string>{"One", "Two", "Three"});
+}
+
+TEST_CASE("Library: a later edition with its date in the title", "[reader][dictionary][library-files]") {
+    CHECK(Dict::TitleWithoutDate("Jitendex.org [2026-11-23]") == "Jitendex.org");
+    CHECK(Dict::TitleWithoutDate("JMdict (2026.11.23)") == "JMdict");
+    CHECK(Dict::TitleWithoutDate("JMdict 20261123") == "JMdict");
+    CHECK(Dict::TitleWithoutDate("大辞林 第四版") == "大辞林 第四版");
+    CHECK(Dict::TitleWithoutDate("Words 12345678") == "Words 12345678");
+    CHECK(Dict::TitleWithoutDate("2026-11-23") == "2026-11-23");
+    CHECK(Dict::TitleWithoutDate("") == "");
+
+    QTemporaryDir folder;
+    const fs::path root = fs::path(folder.path().toStdString()) / "library";
+    Dict::Library library(root.string());
+    REQUIRE(library.Import(SmallDictionary(folder, "Words [2025-06-01]", "一語").toStdString()).ok);
+    REQUIRE(library.Import(SmallDictionary(folder, "Two", "二語").toStdString()).ok);
+    const Dict::ImportResult later = library.Import(SmallDictionary(folder, "Words [2026-11-23]", "一語新").toStdString());
+    REQUIRE(later.ok);
+    CHECK(later.older_edition_id == 1);
+    REQUIRE(library.TakePlace(later.id, later.older_edition_id));
+    CHECK(Titles(library) == std::vector<std::string>{"Words [2026-11-23]", "Two"});
+    CHECK_FALSE(fs::exists(root / "d1"));
+    CHECK_FALSE(library.TakePlace(later.id, 99));
+    CHECK_FALSE(library.TakePlace(later.id, later.id));
+    Dict::Library again(root.string());
+    CHECK(Titles(again) == std::vector<std::string>{"Words [2026-11-23]", "Two"});
 }

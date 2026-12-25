@@ -76,6 +76,11 @@ object NativeLogic {
     /** Of the decks [set] for consoles and games, those that a search in the [usual] one leaves out, each once. */
     @JvmStatic external fun otherDecks(usual: String, set: Array<String>): Array<String>
 
+    // anki/refusals.h
+
+    /** What Anki's refusal [said] is about: a digit (0 other, 1 deck, 2 note type, 3 first field empty), then the name. */
+    @JvmStatic external fun ankiRefusal(said: String, deck: String, noteType: String): String
+
     // reader/lookup/dictionary_titles.h
 
     /** The position in [names] of the dictionary that a marker's [wanted] means, or -1. */
@@ -132,6 +137,17 @@ object NativeLogic {
     // reader/lookup/word_forms.h
 
     @JvmStatic external fun wordForms(expression: String, reading: String): Array<String>
+
+    // reader/lookup/word_split.h
+
+    /** The places of [text] to look up first, from [from] on. */
+    @JvmStatic external fun placesToLookUp(text: String, from: Int): IntArray
+    /** What to look up after that: the offset of each and its length, 0 for as far as a lookup goes. The matches as in [splitWords]. */
+    @JvmStatic external fun placesLeft(text: String, from: Int, numbers: LongArray, words: String): IntArray
+    /** The matches as a popup lists them, as indexes into them. */
+    @JvmStatic external fun orderMatches(text: String, numbers: LongArray, words: String): IntArray
+    /** What goes in and comes out: DictionaryLookup.Matches and lineWords. [tokens]: with the tokenizer's advice. */
+    @JvmStatic external fun splitWords(text: String, readable: BooleanArray, from: Int, numbers: LongArray, words: String, tokens: Boolean): IntArray
 
     // reader/lookup/function_words.h
 

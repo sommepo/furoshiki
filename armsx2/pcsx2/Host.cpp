@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+// ccache:disable (it misses ra_ua_secret.h appearing, and CI shares its cache with pull requests)
+
 #include "BuildVersion.h"
 #include "GS.h"
 #include "GS/Renderers/HW/GSTextureReplacements.h"
@@ -13,12 +15,20 @@
 #include "common/FileSystem.h"
 #include "common/HeterogeneousContainers.h"
 #include "common/Path.h"
+#include "common/SmallString.h"
 #include "common/StringUtil.h"
 
 #include "fmt/format.h"
 
 #include <cstdarg>
 #include <shared_mutex>
+
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#include <sys/sysctl.h>
+#endif
+#endif
 
 namespace Host
 {
@@ -137,6 +147,11 @@ void Host::ClearTranslationCache()
 	s_translation_string_cache_pos = 0;
 }
 
+std::string Host::Internal::FormatPluralString(const std::string_view msg, int count)
+{
+	return StringUtil::ReplaceAll(msg, "%n", TinyString::from_format("{}", count));
+}
+
 void Host::ReportFormattedInfoAsync(const std::string_view title, const char* format, ...)
 {
 	std::va_list ap;
@@ -155,9 +170,49 @@ void Host::ReportFormattedErrorAsync(const std::string_view title, const char* f
 	ReportErrorAsync(title, message);
 }
 
+// The RetroAchievements client versions are injected from a gitignored header
+// (ra_ua_secret.h) so the exact strings RA pins are not present in public source —
+// third parties were spoofing our clients by copying the User-Agent verbatim. A fork or
+// code-lift without the secret gets a stock UA that RA treats as unknown (no hardcore).
+#if defined(__has_include)
+#  if __has_include("ra_ua_secret.h")
+#    include "ra_ua_secret.h"
+#  endif
+#endif
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+// Human-readable iOS version for the RA User-Agent detail (e.g. "iOS 17.5").
+static std::string GetIOSVersionForUserAgent()
+{
+	char version[64] = {};
+	size_t version_len = sizeof(version);
+	if (sysctlbyname("kern.osproductversion", version, &version_len, nullptr, 0) == 0 && version[0] != '\0')
+		return fmt::format("iOS {}", version);
+
+	return GetOSVersionString();
+}
+#endif
+
 std::string Host::GetHTTPUserAgent()
 {
+	// RetroAchievements identifies the client by the leading Name/Version token of this
+	// User-Agent. iOS ships the ARMSX2-iOS client, everything else the ARMSX2 client; the
+	// version comes from the gitignored ra_ua_secret.h. A build without the secret sends a
+	// token RA doesn't recognise (no hardcore) rather than leaking a real, still-valid one.
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+#if defined(ARMSX2_IOS_RA_UA_VERSION)
+	const char* core_version = (BuildVersion::GitTag && BuildVersion::GitTag[0]) ? BuildVersion::GitTag : BuildVersion::GitRev;
+	return fmt::format("ARMSX2-iOS/v" ARMSX2_IOS_RA_UA_VERSION " ({}) pcsx2/{}", GetIOSVersionForUserAgent(), core_version);
+#else
 	return fmt::format("PCSX2 {} ({})", BuildVersion::GitRev, GetOSVersionString());
+#endif
+#else
+#if defined(ARMSX2_RA_UA_VERSION)
+	return fmt::format("ARMSX2/" ARMSX2_RA_UA_VERSION " ({})", GetOSVersionString());
+#else
+	return fmt::format("PCSX2-community ({})", GetOSVersionString());
+#endif
+#endif
 }
 
 std::unique_lock<std::mutex> Host::GetSettingsLock()
@@ -373,16 +428,21 @@ SettingsInterface* Host::Internal::GetInputSettingsLayer()
 	return s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_INPUT);
 }
 
+SettingsInterface* Host::Internal::GetAutoTuneSettingsLayer()
+{
+	return s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_AUTOTUNE);
+}
+
 void Host::Internal::SetBaseSettingsLayer(SettingsInterface* sif)
 {
-	pxAssertRel(s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_BASE) == nullptr,
+	pxAssertRel(!sif || s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_BASE) == nullptr,
 		"Base layer has already been set");
 	s_layered_settings_interface.SetLayer(LayeredSettingsInterface::LAYER_BASE, sif);
 }
 
 void Host::Internal::SetSecretsSettingsLayer(SettingsInterface* sif)
 {
-	pxAssertRel(s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_SECRETS) == nullptr,
+	pxAssertRel(!sif || s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_SECRETS) == nullptr,
 		"Secrets layer has already been set");
 	s_layered_settings_interface.SetLayer(LayeredSettingsInterface::LAYER_SECRETS, sif);
 }
@@ -395,4 +455,9 @@ void Host::Internal::SetGameSettingsLayer(SettingsInterface* sif, std::unique_lo
 void Host::Internal::SetInputSettingsLayer(SettingsInterface* sif, std::unique_lock<std::mutex>& settings_lock)
 {
 	s_layered_settings_interface.SetLayer(LayeredSettingsInterface::LAYER_INPUT, sif);
+}
+
+void Host::Internal::SetAutoTuneSettingsLayer(SettingsInterface* sif, std::unique_lock<std::mutex>& settings_lock)
+{
+	s_layered_settings_interface.SetLayer(LayeredSettingsInterface::LAYER_AUTOTUNE, sif);
 }

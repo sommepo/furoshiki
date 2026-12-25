@@ -102,6 +102,9 @@ public:
     void MineSentence(const ReaderApp::PresentedLine& presented);
     /// A card of the word the open popup shows first; false when no popup is open.
     bool MineShown();
+    /// Copies from the popup that is open, whichever window it belongs to: the definition the
+    /// cursor is on, else the word. False when none is open.
+    static bool CopyFromOpen();
     /// Takes the card made last back out of Anki, and says so.
     void UndoLast();
 
@@ -236,7 +239,7 @@ private:
                       const QList<ReaderApp::LookupHistory>& history);
 
     void OnLookupDone(int request, const ReaderApp::PresentedLine& presented, int offset,
-                      bool quiet, bool has_dictionaries,
+                      bool quiet, bool has_dictionaries, bool all_off,
                       const std::optional<ReaderApp::ScanText::Replaced>& replaced,
                       const QList<ReaderApp::LookupResult>& results,
                       const QList<ReaderApp::LookupHistory>& history, int longest);
@@ -251,6 +254,8 @@ private:
     void Mine(int index, std::optional<bool> audio = std::nullopt, const QList<int>& entries = {});
     void ShowNotes(int index);
     void Report(const Miner::Outcome& outcome);
+    /// Puts `text` of the popup on the clipboard, and says so.
+    void Copied(const QString& text);
     void Position();
     void Ask(const MediaCapture::Clip& clip, Miner::AudioAnswer answer);
     void ShowQuestion();

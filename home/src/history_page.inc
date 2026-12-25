@@ -849,7 +849,7 @@ void HomeWindow::PaintHistoryRows(QPainter& p, const QRectF& area, const QList<H
             p.setBrush(Qt::NoBrush);
             p.setPen(QPen(lit ? l.accent : l.rule, 1));
             p.drawRoundedRect(button, 6, 6);
-            Put(p, tiny, button.center().x(), button.center().y() + 3.5, remove, lit ? l.accent : l.ink, 2);
+            Put(p, tiny, button.center().x(), button.center().y() + 3.5, remove, lit ? SmallAccent(ColoursOf(l)) : l.ink, 2);
             shelf_hits.append({button, delete_hit, i});
         }
         right -= key_w + 14;
@@ -860,7 +860,7 @@ void HomeWindow::PaintHistoryRows(QPainter& p, const QRectF& area, const QList<H
             const QString pace = speed <= 0 ? QStringLiteral("—")
                                  : QStringLiteral("%1 / H").arg(speed >= 1000 ? QStringLiteral("%1K").arg(QLocale(QLocale::English).toString(speed / 1000, 'f', 1))
                                                                               : QString::number(std::lround(speed)));
-            Put(p, tiny, right, base - 0.5, pace, ReadingHistory::IsTooFast(row.chars, row.ms) ? l.accent : l.muted, 1);
+            Put(p, tiny, right, base - 0.5, pace, ReadingHistory::IsTooFast(row.chars, row.ms) ? SmallAccent(ColoursOf(l)) : l.muted, 1);
             right -= 108;
             Put(p, tiny, right, base - 0.5, ShortHours(row.ms), l.muted, 1);
             right -= 62;
@@ -1069,7 +1069,7 @@ void HomeWindow::PaintHistoryGraph(QPainter& p) {
     // Months beyond the twelve drawn, earlier and later.
     const auto beyond = [&](double x, const QString& mark, int what) {
         const QRectF area(x - 18, Bottom + 4, 36, 32);
-        Put(p, mono, x, Bottom + 21, mark, ShelfHovered(HistoryDoHit, what) ? l.accent : l.ink, 2);
+        Put(p, mono, x, Bottom + 21, mark, ShelfHovered(HistoryDoHit, what) ? SmallAccent(ColoursOf(l)) : l.ink, 2);
         shelf_hits.append({area, HistoryDoHit, what});
     };
     if (first > 0) {
@@ -1160,7 +1160,7 @@ void HomeWindow::PaintHistory(QPainter& p) {
         p.fillRect(QRectF(0, 0, SheetW, SheetH), l.ground);
         const bool lit = ShelfHovered(HistoryDoHit, HistoryBackKey);
         const bool in_month = history.graph && !history.month.isEmpty();
-        double w = Put(p, small, ShelfLeft, 49, QStringLiteral("‹  MANAGE STATISTICS"), lit ? l.accent : in_month ? l.muted : l.ink);
+        double w = Put(p, small, ShelfLeft, 49, QStringLiteral("‹  MANAGE STATISTICS"), lit ? SmallAccent(ColoursOf(l)) : in_month ? l.muted : l.ink);
         if (in_month) {
             w += Put(p, small, ShelfLeft + w, 49, QStringLiteral(" · ") + QDate::fromString(history.month + QStringLiteral("-01"), Qt::ISODate).toString(QStringLiteral("MMMM yyyy")).toUpper(), l.ink);
         }

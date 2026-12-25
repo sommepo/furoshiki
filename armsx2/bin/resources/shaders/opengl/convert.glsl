@@ -25,6 +25,30 @@ void vs_main()
 
 #ifdef FRAGMENT_SHADER
 
+// Adreno's GLSL ES preprocessor errors on undefined identifiers in #if
+// expressions (desktop treats them as 0). The PrimID DATE-init programs are
+// compiled WITHOUT the per-ShaderConvert macro block (see GSDeviceOGL's
+// ps_primid_image_init loop), so every macro in the OUTPUT chain below needs
+// an explicit default.
+#ifndef HAS_INTEGER_OUTPUT
+#define HAS_INTEGER_OUTPUT 0
+#endif
+#ifndef HAS_DEPTH_OUTPUT
+#define HAS_DEPTH_OUTPUT 0
+#endif
+#ifndef HAS_FLOAT32_OUTPUT
+#define HAS_FLOAT32_OUTPUT 0
+#endif
+#ifndef HAS_STENCIL_OUTPUT
+#define HAS_STENCIL_OUTPUT 0
+#endif
+#ifndef HAS_FLOAT32_INPUT
+#define HAS_FLOAT32_INPUT 0
+#endif
+#ifndef HAS_BILN
+#define HAS_BILN 0
+#endif
+
 in vec4 PSin_p;
 in vec2 PSin_t;
 in vec4 PSin_c;
@@ -35,7 +59,11 @@ layout(binding = 0) uniform sampler2D TextureSampler;
 	layout(location = 0) out uint o_col0;
 	#define OUTPUT o_col0
 #elif HAS_DEPTH_OUTPUT
+	// gl_FragDepth must not be redeclared on GLES ("reserved built-in name"
+	// compile error on Adreno/Mali) — it's available as a built-in there.
+	#ifndef GL_ES
 	out float gl_FragDepth;
+	#endif
 	#define OUTPUT gl_FragDepth
 #elif HAS_FLOAT32_OUTPUT
 	layout(location = 0) out float o_col0;
@@ -64,13 +92,13 @@ vec4 sample_c()
 
 uint rgba8_to_uint(vec4 c)
 {
-	uvec4 i = uvec4(c * 255.5f) & 0xFFu;
+	uvec4 i = gpu_bitwise_and(uvec4(c * 255.5f), uvec4(0xFFu));
 	return i.r | (i.g << 8) | (i.b << 16) | (i.a << 24);
 }
 
 uint rgb5a1_to_uint(vec4 c)
 {
-	uvec4 i = uvec4(c * 255.5f) & uvec4(0xF8u, 0xF8u, 0xF8u, 0x80u);
+	uvec4 i = gpu_bitwise_and(uvec4(c * 255.5f), uvec4(0xF8u, 0xF8u, 0xF8u, 0x80u));
 	return (i.r >> 3) | (i.g << 2) | (i.b << 7) | (i.a << 8);
 }
 
@@ -86,7 +114,7 @@ vec4 uint_to_rgba8(uint i)
 
 vec4 uint_to_rgb5a1(uint i)
 {
-	return vec4(uvec4(i << 3, i >> 2, i >> 7, i >> 8) & uvec4(0xF8u, 0xF8u, 0xF8u, 0x80u)) / 255.0f;
+	return vec4(gpu_bitwise_and(uvec4(i << 3, i >> 2, i >> 7, i >> 8), uvec4(0xF8u, 0xF8u, 0xF8u, 0x80u))) / 255.0f;
 }
 
 float uint_to_depth32(uint i)
@@ -139,6 +167,11 @@ float depth32_to_depth24(float d)
 	return uint_to_depth24(depth_to_uint(d));
 }
 
+vec4 primid_to_rgba8(float p)
+{
+	return uint_to_rgba8(floatBitsToUint(p));
+}
+
 #ifdef ps_copy
 void ps_copy()
 {
@@ -166,7 +199,7 @@ void ps_downsample_copy()
 	for (int yoff = 0; yoff < DownsampleFactor; yoff++)
 	{
 		for (int xoff = 0; xoff < DownsampleFactor; xoff++)
-			result += texelFetch(TextureSampler, coord + ivec2(xoff * StepMultiplier, yoff * StepMultiplier), 0);
+			result += texelFetch(TextureSampler, coord + ivec2(float(xoff) * StepMultiplier, float(yoff) * StepMultiplier), 0);
 	}
 	o_col0 = result / Weight;
 }
@@ -212,6 +245,13 @@ void ps_convert_depth32_depth24()
 }
 #endif
 
+#ifdef ps_convert_primid_rgba8
+void ps_convert_primid_rgba8()
+{
+	OUTPUT = primid_to_rgba8(sample_c());
+}
+#endif
+
 #define SAMPLE_RGBA_DEPTH_BILN(CONVERT_FN) \
 	ivec2 dims = textureSize(TextureSampler, 0); \
 	vec2 top_left_f = PSin_t * vec2(dims) - 0.5f; \
@@ -222,7 +262,7 @@ void ps_convert_depth32_depth24()
 	float depthTR = CONVERT_FN(texelFetch(TextureSampler, coords.zy, 0)); \
 	float depthBL = CONVERT_FN(texelFetch(TextureSampler, coords.xw, 0)); \
 	float depthBR = CONVERT_FN(texelFetch(TextureSampler, coords.zw, 0)); \
-	OUTPUT = mix(mix(depthTL, depthTR, mix_vals.x), mix(depthBL, depthBR, mix_vals.x), mix_vals.y);
+	OUTPUT = floor(mix(mix(depthTL, depthTR, mix_vals.x), mix(depthBL, depthBR, mix_vals.x), mix_vals.y) * exp2(32.0f)) * exp2(-32.0f);
 
 #ifdef ps_convert_rgba8_depth32
 void ps_convert_rgba8_depth32()
@@ -295,8 +335,8 @@ void ps_convert_rgb5a1_8i()
 	uvec2 pos = uvec2(gl_FragCoord.xy);
 
 	// Collapse separate R G B A areas into their base pixel
-	uvec2 column = (pos & ~uvec2(0u, 3u)) / uvec2(1u, 2u);
-	uvec2 subcolumn = (pos & uvec2(0u, 1u));
+	uvec2 column = gpu_bitwise_and(pos, ~uvec2(0u, 3u)) / uvec2(1u, 2u);
+	uvec2 subcolumn = gpu_bitwise_and(pos, uvec2(0u, 1u));
 	column.x -= (column.x / 128u) * 64u;
 	column.y += (column.y / 32u) * 32u;
 	
@@ -413,8 +453,8 @@ void ps_convert_rgba_8i()
 	uvec2 pos = uvec2(gl_FragCoord.xy);
 
 	// Collapse separate R G B A areas into their base pixel
-	uvec2 block = (pos & ~uvec2(15u, 3u)) >> 1;
-	uvec2 subblock = pos & uvec2(7u, 1u);
+	uvec2 block = gpu_bitwise_and(pos, ~uvec2(15u, 3u)) >> 1;
+	uvec2 subblock = gpu_bitwise_and(pos, uvec2(7u, 1u));
 	uvec2 coord = block | subblock;
 
 	// Compensate for potentially differing page pitch.
@@ -517,7 +557,7 @@ void ps_colclip_init()
 void ps_colclip_resolve()
 {
 	vec4 value = sample_c();
-	o_col0 = vec4(vec3(uvec3(value.rgb * 65535.0f) & 255u) / 255.0f, value.a);
+	o_col0 = vec4(vec3(gpu_bitwise_and(uvec3(value.rgb * 65535.0f), uvec3(255u))) / 255.0f, value.a);
 }
 #endif
 
@@ -615,23 +655,23 @@ void ps_yuv()
 
 void main()
 {
-	o_col0 = vec4(0x7FFFFFFF);
+	o_col0 = vec4(PRIMID_MAX);
 
 	#ifdef ps_primid_image_init_0
 		if((127.5f / 255.0f) < sample_c().a) // < 0x80 pass (== 0x80 should not pass)
-			o_col0 = vec4(-1);
+			o_col0 = vec4(PRIMID_MIN);
 	#endif
 	#ifdef ps_primid_image_init_1
 		if(sample_c().a < (127.5f / 255.0f)) // >= 0x80 pass
-			o_col0 = vec4(-1);
+			o_col0 = vec4(PRIMID_MIN);
 	#endif
 	#ifdef ps_primid_image_init_2
 		if((254.5f / 255.0f) < sample_c().a) // < 0x80 pass (== 0x80 should not pass)
-			o_col0 = vec4(-1);
+			o_col0 = vec4(PRIMID_MIN);
 	#endif
 	#ifdef ps_primid_image_init_3
 		if(sample_c().a < (254.5f / 255.0f)) // >= 0x80 pass
-			o_col0 = vec4(-1);
+			o_col0 = vec4(PRIMID_MIN);
 	#endif
 }
 #endif

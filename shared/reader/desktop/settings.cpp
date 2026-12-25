@@ -221,11 +221,24 @@ void ReaderSettings::Remove(const QString& key) {
     For(key).remove(key);
 }
 
-void ReaderSettings::Sync() {
-    settings->sync();
-    if (shared) {
-        shared->sync();
+bool ReaderSettings::Sync() {
+    bool written = true;
+    for (std::unique_ptr<QSettings>* file : {&settings, &shared}) {
+        if (!*file) {
+            continue;
+        }
+        (*file)->sync();
+        if ((*file)->status() == QSettings::AccessError) {
+            // The status of an object never goes back to good. Another one for the same file has the
+            // values that wait to be written, and says how its own next try went.
+            *file = std::make_unique<QSettings>((*file)->fileName(), QSettings::IniFormat);
+            written = false;
+        }
     }
+    if (!written && not_saved) {
+        not_saved();
+    }
+    return written;
 }
 
 bool ReaderSettings::Bool(const QString& key, bool fallback) const {

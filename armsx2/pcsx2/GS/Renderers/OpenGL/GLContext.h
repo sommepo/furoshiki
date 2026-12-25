@@ -48,7 +48,20 @@ public:
 	virtual bool SetSwapInterval(s32 interval) = 0;
 	virtual std::unique_ptr<GLContext> CreateSharedContext(const WindowInfo& wi, Error* error) = 0;
 
+	/// The framebuffer a finished frame belongs in. Zero - the window's own -
+	/// for every context that owns its surface; a libretro frontend hands the
+	/// core an FBO of its own instead.
+	virtual u32 GetDefaultFramebuffer() const { return 0; }
+
 	static std::unique_ptr<GLContext> Create(const WindowInfo& wi, Error* error);
+
+	/// Set by a headless frontend (the GS dump runner) before the GS opens. With it
+	/// set, a Surfaceless window gets an EGL context on Mesa's surfaceless platform,
+	/// with no default framebuffer; the device draws into textures and skips present.
+	/// Left false, Surfaceless gets no context, as before. The Qt app passes
+	/// Surfaceless while it shows the game list and when it probes adapter info, and
+	/// a context from the surfaceless platform could not later attach to its window.
+	static bool AllowHeadless;
 
 protected:
 	WindowInfo m_wi;

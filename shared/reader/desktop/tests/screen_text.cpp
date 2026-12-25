@@ -281,44 +281,18 @@ TEST_CASE("PresentedLine: joined lines that follow each other have one stretch o
     REQUIRE_FALSE(PresentedLine::FollowEachOther({14, 15}, read));
 }
 
-TEST_CASE("WordWalk: a particle after a noun does not take the next word's first kana", "[reader][screen]") {
-    const auto split = [](const QString& text, const QStringList& entries) {
-        const auto match = [&](int offset, int most) {
-            int longest = 0;
-            for (const QString& entry : entries) {
-                const int length = static_cast<int>(entry.size());
-                if (length > longest && (most == 0 || length <= most) && text.mid(offset, length) == entry) {
-                    longest = length;
-                }
-            }
-            return longest;
-        };
-        QStringList words;
-        for (const WordWalk::Span& span : WordWalk::Words(text, match)) {
-            words.append(text.mid(span.first, span.last - span.first + 1));
-        }
-        return words.join(u'|');
-    };
-    const QStringList entries{Q(u"命"), Q(u"が"), Q(u"がか"), Q(u"かかっている"), Q(u"学生"), Q(u"です"), Q(u"すねる"),
-                              Q(u"ので"), Q(u"できない"), Q(u"やはり"), Q(u"花"), Q(u"はな"), Q(u"なに"), Q(u"は")};
-    REQUIRE(split(Q(u"命がかかっている"), entries) == Q(u"命|が|かかっている"));
-    // Not at the start of a line, not after hiragana, not a pair commonly read together, and not
-    // where the next word ends just after the pair.
-    REQUIRE(split(Q(u"がかかっている"), entries).startsWith(Q(u"がか|")));
-    REQUIRE(split(Q(u"やはりがかかっている"), entries).startsWith(Q(u"やはり|がか|")));
-    REQUIRE(split(Q(u"学生ですねる"), entries).startsWith(Q(u"学生|です|")));
-    REQUIRE(split(Q(u"学生のできない"), entries).startsWith(Q(u"学生|ので|")));
-    REQUIRE(split(Q(u"花はなに"), entries).startsWith(Q(u"花|はな|")));
-}
-
 TEST_CASE("WordWalk: a word wrapped onto the next row is one word", "[reader][screen]") {
-    // 住宅 drawn as 住, a line break, 宅: the match is three characters of the line.
+    // 住宅 drawn as 住, a line break, 宅.
     const QString text = QStringLiteral("なり……住\n宅が");
     const int at = static_cast<int>(text.indexOf(u'住'));
-    const QList<WordWalk::Span> words = WordWalk::Words(text, [&](int offset, int) { return offset == at ? 3 : 0; }, 0);
-    REQUIRE(std::any_of(words.begin(), words.end(), [&](const WordWalk::Span& w) { return w.first == at && w.last == at + 2; }));
     // Made longer by hand, 住 takes the break and 宅 together.
     const WordWalk::Span longer = WordWalk::Resized(text, {at, at}, 1, 16);
     REQUIRE(longer.first == at);
     REQUIRE(longer.last == at + 2);
+}
+
+TEST_CASE("PresentedLine::MenuId: each entry of a menu has its own, never a backlog line's", "[reader][screen]") {
+    REQUIRE(PresentedLine::MenuId(Q(u"menu1")) < -1);
+    REQUIRE(PresentedLine::MenuId(Q(u"menu1")) == PresentedLine::MenuId(Q(u"menu1")));
+    REQUIRE(PresentedLine::MenuId(Q(u"menu1")) != PresentedLine::MenuId(Q(u"menu2")));
 }

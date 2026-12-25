@@ -3,11 +3,18 @@
 
 #pragma once
 
+#include "IopThread/SharedWord.h"
+#include "SIO/Pad/PadButtons.h"
 #include "SIO/Pad/PadTypes.h"
 
 #include "StateWrapper.h"
 
 #include <array>
+
+namespace PadScript
+{
+	struct PadFrame;
+}
 
 class PadBase
 {
@@ -20,7 +27,11 @@ public:
 	size_t ejectTicks = 0;
 
 protected:
-	std::array<u8, 32> rawInputs = {};
+	// The pad input fields (this array, and `analogs`, `dial` and `whammy` in the pad types) are written by the
+	// host thread at vsync and read by the IOP's SIO2 pad commands, which run on the IOP thread when there is one.
+	// They are relaxed atomics: the same ldr and str as a plain field.
+	std::array<SharedWord::Relaxed<u8>, 32> rawInputs = {};
+	PadButtons buttons;
 	u8 unifiedSlot;
 	bool isInConfig = false;
 	Pad::Mode currentMode = Pad::Mode::NOT_SET;
@@ -28,6 +39,14 @@ protected:
 	size_t commandBytesReceived = 0;
 	bool analogLight = false;
 	bool analogLocked = false;
+
+	/// The buttons for the byte of a poll that is being answered, active low. The first byte that carries buttons
+	/// reads them, and the rest of the poll answers from that read.
+	u32 PollButtons();
+
+private:
+	u32 polledButtons = 0xffffffffu;
+	u64 lastPollCycle = 0; // psxRegs.cycle
 
 public: // Public members
 	PadBase(u8 unifiedSlot, size_t ejectTicks = 0);
@@ -43,6 +62,7 @@ public: // Public members
 	virtual void SetRawAnalogs(const std::tuple<u8, u8> left, const std::tuple<u8, u8> right) = 0;
 	virtual void SetRawPressureButton(u32 index, const std::tuple<bool, u8> value) = 0;
 	virtual void SetAxisScale(float deadzone, float scale) = 0;
+	virtual void SetDiagonalScaleCorrection(bool enabled) = 0;
 	virtual float GetVibrationScale(u32 motor) const = 0;
 	virtual void SetVibrationScale(u32 motor, float scale) = 0;
 	virtual float GetPressureModifier() const = 0;
@@ -58,6 +78,16 @@ public: // Public members
 	virtual u8 GetPressure(u32 index) const = 0;
 	virtual bool IsAnalogLightEnabled() const = 0;
 	virtual bool IsAnalogLocked() const = 0;
+
+	/// Drops the presses the guest has not read yet.
+	void ForgetUnreadPresses() { buttons.ForgetUnread(); }
+
+	/// The player's own input, whether or not the pad is held, as the guest would read it now. It counts as a read:
+	/// a recording holds the pad in what it captures. False for a pad type that cannot be held.
+	virtual bool CapturePlayerInput(PadScript::PadFrame* out) { return false; }
+	/// From now on the game reads `state` instead of the player's input; nullptr gives the player's input back.
+	/// Called where the IOP runs (see PadScript.h). A pad type that cannot be held ignores it.
+	virtual void SetHeldInput(const PadScript::PadFrame* state) {}
 
 	virtual bool Freeze(StateWrapper& sw);
 

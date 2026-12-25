@@ -58,6 +58,12 @@ void SetIrqCallDMA(int core)
 	has_to_call_irq_dma[core] = true;
 }
 
+void ClearIrqCallDMA()
+{
+	has_to_call_irq_dma[0] = false;
+	has_to_call_irq_dma[1] = false;
+}
+
 __forceinline s16* GetMemPtr(u32 addr)
 {
 #ifndef DEBUG_FAST
@@ -314,7 +320,7 @@ __forceinline void CheckDMAProgress(int cid)
 static constexpr uint TickInterval = 768;
 static constexpr int SanityInterval = 4800;
 
-__forceinline void TimeUpdate(u32 cClocks)
+__forceinline void TimeUpdate(u64 cClocks)
 {
 	u32 dClocks = cClocks - lClocks;
 

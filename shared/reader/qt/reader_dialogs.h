@@ -29,8 +29,8 @@ void RunDictionariesDialog(QWidget* parent);
 /// gets.
 void RunAnkiSetupDialog(QWidget* parent);
 /**
- * A first dictionary without looking for one: Jitendex (Stephen Kraus's, CC BY-SA 4.0), its
- * Yomitan file fetched from its own releases with the system's curl (39 MB) and installed as
+ * A first dictionary without looking for one: the word dictionary of
+ * desktop/recommended_dictionaries.h, its Yomitan file fetched with the system's curl and installed as
  * a file chosen by hand is. False when it was called off or could not be had; `problem` then
  * says why, or stays empty when the user called it off.
  */
@@ -73,5 +73,10 @@ std::function<void()>& DictionaryPages();
 std::function<void()>& BacklogPage();
 /// What shows a program's own in-game Explain line overlay in place of the Explain dialog; none in an app that has none.
 std::function<void()>& ExplainPage();
+/// Opens a web address of a dictionary's definition in the browser (http and https only).
+/// While a game runs it asks first, through what AddressAsk holds; false there is the user's no.
+/// Returns false where the page could not be opened.
+bool OpenAddress(const QString& address);
+std::function<bool(const QString& address)>& AddressAsk();
 
 } // namespace ReaderUi

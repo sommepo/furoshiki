@@ -11,6 +11,7 @@
 #endif
 
 #include <array>
+#include <cstdlib>
 #include <cstring>
 
 #ifdef __linux__
@@ -20,21 +21,18 @@
 #include <elf.h>
 #include <unistd.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #endif
 
-// Enable simpleperf JIT symbol resolution on Android (and any other Linux
-// build that wants it). When defined, Perf::Register*() writes one line per
-// JIT'd code region to /data/local/tmp/perf-<PID>.map (Android) or
-// /tmp/perf-<PID>.map (desktop Linux). simpleperf reads this map file and
-// resolves anonymous JIT addresses to the registered symbol names.
-//
-// Without this, every JIT'd EE/IOP/VU/VIF/GS-SW block shows up as "unknown
-// unknown" in profiler reports — making it impossible to localize hot ops.
-#if defined(__ANDROID__) || defined(__linux__)
+// Set by CMake options USE_PERF_MAP / USE_PERF_JITDUMP (see cmake/BuildParameters.cmake).
+// Or define manually below for ad-hoc builds.
+#if defined(ENABLE_PERF_MAP) && !defined(ProfileWithPerf)
 #define ProfileWithPerf
 #endif
-//#define ProfileWithPerfJitDump
+#if defined(ENABLE_PERF_JITDUMP) && !defined(ProfileWithPerfJitDump)
+#define ProfileWithPerfJitDump
+#endif
 
 #if defined(ENABLE_VTUNE) && defined(_WIN32)
 #pragma comment(lib, "jitprofiling.lib")
@@ -64,46 +62,8 @@ namespace Perf
 				return;
 
 			char file[256];
-#if defined(__ANDROID__)
-			// simpleperf reads JIT symbol maps from /data/local/tmp/perf-<pid>.map
-			// at RECORD time and embeds them into perf.data. The app UID
-			// can't write there by default (SELinux + ownership). One-time
-			// setup before recording:
-			//
-			//   adb shell chmod 777 /data/local/tmp
-			//
-			// (Resets to default on every reboot; rerun if needed.)
-			//
-			// If the chmod hasn't been done, fall back to the app's cache
-			// dir (always writable). The map can then be pulled via:
-			//
-			//   adb shell run-as com.armsx2 cat cache/perf-<PID>.map \
-			//     > perf-<PID>.map
-			//
-			// But pulled-after maps don't help simpleperf report — the JIT
-			// addresses must be resolved at record time. The chmod path is
-			// the only path that gives you symbol-resolved profiles.
-			static const char* const k_path_templates[] = {
-				"/data/local/tmp/perf-%d.map",            // PRIMARY — needs chmod 777
-				"/data/data/com.armsx2/cache/perf-%d.map", // FALLBACK — pull-only
-				nullptr
-			};
-			for (int i = 0; k_path_templates[i] != nullptr; i++)
-			{
-				snprintf(file, std::size(file), k_path_templates[i], getpid());
-				s_map_file = std::fopen(file, "wb");
-				if (s_map_file)
-				{
-					std::fprintf(stderr, "[Perf] JIT symbol map: %s\n", file);
-					break;
-				}
-			}
-			if (!s_map_file)
-				std::fprintf(stderr, "[Perf] Failed to open any JIT symbol map path (PID %d)\n", getpid());
-#else
 			snprintf(file, std::size(file), "/tmp/perf-%d.map", getpid());
 			s_map_file = std::fopen(file, "wb");
-#endif
 			s_map_file_opened = true;
 			if (!s_map_file)
 				return;
@@ -164,9 +124,22 @@ namespace Perf
 	static bool s_jitdump_file_opened = false;
 	static std::mutex s_jitdump_mutex;
 	static u32 s_jitdump_record_id;
+	// Default to /tmp for ad-hoc launches; pcsx2 startup overrides this with
+	// EmuFolders::Cache so the dump (which can be hundreds of MB) doesn't fill
+	// up small /tmp mounts on memory-constrained systems.
+	static std::string s_jitdump_dir = "/tmp";
+	// Default OFF — VMManager flips this from EmuConfig.Profiler.EnablePerfDump.
+	// USE_PERF_JITDUMP build with the flag disabled does no file I/O at all.
+	static std::atomic<bool> s_jitdump_enabled{false};
 
 	static void RegisterMethod(const void* ptr, size_t size, const char* symbol)
 	{
+		// Gate every JIT registration on the runtime flag — when off we
+		// neither open the dump file nor write any records, so a USE_PERF_JITDUMP
+		// build with EnablePerfDump=false costs nothing per dispatch.
+		if (!s_jitdump_enabled.load(std::memory_order_relaxed))
+			return;
+
 		const u32 namelen = std::strlen(symbol) + 1;
 
 		std::unique_lock lock(s_jitdump_mutex);
@@ -174,8 +147,16 @@ namespace Perf
 		{
 			if (!s_jitdump_file_opened)
 			{
-				char file[256];
-				snprintf(file, std::size(file), "jit-%d.dump", getpid());
+				// Write the JIT dump (and the synthesized jitted-<pid>-*.so
+				// files that perf inject -j later places alongside it) into
+				// a per-pid subdir under s_jitdump_dir (default /tmp; pcsx2
+				// overrides to EmuFolders::Cache). Per-pid dir keeps multiple
+				// concurrent runs separated and avoids polluting cwd.
+				char dir[512];
+				snprintf(dir, std::size(dir), "%s/pcsx2-perf-%d", s_jitdump_dir.c_str(), getpid());
+				mkdir(dir, 0700); // ignore EEXIST
+				char file[576];
+				snprintf(file, std::size(file), "%s/jit-%d.dump", dir, getpid());
 				s_jitdump_file = fopen(file, "w+b");
 				s_jitdump_file_opened = true;
 				if (!s_jitdump_file)
@@ -260,4 +241,26 @@ namespace Perf
 	void Group::RegisterPC(const void* ptr, size_t size, u32 pc) {}
 	void Group::RegisterKey(const void* ptr, size_t size, const char* prefix, u64 key) {}
 #endif
+
+	void SetJitDumpDir(std::string dir)
+	{
+#if defined(__linux__) && defined(ProfileWithPerfJitDump)
+		std::unique_lock lock(s_jitdump_mutex);
+		// Caller must invoke before the first JIT block compiles; once the
+		// file is opened we don't redirect mid-run.
+		if (!s_jitdump_file_opened && !dir.empty())
+			s_jitdump_dir = std::move(dir);
+#else
+		(void)dir;
+#endif
+	}
+
+	void SetJitDumpEnabled(bool enabled)
+	{
+#if defined(__linux__) && defined(ProfileWithPerfJitDump)
+		s_jitdump_enabled.store(enabled, std::memory_order_relaxed);
+#else
+		(void)enabled;
+#endif
+	}
 } // namespace Perf

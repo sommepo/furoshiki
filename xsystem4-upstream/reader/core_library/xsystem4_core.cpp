@@ -38,15 +38,22 @@ uint64_t lr_text_size(void);
 
 namespace {
 
-// The engine's source is one of two: the main xsystem4 project, or (XSYSTEM4_RANCEX) the fork of
-// it that plays Rance X. Both cores are built from this file.
+// The engine's source is one of three: the main xsystem4 project, the fork of it that plays Rance X
+// (XSYSTEM4_RANCEX) or the one that plays Dohna Dohna (XSYSTEM4_DOHNA). Every core is built from
+// this file.
+enum class Engine { Main, RanceX, Dohna };
 #ifdef XSYSTEM4_RANCEX
-constexpr bool ForkOfRanceX = true;
+constexpr Engine ThisEngine = Engine::RanceX;
 constexpr const char* CoreName = "xsystem4 (Rance X)";
 constexpr const char* CoreVersion = "xsystem4 Rance X (Furoshiki)";
 constexpr const char* DataFolder = "/xsystem4_rancex";
+#elif defined(XSYSTEM4_DOHNA)
+constexpr Engine ThisEngine = Engine::Dohna;
+constexpr const char* CoreName = "xsystem4 (Dohna Dohna)";
+constexpr const char* CoreVersion = "xsystem4 Dohna Dohna (Furoshiki)";
+constexpr const char* DataFolder = "/xsystem4_dohna";
 #else
-constexpr bool ForkOfRanceX = false;
+constexpr Engine ThisEngine = Engine::Main;
 constexpr const char* CoreName = "xsystem4";
 constexpr const char* CoreVersion = "xsystem4 (Furoshiki)";
 constexpr const char* DataFolder = "/xsystem4";
@@ -278,9 +285,11 @@ bool GameOf(const std::string& path, std::string& id, std::string& title) {
             }
         }
     }
-    // Games the xsystem4 project lists as unsupported: the Rance X fork's core takes them, and
-    // only them.
-    if ((id == "RANCE10" || id == "RANCE03") != ForkOfRanceX) {
+    // Games the xsystem4 project lists as unsupported: the forks' cores take them, and only them.
+    const Engine plays = id == "RANCE10" || id == "RANCE03" ? Engine::RanceX
+                         : id == "DOHNADOHNA"               ? Engine::Dohna
+                                                            : Engine::Main;
+    if (plays != ThisEngine) {
         return false;
     }
     if (title.empty()) {

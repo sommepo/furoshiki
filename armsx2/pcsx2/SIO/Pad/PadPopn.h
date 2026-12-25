@@ -38,17 +38,23 @@ public:
 private:
 	struct Analogs
 	{
-		u8 lx = Pad::ANALOG_NEUTRAL_POSITION;
-		u8 ly = Pad::ANALOG_NEUTRAL_POSITION;
-		u8 rx = Pad::ANALOG_NEUTRAL_POSITION;
-		u8 ry = Pad::ANALOG_NEUTRAL_POSITION;
+		SharedWord::Relaxed<u8> lx{Pad::ANALOG_NEUTRAL_POSITION};
+		SharedWord::Relaxed<u8> ly{Pad::ANALOG_NEUTRAL_POSITION};
+		SharedWord::Relaxed<u8> rx{Pad::ANALOG_NEUTRAL_POSITION};
+		SharedWord::Relaxed<u8> ry{Pad::ANALOG_NEUTRAL_POSITION};
 		bool lxInvert = false;
 		bool lyInvert = false;
 		bool rxInvert = false;
 		bool ryInvert = false;
 	};
 
-	u32 buttons = 0xffffffffu;
+	// A quirk of the Pop'n controller, the "D-Pad" left right and down buttons are always pressed.
+	// Likely this was a simple way to identify their controllers by always reporting this button combination,
+	// since it was both impossible for a normal pad to do and quite impractical to imitate without
+	// some level of hardware tampering. This also meant they could just have the pad identify as a seemingly
+	// normal PS1 digital pad to work with the standard pad libraries across the board.
+	static constexpr u32 IDENTITY_BITS = 0xE000;
+
 	Analogs analogs;
 	// Analog button can be held without changing its state.
 	// We track here if it is currently held down, to avoid flipping in
@@ -96,6 +102,7 @@ public:
 	void SetRawAnalogs(const std::tuple<u8, u8> left, const std::tuple<u8, u8> right) override;
 	void SetRawPressureButton(u32 index, const std::tuple<bool, u8> value) override;
 	void SetAxisScale(float deadzone, float scale) override;
+	void SetDiagonalScaleCorrection(bool enabled) override;
 	float GetVibrationScale(u32 motor) const override;
 	void SetVibrationScale(u32 motor, float scale) override;
 	float GetPressureModifier() const override;

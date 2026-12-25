@@ -26,8 +26,8 @@ import org.readers.app.reader.stats.SessionSummary
  * The reader's own page of the app: statistics and the supported games first, then one entry
  * per page of settings (Popup, Cards, Controller, Text panel, Statistics in game, Reading clock,
  * Lines to other apps). The app's Settings page opens each from the group it belongs to there.
- * A page shows its few most changed settings and keeps the rest behind "More"; "Find a setting"
- * on the first page finds any of them by its name. Back returns to the first.
+ * A page's groups (a nested PreferenceScreen of its XML) open as pages of their own; "Search
+ * settings" finds any setting by its name or by other words for it. Back goes one page up.
  */
 class ReaderSettingsActivity : ReaderScreen() {
     override val titleRes = R.string.reader_title
@@ -57,7 +57,7 @@ class ReaderSettingsActivity : ReaderScreen() {
         if (savedInstanceState == null) {
             // Asked for one section (the app's setup screen asks for Save sync): its page
             // alone, and Back leaves.
-            val first = directSection?.let { SectionPage.of(it, intent?.getStringExtra(FOCUS)) } ?: FirstPage()
+            val first = directSection?.let { SectionPage.of(it, intent?.getStringExtra(FOCUS), groupOf(this, it, intent?.getStringExtra(FOCUS))) } ?: FirstPage()
             supportFragmentManager.beginTransaction()
                 .replace(R.id.reader_fragment_container, first)
                 .commit()
@@ -80,20 +80,26 @@ class ReaderSettingsActivity : ReaderScreen() {
     /** The section whose page is open, or null on the first page. */
     val openSection: Section?
         get() = supportFragmentManager.run {
-            if (backStackEntryCount == 0) directSection else section(getBackStackEntryAt(backStackEntryCount - 1).name)
+            if (backStackEntryCount == 0) directSection else section(getBackStackEntryAt(backStackEntryCount - 1).name?.substringBefore('/'))
         }
 
-    /** Opens a page; with [focus], all of it (its "More" opened) and at that setting. */
-    fun open(section: Section, focus: String? = null) {
+    /** Opens a page, or the group of it that [focus] is in, at that setting. */
+    fun open(section: Section, focus: String? = null, group: String? = groupOf(this, section, focus)) {
         supportFragmentManager.beginTransaction()
-            .replace(R.id.reader_fragment_container, SectionPage.of(section, focus))
-            .addToBackStack(section.name)
+            .replace(R.id.reader_fragment_container, SectionPage.of(section, focus, group))
+            .addToBackStack(section.name + (group?.let { "/$it" } ?: ""))
             .commit()
     }
 
-    private fun showTitle() {
-        toolbar.setTitle(openSection?.title ?: titleRes)
+    /** The name of the page open: its section's, with the group's after it. */
+    fun showTitle() {
+        val section = openSection
+        val page = supportFragmentManager.findFragmentById(R.id.reader_fragment_container) as? SectionPage
+        val group = page?.groupTitle
+        toolbar.title = if (section == null) getString(titleRes) else getString(section.title) + (group?.let { " \u00b7 $it" } ?: "")
     }
+
+    internal fun sheet(sheet: ReaderSheet) = showSheet(sheet)
 
     /** Statistics and the supported games, then the sections. */
     class FirstPage : PreferenceFragmentCompat() {
@@ -162,48 +168,27 @@ class ReaderSettingsActivity : ReaderScreen() {
 
         /** What is typed finds settings by name; one tapped opens its page at it. */
         private fun findDialog(leaveIfNone: Boolean = false) {
-            val context = requireContext()
-            val field = android.widget.EditText(context).apply {
-                hint = getString(R.string.reader_find_setting)
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                isSingleLine = true
-            }
-            val list = android.widget.ListView(context)
-            var found = emptyList<Found>()
-            val adapter = android.widget.ArrayAdapter<String>(context, android.R.layout.simple_list_item_1)
-            list.adapter = adapter
-            val box = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                val pad = (16 * resources.displayMetrics.density).toInt()
-                setPadding(pad, pad / 2, pad, 0)
-                addView(field)
-                addView(list)
-            }
-            val dialog = androidx.appcompat.app.AlertDialog.Builder(context)
-                .setTitle(R.string.reader_find_setting)
-                .setView(box)
-                .setNegativeButton(android.R.string.cancel, null)
-                .create()
+            val screen = activity as? ReaderSettingsActivity ?: return
+            val sheet = ReaderSheet(screen, getString(R.string.reader_find_setting))
+            val field = sheet.edit("", getString(R.string.reader_find_setting))
             var went = false
-            dialog.setOnDismissListener { if (leaveIfNone && !went) activity?.finish() }
+            fun draw() {
+                sheet.clearRows()
+                val found = find(screen, field.text.toString())
+                for (each in found) sheet.row(each.title, getString(each.section.title)) {
+                    went = true
+                    screen.open(each.section, each.key)
+                }
+                if (found.isEmpty() && field.text.isNotBlank()) sheet.row(getString(R.string.reader_search_none), stay = true) { field.requestFocus() }
+            }
             field.addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-                override fun afterTextChanged(s: android.text.Editable?) {
-                    found = find(context, s?.toString().orEmpty())
-                    adapter.clear()
-                    adapter.addAll(found.map { "${it.title} · ${getString(it.section.title)}" })
-                }
+                override fun afterTextChanged(s: android.text.Editable?) = draw()
             })
-            list.setOnItemClickListener { _, _, position, _ ->
-                val chosen = found.getOrNull(position) ?: return@setOnItemClickListener
-                went = true
-                dialog.dismiss()
-                (activity as? ReaderSettingsActivity)?.open(chosen.section, chosen.key)
-            }
-            dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-            dialog.show()
-            field.requestFocus()
+            sheet.button(getString(R.string.reader_dict_cancel))
+            sheet.onDismiss = { if (leaveIfNone && !went) screen.finish() }
+            screen.sheet(sheet)
         }
 
         private fun link(key: String, screen: Class<*>) {
@@ -216,14 +201,45 @@ class ReaderSettingsActivity : ReaderScreen() {
 
     /** One section's settings. */
     class SectionPage : PreferenceFragmentCompat() {
+        private val screen get() = requireActivity() as ReaderSettingsActivity
+
+        /** The name of the group this page is, null for a section's own page. */
+        var groupTitle: CharSequence? = null
+            private set
+
+        // Every value is asked in the app's own panel (ReaderSheet), never in a stock dialog.
         override fun onDisplayPreferenceDialog(preference: Preference) {
-            // The popup theme with the popup drawn in it, not a plain list (ThemeChooser).
-            if (preference is androidx.preference.ListPreference && preference.key == ReaderSettings.KEY_POPUP_THEME && PopupPage.available) {
-                ThemeChooser.show(requireContext(), preference)
-                return
+            when {
+                // The popup's style with the popup drawn in it (ThemeChooser).
+                preference is ListRow && preference.key == ReaderSettings.KEY_POPUP_THEME && PopupPage.available ->
+                    screen.sheet(ThemeChooser.sheet(screen, preference))
+                preference is ListRow -> screen.sheet(preference.sheet(screen))
+                preference is EditTextPreference -> {
+                    val css = preference.key == ReaderSettings.KEY_POPUP_CSS
+                    screen.sheet(ReaderSheet.type(
+                        screen, preference.title ?: "", preference.text.orEmpty(), lines = if (css) 6 else 1,
+                        type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                            (if (css) InputType.TYPE_TEXT_FLAG_MULTI_LINE else InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD),
+                    ) { typed -> if (preference.callChangeListener(typed)) preference.text = typed })
+                }
+                else -> super.onDisplayPreferenceDialog(preference)
             }
-            super.onDisplayPreferenceDialog(preference)
         }
+
+        /** A number typed: one out of range becomes the nearest that is allowed. */
+        private fun typeNumber(row: NumberRow) {
+            val steps = row.steps
+            screen.sheet(ReaderSheet.type(
+                screen, row.title ?: "", row.value.toString(),
+                note = getString(R.string.reader_number_range, row.say(steps.apart ?: steps.low), row.say(steps.high)),
+                type = InputType.TYPE_CLASS_NUMBER,
+            ) { typed -> typed.trim().toLongOrNull()?.let { row.value = steps.nearest(it) } })
+        }
+
+        override fun onNavigateToScreen(preferenceScreen: androidx.preference.PreferenceScreen) =
+            screen.open(shownSection, null, preferenceScreen.key)
+
+        private val shownSection: Section get() = section(requireArguments().getString(SECTION)) ?: Section.POPUP
 
         // A popup style file (PopupStyle), in and out.
         private val importStyle = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -241,7 +257,7 @@ class ReaderSettingsActivity : ReaderScreen() {
             ).show()
             if (failure == null) {
                 // The page shows the imported values.
-                onCreatePreferences(null, null)
+                onCreatePreferences(null, requireArguments().getString(ARG_PREFERENCE_ROOT))
             }
         }
         // Offline word audio: the Local Audio Server add-on's android.db, read where it is (the app
@@ -295,213 +311,93 @@ class ReaderSettingsActivity : ReaderScreen() {
                 }
             }.onSuccess {
                 Toast.makeText(context, R.string.reader_popup_style_exported, Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, R.string.reader_popup_style_not_exported, Toast.LENGTH_LONG).show()
             }
         }
 
-        /**
-         * The sliders whose lowest value is a word, not a number: the value beside the slider
-         * says "Never", "Default" or "All" there (never "0" or "-1").
-         */
-        private val valueWords = mapOf(
-            ReaderSettings.KEY_POPUP_AUTOHIDE to (0 to R.string.reader_value_never),
-            ReaderSettings.KEY_POPUP_COMPACT to (0 to R.string.reader_value_all),
-            ReaderSettings.KEY_POPUP_WIDTH to (0 to R.string.reader_value_default),
-        )
+        private val changes = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> showIdle() }
 
-        /** The unit beside a slider's value, where the value is not a plain count. */
-        private val valueUnits = mapOf(
-            ReaderSettings.KEY_POPUP_SCALE to "%",
-            ReaderSettings.KEY_POPUP_OPACITY to "%",
-            ReaderSettings.KEY_STATS_SCALE to "%",
-            ReaderSettings.KEY_POPUP_AUTOHIDE to " s",
-            ReaderSettings.KEY_POPUP_HEIGHT to "%",
-            ReaderSettings.KEY_HOVER_DELAY to " ms",
-            ReaderSettings.KEY_CURSOR_SPEED to "%",
-            ReaderSettings.KEY_PANEL_HEIGHT to "%",
-            ReaderSettings.KEY_PANEL_OPACITY to "%",
-            ReaderSettings.KEY_IDLE_SECONDS to " s",
-            ReaderSettings.KEY_AUDIO_MAX to " s",
-            ReaderSettings.KEY_AUDIO_LEAD to " ms",
-            ReaderSettings.KEY_SCREENSHOT_WIDTH to " px",
-        )
+        /** Greys out the rows that nothing uses as the other settings are now. */
+        private fun showIdle() {
+            if (preferenceManager?.preferenceScreen == null || context == null) return
+            val idle = idleRows(requireContext())
+            for ((key, on) in idle) findPreference<Preference>(key)?.isEnabled = !on
+        }
 
-        /** The settings behind "More" (their page's initialExpandedChildrenCount), and whether they show. */
-        private val nested = ArrayList<Preference>()
-        private var moreRow: Preference? = null
-        private var moreOpen = false
-
-        /**
-         * The page's first settings stay in sight and the rest stand behind a row of their own,
-         * as a group: an arrow that turns as it opens, how many it holds, and its settings set in
-         * under it on a line while open (NestLines). AndroidX's own "More" only opens once.
-         */
-        private fun groupMore(open: Boolean) {
-            val screen = preferenceScreen
-            val first = screen.initialExpandedChildrenCount
-            screen.initialExpandedChildrenCount = Int.MAX_VALUE
-            nested.clear()
-            moreRow = null
-            if (first <= 0 || first == Int.MAX_VALUE) return
-            val shown = (0 until screen.preferenceCount).map { screen.getPreference(it) }.filter { it.isVisible }
-            if (shown.size <= first) return
-            nested += shown.drop(first)
-            // In their order, with room for the group's row after the first ones.
-            screen.isOrderingAsAdded = false
-            (0 until screen.preferenceCount).forEach { screen.getPreference(it).order = it * 2 + 2 }
-            val row = Preference(requireContext()).apply {
-                key = MORE_KEY
-                order = shown[first - 1].order + 1
+        /** The page's last row, which takes its settings (and its groups') back to their defaults. */
+        private fun addReset() {
+            val keys = resettable(preferenceScreen)
+            if (keys.isEmpty()) return
+            preferenceScreen.addPreference(Preference(requireContext()).apply {
+                key = RESET_KEY
+                order = Int.MAX_VALUE - 1
                 isPersistent = false
                 isIconSpaceReserved = false
-                setOnPreferenceClickListener { showMore(!moreOpen); true }
-            }
-            screen.addPreference(row)
-            moreRow = row
-            showMore(open)
+                widgetLayoutResource = 0
+                title = getString(R.string.reader_reset_page)
+                setOnPreferenceClickListener { askReset(keys); true }
+            })
         }
 
-        private fun showMore(open: Boolean) {
-            val row = moreRow ?: return
-            moreOpen = open
-            nested.forEach { it.isVisible = open }
-            val count = resources.getQuantityString(R.plurals.reader_settings_count, nested.size, nested.size)
-            row.title = getString(R.string.reader_settings_more)
-            // Closed: how many it holds and what they are; open, the settings under it say that.
-            row.summary = if (open) count else count + " · " + nested.joinToString(", ") { it.title ?: "" }
-            listView?.invalidateItemDecorations()
-        }
-
-        /** The group's arrow (NestLines draws it): pointing at its settings while they are hidden, down while they show. */
-        private class MoreArrow(context: android.content.Context, open: Boolean) : android.graphics.drawable.Drawable() {
-            private val density = context.resources.displayMetrics.density
-            private val turn = if (open) 90f else 0f
-            private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                style = android.graphics.Paint.Style.STROKE
-                strokeWidth = 2 * density
-                strokeCap = android.graphics.Paint.Cap.ROUND
-                strokeJoin = android.graphics.Paint.Join.ROUND
-                color = com.google.android.material.color.MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, 0)
+        private fun askReset(keys: List<String>) {
+            val section = shownSection
+            val page = groupTitle ?: getString(section.title)
+            val note = when {
+                section == Section.CARDS -> R.string.reader_reset_page_note_anki
+                KEPT_IN_RESET.any { findPreference<Preference>(it) != null } -> R.string.reader_reset_page_note_lists
+                else -> R.string.reader_reset_page_note
             }
-            override fun draw(canvas: android.graphics.Canvas) {
-                val b = bounds
-                val half = 4 * density
-                canvas.save()
-                canvas.rotate(turn, b.exactCenterX(), b.exactCenterY())
-                val path = android.graphics.Path().apply {
-                    moveTo(b.exactCenterX() - half / 2, b.exactCenterY() - half)
-                    lineTo(b.exactCenterX() + half / 2, b.exactCenterY())
-                    lineTo(b.exactCenterX() - half / 2, b.exactCenterY() + half)
-                }
-                canvas.drawPath(path, paint)
-                canvas.restore()
-            }
-            override fun getIntrinsicWidth() = (24 * density).toInt()
-            override fun getIntrinsicHeight() = (24 * density).toInt()
-            override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-            override fun setColorFilter(filter: android.graphics.ColorFilter?) { paint.colorFilter = filter }
-            @Deprecated("Deprecated in Java")
-            override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
-        }
-
-        /**
-         * The group's settings while open: set in, a light tint behind them, and a line down from
-         * the group's arrow that turns in at the last one, as the Cores page draws them.
-         */
-        private inner class NestLines : androidx.recyclerview.widget.RecyclerView.ItemDecoration() {
-            private val density = resources.displayMetrics.density
-            private val line = android.graphics.Paint().apply {
-                strokeWidth = 2 * density
-                color = androidx.core.graphics.ColorUtils.setAlphaComponent(
-                    com.google.android.material.color.MaterialColors.getColor(requireContext(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0), 110)
-            }
-            private val tint = android.graphics.Paint().apply {
-                color = androidx.core.graphics.ColorUtils.setAlphaComponent(
-                    com.google.android.material.color.MaterialColors.getColor(requireContext(), com.google.android.material.R.attr.colorOnSurface, 0), 8)
-            }
-
-            /** 3: the group's own row; 1: one of its settings, 2: its last; 0: neither. */
-            private fun inside(parent: androidx.recyclerview.widget.RecyclerView, child: android.view.View): Int {
-                val item = (parent.adapter as? androidx.preference.PreferenceGroupAdapter)
-                    ?.getItem(parent.getChildAdapterPosition(child).takeIf { it >= 0 } ?: return 0) ?: return 0
-                if (item === moreRow) return 3
-                if (!moreOpen) return 0
-                val at = nested.indexOf(item)
-                return when { at < 0 -> 0; at == nested.lastIndex -> 2; else -> 1 }
-            }
-
-            override fun getItemOffsets(out: android.graphics.Rect, child: android.view.View,
-                                        parent: androidx.recyclerview.widget.RecyclerView, state: androidx.recyclerview.widget.RecyclerView.State) {
-                out.left = if (inside(parent, child) > 0) (34 * density).toInt() else 0
-            }
-
-            override fun onDraw(canvas: android.graphics.Canvas, parent: androidx.recyclerview.widget.RecyclerView,
-                                state: androidx.recyclerview.widget.RecyclerView.State) {
-                // Where the group's arrow stands, in the room its row is set in by.
-                val x = parent.paddingLeft + 22 * density
-                for (i in 0 until parent.childCount) {
-                    val child = parent.getChildAt(i)
-                    val kind = inside(parent, child)
-                    if (kind == 0) continue
-                    val top = child.top.toFloat()
-                    val bottom = child.bottom.toFloat()
-                    if (kind == 3) {
-                        val arrow = MoreArrow(requireContext(), moreOpen)
-                        val half = (12 * density).toInt()
-                        val middle = ((top + bottom) / 2).toInt()
-                        arrow.setBounds(x.toInt() - half, middle - half, x.toInt() + half, middle + half)
-                        arrow.draw(canvas)
-                        if (moreOpen) canvas.drawLine(x, middle + 10 * density, x, bottom, line)
-                        continue
-                    }
-                    canvas.drawRect(parent.paddingLeft.toFloat(), top, parent.width.toFloat() - parent.paddingRight, bottom, tint)
-                    val end = if (kind == 2) (top + bottom) / 2 else bottom
-                    canvas.drawLine(x, top, x, end, line)
-                    if (kind == 2) canvas.drawLine(x, end, x + 14 * density, end, line)
-                }
-            }
+            screen.sheet(ReaderSheet.ask(screen, getString(R.string.reader_reset_page_ask, page), getString(note), getString(R.string.reader_reset)) {
+                val prefs = preferenceManager.sharedPreferences ?: return@ask
+                prefs.edit().apply { for (each in keys) remove(each) }.apply()
+                onCreatePreferences(null, requireArguments().getString(ARG_PREFERENCE_ROOT))
+                Toast.makeText(screen, getString(R.string.reader_reset_done, page), Toast.LENGTH_SHORT).show()
+            })
         }
 
         override fun onViewCreated(view: android.view.View, savedInstanceState: Bundle?) {
             super.onViewCreated(view, savedInstanceState)
-            val list = listView
-            list.addItemDecoration(NestLines())
-            list.addOnChildAttachStateChangeListener(object : androidx.recyclerview.widget.RecyclerView.OnChildAttachStateChangeListener {
-                override fun onChildViewAttachedToWindow(row: android.view.View) {
-                    val label = row.findViewById<android.widget.TextView>(androidx.preference.R.id.seekbar_value) ?: return
-                    fun word() {
-                        val key = (list.adapter as? androidx.preference.PreferenceGroupAdapter)
-                            ?.getItem(list.getChildAdapterPosition(row))?.key
-                        val text = label.text.toString()
-                        val (lowest, name) = valueWords[key] ?: (null to null)
-                        if (lowest != null && name != null && text == lowest.toString()) {
-                            label.setText(name)
-                            return
-                        }
-                        // The unit after the number (the labels say none): set once, as setting it calls this again.
-                        val unit = valueUnits[key] ?: return
-                        if (text.toIntOrNull() != null) label.text = text + unit
-                    }
-                    // Once a row: a row's view is used again for another slider, which is looked up each time.
-                    if (label.getTag(R.id.reader_fragment_container) == null) {
-                        label.setTag(R.id.reader_fragment_container, true)
-                        label.addTextChangedListener(object : android.text.TextWatcher {
-                            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-                            override fun afterTextChanged(s: android.text.Editable?) = word()
-                        })
-                    }
-                    word()
-                }
+            // The rows draw their own hairlines, and a row that is made again must not blink.
+            setDivider(null)
+            listView.itemAnimator = null
+            listView.clipToPadding = false
+            listView.setPadding(0, 0, 0, (24 * resources.displayMetrics.density).toInt())
+        }
 
-                override fun onChildViewDetachedFromWindow(row: android.view.View) = Unit
-            })
+        override fun onStart() {
+            super.onStart()
+            preferenceManager.sharedPreferences?.registerOnSharedPreferenceChangeListener(changes)
+            showIdle()
+            (activity as? ReaderSettingsActivity)?.showTitle()
+            markFocus()
+        }
+
+        override fun onStop() {
+            preferenceManager.sharedPreferences?.unregisterOnSharedPreferenceChangeListener(changes)
+            super.onStop()
+        }
+
+        /** The setting a search went to: scrolled to, in hand for a controller and tinted for a moment. */
+        private fun markFocus() {
+            val key = requireArguments().getString(FOCUS) ?: return
+            requireArguments().remove(FOCUS)
+            scrollToPreference(key)
+            val list = listView
+            list.postDelayed({
+                val adapter = list.adapter as? androidx.preference.PreferenceGroupAdapter ?: return@postDelayed
+                val at = adapter.getPreferenceAdapterPosition(key)
+                val row = list.findViewHolderForAdapterPosition(at)?.itemView ?: return@postDelayed
+                row.requestFocus()
+                row.isActivated = true
+                row.postDelayed({ row.isActivated = false }, 1600)
+            }, 120)
         }
 
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             val section = section(requireArguments().getString(SECTION)) ?: Section.POPUP
             if (section == Section.POPUP) {
-                // A value kept in the other form is converted to what its row reads: a slider's
-                // number, a list's text.
+                // An opacity kept as text is converted to the number that its readers expect.
                 val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext())
                 val edit = prefs.edit()
                 var changed = false
@@ -509,64 +405,50 @@ class ReaderSettingsActivity : ReaderScreen() {
                     edit.putInt(ReaderSettings.KEY_POPUP_OPACITY, v.toIntOrNull() ?: ReaderSettings.POPUP_OPACITY_DEFAULT)
                     changed = true
                 }
-                (prefs.all[ReaderSettings.KEY_POPUP_RADIUS] as? Number)?.toInt()?.let { v ->
-                    val snapped = when { v >= 18 -> "24"; v >= 6 -> "12"; else -> "0" }
-                    edit.putString(ReaderSettings.KEY_POPUP_RADIUS, snapped)
-                    changed = true
-                }
                 if (changed) edit.apply()
             }
             // Play by touch's first value depends on the device: kept before its switch shows it.
             ReaderSettings(requireContext()).keepTouchPlayDefault()
             setPreferencesFromResource(section.preferences, rootKey)
+            groupTitle = if (rootKey == null) null else preferenceScreen.title
             // Hide settings unsupported on this hardware: on-screen controls on dual-screen
             // devices, second-display options on single-screen devices, and pointer options
             // without a controller.
             for (key in hiddenHere(requireContext())) findPreference<Preference>(key)?.isVisible = false
             for (i in 0 until preferenceScreen.preferenceCount) {
-                val category = preferenceScreen.getPreference(i) as? androidx.preference.PreferenceCategory ?: continue
-                category.isVisible = (0 until category.preferenceCount).any { category.getPreference(it).isVisible }
+                val group = preferenceScreen.getPreference(i) as? androidx.preference.PreferenceGroup ?: continue
+                if (group.key != "reader_savesync_conflicts") group.isVisible = (0 until group.preferenceCount).any { group.getPreference(it).isVisible }
             }
-            // The outline of what can be tapped means nothing while tapping is off; that switch is
-            // on the Popup page, out of reach of an XML dependency.
-            findPreference<Preference>(ReaderSettings.KEY_SCREEN_TEXT_OUTLINE)?.isEnabled =
-                preferenceManager.sharedPreferences?.getBoolean(ReaderSettings.KEY_SCREEN_TEXT, true) != false
-            // The settings behind "More" as a group that opens and closes in place; come to from
-            // "Find a setting", the whole page, at that setting.
-            val focus = requireArguments().getString(FOCUS)
-            groupMore(open = focus != null)
-            focus?.let { scrollToPreference(it) }
-            findPreference<EditTextPreference>(ReaderSettings.KEY_POPUP_CSS)?.setOnBindEditTextListener {
-                it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                    InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                it.minLines = 6
-                it.typeface = android.graphics.Typeface.MONOSPACE
-            }
-            // A line a rule: pattern => replacement (dict/ScanText).
-            findPreference<EditTextPreference>(ReaderSettings.KEY_SCAN_REPLACEMENTS)?.apply {
-                setOnBindEditTextListener {
-                    it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                    it.minLines = 4
-                    it.typeface = android.graphics.Typeface.MONOSPACE
-                    it.hint = "[\\s　]+ =>\n｜?([一-龠々]+)《[^》]*》 => \$1"
-                }
-                summaryProvider = Preference.SummaryProvider<EditTextPreference> { row ->
-                    val rules = org.readers.app.reader.dict.ScanText.parse(row.text.orEmpty()).size
-                    if (rules == 0) "" else resources.getQuantityString(R.plurals.reader_pref_scan_replacements_count, rules, rules)
+            fun numbers(group: androidx.preference.PreferenceGroup) {
+                for (i in 0 until group.preferenceCount) when (val row = group.getPreference(i)) {
+                    is NumberRow -> row.onType = ::typeNumber
+                    is androidx.preference.PreferenceGroup -> numbers(row)
                 }
             }
-            // A line a source, tried in order: "jpod", or an address with {term} and {reading}.
-            findPreference<EditTextPreference>(ReaderSettings.KEY_WORD_AUDIO_SOURCES)?.apply {
-                setOnBindEditTextListener {
-                    it.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                    it.minLines = 3
-                    it.hint = "jpod\nhttp://localhost:5050/?term={term}&reading={reading}"
+            numbers(preferenceScreen)
+            addReset()
+            showIdle()
+            findPreference<Preference>("reader_popup_editor")?.apply {
+                val editor = popupEditor
+                isVisible = editor != null
+                setOnPreferenceClickListener { editor?.invoke(screen); true }
+            }
+            findPreference<Preference>(ReaderSettings.KEY_SCAN_REPLACEMENTS)?.apply {
+                fun say(kept: String) {
+                    val rules = org.readers.app.reader.dict.FindReplace.of(kept).pairs.size
+                    summary = if (rules == 0) "" else resources.getQuantityString(R.plurals.reader_pref_scan_replacements_count, rules, rules)
                 }
-                summaryProvider = Preference.SummaryProvider<EditTextPreference> { row ->
-                    org.readers.app.reader.mining.WordAudio.sourcesOf(row.text.orEmpty())
-                        .joinToString(", ") { if (it == "jpod") "JapanesePod101" else it.substringAfter("://").substringBefore('/') }
+                say(text(key))
+                setOnPreferenceClickListener {
+                    ListEditors.replacements(screen, text(key), { screen.sheet(it) }) { kept -> keep(key, kept); say(kept) }
+                    true
+                }
+            }
+            findPreference<Preference>(ReaderSettings.KEY_WORD_AUDIO_SOURCES)?.apply {
+                summary = ListEditors.summary(text(key))
+                setOnPreferenceClickListener {
+                    ListEditors.audioSources(screen, text(key), { screen.sheet(it) }) { kept -> keep(key, kept); summary = ListEditors.summary(kept) }
+                    true
                 }
             }
             findPreference<Preference>(ReaderSettings.KEY_WORD_AUDIO_LOCAL)?.apply {
@@ -577,22 +459,20 @@ class ReaderSettingsActivity : ReaderScreen() {
                     if (now.isEmpty()) {
                         chooseLocalAudio.launch(arrayOf("*/*"))
                     } else {
-                        androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                            .setTitle(R.string.reader_pref_word_audio_local)
-                            .setItems(arrayOf(getString(R.string.reader_word_audio_local_choose), getString(R.string.reader_word_audio_local_turn_off))) { _, which ->
-                                if (which == 0) {
-                                    chooseLocalAudio.launch(arrayOf("*/*"))
-                                } else {
-                                    androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext()).edit()
-                                        .remove(ReaderSettings.KEY_WORD_AUDIO_LOCAL).remove(LocalAudioFile.KEY_COUNT).apply()
-                                    showLocalAudio()
-                                }
-                            }
-                            .show()
+                        val sheet = ReaderSheet(screen, getString(R.string.reader_pref_word_audio_local))
+                        sheet.row(getString(R.string.reader_word_audio_local_choose)) { chooseLocalAudio.launch(arrayOf("*/*")) }
+                        sheet.row(getString(R.string.reader_word_audio_local_turn_off)) {
+                            androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext()).edit()
+                                .remove(ReaderSettings.KEY_WORD_AUDIO_LOCAL).remove(LocalAudioFile.KEY_COUNT).apply()
+                            showLocalAudio()
+                        }
+                        screen.sheet(sheet)
                     }
                     true
                 }
             }
+            // Rows that do something at once have no sign.
+            for (key in listOf("reader_popup_import", "reader_popup_export", "reader_savesync_status")) findPreference<Preference>(key)?.widgetLayoutResource = 0
             findPreference<Preference>("reader_popup_import")?.setOnPreferenceClickListener {
                 importStyle.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
                 true
@@ -612,54 +492,12 @@ class ReaderSettingsActivity : ReaderScreen() {
                     true
                 }
             }
-            // A frequency rank, typed: 0 passes no word over and shows as Off.
-            findPreference<EditTextPreference>(ReaderSettings.KEY_READ_SKIP_RANK)?.apply {
-                setOnBindEditTextListener {
-                    it.inputType = InputType.TYPE_CLASS_NUMBER
-                    it.selectAll()
-                }
-                setOnPreferenceChangeListener { _, value ->
-                    (value as? String)?.toIntOrNull()?.let { it in 0..100_000 } == true
-                }
-                summaryProvider = androidx.preference.Preference.SummaryProvider<EditTextPreference> { preference ->
-                    val rank = preference.text?.toIntOrNull() ?: 1000
-                    if (rank == 0) getString(R.string.reader_pref_read_skip_rank_off) else rank.toString()
-                }
-            }
-            // The d-pad's own frequency rank, typed: 250 by default, 0 passes no word over.
-            findPreference<EditTextPreference>(ReaderSettings.KEY_READ_STEP_SKIP_RANK)?.apply {
-                setOnBindEditTextListener {
-                    it.inputType = InputType.TYPE_CLASS_NUMBER
-                    it.selectAll()
-                }
-                setOnPreferenceChangeListener { _, value ->
-                    (value as? String)?.toIntOrNull()?.let { it in 0..100_000 } == true
-                }
-                summaryProvider = androidx.preference.Preference.SummaryProvider<EditTextPreference> { preference ->
-                    val rank = preference.text?.toIntOrNull() ?: 250
-                    if (rank == 0) getString(R.string.reader_pref_read_skip_rank_off) else rank.toString()
-                }
-            }
-            // A number of reviews, typed: 0 is off.
-            findPreference<EditTextPreference>(ReaderSettings.KEY_READ_MIN_REVIEWS)?.apply {
-                setOnBindEditTextListener {
-                    it.inputType = InputType.TYPE_CLASS_NUMBER
-                    it.selectAll()
-                }
-                setOnPreferenceChangeListener { _, value ->
-                    (value as? String)?.toIntOrNull()?.let { it in 0..1000 } == true
-                }
-                summaryProvider = androidx.preference.Preference.SummaryProvider<EditTextPreference> { preference ->
-                    val reviews = preference.text?.toIntOrNull() ?: 0
-                    if (reviews == 0) getString(R.string.reader_pref_read_skip_rank_off) else reviews.toString()
-                }
-            }
-            findPreference<EditTextPreference>("reader_texthook_port")?.apply {
-                setOnBindEditTextListener { it.inputType = InputType.TYPE_CLASS_NUMBER }
-                setOnPreferenceChangeListener { _, value ->
-                    (value as? String)?.toIntOrNull()?.let { it in 1024..65535 } == true
-                }
-            }
+        }
+
+        private fun text(key: String): String = preferenceManager.sharedPreferences?.getString(key, "").orEmpty()
+
+        private fun keep(key: String, value: String) {
+            preferenceManager.sharedPreferences?.edit()?.putString(key, value)?.apply()
         }
 
 
@@ -680,13 +518,14 @@ class ReaderSettingsActivity : ReaderScreen() {
         }
 
         companion object {
-            /** The row that opens and closes a page's group of further settings. */
-            const val MORE_KEY = "reader_settings_more"
+            /** The row that takes a page back to its defaults. */
+            const val RESET_KEY = "reader_reset_page"
 
-            fun of(section: Section, focus: String? = null) = SectionPage().apply {
+            fun of(section: Section, focus: String? = null, group: String? = null) = SectionPage().apply {
                 arguments = Bundle().apply {
                     putString(SECTION, section.name)
                     putString(FOCUS, focus)
+                    putString(ARG_PREFERENCE_ROOT, group)
                 }
             }
         }
@@ -702,54 +541,100 @@ class ReaderSettingsActivity : ReaderScreen() {
         /** Opens the screen with "Search settings" already asked. */
         fun findIntent(context: Context): Intent = Intent(context, ReaderSettingsActivity::class.java).putExtra(FIND, true)
 
-        /** A setting as "Find a setting" lists it: its name, and the page it is on. */
-        data class Found(val section: Section, val key: String, val title: String)
+        /** Opens the app's popup editor from the Popup page; null in an app without one, whose page has no such row. */
+        var popupEditor: ((android.app.Activity) -> Unit)? = null
 
-        /**
-         * Every setting of every page whose name holds [text] (a word of it beginning so first),
-         * those the app does not show left out.
-         */
-        fun find(context: Context, text: String): List<Found> {
-            val wanted = text.trim()
-            if (wanted.isEmpty()) return emptyList()
-            val starts = ArrayList<Found>()
-            val holds = ArrayList<Found>()
-            for (found in all(context)) {
+        /** What a reset leaves: what the user wrote or connected, which no default replaces. */
+        private val KEPT_IN_RESET = setOf(
+            ReaderSettings.KEY_POPUP_CSS, ReaderSettings.KEY_SCAN_REPLACEMENTS, ReaderSettings.KEY_WORD_AUDIO_SOURCES,
+            ReaderSettings.KEY_WORD_AUDIO_LOCAL,
+        )
+
+        /** The settings of a page that "Reset this page" takes back: those with a value that is chosen, not written. */
+        internal fun resettable(group: androidx.preference.PreferenceGroup): List<String> =
+            (0 until group.preferenceCount).map { group.getPreference(it) }.flatMap { row ->
                 when {
-                    found.title.split(' ').any { it.startsWith(wanted, ignoreCase = true) } -> starts += found
-                    found.title.contains(wanted, ignoreCase = true) -> holds += found
+                    row is androidx.preference.PreferenceGroup -> resettable(row)
+                    row is NumberRow || row is ListRow || row is SwitchRow -> listOf(row.key).filter { it !in KEPT_IN_RESET }
+                    else -> emptyList()
                 }
             }
-            return starts + holds
+
+        /**
+         * The rows that have no effect as other settings are now, each with whether that is so.
+         * Rows within one page's reach of their switch say it with `app:dependency` instead.
+         */
+        fun idleRows(context: Context): Map<String, Boolean> {
+            val settings = ReaderSettings(context)
+            val noAnki = settings.ankiTransport == ReaderSettings.ANKI_NONE
+            return mapOf(
+                ReaderSettings.KEY_SCREEN_TEXT_OUTLINE to !settings.screenText,
+                ReaderSettings.KEY_POPUP_HEIGHT to settings.popupFitEntry,
+                ReaderSettings.KEY_WORD_MARK_COLOUR to (settings.wordMark == ReaderSettings.WORD_MARK_NONE),
+                ReaderSettings.KEY_POPUP_MARK_UNKNOWN to noAnki,
+                ReaderSettings.KEY_CARD_CORNER to noAnki,
+                ReaderSettings.KEY_AUDIO_VOICE_TRIM to !settings.captureAudio,
+                ReaderSettings.KEY_AUDIO_MAX to !settings.captureAudio,
+                ReaderSettings.KEY_AUDIO_LEAD to !settings.captureAudio,
+                ReaderSettings.KEY_CARD_AUDIO to !settings.captureAudio,
+            )
         }
 
+        /** The group of [section]'s page that the setting [key] is in, or null for the page itself. */
+        fun groupOf(context: Context, section: Section, key: String?): String? =
+            if (key == null) null else all(context).firstOrNull { it.section == section && it.key == key }?.group
+
+        /** A setting as "Find a setting" lists it: its name, and the page it is on. */
+        data class Found(val section: Section, val key: String, val title: String, val group: String? = null)
+
+        /**
+         * Every setting found by [text]: each typed word begins a word of the setting's name, of
+         * its page's or group's name, or of the other words for it (SearchWords). Names come first.
+         */
+        fun find(context: Context, text: String): List<Found> {
+            val wanted = SearchWords.split(text)
+            if (wanted.isEmpty()) return emptyList()
+            val names = groupNames(context)
+            val (named, others) = all(context).mapNotNull { found ->
+                val place = context.getString(found.section.title) + " " + names[found.group].orEmpty()
+                when {
+                    SearchWords.matches(wanted, found.title) -> found to true
+                    SearchWords.matches(wanted, found.title + " " + place + " " + SearchWords.of(context, found.title, context.getString(found.section.title))) -> found to false
+                    else -> null
+                }
+            }.partition { it.second }
+            return (named + others).map { it.first }
+        }
+
+        /** The groups' names by their keys. */
+        fun groupNames(context: Context): Map<String, String> = every(context).second
+
         /** Every setting of every page, in the pages' order, those the app does not show left out. */
-        fun all(context: Context): List<Found> {
-            // Inflating a page stores each row's default value. The rows are only read for their
-            // names here, so that goes to a file of its own: in the app's own settings it would
-            // look like a choice and outlive a changed default.
+        fun all(context: Context): List<Found> = every(context).first
+
+        private fun every(context: Context): Pair<List<Found>, Map<String, String>> {
+            // The rows are only read for their names here, so whatever a row stores as it is made
+            // goes to a file of its own, not to the app's settings.
             val manager = androidx.preference.PreferenceManager(context).apply { sharedPreferencesName = "reader_settings_search" }
             val every = ArrayList<Found>()
+            val groups = HashMap<String, String>()
             val hidden = hiddenHere(context)
             for (section in Section.values()) {
                 if (section == Section.CONSOLE && !org.readers.app.reader.Console.CONSOLE_PAGE) continue
-                val screen = manager.inflateFromResource(context, section.preferences, null)
-                fun collect(group: androidx.preference.PreferenceGroup) {
+                fun collect(group: androidx.preference.PreferenceGroup, inside: String?) {
                     for (index in 0 until group.preferenceCount) {
                         val preference = group.getPreference(index)
-                        if (preference is androidx.preference.PreferenceGroup) {
-                            collect(preference)
-                            continue
-                        }
-                        val key = preference.key ?: continue
+                        val key = preference.key
                         val title = preference.title?.toString().orEmpty()
-                        if (key in hidden) continue
-                        if (title.isNotEmpty()) every += Found(section, key, title)
+                        if (preference is androidx.preference.PreferenceGroup) {
+                            if (preference is androidx.preference.PreferenceScreen) groups[key] = title
+                            collect(preference, if (preference is androidx.preference.PreferenceScreen) key else inside)
+                        } else if (key != null && key !in hidden && title.isNotEmpty()) every += Found(section, key, title, inside)
                     }
                 }
-                collect(screen)
+                collect(manager.inflateFromResource(context, section.preferences, null), null)
             }
-            return every
+            return every to groups
         }
 
 

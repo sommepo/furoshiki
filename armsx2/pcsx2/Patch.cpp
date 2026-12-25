@@ -3,6 +3,7 @@
 
 #define _PC_ // disables MIPS opcode macros.
 
+#include "common/ARCADE.h"
 #include "common/Assertions.h"
 #include "common/ByteSwap.h"
 #include "common/FileSystem.h"
@@ -15,8 +16,12 @@
 #include "GameDatabase.h"
 #include "Host.h"
 #include "IopMem.h"
+#include "IopThread/IopBridge.h"
 #include "Memory.h"
 #include "Patch.h"
+#ifdef ARMSX2_EMBEDDED_RESOURCES
+#include "EmbeddedResources.h"
+#endif
 #include "R5900.h"
 
 #include "IconsFontAwesome.h"
@@ -24,6 +29,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <mutex>
 #include <span>
 #include <sstream>
 #include <type_traits>
@@ -82,6 +88,7 @@ namespace Patch
 		const std::span<const PatchTextTable>& Table);
 	static void LoadPatchLine(PatchGroup* group, const std::string_view line);
 	static u32 LoadPatchesFromString(std::vector<PatchGroup>* patch_list, const std::string& patch_file);
+	static zip_t* OpenNewPatchesZip();
 	static bool OpenPatchesZip();
 	static std::string GetPnachTemplate(
 		const std::string_view serial, u32 crc, bool include_serial, bool add_wildcard, bool all_crcs);
@@ -97,7 +104,8 @@ namespace Patch
 	static bool PatchStringHasUnlabelledPatch(const std::string& pnach_data);
 	static void ExtractPatchInfo(std::vector<PatchInfo>* dst, const std::string& pnach_data, u32* num_unlabelled_patches);
 	static void ReloadEnabledLists();
-	static u32 EnablePatches(const std::vector<PatchGroup>* patches, const std::vector<std::string>& enable_list, const std::vector<std::string>* enable_immediately_list);
+	static u32 EnablePatches(const std::vector<PatchGroup>* patches, const std::vector<std::string>& enable_list,
+		const std::vector<std::string>* enable_immediately_list, bool hardcore_safe_only = false);
 
 	template <typename EEMemory, typename IOPMemory>
 		requires std::is_base_of_v<MemoryInterface, EEMemory> &&
@@ -121,7 +129,11 @@ namespace Patch
 	const char* PATCH_ENABLE_CONFIG_KEY = "Enable";
 	const char* PATCH_DISABLE_CONFIG_KEY = "Disable";
 
-	static zip_t* s_patches_zip;
+	// The settings pages list patches on their own threads while the CPU thread reloads the running game's, and
+	// libzip lets one thread at a time use an archive. A caller may hold the settings lock already, so nothing that
+	// is done under this one may take it.
+	static std::mutex s_patches_zip_lock;
+	static zip_t* s_patches_zip; // under s_patches_zip_lock
 	static std::vector<PatchGroup> s_gamedb_patches;
 	static std::vector<PatchGroup> s_game_patches;
 	static std::vector<PatchGroup> s_cheat_patches;
@@ -162,7 +174,10 @@ void Patch::TrimPatchLine(std::string& buffer)
 	// check for comments at the end of a line
 	const std::string::size_type pos = buffer.find("//");
 	if (pos != std::string::npos)
+	{
 		buffer.erase(pos);
+		StringUtil::StripWhitespace(&buffer);
+	}
 }
 
 bool Patch::ContainsPatchName(const std::vector<PatchGroup>& patch_list, const std::string_view patch_name)
@@ -286,16 +301,42 @@ u32 Patch::LoadPatchesFromString(std::vector<PatchGroup>* patch_list, const std:
 	return static_cast<u32>(patch_list->size() - before);
 }
 
+zip_t* Patch::OpenNewPatchesZip()
+{
+	zip_error ze = {};
+#ifdef ARMSX2_EMBEDDED_RESOURCES
+	// The copy compiled in wins over the resources directory's. On Android that one is written once and
+	// never replaced, so after an app update it would still hold the first version's patches. The buffer
+	// has to outlive every archive opened on it, hence the static: libzip reads from it lazily.
+	static const std::optional<std::string> s_embedded = EmbeddedResources::Read(std::string(PATCHES_ZIP_NAME).c_str());
+	if (s_embedded.has_value())
+	{
+		zip_source_t* es = zip_source_buffer_create(s_embedded->data(), s_embedded->size(), 0, &ze);
+		if (zip_t* zip = es ? zip_open_from_source(es, ZIP_RDONLY, &ze) : nullptr)
+			return zip;
+
+		Console.ErrorFmt("Failed to open the built-in {}: {}", PATCHES_ZIP_NAME, zip_error_strerror(&ze));
+		zip_source_free(es);
+	}
+#endif
+
+	const std::string filename = Path::Combine(EmuFolders::Resources, PATCHES_ZIP_NAME);
+	zip_source_t* zs = zip_source_file_create(filename.c_str(), 0, 0, &ze);
+	if (zip_t* zip = zs ? zip_open_from_source(zs, ZIP_RDONLY, &ze) : nullptr)
+		return zip;
+
+	Console.ErrorFmt("Failed to open {}: {}", filename, zip_error_strerror(&ze));
+	zip_source_free(zs);
+	return nullptr;
+}
+
 bool Patch::OpenPatchesZip()
 {
 	if (s_patches_zip)
 		return true;
 
-	const std::string filename = Path::Combine(EmuFolders::Resources, PATCHES_ZIP_NAME);
-
-	zip_error ze = {};
-	zip_source_t* zs = zip_source_file_create(filename.c_str(), 0, 0, &ze);
-	if (zs && !(s_patches_zip = zip_open_from_source(zs, ZIP_RDONLY, &ze)))
+	s_patches_zip = OpenNewPatchesZip();
+	if (!s_patches_zip)
 	{
 		static bool warning_shown = false;
 		if (!warning_shown)
@@ -307,14 +348,36 @@ bool Patch::OpenPatchesZip()
 			warning_shown = true;
 		}
 
-		// have to clean up source
-		Console.Error("Failed to open %s: %s", filename.c_str(), zip_error_strerror(&ze));
-		zip_source_free(zs);
 		return false;
 	}
 
 	std::atexit([]() { zip_close(s_patches_zip); });
 	return true;
+}
+
+std::vector<std::pair<std::string, std::string>> Patch::GetBundledPnachFiles(const std::string_view prefix)
+{
+	std::vector<std::pair<std::string, std::string>> files;
+	if (prefix.empty())
+		return files;
+
+	// An archive of its own: going through every name in s_patches_zip would keep the CPU thread waiting for its lock.
+	zip_t* zip = OpenNewPatchesZip();
+	if (!zip)
+		return files;
+
+	const zip_int64_t count = zip_get_num_entries(zip, 0);
+	for (zip_int64_t i = 0; i < count; i++)
+	{
+		const char* name = zip_get_name(zip, i, 0);
+		if (!name || !StringUtil::StartsWithNoCase(name, prefix) || !StringUtil::EndsWithNoCase(name, ".pnach"))
+			continue;
+		if (std::optional<std::string> text = ReadFileInZipToString(zip, name))
+			files.emplace_back(name, std::move(text.value()));
+	}
+
+	zip_discard(zip);
+	return files;
 }
 
 std::string Patch::GetPnachTemplate(const std::string_view serial, u32 crc, bool include_serial, bool add_wildcard, bool all_crcs)
@@ -324,6 +387,8 @@ std::string Patch::GetPnachTemplate(const std::string_view serial, u32 crc, bool
 	{
 		if (all_crcs)
 			return fmt::format("{}_*.pnach", serial);
+		else if (include_serial && crc == 0 && Arcade::IsGameId(serial))
+			return fmt::format("{}{}.pnach", serial, add_wildcard ? "*" : ""); // arcade: the game ID alone
 		else if (include_serial)
 			return fmt::format("{}_{:08X}{}.pnach", serial, crc, add_wildcard ? "*" : "");
 	}
@@ -365,9 +430,31 @@ template <typename F>
 void Patch::EnumeratePnachFiles(const std::string_view serial, u32 crc, bool cheats, bool for_ui, const F& f)
 {
 	// Prefer files on disk over the zip.
+	//
+	// Hardcore blocks CHEATS, not fixes. The old condition dropped every on-disk pnach,
+	// which is asymmetric with the fallback below: the bundled patches.zip stays enabled in
+	// hardcore, so a widescreen/no-interlace/bug-fix patch worked when it shipped in our zip
+	// and silently did nothing when the same patch sat on disk. That killed everything the
+	// in-app Patch Manager writes (it only ever writes to disk) the moment a user turned
+	// hardcore on, with no message explaining why.
+	//
+	// This used to claim cheat pnach files are never enumerated under hardcore. They are, on
+	// a normal boot: UpdateDiscDetails reloads with reload_files before ResetHardcoreMode arms
+	// s_hardcore_mode, so the walk below happens while it is still false and the groups stay
+	// resident for the session. What actually keeps them from applying is ReloadEnabledLists
+	// emptying the enabled list and the cheat enable call sitting behind EnableCheats. The
+	// check here only saves the enumeration on later reloads.
+	// CHEATS are matched across ALL CRCs of the serial (the "{serial}_*.pnach" glob), not just the
+	// running game's CRC. The in-app cheat editor writes "{serial}_00000000.pnach" whenever it can't
+	// read a live CRC (getGameCRC() returns the literal "00000000" with no VM up), and PATCHES the
+	// user pastes/imports are commonly named for a different revision's CRC — either way a
+	// CRC-specific boot-time glob silently drops them ("no cheats found" with the file sitting right
+	// there in the list). Cheats are serial-scoped by nature, so widening them to all_crcs recovers
+	// those files without a re-install. Real fixes/widescreen (cheats == false) stay CRC-specific at
+	// boot so a wrong-revision graphics patch can't auto-apply.
 	std::vector<std::string> disk_patch_files;
-	if (for_ui || !Achievements::IsHardcoreModeActive())
-		disk_patch_files = FindPatchFilesOnDisk(serial, crc, cheats, for_ui);
+	if (for_ui || !cheats || !Achievements::IsHardcoreModeActive())
+		disk_patch_files = FindPatchFilesOnDisk(serial, crc, cheats, for_ui || cheats);
 
 	bool unlabeled_patch_found = false;
 	if (!disk_patch_files.empty())
@@ -390,16 +477,31 @@ void Patch::EnumeratePnachFiles(const std::string_view serial, u32 crc, bool che
 	}
 
 	// Otherwise fall back to the zip.
-	if (cheats || unlabeled_patch_found || !OpenPatchesZip())
+	//
+	// "Otherwise" has to include "a disk file was found", which it previously didn't: the guard
+	// ignored disk_patch_files, so the bundled copy loaded ALONGSIDE the user's file every time,
+	// contradicting the "prefer files on disk" comment above. Two user-visible consequences, both
+	// reported: a hand-edited pnach couldn't fully replace the bundled one (dedupe-by-name only
+	// hid the bundled group while the disk name existed), and DELETING a pnach silently promoted
+	// the identically-named bundled group in its place — so a patch the user had removed carried
+	// on applying, with nothing left on disk to explain why.
+	if (cheats || unlabeled_patch_found || !disk_patch_files.empty())
 		return;
 
 	// Prefer filename with serial.
 	std::string zip_filename = GetPnachTemplate(serial, crc, true, false, false);
-	std::optional<std::string> pnach_data(ReadFileInZipToString(s_patches_zip, zip_filename.c_str()));
-	if (!pnach_data.has_value())
+	std::optional<std::string> pnach_data;
 	{
-		zip_filename = GetPnachTemplate(serial, crc, false, false, false);
+		std::lock_guard lock(s_patches_zip_lock);
+		if (!OpenPatchesZip())
+			return;
+
 		pnach_data = ReadFileInZipToString(s_patches_zip, zip_filename.c_str());
+		if (!pnach_data.has_value())
+		{
+			zip_filename = GetPnachTemplate(serial, crc, false, false, false);
+			pnach_data = ReadFileInZipToString(s_patches_zip, zip_filename.c_str());
+		}
 	}
 	if (pnach_data.has_value())
 		f(std::move(zip_filename), std::move(pnach_data.value()));
@@ -611,6 +713,22 @@ void Patch::ReloadEnabledLists()
 		}
 	}
 
+	// An arcade game's labeled patches are on unless disabled: they are what makes a board's game run
+	// here, not optional tweaks.
+	if (Arcade::IsActive())
+	{
+		for (const PatchGroup& group : s_game_patches)
+		{
+			if (group.name.empty() || group.name == WS_PATCH_NAME || group.name == NI_PATCH_NAME)
+				continue;
+			if (std::none_of(s_enabled_patches.begin(), s_enabled_patches.end(),
+					[&group](const std::string& it) { return (it == group.name); }))
+			{
+				s_enabled_patches.emplace_back(group.name);
+			}
+		}
+	}
+
 	for (auto it = s_enabled_patches.begin(); it != s_enabled_patches.end();)
 	{
 		if (std::find(disabled_patches.begin(), disabled_patches.end(), *it) != disabled_patches.end())
@@ -641,11 +759,95 @@ void Patch::ReloadEnabledLists()
 	}
 }
 
-u32 Patch::EnablePatches(const std::vector<PatchGroup>* patches, const std::vector<std::string>& enable_list, const std::vector<std::string>* enable_immediately_list)
+// Under hardcore, a group off the patches path is only allowed through if it declares what it
+// is for. gsaspectratio or gsinterlacemode means widescreen or no-interlace, which is what the
+// fork deliberately keeps working; a group that declares nothing and just writes memory is a
+// cheat whatever the label says.
+//
+// It has to be judged by content, not by file or by name. patches.zip files God of War 2's
+// [Skip Cutscenes] as a patch, in the same pnach as its [Widescreen 16:9], so location cannot
+// tell them apart. And "no memory writes" cannot either: the widescreen group writes EE memory
+// too. Declared intent is the only thing that separates them.
+/// Does this group's NAME describe a presentation change rather than a gameplay one?
+///
+/// ★ Needed because "declares gsaspectratio or gsinterlacemode" is not the line it looks like.
+///
+/// That rule was chosen to separate a Skip Cutscenes cheat from a Widescreen patch shipping in
+/// the same pnach, and it does. But measured across the whole shipped database the groups it
+/// blocks are overwhelmingly NOT cheats: 305 "50 FPS", 177 "60 FPS", 168 "50/60 FPS", 102
+/// "Remove Blackbars" (a widescreen patch), 100 "NTSC Mode", 31 "480p Mode", and the blur and
+/// ghosting removers. Almost every real presentation patch changes the picture by writing EE
+/// memory and declares nothing, so the declaration test caught the tail and missed the bulk —
+/// reported by EddyOP and Jetup, who found that moving lines under a widescreen heading was
+/// enough to re-enable them.
+///
+/// Names are matched case-insensitively as substrings, against the labels the community patch
+/// database actually uses. This is deliberately a list of PRESENTATION classes rather than a
+/// blocklist of cheats: an unknown name still fails closed, which is the safe direction.
+static bool IsPresentationPatchName(const std::string& name)
+{
+	if (name.empty())
+		return false;
+
+	std::string lower(name);
+	std::transform(lower.begin(), lower.end(), lower.begin(),
+		[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+	static constexpr const std::string_view ALLOWED[] = {
+		// Aspect / framing
+		"widescreen", "16:9", "16/9", "blackbar", "black bar", "letterbox",
+		// Scan-out
+		"interlac", "ntsc mode", "pal mode", "480p", "progressive", "scan mode",
+		// Frame rate. Contentious elsewhere, but it is what was reported as broken, it is
+		// allowed by desktop PCSX2, and it changes how the picture is delivered rather than
+		// what the game will let the player do.
+		"fps", "frame rate", "framerate",
+		// Post-processing the game applies to its own output. Matched on the EFFECT rather than
+		// the verb: the database says Remove Blur, Disable Blur and No Blur for the same thing,
+		// and listing verbs meant catching one spelling and blocking the others.
+		"blur", "bloom", "ghosting", "dither", "noise filter", "depth of field", " dof",
+		"color filter", "colour filter", "brown filter", "grain",
+		// HUD repositioning ships alongside widescreen and is meaningless without it.
+		"correct hud", "hud fix", "fix hud",
+	};
+
+	for (const std::string_view a : ALLOWED)
+	{
+		if (lower.find(a) != std::string::npos)
+			return true;
+	}
+	return false;
+}
+
+static bool IsHardcoreSafePatchGroup(const Patch::PatchGroup& p)
+{
+	if (p.override_aspect_ratio.has_value() || p.override_interlace_mode.has_value())
+		return true;
+
+	// Named as a presentation change. See IsPresentationPatchName for why the declaration test
+	// alone is not sufficient.
+	if (IsPresentationPatchName(p.name))
+		return true;
+
+	// Nothing declared and nothing written is inert, so it costs nothing to allow.
+	return p.patches.empty() && p.dpatches.empty();
+}
+
+u32 Patch::EnablePatches(const std::vector<PatchGroup>* patches, const std::vector<std::string>& enable_list,
+	const std::vector<std::string>* enable_immediately_list, bool hardcore_safe_only)
 {
 	u32 count = 0;
 	for (const PatchGroup& p : *patches)
 	{
+		// Checked here rather than against the enable list, because an unlabelled group never
+		// consults that list at all -- see the auto-enable below.
+		if (hardcore_safe_only && !IsHardcoreSafePatchGroup(p))
+		{
+			Console.WriteLn(Color_Orange, fmt::format("Skipping patch under Hardcore: {}",
+											  p.name.empty() ? std::string_view("<unlabelled>") : std::string_view(p.name)));
+			continue;
+		}
+
 		// For compatibility, we auto enable anything that's not labelled.
 		// Also for gamedb patches.
 		if (!p.name.empty() && std::find(enable_list.begin(), enable_list.end(), p.name) == enable_list.end())
@@ -779,8 +981,12 @@ void Patch::UpdateActivePatches(bool reload_enabled_list, bool verbose, bool ver
 			message.append(TRANSLATE_PLURAL_STR("Patch", "%n GameDB patches are active.", "OSD Message", gp_count));
 	}
 
-	const u32 p_count = EnablePatches(
-		&s_game_patches, s_enabled_patches, apply_new_patches ? &s_just_enabled_patches : nullptr);
+	// The cheats list is emptied under hardcore, but this one never was, and the shipped
+	// patches.zip carries outright cheats filed as patches. So filter it by content instead.
+	// GameDB above is left alone deliberately: it is a curated compatibility layer, and
+	// dropping it under hardcore would break games rather than stop cheating.
+	const u32 p_count = EnablePatches(&s_game_patches, s_enabled_patches,
+		apply_new_patches ? &s_just_enabled_patches : nullptr, Achievements::IsHardcoreModeActive());
 	s_patches_counts = p_count;
 	if (p_count > 0)
 		message.append_format("{}{}", message.empty() ? "" : "\n",
@@ -861,6 +1067,12 @@ bool Patch::ReloadPatchAffectingOptions()
 	EmuConfig.GS.AspectRatio = new_ar;
 	EmuConfig.GS.InterlaceMode = static_cast<GSInterlaceMode>(Host::GetIntSettingValue(
 		"EmuCore/GS", "deinterlace_mode", static_cast<int>(Pcsx2Config::GSOptions::DEFAULT_INTERLACE_MODE)));
+
+	// Clear the patch-requested aspect before re-deriving it. ApplyPatchSettingOverrides only ever
+	// SETS CurrentCustomAspectRatio, so without this the last widescreen patch's ratio survived
+	// the patch being disabled and GSRenderer kept reading it (it takes any value > 0 in
+	// preference to the real aspect) — i.e. "I turned widescreen off and the game is still 16:9".
+	EmuConfig.CurrentCustomAspectRatio = 0.0f;
 
 	ApplyPatchSettingOverrides();
 
@@ -1109,17 +1321,46 @@ void Patch::ApplyBootPatches()
 
 void Patch::ApplyVsyncPatches()
 {
+	ApplyVsyncPatchesEE();
+	IopBridge::ApplyVsyncPatches();
+}
+
+void Patch::ApplyVsyncPatchesEE()
+{
 	EEMemoryInterface ee;
 	IOPMemoryInterface iop;
-	ApplyPatches(s_active_patches, PPT_CONTINUOUSLY, ee, iop);
-	ApplyPatches(s_active_patches, PPT_COMBINED_0_1, ee, iop);
+	ApplyPatches(s_active_patches, PPT_CONTINUOUSLY, ee, iop, patch_cpu_filter::EEOnly);
+	ApplyPatches(s_active_patches, PPT_COMBINED_0_1, ee, iop, patch_cpu_filter::EEOnly);
+}
+
+void Patch::ApplyVsyncPatchesIOP()
+{
+	EEMemoryInterface ee;
+	IOPMemoryInterface iop;
+	ApplyPatches(s_active_patches, PPT_CONTINUOUSLY, ee, iop, patch_cpu_filter::IOPOnly);
+	ApplyPatches(s_active_patches, PPT_COMBINED_0_1, ee, iop, patch_cpu_filter::IOPOnly);
+}
+
+static bool PatchIsInFilter(const Patch::PatchCommand* patch, Patch::patch_cpu_filter filter)
+{
+	switch (filter)
+	{
+		case Patch::patch_cpu_filter::EEOnly:
+			return patch->cpu == Patch::CPU_EE;
+		case Patch::patch_cpu_filter::IOPOnly:
+			return patch->cpu == Patch::CPU_IOP;
+		case Patch::patch_cpu_filter::Both:
+		default:
+			return true;
+	}
 }
 
 void Patch::ApplyPatches(
 	const std::vector<const PatchCommand*>& patches,
 	patch_place_type place,
 	EEMemoryInterface& ee,
-	IOPMemoryInterface& iop)
+	IOPMemoryInterface& iop,
+	patch_cpu_filter filter)
 {
 	ExtendedState state;
 
@@ -1132,6 +1373,9 @@ void Patch::ApplyPatches(
 		}
 
 		if (patch->placetopatch != place)
+			continue;
+
+		if (!PatchIsInFilter(patch, filter))
 			continue;
 
 		ApplyPatch(patch, ee, iop, state);
@@ -1142,7 +1386,8 @@ void Patch::ApplyPatches(
 	const std::vector<const PatchCommand*>& patches,
 	patch_place_type place,
 	MemoryInterface& ee,
-	MemoryInterface& iop)
+	MemoryInterface& iop,
+	patch_cpu_filter filter)
 {
 	ExtendedState state;
 
@@ -1155,6 +1400,9 @@ void Patch::ApplyPatches(
 		}
 
 		if (patch->placetopatch != place)
+			continue;
+
+		if (!PatchIsInFilter(patch, filter))
 			continue;
 
 		ApplyPatch(patch, ee, iop, state);

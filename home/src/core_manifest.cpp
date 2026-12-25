@@ -11,6 +11,7 @@
 #include <QSet>
 #include "core_json.h"
 #include "core_manifest.h"
+#include "reader_core.h"
 #include "reader/desktop/json_file.h"
 
 namespace Home {
@@ -78,6 +79,7 @@ CoreManifest FromShared(const ::Cores::CoreManifest& shared) {
         setting.low = given.low;
         setting.high = given.high;
         setting.step = given.step;
+        setting.at_start = (given.flags & READER_CORE_SETTING_AT_START) != 0;
         setting.group = GroupOf(setting.key);
         for (std::size_t c = 0; c < given.choices.size(); ++c) {
             setting.choices.append(text(given.choices[c]));

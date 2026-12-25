@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "GSPace.h"
 #include "Hardware.h"
 #include "IopHw.h"
 #include "ps2/HwInternal.h"
 #include "ps2/eeHwTraceLog.inl"
 
 #include "ps2/pgif.h"
+#include "IopThread/IopThreadVm.h"
+#include "IopThread/SharedWord.h"
 
 using namespace R5900;
 
@@ -16,7 +19,12 @@ static __fi void IntCHackCheck()
 	// Sanity check: To protect from accidentally "rewinding" the cyclecount
 	// on the few times nextBranchCycle can be behind our current cycle.
 	s64 diff = cpuRegs.nextEventCycle - cpuRegs.cycle;
-	if (diff > 0 && (cpuRegs.cycle - cpuRegs.lastEventCycle) > 8) cpuRegs.cycle = cpuRegs.nextEventCycle;
+	if (diff > 0 && (cpuRegs.cycle - cpuRegs.lastEventCycle) > 8)
+	{
+		cpuRegs.cycle = cpuRegs.nextEventCycle;
+		if (GSPace::PacingOn()) [[unlikely]]
+			GSPace::OnIntcSkip();
+	}
 }
 
 template< uint page > RETURNS_R128 _hwRead128(u32 mem);
@@ -69,7 +77,9 @@ mem32_t _hwRead32(u32 mem)
 			if (mem == INTC_STAT)
 			{
 				// Disable INTC hack when in PS1 mode as it seems to break games.
-				if (intcstathack && !(psxHu32(HW_ICFG) & (1 << 3))) IntCHackCheck();
+				// ICFG is an IOP register, and the IOP thread can write it while this runs, so it is read with a
+				// relaxed load.
+				if (intcstathack && !(SharedWord::LoadRelaxed(psxHu32(HW_ICFG)) & (1 << 3))) IntCHackCheck();
 				return psHu32(INTC_STAT);
 			}
 
@@ -146,16 +156,26 @@ mem32_t _hwRead32(u32 mem)
 				case MCH_RICM:
 					return 0;
 
+				// The SBUS registers. The IOP reads and writes the same words through its 0x1D000000 window,
+				// so every access to them is atomic (SharedWord.h). F250 has no user on either side.
+				case SBUS_F200:
+				case SBUS_F210:
+				case SBUS_F220:
+				case SBUS_F230:
+					IopThread::EeSbusNearBound(cpuRegs.cycle);
+					return SharedWord::LoadAcquire(psHu32(mem));
 				case SBUS_F240:
+					IopThread::EeSbusNearBound(cpuRegs.cycle);
 #if PSX_EXTRALOGS
 					DevCon.Warning("Read  SBUS_F240  %x ", psHu32(SBUS_F240));
 #endif
-					return psHu32(SBUS_F240) | 0xF0000102;
+					return SharedWord::LoadAcquire(psHu32(SBUS_F240)) | 0xF0000102;
 				case SBUS_F260:
+					IopThread::EeSbusNearBound(cpuRegs.cycle);
 #if PSX_EXTRALOGS
 					DevCon.Warning("Read  SBUS_F260  %x ", psHu32(SBUS_F260));
 #endif
-					return psHu32(SBUS_F260);
+					return SharedWord::LoadAcquire(psHu32(SBUS_F260));
 				case MCH_DRD:
 					if( !((psHu32(MCH_RICM) >> 6) & 0xF) )
 					{
@@ -202,6 +222,17 @@ mem32_t _hwRead32(u32 mem)
 		//If STR is already unset, it won't make the slightest difference.
 		return (psHu32(mem) & ~0x100);
 	}*/
+	if constexpr (page == 0x09 || page == 0x0a)
+	{
+		if ((mem == D1_CHCR || mem == D2_CHCR) && GSPace::PacingOn()) [[unlikely]]
+			GSPace::OnHeldRegRead(mem);
+	}
+	// The EE reading the status of a SIF DMA channel that is running is polling for the end of a transfer, which can be waiting for the IOP.
+	if constexpr (page == 0x0c)
+	{
+		if ((mem == D5_CHCR || mem == D6_CHCR) && (psHu32(mem) & 0x100)) [[unlikely]]
+			IopThread::EeNoteSifPoll();
+	}
 	return psHu32(mem);
 }
 
@@ -336,7 +367,13 @@ RETURNS_R128 _hwRead128(u32 mem)
 {
 	pxAssume( (mem & 0x0f) == 0 );
 
-	alignas(16) mem128_t result;
+	// Zero-init: several page/address combinations (e.g. a 128-bit read of a
+	// page-0x0F register such as INTC_STAT that is neither the SBUS_PS1 range
+	// nor 0x1000f300) break out of the switch below WITHOUT writing `result`,
+	// then fall through to `return r128_load(&result)`. Leaving it
+	// uninitialized returns whatever was on the stack — a nondeterministic,
+	// layout-dependent value. Fully-writing paths (the FIFOs) overwrite this.
+	alignas(16) mem128_t result = {};
 
 	// FIFOs are the only "legal" 128 bit registers, so we Handle them first.
 	// All other registers fall back on the 64-bit handler (and from there

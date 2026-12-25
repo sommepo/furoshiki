@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "SIO/Memcard/MemoryCardFile.h"
+#include "reader/core/emulator.h" // Reader fork
 
+#include "SIO/Memcard/MemcardBackup.h"
 #include "SIO/Memcard/MemoryCardFolder.h"
 #include "SIO/Sio.h"
 #include <SIO/SioTypes.h>
@@ -11,20 +13,35 @@
 #include "common/Console.h"
 #include "common/Error.h"
 #include "common/FileSystem.h"
+#include "common/HostVFS.h"
 #include "common/Path.h"
+#include "common/ScopedGuard.h"
 #include "common/StringUtil.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstring>
+#include <utility>
 
 #include "Config.h"
 #include "Host.h"
+#include "INISettingsInterface.h"
+#include "IopThread/OwnerAsserts.h"
 #include "VMManager.h"
 #include "IconsPromptFont.h"
 
 #include "fmt/format.h"
 
 #include <map>
+
+#ifndef _WIN32
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 static constexpr int MCD_SIZE = 1024 * 8 * 16; // Legacy PSX card default size
 
@@ -78,7 +95,78 @@ static u32 CalculateECC(u8* buf)
 		}
 	}
 
-	return column_parity | (line_parity_0 << 8) | (line_parity_1 << 16);
+	return column_parity | ((line_parity_0 & 0x7F) << 8) | (line_parity_1 << 16);
+}
+
+static FileSystem::ManagedCFilePtr OpenNewCardFile(const char* path)
+{
+	// The host VFS ignores exclusive creation. A previous session's raw card
+	// may be the only copy of unsaved data.
+	if (FileSystem::FileExists(path))
+		return {};
+#ifdef __ANDROID__
+	if (!HostVFS::IsInstalled())
+	{
+		// On custom storage Java creates the file before FileSystem retries
+		// fopen. Retrying "wbx" would then fail on our own empty file.
+		FileSystem::ManagedCFilePtr file(std::fopen(path, "wbx"));
+		if (!file && (errno == EACCES || errno == EPERM))
+		{
+			file = FileSystem::OpenManagedCFile(path, "ab");
+			if (file && FileSystem::FSize64(file.get()) != 0)
+				return {};
+		}
+		return file;
+	}
+#endif
+	return FileSystem::OpenManagedCFile(path, "wbx");
+}
+
+// How the file of a card holds its pages.
+enum class CardPages
+{
+	WithSpare, // the 512 bytes of data and the 16 spare bytes of each page, as the console reads them
+	DataOnly, // 512 bytes a page
+	Unsure,
+};
+
+// The first page of a formatted card tells: its spare bytes have the ECC of its data. Its header, which counts the clusters,
+// tells with the size of the file, except when the file was cut short, or when a game formatted the card after its file was
+// taken for the other kind. The ECC flag in the header does not: it is about the card, and is set in files of both kinds.
+// A card that is not formatted looks that way to a game in both cases, so its name decides.
+static CardPages GetCardPages(const std::string& card)
+{
+	const CardPages by_name = (card.ends_with(".bin") || card.ends_with(".mc2")) ? CardPages::DataOnly : CardPages::WithSpare;
+
+	auto fp = FileSystem::OpenManagedSharedCFile(card.c_str(), "rb", FileSystem::FileShareMode::DenyNone);
+	static constexpr char magic[] = "Sony PS2 Memory Card Format";
+	u8 page[528];
+	superblock header;
+	if (!fp || std::fread(page, sizeof(page), 1, fp.get()) != 1 || std::memcmp(page, magic, sizeof(magic) - 1) != 0)
+		return by_name;
+	std::memcpy(&header, page, sizeof(header));
+
+	const s64 size = FileSystem::FSize64(fp.get());
+	const s64 pages = static_cast<s64>(header.clusters_per_card) * header.pages_per_cluster;
+	if (size == pages * 528)
+		return CardPages::WithSpare;
+
+	// Two of the four parts have to fit, not all, as a card can have damaged bits. One can fit by chance in a file without
+	// spare bytes, where the second page follows at once: it starts with the checksum that Close() writes.
+	int parts = 0;
+	for (int i = 0; i < 4; i++)
+	{
+		const u32 ecc = CalculateECC(&page[i * 128]);
+		parts += std::memcmp(&page[512 + i * 3], &ecc, 3) == 0;
+	}
+	if (parts >= 2)
+		return CardPages::WithSpare;
+
+	// Only now, as a card with spare bytes that was cut short can have this size.
+	if (size == pages * 512)
+		return CardPages::DataOnly;
+	// Without ECC the name is right if it says so. If it says spare bytes, the size has to fit pages that have them.
+	return (by_name == CardPages::DataOnly || size % 528 == 0) ? by_name : CardPages::Unsure;
 }
 
 static bool ConvertNoECCtoRAW(const char* file_in, const char* file_out)
@@ -87,11 +175,18 @@ static bool ConvertNoECCtoRAW(const char* file_in, const char* file_out)
 	if (!fin)
 		return false;
 
-	auto fout = FileSystem::OpenManagedCFile(file_out, "wb");
-	if (!fout)
+	const s64 size = FileSystem::FSize64(fin.get());
+	if (size <= 0 || size % 512 != 0)
 		return false;
 
-	const s64 size = FileSystem::FSize64(fin.get());
+	auto fout = OpenNewCardFile(file_out);
+	if (!fout)
+		return false;
+	ScopedGuard cleanup([&]() {
+		fout.reset();
+		FileSystem::DeleteFilePath(file_out);
+	});
+
 	u8 buffer[512];
 
 	for (s64 i = 0; i < (size / 512); i++)
@@ -109,45 +204,154 @@ static bool ConvertNoECCtoRAW(const char* file_in, const char* file_out)
 				return false;
 		}
 
-		u32 nullbytes = 0;
-		if (std::fwrite(&nullbytes, sizeof(nullbytes), 1, fout.get()) != 1)
+		// unwritten spare reads back erased
+		const u32 unused = 0xffffffff;
+		if (std::fwrite(&unused, sizeof(unused), 1, fout.get()) != 1)
 			return false;
 	}
 
-	if (std::fflush(fout.get()) != 0)
+	if (std::ferror(fout.get()) || std::fclose(fout.release()) != 0)
 		return false;
 
+	cleanup.Cancel();
 	return true;
 }
 
-static bool ConvertRAWtoNoECC(const char* file_in, const char* file_out)
+// Reads the raw card through the stream it is played from. On an SMB share, no other descriptor can read a file
+// that is locked.
+static bool ConvertRAWtoNoECC(std::FILE* raw, const char* file_out, s64 expected_size)
 {
-	auto fin = FileSystem::OpenManagedCFile(file_in, "rb");
-	if (!fin)
+	const s64 size = FileSystem::FSize64(raw);
+	if (size != expected_size || size <= 0 || size % 528 != 0 || FileSystem::FSeek64(raw, 0, SEEK_SET) != 0)
 		return false;
 
-	auto fout = FileSystem::OpenManagedCFile(file_out, "wb");
+	// A .part file that is already there is from a conversion that did not finish. The raw card it was
+	// made from still exists, so it holds nothing of value.
+	const std::string part = std::string(file_out) + ".part";
+	if (FileSystem::FileExists(part.c_str()))
+		FileSystem::DeleteFilePath(part.c_str());
+	auto fout = OpenNewCardFile(part.c_str());
 	if (!fout)
 		return false;
+	ScopedGuard cleanup([&]() {
+		fout.reset();
+		FileSystem::DeleteFilePath(part.c_str());
+	});
 
-	const s64 size = FileSystem::FSize64(fin.get());
 	u8 buffer[512];
 	u8 checksum[16];
 
 	for (s64 i = 0; i < (size / 528); i++)
 	{
-		if (std::fread(buffer, sizeof(buffer), 1, fin.get()) != 1 ||
+		if (std::fread(buffer, sizeof(buffer), 1, raw) != 1 ||
 			std::fwrite(buffer, sizeof(buffer), 1, fout.get()) != 1 ||
-			std::fread(checksum, sizeof(checksum), 1, fin.get()) != 1)
+			std::fread(checksum, sizeof(checksum), 1, raw) != 1)
 		{
 			return false;
 		}
 	}
 
-	if (std::fflush(fout.get()) != 0)
+	if (std::ferror(fout.get()) || std::fclose(fout.release()) != 0 || !FileSystem::RenamePath(part.c_str(), file_out))
 		return false;
 
+	cleanup.Cancel();
 	return true;
+}
+
+// Opens a raw card to play from, or returns null if another slot or another emulator is playing from it.
+// Windows refuses the second open by itself. Elsewhere a lock says so; it goes away with the process,
+// so the raw card of a session that was killed is not locked.
+static FileSystem::ManagedCFilePtr OpenRawCardFile(const std::string& raw)
+{
+	FileSystem::ManagedCFilePtr file;
+#ifndef _WIN32
+	// A stream of a libretro front end's file system has no descriptor to lock, so a file the OS can open is opened
+	// without the front end. One that only the front end can open is played from with no lock.
+	if (HostVFS::IsInstalled())
+		file.reset(std::fopen(raw.c_str(), "r+b"));
+#endif
+	if (!file)
+		file.reset(FileSystem::OpenSharedCFile(raw.c_str(), "r+b", FileSystem::FileShareMode::DenyWrite));
+#ifndef _WIN32
+	// Some file systems have no locks.
+	if (const int fd = file ? fileno(file.get()) : -1; fd >= 0)
+	{
+		// An SMB share says EACCES when another machine has the lock.
+		if (flock(fd, LOCK_EX | LOCK_NB) != 0 && (errno == EWOULDBLOCK || errno == EACCES))
+			return {};
+		// The emulator that had the lock may have deleted the file after it was opened here, and even made the next one.
+		struct stat opened, named;
+		if (fstat(fd, &opened) != 0 || stat(raw.c_str(), &named) != 0 || opened.st_dev != named.st_dev || opened.st_ino != named.st_ino)
+			return {};
+		// A program started from here must not keep the lock after the emulator is gone.
+		fcntl(fd, F_SETFD, FD_CLOEXEC);
+	}
+#endif
+	return file;
+}
+
+// Whether everything written to a raw card has reached its file. A network share may report a failed write only when a
+// descriptor is closed, so a copy of the descriptor is closed here. The file stays open and locked.
+static bool FlushRawCard(std::FILE* raw)
+{
+	if (std::fflush(raw) != 0)
+		return false;
+#ifndef _WIN32
+	if (const int fd = fileno(raw); fd >= 0)
+	{
+		const int copy = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+		return copy >= 0 && close(copy) == 0;
+	}
+#endif
+	return true;
+}
+
+// Deletes a raw card before it lets go of the lock, so that another emulator cannot start to play from it in between.
+// Windows and some network shares do not delete a file that is open. There the file is closed first, and the second
+// try fails if another emulator has opened it since.
+static bool DeleteRawCard(FileSystem::ManagedCFilePtr file, const std::string& raw)
+{
+	if (FileSystem::DeleteFilePath(raw.c_str()))
+		return true;
+	file.reset();
+	return FileSystem::DeleteFilePath(raw.c_str());
+}
+
+// Whether every page a raw card holds is the same as in its card. The raw card may stop early, as it
+// does when the emulator is killed while making it.
+static bool RawCardMatches(std::FILE* raw, const std::string& card)
+{
+	auto fp = FileSystem::OpenManagedCFile(card.c_str(), "rb");
+	if (!fp || FileSystem::FSeek64(raw, 0, SEEK_SET) != 0)
+		return false;
+
+	u8 raw_page[528];
+	u8 card_page[512];
+	while (const size_t read = std::fread(raw_page, 1, sizeof(raw_page), raw))
+	{
+		const size_t size = std::min(read, sizeof(card_page));
+		if (std::fread(card_page, size, 1, fp.get()) != 1 || std::memcmp(raw_page, card_page, size) != 0)
+			return false;
+	}
+	return !std::ferror(raw);
+}
+
+static bool BackUpCard(const std::string& card)
+{
+	return MemcardBackup::Store(std::string(Path::GetDirectory(card)), MemcardBackup::Store::ForDataRoot().BackupsDir())
+		.BackUpBeforeReplacing(std::string(Path::GetFileName(card)));
+}
+
+// Soul Calibur II's arcade Conquest card (SC2MAKER's format), told by its header. Rebuilding its
+// player data after ALL CLEAR in the test menu, the game writes each page straight over the old one,
+// with no erase command first, then reads it back. A card that ANDs writes into unerased flash gave
+// back something else, so the game wrote the same pages over and over and never finished.
+static bool IsConquestCard(std::FILE* fp)
+{
+	static constexpr char header[] = "Memory Card for SoulCalibur";
+	char head[sizeof(header) - 1];
+	return FileSystem::FSeek64(fp, 0, SEEK_SET) == 0 && std::fread(head, sizeof(head), 1, fp) == 1 &&
+		std::memcmp(head, header, sizeof(head)) == 0;
 }
 
 // --------------------------------------------------------------------------------------
@@ -164,6 +368,16 @@ protected:
 	std::vector<u8> m_currentdata;
 	u64 m_chksum[8] = {};
 	bool m_ispsx[8] = {};
+	// Writes replace what is there, and no checksum of ours goes into the card: a PS1 card, or Soul
+	// Calibur II's arcade Conquest card (IsConquestCard), whose pages the game writes over unerased.
+	// At m_chkaddr our checksum would land in that card's own pages.
+	bool m_overwrite[8] = {};
+	// The card's file has no spare bytes. m_file is the raw card that is played from in its place, and
+	// Close() writes that back.
+	bool m_data_only[8] = {};
+	// The mounted raw card is from an earlier session and could not be written back into its card when
+	// it was opened. Close() backs that card up before it tries again.
+	bool m_back_up_first[8] = {};
 	u32 m_chkaddr = 0;
 
 public:
@@ -175,6 +389,7 @@ public:
 
 	void Open();
 	void Close();
+	void Flush();
 
 	s32 IsPresent(uint slot);
 	void GetSizeInfo(uint slot, McdSizeInfo& outways);
@@ -185,9 +400,9 @@ public:
 	u64 GetCRC(uint slot);
 
 protected:
+	std::FILE* OpenRawCard(int slot, const std::string& card);
 	bool Seek(std::FILE* f, u32 adr);
 	bool Create(const char* mcdFile, uint sizeInMB);
-	bool CreatePS1(const char* mcdFile);
 };
 
 uint FileMcd_GetMtapPort(uint slot)
@@ -250,32 +465,6 @@ std::string FileMcd_GetDefaultName(uint slot)
 		return StringUtil::StdStringFromFormat("Mcd%03u.ps2", slot + 1);
 }
 
-// PS1-mode memcard swap. When the IOP enters PS1 mode (SBUS_F240 bit 19 in
-// HwWrite.cpp), HwWrite calls FileMcd_SetPS1Mode(true) which closes the
-// PS2 (.ps2, 8MB) memcards and re-opens PS1 (.mcr, 128KB) memcards in their
-// place. Reset to false at FileMcd_EmuOpen so each VM session starts in PS2
-// mode by default.
-static bool s_ps1_mcd_mode = false;
-
-// Derives the PS1 memcard filename for a slot by replacing the configured
-// PS2 extension with .mcr. Slot 1 with PS2 file "Mcd001.ps2" becomes
-// "Mcd001.mcr". Lives alongside the PS2 memcard so PS1 saves don't touch
-// PS2 save data.
-static std::string GetPs1McdPath(uint slot)
-{
-	std::string base = EmuConfig.FullpathToMcd(slot);
-	for (const char* ext : { ".ps2", ".bin", ".mc2" })
-	{
-		const size_t elen = std::strlen(ext);
-		if (base.size() >= elen && base.compare(base.size() - elen, elen, ext) == 0)
-		{
-			base.resize(base.size() - elen);
-			break;
-		}
-	}
-	return base + ".mcr";
-}
-
 FileMemoryCard::FileMemoryCard()
 {
 	for (u8 slot = 0; slot < 8; slot++)
@@ -303,54 +492,41 @@ void FileMemoryCard::Open()
 				continue;
 		}
 
-		// Ensure both the PS2 (.ps2) and PS1 (.mcr) sidecar files exist for
-		// every slot — they're a pair, the active one is selected by mode at
-		// runtime. Pre-creating both means the .mcr files are visible in the
-		// memcards directory alongside the .ps2 files at all times, which
-		// matches how the user thinks about the memcard set.
-		const std::string ps2_fname = EmuConfig.FullpathToMcd(slot);
-		const std::string ps1_fname = GetPs1McdPath(slot);
+		const std::string fname = EmuConfig.FullpathToMcd(slot);
 
-		if (!EmuConfig.Mcd[slot].Enabled || ps2_fname.empty())
+		if (!EmuConfig.Mcd[slot].Enabled || fname.empty())
 		{
 			Console.WriteLnFmt("McdSlot {} [File]: [disabled/empty filename]", slot);
 			continue;
 		}
 
-		if (FileSystem::GetPathFileSize(ps2_fname.c_str()) <= 0)
+		if (FileSystem::GetPathFileSize(fname.c_str()) <= 0)
 		{
-			if (!Create(ps2_fname.c_str(), 8))
+			if (!Create(fname.c_str(), 8))
 			{
 				Host::ReportErrorAsync(TRANSLATE_SV("MemoryCard", "Memory Card Creation Failed"),
 					fmt::format(TRANSLATE_FS("MemoryCard", "Could not create the memory card:\n{}"),
-						ps2_fname));
-			}
-		}
-		if (FileSystem::GetPathFileSize(ps1_fname.c_str()) <= 0)
-		{
-			if (!CreatePS1(ps1_fname.c_str()))
-			{
-				Host::ReportErrorAsync(TRANSLATE_SV("MemoryCard", "Memory Card Creation Failed"),
-					fmt::format(TRANSLATE_FS("MemoryCard", "Could not create the PS1 memory card:\n{}"),
-						ps1_fname));
+						fname));
 			}
 		}
 
-		// Pick which one to actually open based on the current mode.
-		const std::string fname = s_ps1_mcd_mode ? ps1_fname : ps2_fname;
-
-		if (fname.ends_with(".bin") || fname.ends_with(".mc2"))
+		const CardPages pages = GetCardPages(fname);
+		if (pages == CardPages::Unsure)
 		{
-			std::string newname(fname + "x");
-			if (!ConvertNoECCtoRAW(fname.c_str(), newname.c_str()))
-			{
-				Console.Error("Could convert memory card: %s", fname.c_str());
-				FileSystem::DeleteFilePath(newname.c_str());
-				continue;
-			}
+			// Read the wrong way, the card would look damaged to the game, which then offers to format it.
+			Console.ErrorFmt("McdSlot {} [File]: {} is left out. Its size fits neither its header nor pages with spare bytes, and it has no ECC", slot, fname);
+			Host::AddIconOSDMessage(fmt::format("MemoryCardUnsure{}", slot), ICON_PF_MEMORY_CARD,
+				fmt::format(TRANSLATE_FS("MemoryCard", "Memory Card '{}' is not in use, so that nothing is written to it. "
+													   "Its file is damaged, or of a format that is not known."),
+					Path::GetFileName(fname)),
+				Host::OSD_CRITICAL_ERROR_DURATION);
+			continue;
+		}
 
-			// store the original filename
-			m_file[slot] = FileSystem::OpenSharedCFile(newname.c_str(), "r+b", FileSystem::FileShareMode::DenyWrite);
+		m_data_only[slot] = pages == CardPages::DataOnly;
+		if (m_data_only[slot] || FileSystem::FileExists((fname + 'x').c_str()))
+		{
+			m_file[slot] = OpenRawCard(slot, fname);
 		}
 		else
 		{
@@ -376,15 +552,129 @@ void FileMemoryCard::Open()
 
 			m_filenames[slot] = std::move(fname);
 			m_ispsx[slot] = m_fileSize[slot] == 0x20000;
+			m_overwrite[slot] = m_ispsx[slot] || IsConquestCard(m_file[slot]);
 			m_chkaddr = 0x210;
 
-			if (!m_ispsx[slot] && FileSystem::FSeek64(m_file[slot], m_chkaddr, SEEK_SET) == 0)
+			if (!m_overwrite[slot] && FileSystem::FSeek64(m_file[slot], m_chkaddr, SEEK_SET) == 0)
 			{
 				const size_t read_result = std::fread(&m_chksum[slot], sizeof(m_chksum[slot]), 1, m_file[slot]);
 				if (read_result == 0)
 					Host::ReportErrorAsync("Memory Card Read Failed", "Error reading memory card.");
 			}
 		}
+	}
+}
+
+// Opens the raw card that is played from in place of a card without spare bytes. It is made from the
+// card, except when the last session was killed before Close(): then its raw card is still there, and may
+// be the only place that session's saves are.
+// A card with spare bytes is opened itself. A raw card beside it was made while the file was taken for one without them, or
+// from another card of its name, and may have saves too.
+std::FILE* FileMemoryCard::OpenRawCard(int slot, const std::string& card)
+{
+	m_back_up_first[slot] = false;
+
+	const std::string raw(card + 'x');
+	const std::string name(Path::GetFileName(card));
+	const s64 card_size = FileSystem::GetPathFileSize(card.c_str());
+	if (m_data_only[slot] && (card_size <= 0 || card_size % 512 != 0))
+	{
+		Console.Error("Could not convert memory card %s: it is %lld bytes long", card.c_str(), static_cast<long long>(card_size));
+		return nullptr;
+	}
+
+	if (FileSystem::FileExists(raw.c_str()))
+	{
+		auto file = OpenRawCardFile(raw);
+		if (!file)
+			return nullptr;
+
+		const s64 raw_size = FileSystem::FSize64(file.get());
+		const bool whole = m_data_only[slot] && raw_size == card_size / 512 * 528;
+		const bool matches = RawCardMatches(file.get(), card);
+		if (whole && matches)
+			return file.release();
+
+		// A card changed after the last write to the raw card was put there by the player. An
+		// unformatted raw card in place of a formatted card is damage.
+		if (whole && FileSystem::GetFileTimestamp(card.c_str()) <= FileSystem::GetFileTimestamp(raw.c_str()) &&
+			(FileMcd_IsMemoryCardFormatted(file.get()) || !FileMcd_IsMemoryCardFormatted(card)))
+		{
+			// The raw card stays until Close(), so nothing is lost if this fails at any point.
+			m_back_up_first[slot] = !BackUpCard(card) || !ConvertRAWtoNoECC(file.get(), card.c_str(), raw_size);
+			if (m_back_up_first[slot])
+			{
+				Console.Error("Memory card %s was not closed. Using its raw card %s, which could not be written back", card.c_str(), raw.c_str());
+				Host::AddIconOSDMessage(fmt::format("MemoryCardRecovery{}", slot), ICON_PF_MEMORY_CARD,
+					fmt::format(TRANSLATE_FS("MemoryCard", "Memory Card '{}' has saves from a session that was cut short. They are in use, "
+														   "but could not be written into the card. Check the free storage space."),
+						name),
+					Host::OSD_WARNING_DURATION);
+			}
+			else
+			{
+				Console.Warning("Memory card %s was not closed. Its saves were recovered from %s", card.c_str(), raw.c_str());
+				Host::AddIconOSDMessage(fmt::format("MemoryCardRecovery{}", slot), ICON_PF_MEMORY_CARD,
+					fmt::format(TRANSLATE_FS("MemoryCard", "Memory Card '{}': recovered the saves of a session that was cut short. "
+														   "The card as it was before is in the memory card backups."),
+						name),
+					Host::OSD_INFO_DURATION);
+			}
+			return file.release();
+		}
+
+		if (matches)
+		{
+			if (!DeleteRawCard(std::move(file), raw))
+				return nullptr;
+		}
+		else
+		{
+			file.reset();
+			// Named as a card of its own, so that it can be chosen in the memory card settings.
+			std::string aside;
+			for (int n = 1; aside.empty() || FileSystem::FileExists(aside.c_str()); n++)
+				aside = fmt::format("{}.leftover{}.ps2", card, n);
+			if (!FileSystem::RenamePath(raw.c_str(), aside.c_str()))
+				return nullptr;
+			Console.Warning("Raw memory card %s does not belong to %s as it is now. Kept as %s", raw.c_str(), card.c_str(), aside.c_str());
+			Host::AddIconOSDMessage(fmt::format("MemoryCardRecovery{}", slot), ICON_PF_MEMORY_CARD,
+				fmt::format(TRANSLATE_FS("MemoryCard", "Memory Card '{}' is not the one a session that was cut short had in use. "
+													   "That session's card was kept as '{}'."),
+					name, Path::GetFileName(aside)),
+				Host::OSD_WARNING_DURATION);
+		}
+	}
+
+	if (!m_data_only[slot])
+		return FileSystem::OpenSharedCFile(card.c_str(), "r+b", FileSystem::FileShareMode::DenyWrite);
+
+	if (!ConvertNoECCtoRAW(card.c_str(), raw.c_str()))
+	{
+		Console.Error("Could not convert memory card %s to %s", card.c_str(), raw.c_str());
+		return nullptr;
+	}
+	return OpenRawCardFile(raw).release();
+}
+
+// Write everything still buffered for every open card out to the host file system, without
+// closing anything. The console keeps playing afterwards; this exists so a host that is about to
+// lose the process -- Android backgrounding the app, which can then be reclaimed with no further
+// callback -- can bank what has been written so far.
+void FileMemoryCard::Flush()
+{
+	for (int slot = 0; slot < 8; ++slot)
+	{
+		if (!m_file[slot])
+			continue;
+
+		// Deliberately NOT the checksum store Close() does. That value is not an integrity
+		// check on the card; it is a change-detector a savestate load compares to decide
+		// whether the card moved under the console. Stamping it here would write to
+		// m_chkaddr, which is card data rather than a header field we own, on a path
+		// upstream never writes on -- and it would buy nothing, because a stale value only
+		// costs one auto-eject on the next savestate load, which is the safe direction.
+		std::fflush(m_file[slot]);
 	}
 }
 
@@ -396,17 +686,21 @@ void FileMemoryCard::Close()
 			continue;
 
 		// Store checksum
-		if (!m_ispsx[slot] && FileSystem::FSeek64(m_file[slot], m_chkaddr, SEEK_SET) == 0)
-			std::fwrite(&m_chksum[slot], sizeof(m_chksum[slot]), 1, m_file[slot]);
+		const bool checksum_ok = m_overwrite[slot] ||
+			(FileSystem::FSeek64(m_file[slot], m_chkaddr, SEEK_SET) == 0 &&
+				std::fwrite(&m_chksum[slot], sizeof(m_chksum[slot]), 1, m_file[slot]) == 1);
 
-		std::fclose(m_file[slot]);
-		m_file[slot] = nullptr;
+		const bool write_ok = checksum_ok && !std::ferror(m_file[slot]);
+		FileSystem::ManagedCFilePtr file(std::exchange(m_file[slot], nullptr));
 
-		if (m_filenames[slot].ends_with(".bin") || m_filenames[slot].ends_with(".mc2"))
+		if (m_data_only[slot])
 		{
 			const std::string name_in(m_filenames[slot] + 'x');
-			if (ConvertRAWtoNoECC(name_in.c_str(), m_filenames[slot].c_str()))
-				FileSystem::DeleteFilePath(name_in.c_str());
+			if (write_ok && FlushRawCard(file.get()) && (!m_back_up_first[slot] || BackUpCard(m_filenames[slot])) &&
+				ConvertRAWtoNoECC(file.get(), m_filenames[slot].c_str(), m_fileSize[slot]))
+				DeleteRawCard(std::move(file), name_in);
+			else
+				Console.Error("Could not update memory card %s. Kept raw card %s", m_filenames[slot].c_str(), name_in.c_str());
 		}
 
 		m_filenames[slot] = {};
@@ -439,125 +733,6 @@ bool FileMemoryCard::Create(const char* mcdFile, uint sizeInMB)
 		if (std::fwrite(buf, sizeof(buf), 1, fp.get()) != 1)
 			return false;
 	}
-	return true;
-}
-
-// Creates a 128KB PS1 memory card, fully formatted so the PS1 BIOS / game
-// recognizes it as a valid blank card. A 0xFF-filled file is rejected as
-// "UNFORMATTED" — without the magic 'MC' header in sector 0 plus the free-
-// directory entries in sectors 1-15, Crash and other PS1 games display the
-// "please insert memory card" prompt.
-//
-// Format laid out per psx-spx (controllersandmemorycards.md, "Memory Card
-// Frame Layouts"):
-//   Block 0 (header block, sectors 0-63):
-//     Sector 0       Header Frame: "MC" + zeros + XOR (=0x0E)
-//     Sectors 1-15   Directory Frames: state=0xA0 (Free), next=0xFFFF, XOR
-//     Sectors 16-35  Broken Sector List: state=0xFFFFFFFF (no broken)
-//     Sectors 36-55  Broken Sector Replacement Data (0xFF)
-//     Sectors 56-62  Unused (0xFF)
-//     Sector 63      Write Test Frame (same as Header)
-//   Blocks 1-15 (save data, sectors 64-1023): 0xFF
-bool FileMemoryCard::CreatePS1(const char* mcdFile)
-{
-	Console.WriteLn("(FileMcd) Creating new formatted 128KB PS1 memory card: %s", mcdFile);
-
-	auto fp = FileSystem::OpenManagedCFile(mcdFile, "wb");
-	if (!fp)
-		return false;
-
-	const auto write_sector = [&fp](const u8* sector) -> bool {
-		return std::fwrite(sector, 128, 1, fp.get()) == 1;
-	};
-
-	const auto compute_xor = [](u8* sector) {
-		u8 x = 0;
-		for (int i = 0; i < 127; i++)
-			x ^= sector[i];
-		sector[127] = x;
-	};
-
-	// Sector 0: Header Frame ("MC" + zeros + XOR).
-	{
-		u8 sector[128] = {};
-		sector[0] = 'M'; // 0x4D
-		sector[1] = 'C'; // 0x43
-		compute_xor(sector);
-		if (!write_sector(sector))
-			return false;
-	}
-
-	// Sectors 1-15: Directory Frames (15 entries, all Free).
-	for (int i = 1; i <= 15; i++)
-	{
-		u8 sector[128] = {};
-		sector[0] = 0xA0; // Free, freshly formatted
-		sector[8] = 0xFF; // next block pointer = FFFF (no link)
-		sector[9] = 0xFF;
-		compute_xor(sector);
-		if (!write_sector(sector))
-			return false;
-	}
-
-	// Sectors 16-35: Broken Sector List (20 entries, all "no broken sector").
-	for (int i = 16; i <= 35; i++)
-	{
-		u8 sector[128] = {};
-		sector[0] = 0xFF; // broken sector position = -1 (none)
-		sector[1] = 0xFF;
-		sector[2] = 0xFF;
-		sector[3] = 0xFF;
-		sector[8] = 0xFF; // many cards write FFFF here
-		sector[9] = 0xFF;
-		compute_xor(sector);
-		if (!write_sector(sector))
-			return false;
-	}
-
-	// Sectors 36-55: Broken Sector Replacement Data (20 entries, all 0xFF).
-	{
-		u8 sector[128];
-		std::memset(sector, 0xFF, sizeof(sector));
-		for (int i = 36; i <= 55; i++)
-		{
-			if (!write_sector(sector))
-				return false;
-		}
-	}
-
-	// Sectors 56-62: Unused (7 entries, all 0xFF).
-	{
-		u8 sector[128];
-		std::memset(sector, 0xFF, sizeof(sector));
-		for (int i = 56; i <= 62; i++)
-		{
-			if (!write_sector(sector))
-				return false;
-		}
-	}
-
-	// Sector 63: Write Test Frame (same shape as Header Frame).
-	{
-		u8 sector[128] = {};
-		sector[0] = 'M';
-		sector[1] = 'C';
-		compute_xor(sector);
-		if (!write_sector(sector))
-			return false;
-	}
-
-	// Blocks 1-15 (save data, 15 blocks × 64 sectors × 128 bytes = 120KB).
-	{
-		u8 buf[1024];
-		std::memset(buf, 0xFF, sizeof(buf));
-		// 120KB = 120 chunks of 1024 bytes.
-		for (int i = 0; i < 120; i++)
-		{
-			if (std::fwrite(buf, sizeof(buf), 1, fp.get()) != 1)
-				return false;
-		}
-	}
-
 	return true;
 }
 
@@ -611,7 +786,7 @@ s32 FileMemoryCard::Save(uint slot, const u8* src, u32 adr, int size)
 		return 1;
 	}
 
-	if (m_ispsx[slot])
+	if (m_overwrite[slot])
 	{
 		if (static_cast<int>(m_currentdata.size()) < size)
 			m_currentdata.resize(size);
@@ -625,16 +800,28 @@ s32 FileMemoryCard::Save(uint slot, const u8* src, u32 adr, int size)
 		if (static_cast<int>(m_currentdata.size()) < size)
 			m_currentdata.resize(size);
 
-		const size_t read_result = std::fread(m_currentdata.data(), size, 1, mcfp);
-		if (read_result == 0)
+		// A failed read-back used to fall through into the merge below. m_currentdata is only
+		// ever grown, never cleared, so that merged the new data into whatever an earlier and
+		// possibly unrelated write had left in the buffer, then wrote the result to the card --
+		// corrupting a sector the console never asked to change. Refusing the write leaves the
+		// sector as it was, which the console can retry.
+		if (std::fread(m_currentdata.data(), size, 1, mcfp) != 1)
+		{
 			Host::ReportErrorAsync("Memory Card Read Failed", "Error reading memory card.");
+			return 0;
+		}
 
+		// Once per write, not once per byte: a game writing over unerased pages (Soul Calibur II
+		// rebuilding its Conquest card, before m_overwrite) would log thousands of lines a second.
+		int uncleared = 0;
 		for (int i = 0; i < size; i++)
 		{
 			if ((m_currentdata[i] & src[i]) != src[i])
-				Console.Warning("(FileMcd) Warning: writing to uncleared data. (%d) [%08X]", slot, adr);
+				uncleared++;
 			m_currentdata[i] &= src[i];
 		}
+		if (uncleared)
+			Console.Warning("(FileMcd) Warning: writing to uncleared data. (%d) [%08X] %d of %d bytes", slot, adr, uncleared, size);
 
 		// Checksumness
 		{
@@ -654,6 +841,22 @@ s32 FileMemoryCard::Save(uint slot, const u8* src, u32 adr, int size)
 
 	if (std::fwrite(m_currentdata.data(), size, 1, mcfp) == 1)
 	{
+		// Reader fork: the card's checksum of what was written (m_chksum, at 0x210) goes to the
+		// card with each save, not only when the card is closed. Save sync sends the card a moment
+		// after a save; a checksum written at closing changed the card after it was sent, so every
+		// device's card looked changed since its last sync, and a save made on another device in
+		// the meantime was not taken but asked about. Close() writes the same value again.
+		if (!m_ispsx[slot] && m_chkaddr != 0 && FileSystem::FSeek64(mcfp, m_chkaddr, SEEK_SET) == 0)
+			std::fwrite(&m_chksum[slot], sizeof(m_chksum[slot]), 1, mcfp);
+		// Get the sector out of the stdio buffer now. Nothing else in this path flushes, so
+		// the last write of a save sequence would otherwise sit in the buffer until the next
+		// card access or fclose. On a host that can kill the process while the VM is paused
+		// -- Android does exactly that -- losing that one sector is a half-written save. This
+		// hands the bytes to the OS; it is not a disk sync, and costs nothing measurable at
+		// memory card write rates.
+		std::fflush(mcfp);
+		Reader::Emu::OnMemoryCardWritten(slot); // Reader fork: a save was written (save sync)
+
 		static auto last = std::chrono::time_point<std::chrono::system_clock>();
 
 		std::chrono::duration<float> elapsed = std::chrono::system_clock::now() - last;
@@ -696,7 +899,7 @@ u64 FileMemoryCard::GetCRC(uint slot)
 
 	u64 retval = 0;
 
-	if (m_ispsx[slot])
+	if (m_overwrite[slot])
 	{
 		if (!Seek(mcfp, 0))
 			return 0;
@@ -745,6 +948,67 @@ uint FileMcd_ConvertToSlot(uint port, uint slot)
 	return slot + 4; // multitap 2
 }
 
+#ifndef _WIN32
+static bool IsUsableCardFolder(const std::string& path)
+{
+	const std::string marker = Path::Combine(path, s_folder_mem_card_id_file);
+	struct stat info;
+	if (lstat(marker.c_str(), &info) != 0 || !S_ISREG(info.st_mode))
+		return false;
+	auto file = FileSystem::OpenManagedCFile(marker.c_str(), "r+b");
+	if (!file)
+		return false;
+	// A newly created folder has an empty marker until the console formats it.
+	std::array<u8, FolderMemoryCard::BlockSize> block;
+	return info.st_size == 0 || std::fread(block.data(), 1, block.size(), file.get()) == block.size();
+}
+
+void FileMcd_ValidateSlots(Pcsx2Config& config, std::string_view directory, std::string_view serial)
+{
+	std::array<struct stat, std::extent_v<decltype(config.Mcd)>> mounted;
+	size_t count = 0;
+	for (uint slot = 0; slot < std::size(config.Mcd); ++slot)
+	{
+		auto& card = config.Mcd[slot];
+		if (!card.Enabled)
+			continue;
+		if (FileMcd_IsMultitapSlot(slot) && !(FileMcd_GetMtapPort(slot) == 0 ?
+				config.Pad.MultitapPort0_Enabled : config.Pad.MultitapPort1_Enabled))
+			continue;
+
+		const std::string path = Path::Combine(directory, card.Filename);
+		const bool create = StringUtil::compareNoCase(card.Filename, FileMcd_GetDefaultName(slot)) ||
+			(slot == 0 && !serial.empty() && serial.find('/') == std::string_view::npos &&
+				StringUtil::compareNoCase(card.Filename, fmt::format("{}.ps2", serial)));
+		struct stat info;
+		if (!card.Filename.empty() && stat(path.c_str(), &info) == 0)
+		{
+			const bool duplicate = std::any_of(mounted.begin(), mounted.begin() + count,
+				[&info](const struct stat& other) {
+					return other.st_dev == info.st_dev && other.st_ino == info.st_ino;
+				});
+			const bool usable = S_ISDIR(info.st_mode) ? IsUsableCardFolder(path) :
+				S_ISREG(info.st_mode) && (info.st_size > 0 || create);
+			if (!duplicate && usable && access(path.c_str(), R_OK | W_OK) == 0)
+			{
+				mounted[count++] = info;
+				continue;
+			}
+		}
+		else if (create && errno == ENOENT && lstat(path.c_str(), &info) != 0 && errno == ENOENT &&
+			(slot == 0 || !config.Mcd[0].Enabled || !StringUtil::compareNoCase(card.Filename, config.Mcd[0].Filename)))
+		{
+			// Only a genuinely absent card may be created. A dangling link is an error.
+			continue;
+		}
+
+		Console.WarningFmt("Skipping duplicate or unavailable memory card in slot {}: {}", slot + 1, path);
+		card.Enabled = false;
+		card.Type = MemoryCardType::Empty;
+	}
+}
+#endif
+
 void FileMcd_SetType()
 {
 	// detect inserted memory card types
@@ -767,61 +1031,16 @@ void FileMcd_SetType()
 	}
 }
 
-// Establish the PS1 power-up FLAG byte (0x08 = "directory not yet read")
-// for every memcard slot. Called from every memcard-open path so each fresh
-// card-insert event matches real-PSX power-up state. Sio0::Initialize sets
-// this once per emulator-process at VM creation, but subsequent VM reboots,
-// disc swaps, and PS1-mode toggles don't re-run it, leaving FLAG at whatever
-// the prior session left (often 0 after PS1Write cleared bit 3).
-static void InitPS1McdFlags()
-{
-	for (int i = 0; i < 2; i++)
-	{
-		for (int j = 0; j < 4; j++)
-			mcds[i][j].FLAG = 0x08;
-	}
-}
-
 void FileMcd_EmuOpen()
 {
 	if (FileMcd_Open)
 		return;
 	FileMcd_Open = true;
 
-	// s_ps1_mcd_mode is set by VMManager based on disc type *before* calling
-	// FileMcd_Reopen, so the EmuOpen invoked from there picks up the right
-	// file set on first open. Don't reset it here.
 
 	Mcd::impl.Open();
 	Mcd::implFolder.SetFiltering(true);
 	Mcd::implFolder.Open();
-
-	InitPS1McdFlags();
-}
-
-void FileMcd_SetPS1Mode(bool ps1_mode)
-{
-	if (s_ps1_mcd_mode == ps1_mode)
-		return;
-
-	if (FileMcd_Open)
-	{
-		Console.WriteLn("FileMcd: switching memcard set to %s mode", ps1_mode ? "PS1 (.mcr)" : "PS2 (.ps2)");
-		Mcd::implFolder.Close();
-		Mcd::impl.Close();
-		s_ps1_mcd_mode = ps1_mode;
-		Mcd::impl.Open();
-		Mcd::implFolder.SetFiltering(true);
-		Mcd::implFolder.Open();
-		// Re-establish FLAG=0x08 — the swap presents a freshly-inserted
-		// card to the running game. Without this, FLAG keeps whatever
-		// value the prior PS2-mode session left (or stays at 0).
-		InitPS1McdFlags();
-	}
-	else
-	{
-		s_ps1_mcd_mode = ps1_mode;
-	}
 }
 
 void FileMcd_EmuClose()
@@ -833,21 +1052,34 @@ void FileMcd_EmuClose()
 	Mcd::impl.Close();
 }
 
+void FileMcd_Flush()
+{
+	if (!FileMcd_Open)
+		return;
+	Mcd::implFolder.Flush();
+	Mcd::impl.Flush();
+}
+
 void FileMcd_CancelEject()
 {
+	// Clears the eject ticks the IOP's SIO2 code counts down.
+	IOP_SIDE_ASSERT();
 	AutoEject::ClearAll();
 }
 
 void FileMcd_Reopen(std::string new_serial)
 {
+	IOP_SIDE_ASSERT();
 	Console.WriteLn("Reopening memory cards...");
 	FileMcd_EmuClose();
+	MemcardBackup::WaitForRestore(); // a restore may still be swapping a card when a game boots
 	FileMcd_SetType();
 	sioSetGameSerial(new_serial);
+	MemcardBackup::OnCardsReopening(); // snapshot while no card is open
 	FileMcd_EmuOpen();
 }
 
-static bool FileMcd_IsAutoEjecting()
+bool FileMcd_IsAutoEjecting()
 {
 	for (size_t port = 0; port < SIO::PORTS; ++port)
 	{
@@ -864,6 +1096,7 @@ static bool FileMcd_IsAutoEjecting()
 
 void FileMcd_Swap()
 {
+	IOP_SIDE_ASSERT();
 	if (MemcardBusy::IsBusy())
 	{
 		Host::AddIconOSDMessage("MemoryCardSwap_Busy", ICON_PF_MEMORY_CARD, TRANSLATE_SV("MemoryCardSwap_Busy", "Memory cards are busy. Can't swap right now."));
@@ -880,29 +1113,50 @@ void FileMcd_Swap()
 	const std::string card1Filename = Host::GetStringSettingValue("MemoryCards", "Slot1_Filename");
 	const std::string card2Filename = Host::GetStringSettingValue("MemoryCards", "Slot2_Filename");
 
-	// Copy each McdOptions to local memory
-	Pcsx2Config::McdOptions firstSlot = EmuConfig.Mcd[0];
-	Pcsx2Config::McdOptions secondSlot = EmuConfig.Mcd[1];
-
-	if (!firstSlot.Enabled || !secondSlot.Enabled || card1Filename.empty() || card2Filename.empty())
+	if (!EmuConfig.Mcd[0].Enabled || !EmuConfig.Mcd[1].Enabled || card1Filename.empty() || card2Filename.empty())
 	{
 		Host::AddIconOSDMessage("MemoryCardSwap_EmptySlot", ICON_PF_MEMORY_CARD, TRANSLATE_SV("MemoryCard_EmptySlot", "Both slots must have a card selected to swap."));
 		return;
 	}
 
-	// Swap them
-	Host::SetBaseStringSettingValue("MemoryCards", "Slot1_Filename", card2Filename.c_str());
-	Host::SetBaseStringSettingValue("MemoryCards", "Slot2_Filename", card1Filename.c_str());
-	Host::CommitBaseSettingChanges();
-	VMManager::ApplySettings();
-	EmuConfig.Mcd[0] = secondSlot;
-	EmuConfig.Mcd[1] = firstSlot;
+	const auto store_swapped = [&](SettingsInterface& settings) {
+		settings.SetStringValue("MemoryCards", "Slot1_Filename", card2Filename.c_str());
+		settings.SetStringValue("MemoryCards", "Slot2_Filename", card1Filename.c_str());
+	};
 
-	// Reopen them
-	FileMcd_EmuClose();
-	FileMcd_SetType();
-	FileMcd_EmuOpen();
-	AutoEject::SetAll();
+	// A game with a card of its own has both names stored in its own settings, so that no other game gets that card.
+	bool per_game;
+	bool stored = true;
+	{
+		const auto lock = Host::GetSettingsLock();
+		// This layer is VMManager's copy of the game's settings file.
+		INISettingsInterface* const game = static_cast<INISettingsInterface*>(Host::Internal::GetGameSettingsLayer());
+		per_game = game && (game->ContainsValue("MemoryCards", "Slot1_Filename") ||
+							   game->ContainsValue("MemoryCards", "Slot2_Filename"));
+		if (per_game)
+		{
+			// Auto-tune and the settings screens write the file too, and the copy can be older. So the names go into what the
+			// file holds now, and the copy takes over the result. When the file cannot be read or saved, both stay as they are.
+			INISettingsInterface file(game->GetFileName());
+			stored = file.Reload();
+			store_swapped(file);
+			stored = stored && file.Save() && game->Reload();
+		}
+		else
+		{
+			store_swapped(*Host::Internal::GetBaseSettingsLayer());
+		}
+	}
+	if (!stored)
+	{
+		Host::AddIconOSDMessage("MemoryCardSwap_NotStored", ICON_PF_MEMORY_CARD, TRANSLATE_SV("MemoryCardSwap_NotStored", "The game's settings could not be saved. The memory cards were not swapped."), Host::OSD_WARNING_DURATION);
+		return;
+	}
+	if (!per_game)
+		Host::CommitBaseSettingChanges();
+
+	// Ejects both cards and opens them in their new slots.
+	VMManager::ApplySettings();
 	Host::AddIconOSDMessage("MemoryCardSwap", ICON_PF_MEMORY_CARD, fmt::format(TRANSLATE_FS("MemoryCardSwap", "Memory Cards have been swapped.\nSlot 1: {}\nSlot 2: {}"), EmuConfig.Mcd[0].Filename, EmuConfig.Mcd[1].Filename), Host::OSD_INFO_DURATION);
 }
 
@@ -1064,6 +1318,26 @@ static MemoryCardFileType GetMemoryCardFileTypeFromSize(s64 size)
 		return MemoryCardFileType::Unknown;
 }
 
+bool FileMcd_CopyToFolder(FolderMemoryCard& target, std::span<const u8> source, const std::function<void(u32)>& progress)
+{
+	const MemoryCardFileType type = GetMemoryCardFileTypeFromSize(source.size());
+	if (!target.IsPresent() || type == MemoryCardFileType::Unknown || type == MemoryCardFileType::PS1)
+		return false;
+
+	// Folder cards regenerate ECC on reads. Only the source stride depends on the file format.
+	const u32 stride = (source.size() % FolderMemoryCard::PageSizeRaw == 0) ?
+		FolderMemoryCard::PageSizeRaw : FolderMemoryCard::PageSize;
+	for (u32 offset = 0, address = 0; offset < source.size(); offset += stride, address += FolderMemoryCard::PageSizeRaw)
+	{
+		if (!target.Save(source.data() + offset, address, FolderMemoryCard::PageSize))
+			return false;
+		if ((offset + stride) % (stride * 16) == 0)
+			progress(offset + stride);
+	}
+	// Save only caches pages. Both conversion passes must check for an interrupted block rewrite.
+	return target.FlushNow();
+}
+
 static bool FileMcd_IsFolder(const std::string& path)
 {
 	const std::string superblock_path(Path::Combine(path, s_folder_mem_card_id_file));
@@ -1127,7 +1401,7 @@ std::vector<AvailableMcdInfo> FileMcd_GetAvailableCards(bool include_in_use_card
 		// We only want relevant file types.
 		if (!(fd.FileName.ends_with(".ps2") || fd.FileName.ends_with(".mcr") ||
 				fd.FileName.ends_with(".mcd") || fd.FileName.ends_with(".bin") ||
-				fd.FileName.ends_with(".mc2")))
+				fd.FileName.ends_with(".mc2") || fd.FileName.ends_with(".conquestcard"))) // Soul Calibur II arcade card
 			continue;
 
 		if (fd.Attributes & FILESYSTEM_FILE_ATTRIBUTE_DIRECTORY)

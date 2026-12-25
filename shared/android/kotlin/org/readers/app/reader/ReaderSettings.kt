@@ -50,6 +50,14 @@ class ReaderSettings(context: Context) {
             val now = currentPopupTheme(saved)
             if (now != saved) preferences.edit().putString(key, now).apply()
         }
+        // The popup used to close after 15 seconds, and the settings page stored that default as
+        // soon as it was opened. A stored 15 is taken out once, so that the popup stays open; any
+        // other time was chosen and is kept.
+        if (!preferences.getBoolean(KEY_POPUP_STAYS_ONCE, false)) {
+            val edit = preferences.edit().putBoolean(KEY_POPUP_STAYS_ONCE, true)
+            if (preferences.all[KEY_POPUP_AUTOHIDE]?.toString() == "15") edit.remove(KEY_POPUP_AUTOHIDE)
+            edit.apply()
+        }
         // The idle time was kept in minutes; it is kept in seconds now. A stored value converts once.
         if (preferences.contains(KEY_IDLE_MINUTES)) {
             val edit = preferences.edit().remove(KEY_IDLE_MINUTES)
@@ -101,8 +109,8 @@ class ReaderSettings(context: Context) {
     /** Text size of the dictionary popup, in percent. */
     val popupScale get() = (popupLayer?.scale ?: preferences.getInt(KEY_POPUP_SCALE, 100)).coerceIn(60, 200)
 
-    /** The popup goes away by itself after this long without being touched; 0: it stays. */
-    val popupAutoHideSeconds get() = preferences.getInt(KEY_POPUP_AUTOHIDE, 15).coerceIn(0, 120)
+    /** The popup goes away by itself after this long without being touched; 0, the default: it stays. */
+    val popupAutoHideSeconds get() = preferences.getInt(KEY_POPUP_AUTOHIDE, 0).coerceIn(0, 120)
 
     /**
      * Automatically hides the dictionary popup when the cursor moves off both the looked-up word
@@ -170,7 +178,7 @@ class ReaderSettings(context: Context) {
     }
 
     /** The widest the popup may be, in dp (240 to 900); 0: the default (400). */
-    val popupWidth: Int get() = preferences.getInt(KEY_POPUP_WIDTH, 0).coerceIn(0, 900).let { if (it == 0) 0 else maxOf(240, it) }
+    val popupWidth: Int get() = preferences.getInt(KEY_POPUP_WIDTH, 0).coerceIn(0, 900).let { if (it == 0) 0 else maxOf(POPUP_WIDTH_LEAST, it) }
 
     /**
      * How many of a word's dictionaries the popup opens at first, the rest folded to a line each:
@@ -771,6 +779,7 @@ class ReaderSettings(context: Context) {
         const val KEY_POPUP_FIT = "reader_popup_fit"
         const val POPUP_FIT_LIMIT_PERCENT = 70
         const val KEY_POPUP_AUTOHIDE = "reader_popup_autohide"
+        private const val KEY_POPUP_STAYS_ONCE = "reader_popup_stays_once"
         const val KEY_POPUP_HIDE_ON_EXIT = "reader_popup_hide_on_exit"
         const val KEY_POPUP_MARK_UNKNOWN = "reader_popup_mark_unknown"
         const val KEY_WORD_MARKS = "reader_word_marks"
@@ -824,6 +833,8 @@ class ReaderSettings(context: Context) {
         const val KEY_DICTIONARY_NAMES = "reader_dictionary_names"
         const val KEY_DICTIONARY_CSS = "reader_dictionary_css"
         const val KEY_POPUP_WIDTH = "reader_popup_width"
+        /** The narrowest the popup is drawn; a smaller stored number is read as this. */
+        const val POPUP_WIDTH_LEAST = 240
         const val KEY_POPUP_HIDE_TAGS = "reader_popup_hide_tags"
         const val KEY_POPUP_PORTRAIT = "reader_popup_portrait"
         /** The looks the page has besides the console's own colours (shared/popup/themes). */

@@ -39,6 +39,9 @@ public:
     /// The bytes of `entry` into `out`. False when they cannot be read or do not have the
     /// checksum the directory gives (a damaged archive).
     bool Read(const Entry& entry, std::string& out) const;
+    /// The entries `names` are read next: where they lie together, their bytes are fetched at once
+    /// (MappedFile::Ahead). An empty list frees them.
+    void Ahead(const std::vector<std::string>& names) const;
 
 private:
     static bool ChecksumMatches(const Entry& entry, const std::string& bytes);

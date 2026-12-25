@@ -70,6 +70,17 @@ object HomeScreen {
     const val OPEN_SETTINGS = "settings"
     const val OPEN_GAME = "game"
     const val OPEN_CORE = "core"
+    const val OPEN_LIBRARY = "library"
+    const val OPEN_STATISTICS = "statistics"
+    const val OPEN_POPUP_EDITOR = "popup-editor"
+
+    /** Goes from a native screen back to the page, at one of its places; the screens over the page close. */
+    fun openPage(activity: android.app.Activity, what: String) {
+        val home = if (chosen(activity)) home()
+        else Intent(activity, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        activity.startActivity(home.putExtra(EXTRA_OPEN, what))
+        activity.finish()
+    }
 
     /**
      * Opens the home Settings or a game's console settings from the in-game menu so in-game

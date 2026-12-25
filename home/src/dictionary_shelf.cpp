@@ -40,32 +40,19 @@
 #include <QSet>
 #include <QThreadPool>
 #include <QTimer>
+#include "dict/library.h"
+#include "dictionary_replace.h"
 #include "dictionary_setup.h"
 #include "dictionary_shelf.h"
 #include "reader/desktop/card_builder.h"
 #include "reader/desktop/dictionary.h"
 #include "reader/desktop/popup_model.h"
+#include "reader/desktop/recommended_dictionaries.h"
 #include "reader/qt/host.h"
 #include "reader/qt/reader_session.h"
 
 namespace Home {
 namespace {
-
-/// The dictionaries offered to a user who has none (the welcome's first step, the page's button):
-/// words and kanji, both free to pass on (CC BY-SA 4.0) and fetched from their makers' own
-/// releases, the addresses Yomitan recommends. `title` is how an installed one's title begins.
-struct Recommended {
-    const char* title;
-    const char* file;
-    const char* address;
-    int megabytes;
-};
-constexpr Recommended RecommendedDictionaries[] = {
-    {"Jitendex", "jitendex-yomitan.zip",
-     "https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip", 39},
-    {"KANJIDIC", "KANJIDIC_english.zip",
-     "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/KANJIDIC_english.zip", 1},
-};
 
 /// Said when the library could not save a change (its list could not be written).
 const QString NotSaved = QStringLiteral("Couldn't save changes.");
@@ -332,30 +319,59 @@ public:
             Say(QStringLiteral("No Yomitan dictionary files (.zip) found"));
             return;
         }
-        Begin(files, false);
+        // Each file's own word on what it is, first: one that is another edition of an installed
+        // dictionary is asked about before anything is imported.
+        problems.clear();
+        last_import.clear();
+        stopped = false;
+        work = {};
+        work.busy = true;
+        work.doing = QStringLiteral("Reading files");
+        Changed();
+        pool.start([this, files] {
+            QList<DictionaryFile> found;
+            for (const QString& path : files) {
+                if (stopped) {
+                    break;
+                }
+                const QJsonObject index = ReaderApp::DictionaryImporter::IndexOf(path);
+                found.append({path, index.value(QStringLiteral("title")).toString().trimmed(),
+                              DictionarySetup::RevisionText(index.value(QStringLiteral("revision"))).trimmed()});
+            }
+            QMetaObject::invokeMethod(&context, [this, files, found] { AskThenBegin(files, found); }, Qt::QueuedConnection);
+        });
     }
 
-    QStringList RecommendedMissing() override {
-        QStringList missing;
-        const QList<DictionaryEntry> have = List();
-        for (const Recommended& one : RecommendedDictionaries) {
-            const QString title = QString::fromLatin1(one.title);
-            const bool installed = std::any_of(have.cbegin(), have.cend(), [&](const DictionaryEntry& entry) {
-                return entry.title.startsWith(title, Qt::CaseInsensitive);
-            });
-            if (!installed) {
-                missing.append(title);
+    QList<RecommendedEntry> Recommended() override {
+        QStringList titles;
+        for (const DictionaryEntry& entry : List()) {
+            titles.append(entry.title);
+        }
+        QList<RecommendedEntry> out;
+        for (const ReaderApp::RecommendedDictionary& one : ReaderApp::RecommendedDictionaries) {
+            if (!ReaderApp::RecommendedInstalled(one, titles)) {
+                out.append({QString::fromLatin1(one.name), QString::fromLatin1(one.gives), one.megabytes,
+                            !ReaderApp::RecommendedCovered(one, titles)});
             }
         }
-        return missing;
+        return out;
     }
 
     void DownloadRecommended() override {
+        QStringList names;
+        for (const RecommendedEntry& one : Recommended()) {
+            if (one.chosen) {
+                names.append(one.name);
+            }
+        }
+        DownloadRecommended(names);
+    }
+
+    void DownloadRecommended(const QStringList& names) override {
         if (Refused()) {
             return;
         }
-        const QStringList missing = RecommendedMissing();
-        if (missing.isEmpty()) {
+        if (names.isEmpty()) {
             Say(QStringLiteral("The recommended dictionaries are already installed"));
             return;
         }
@@ -366,8 +382,8 @@ public:
         fetched_names.clear();
         fetched_megabytes = 0;
         fetch_megabytes = 0;
-        for (const Recommended& one : RecommendedDictionaries) {
-            if (missing.contains(QString::fromLatin1(one.title))) {
+        for (const ReaderApp::RecommendedDictionary& one : ReaderApp::RecommendedDictionaries) {
+            if (names.contains(QString::fromLatin1(one.name))) {
                 fetch.append(&one);
                 fetch_megabytes += one.megabytes;
             }
@@ -379,11 +395,15 @@ public:
     /// here, their import.
     void FetchNext() {
         if (fetch.isEmpty()) {
-            Begin(fetched, true);
+            std::deque<Job> jobs;
+            for (const QString& file : std::as_const(fetched)) {
+                jobs.push_back({file});
+            }
+            Begin(std::move(jobs), true);
             return;
         }
-        const Recommended& one = *fetch.first();
-        const QString name = QString::fromLatin1(one.title);
+        const ReaderApp::RecommendedDictionary& one = *fetch.first();
+        const QString name = QString::fromLatin1(one.name);
         const QString file = ReaderUi::ReaderSession::DataDirectory() + QLatin1Char('/') + QString::fromLatin1(one.file);
         QFile::remove(file);
         work = {};
@@ -905,15 +925,69 @@ private:
         int total{};
     };
 
+    /// A file to import, and the installed dictionary it replaces (0: none).
+    struct Job {
+        QString file;
+        qint64 replaces{};
+        QString old_title;
+    };
+
+    /// The files read: the page is asked about those that would replace a dictionary, then all
+    /// are imported.
+    void AskThenBegin(const QStringList& files, const QList<DictionaryFile>& found) {
+        work = {};
+        if (stopped) {
+            Say(QStringLiteral("Cancelled"));
+            Changed();
+            return;
+        }
+        const QList<DictionaryReplace> replace = FindReplacements(found, List(), [](const QString& title) {
+            return QString::fromStdString(Dict::TitleWithoutDate(title.toStdString()));
+        });
+        const auto begin = [this, files, replace](const std::optional<QList<qint64>>& ids) {
+            if (Refused()) {
+                return;
+            }
+            std::deque<Job> jobs;
+            for (const QString& file : files) {
+                Job job{file};
+                bool asked = false;
+                for (const DictionaryReplace& one : replace) {
+                    if (one.file == file) {
+                        asked = true;
+                        if (ids && ids->contains(one.id)) {
+                            job.replaces = one.id;
+                            job.old_title = one.title;
+                        }
+                    }
+                }
+                if (ids || !asked) {
+                    jobs.push_back(job);
+                }
+            }
+            if (jobs.empty()) {
+                return;
+            }
+            Begin(std::move(jobs), false);
+        };
+        if (replace.isEmpty() || !ask_replace) {
+            begin(QList<qint64>());
+            return;
+        }
+        Changed(); // the page as it is without the work, under the question
+        ask_replace(replace, begin);
+    }
+
     /// The files' import, a few at a time (SideBySide()), each on a thread of the imports' pool.
-    void Begin(const QStringList& files, bool downloaded_) {
+    void Begin(std::deque<Job> jobs, bool downloaded_) {
         problems.clear();
         last_import.clear();
         stopped = false;
         downloaded = downloaded_;
-        queue.assign(files.begin(), files.end());
-        files_count = static_cast<int>(files.size());
+        queue = std::move(jobs);
+        files_count = static_cast<int>(queue.size());
         imported = 0;
+        replaced.clear();
         already = 0;
         update_links_added = 0;
         last_title.clear();
@@ -951,12 +1025,13 @@ private:
 
     void Next() {
         while (!queue.empty() && writing < limit && static_cast<int>(running.size()) < 64) {
-            const QString file = queue.front();
+            const Job job = queue.front();
+            const QString file = job.file;
             queue.pop_front();
             const int index = files_count - static_cast<int>(queue.size()) - 1;
             running[index] = {QFileInfo(file).completeBaseName(), 0, 0};
             ++writing;
-            import_pool.start([this, file, index, turn = order] {
+            import_pool.start([this, job, file, index, turn = order] {
                 ReaderApp::DictionaryImporter importer(Database());
                 // Whether this file still holds one of the places: given up once, when its files
                 // are written or, for one that never got that far, when it is done.
@@ -989,13 +1064,13 @@ private:
                             Tell();
                         }, Qt::QueuedConnection);
                     },
-                    [this] { return !stopped.load(); });
+                    [this] { return !stopped.load(); }, job.replaces);
                 turn->Done(index);
                 give_up();
-                QMetaObject::invokeMethod(&context, [this, file, index, result] {
+                QMetaObject::invokeMethod(&context, [this, job, index, result] {
                     running.erase(index);
                     ++finished;
-                    Imported(file, result);
+                    Imported(job, result);
                 }, Qt::QueuedConnection);
             });
         }
@@ -1006,22 +1081,29 @@ private:
         Tell();
     }
 
-    void Imported(const QString& file, const ReaderApp::DictionaryImporter::Result& result) {
+    void Imported(const Job& job, const ReaderApp::DictionaryImporter::Result& result) {
+        const QString& file = job.file;
         // Each import's speed, in Furoshiki's log, for whoever looks into a slow one.
         LOG_INFO(Frontend, "[Reader] Dictionary {} ({})", result.Summary().toStdString(),
                  (downloaded ? QStringLiteral("downloaded") : QFileInfo(file).fileName()).toStdString());
         if (downloaded) {
             QFile::remove(file);
         }
-        imported += result.ok ? 1 : 0;
-        already += result.already_there ? 1 : 0;
-        update_links_added += result.update_address_added ? 1 : 0;
-        if (result.ok) {
-            // Remember title and entry count so single-dictionary imports can report the imported
-            // dictionary clearly in the status summary.
+        if (result.ok && job.replaces > 0) {
+            // Its place came with the engine's replacement; its name, category, type and CSS are
+            // kept by title, which another edition may have changed.
+            replaced.append(result.title);
+            if (result.title != job.old_title) {
+                Carry(job.old_title, result.title);
+            }
+        } else if (result.ok) {
+            ++imported;
+            // The title and the entries, for a line on an import of one dictionary.
             last_title = result.title;
             last_entries = result.terms + result.metas + result.kanji;
         }
+        already += result.already_there ? 1 : 0;
+        update_links_added += result.update_address_added ? 1 : 0;
         if (!result.ok && !stopped && !result.not_dictionary && !result.already_there) {
             problems.append(QStringLiteral("%1: %2").arg(QFileInfo(file).fileName(), result.error));
         }
@@ -1037,7 +1119,7 @@ private:
     void Finished() {
         const bool cancelled = stopped;
         qInfo("dictionaries: %d files read and written in %.2f s", files_count, took.elapsed() / 1000.0);
-        if (imported > 0) {
+        if (imported > 0 || !replaced.isEmpty()) {
             // Rebuild the library index off the UI thread while keeping the busy banner up, so
             // Read() and user clicks don't stall on Library::mutex.
             work = {};
@@ -1059,15 +1141,29 @@ private:
 
     void Complete(bool cancelled) {
         // The whole import's time, in the log, for whoever compares one way of importing with another.
-        qInfo("dictionaries: %d of %d files imported in %.2f s%s", imported, files_count, took.elapsed() / 1000.0,
+        qInfo("dictionaries: %d of %d files imported in %.2f s%s", imported + static_cast<int>(replaced.size()), files_count, took.elapsed() / 1000.0,
               cancelled ? " (cancelled)" : "");
         work = {};
         Read();
         // One line for all of it, kept on the page until the next import: what came in, what
         // was there already, what learned its update address, what could not be taken.
-        last_import = DictionarySetup::ImportSummary(
-            {imported, files_count, downloaded, fetched_names, last_title, last_entries, already,
-             update_links_added, static_cast<int>(problems.size()), cancelled});
+        QStringList parts;
+        if (!replaced.isEmpty()) {
+            parts.append(replaced.size() == 1 ? QStringLiteral("Replaced %1").arg(replaced.first())
+                                              : QStringLiteral("Replaced %1 dictionaries").arg(replaced.size()));
+        }
+        if (replaced.isEmpty() || imported > 0 || already > 0 || !problems.isEmpty() || cancelled) {
+            QString said = DictionarySetup::ImportSummary(
+                {imported, files_count - static_cast<int>(replaced.size()), downloaded, fetched_names, last_title, last_entries, already,
+                 update_links_added, static_cast<int>(problems.size()), cancelled});
+            if (fetched_names.size() > 2) {
+                const QString last = fetched_names.last();
+                said.replace(fetched_names.join(QStringLiteral(" and ")),
+                             fetched_names.mid(0, fetched_names.size() - 1).join(QStringLiteral(", ")) + QStringLiteral(" and ") + last);
+            }
+            parts.append(said);
+        }
+        last_import = parts.join(QStringLiteral(" · "));
         Say(last_import);
         Changed();
     }
@@ -1075,7 +1171,7 @@ private:
     QObject context; ///< What the pool's thread hands its news to, on the window's thread
     QThreadPool pool;
     std::atomic<bool> stopped{false};
-    std::deque<QString> queue;
+    std::deque<Job> queue;
     QThreadPool import_pool;
     std::shared_ptr<Order> order;
     std::map<int, Running> running; ///< By the file's place in what was given
@@ -1085,11 +1181,12 @@ private:
     int finished{};
     int files_count{};
     int imported{};
+    QStringList replaced; ///< Of the import, the ones that took an installed one's place
     int already{}; ///< Of the import, installed already
     int update_links_added{}; ///< Already installed, and now able to check for updates
     bool downloaded{};
     /// The recommended dictionaries still to fetch, the files fetched so far and their names.
-    QList<const Recommended*> fetch;
+    QList<const ReaderApp::RecommendedDictionary*> fetch;
     QStringList fetched;
     QStringList fetched_names;
     int fetch_megabytes{};

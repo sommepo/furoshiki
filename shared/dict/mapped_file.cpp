@@ -3,6 +3,8 @@
 
 #include "dict/mapped_file.h"
 
+#ifndef READER_DICT_PAGED // that build: paged_file.cpp
+
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -161,3 +163,5 @@ bool MappedFile::Open(const std::string& path) {
 }
 
 } // namespace Dict
+
+#endif // READER_DICT_PAGED

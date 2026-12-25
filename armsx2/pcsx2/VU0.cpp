@@ -27,6 +27,29 @@
 
 using namespace R5900;
 
+// ---- pcsx2-eerunner --vu0diff per-COP2-read capture hooks (DIAGNOSTIC) ----------
+// Null in production (zero overhead). pcsx2-eerunner installs a sink so that, with
+// the EE pinned to interp in both passes, every EE-interpreter COP2 *read* (QMFC2
+// reads VF[fs], CFC2 reads VI[fs]) of a freshly-run VU0 program is recorded in
+// execution order. Diffing the VU0-jit pass vs the VU0-interp pass read-streams
+// pins the FIRST VU0 program output the micro JIT computes differently from the
+// interpreter — a live, in-context VU0-jit-vs-interp value diff the offline
+// capture-replay harness can't produce (no real EE<->VU0 interleave). op:
+// 0=QMFC2(VF), 1=CFC2(VI). NOTE: single-arch jit-vs-interp; valid for an
+// arithmetic value bug, but a pipeline/flag/cycle-instance divergence here is
+// usually shared-with-x86 noise —
+// confirm arch-specificity with an arm64-jit-vs-x86-jit diff before trusting it.
+#ifdef PCSX2_RECOMPILER_TESTS
+typedef void (*Cop2ReadHook)(u32 ee_pc, u32 op, u32 fs, const u32* lanes);
+Cop2ReadHook g_cop2ReadHook = nullptr;
+
+// Companion: VU0 pipeline/flag state at the read (TPC=last micro PC, Q=DIV result,
+// MAC/STATUS/CLIP flags). Lets the harness tell whether a divergent VF read is driven
+// by a wrong Q (broadcast-scalar pipeline) or a flag-instance handoff.
+typedef void (*Cop2StateHook)(u32 tpc, u32 q, u32 mac, u32 status, u32 clip);
+Cop2StateHook g_cop2StateHook = nullptr;
+#endif
+
 void COP2_BC2() { Int_COP2BC2PrintTable[_Rt_]();}
 void COP2_SPECIAL() { _vu0FinishMicro(); Int_COP2SPECIAL1PrintTable[_Funct_]();}
 
@@ -40,6 +63,30 @@ void COP2_Unknown()
 }
 
 //****************************************************************************
+
+// Runs a running VU0 for the EE cycles since its last sync, never past the
+// EE's clock. An M-bit ends a VU0 run early: it is where an interlocked
+// transfer waiting on VU0 may go on (_vu0WaitMicro). VU0 does not stop there,
+// and a sync waits on no transfer, so the sync runs VU0 on past each M-bit
+// until it reaches the EE's clock. The caller has checked that VU0 is running
+// and brought cpuRegs.cycle up to date.
+void vu0SyncThin()
+{
+	s32 runCycles = static_cast<s32>(static_cast<s64>(cpuRegs.cycle - VU0.cycle));
+	if (runCycles < 0)
+		return;
+
+	for (;;)
+	{
+		const u64 start = VU0.cycle;
+		CpuVU0->Execute(runCycles);
+		if (!(VU0.flags & VUFLAG_MFLAGSET) || !(VU0.VI[REG_VPU_STAT].UL & 1) || VU0.cycle == start)
+			return;
+		runCycles = static_cast<s32>(static_cast<s64>(cpuRegs.cycle - VU0.cycle));
+		if (runCycles <= 0)
+			return;
+	}
+}
 
 __fi void _vu0run(bool breakOnMbit, bool addCycles, bool sync_only) {
 
@@ -55,26 +102,27 @@ __fi void _vu0run(bool breakOnMbit, bool addCycles, bool sync_only) {
 	if(!EmuConfig.Cpu.Recompiler.EnableEE)
 		intUpdateCPUCycles();
 
-	u64 startcycle = cpuRegs.cycle;
-	s32 runCycles  = 0x7fffffff;
-
 	if (sync_only)
 	{
-		runCycles  = (s64)(cpuRegs.cycle - VU0.cycle);
-
-		if (runCycles < 0)
-			return;
+		vu0SyncThin();
+		return;
 	}
 
-	do { // Run VU until it finishes or M-Bit
-		CpuVU0->Execute(runCycles);
-	} while ((VU0.VI[REG_VPU_STAT].UL & 1)						// E-bit Termination
-	  &&	!sync_only && (!breakOnMbit || (!(VU0.flags & VUFLAG_MFLAGSET) && (s32)(cpuRegs.cycle - VU0.cycle) > 0)));	// M-bit Break
+	u64 startcycle = cpuRegs.cycle;
 
-	// Add cycles if called from EE's COP2
+	do { // Run VU until it finishes or M-Bit
+		CpuVU0->Execute(0x7fffffff);
+	} while ((VU0.VI[REG_VPU_STAT].UL & 1)						// E-bit Termination
+	  &&	(!breakOnMbit || (!(VU0.flags & VUFLAG_MFLAGSET) && (s32)(cpuRegs.cycle - VU0.cycle) > 0)));	// M-bit Break
+
+	// Add cycles if called from EE's COP2: the EE waits for the program's end,
+	// and not at all when the end is behind it. A finish that ran no sync
+	// first can find VU0 behind the EE with its program over before the EE's
+	// clock; the console never moves Count back there.
 	if (addCycles)
 	{
-		cpuRegs.cycle += (VU0.cycle - startcycle);
+		if (static_cast<s64>(VU0.cycle - startcycle) > 0)
+			cpuRegs.cycle += (VU0.cycle - startcycle);
 		CpuVU1->ExecuteBlock(0); // Catch up VU1 as it's likely fallen behind
 
 		if(VU0.VI[REG_VPU_STAT].UL & 1)
@@ -85,7 +133,7 @@ __fi void _vu0run(bool breakOnMbit, bool addCycles, bool sync_only) {
 void _vu0WaitMicro()   { _vu0run(1, 1, 0); } // Runs VU0 Micro Until E-bit or M-Bit End
 void _vu0FinishMicro() { _vu0run(0, 1, 0); } // Runs VU0 Micro Until E-Bit End
 void vu0Finish()	   { _vu0run(0, 0, 0); } // Runs VU0 Micro Until E-Bit End (doesn't stall EE)
-void vu0Sync()		   { _vu0run(0, 0, 1); } // Runs VU0 until it catches up
+void vu0Sync()		   { _vu0run(0, 0, 1); } // Runs VU0 until it catches up (exact)
 
 namespace R5900 {
 namespace Interpreter{
@@ -97,7 +145,7 @@ namespace OpcodeImpl
 		if (_Ft_) {
 			memRead128(addr, VU0.VF[_Ft_].UQ);
 		} else {
-			u128 val;
+			alignas(16) u128 val;
  			memRead128(addr, val);
 		}
 	}
@@ -119,6 +167,15 @@ void QMFC2() {
 	if (cpuRegs.code & 1) {
 		_vu0FinishMicro();
 	}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	if (g_cop2ReadHook && g_cop2StateHook) // diagnostic hooks (recompiler test harness); null in production
+	{
+		g_cop2ReadHook(cpuRegs.pc, 0, _Fs_, VU0.VF[_Fs_].UL);
+		g_cop2StateHook(VU0.VI[REG_TPC].UL, VU0.VI[REG_Q].UL, VU0.VI[REG_MAC_FLAG].UL,
+			VU0.VI[REG_STATUS_FLAG].UL, VU0.VI[REG_CLIP_FLAG].UL);
+	}
+#endif
 
 	if (_Rt_ == 0) return;
 	cpuRegs.GPR.r[_Rt_].UD[0] = VU0.VF[_Fs_].UD[0];
@@ -143,6 +200,15 @@ void CFC2() {
 	if (cpuRegs.code & 1) {
 		_vu0FinishMicro();
 	}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	if (g_cop2ReadHook && g_cop2StateHook) // diagnostic hooks (recompiler test harness); null in production
+	{
+		g_cop2ReadHook(cpuRegs.pc, 1, _Fs_, &VU0.VI[_Fs_].UL);
+		g_cop2StateHook(VU0.VI[REG_TPC].UL, VU0.VI[REG_Q].UL, VU0.VI[REG_MAC_FLAG].UL,
+			VU0.VI[REG_STATUS_FLAG].UL, VU0.VI[REG_CLIP_FLAG].UL);
+	}
+#endif
 
 	if (_Rt_ == 0) return;
 
@@ -194,14 +260,45 @@ void CTC2() {
 				vu1ResetRegs();
 			}
 			break;
+		case REG_CMSAR0:
+			// A microprogram start address, so 16 bits wide.
+			VU0.VI[REG_CMSAR0].UL = cpuRegs.GPR.r[_Rt_].UL[0] & 0xFFFF;
+			break;
 		case REG_CMSAR1: // REG_CMSAR1
+			// The kick does not consume the write: a CFC2 reads the address back.
+			VU0.VI[REG_CMSAR1].UL = cpuRegs.GPR.r[_Rt_].UL[0] & 0xFFFF;
 			vu1Finish(true);
+			vu1CountProgramStart();
 			vu1ExecMicro(cpuRegs.GPR.r[_Rt_].US[0]);	// Execute VU1 Micro SubRoutine
 			break;
+		case REG_STATUS_FLAG:
+			// Only the sticky field (0xFC0) is writable; the current-flag
+			// field (0x3F) belongs to the FMAC pipeline and survives the
+			// write. Both recompilers do exactly this (microVU_Macro.inl
+			// recCTC2, iCOP2-arm64.cpp recCOP2_CTC2). They additionally
+			// broadcast the denormalized value into micro_statusflags; the
+			// interpreter does not need to, because vu0ExecMicro re-copies
+			// VI[REG_STATUS_FLAG] into the micro instances at program start.
+			VU0.VI[REG_STATUS_FLAG].UL = (VU0.VI[REG_STATUS_FLAG].UL & 0x3F) |
+			                             (cpuRegs.GPR.r[_Rt_].UL[0] & 0xFC0);
+			// The sticky field also accumulates in statusflag; a write that
+			// clears a sticky bit has to reach it too, or the next FMAC puts
+			// the bit back.
+			VU0.statusflag = (VU0.statusflag & 0x3F) | (cpuRegs.GPR.r[_Rt_].UL[0] & 0xFC0);
+			break;
 		case REG_CLIP_FLAG:
-			VU0.clipflag = cpuRegs.GPR.r[_Rt_].UL[0];
+			// Four generations of six clip conditions, so 24 bits wide.
+			VU0.clipflag = cpuRegs.GPR.r[_Rt_].UL[0] & 0xFFFFFF;
+			VU0.VI[REG_CLIP_FLAG].UL = VU0.clipflag;
+			break;
 		default:
-			VU0.VI[_Fs_].UL = cpuRegs.GPR.r[_Rt_].UL[0];
+			// VI01-VI15 are 16-bit integer registers, so only the low half is
+			// stored. The control registers that land in this arm — I, Q and
+			// the rest — are full 32-bit words.
+			if (_Fs_ < REG_STATUS_FLAG)
+				VU0.VI[_Fs_].US[0] = cpuRegs.GPR.r[_Rt_].US[0];
+			else
+				VU0.VI[_Fs_].UL = cpuRegs.GPR.r[_Rt_].UL[0];
 			break;
 	}
 }

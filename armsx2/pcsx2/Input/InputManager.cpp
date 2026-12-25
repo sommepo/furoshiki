@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "Arcade/ArcadeInput.h"
+#include "Host.h"
 #include "ImGui/ImGuiManager.h"
 #include "Input/InputManager.h"
 #include "Input/InputSource.h"
@@ -19,14 +21,20 @@
 
 #include "fmt/format.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <memory>
 #include <mutex>
 #include <sstream>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
+
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 // ------------------------------------------------------------------------
 // Constants
@@ -100,7 +108,7 @@ namespace InputManager
 	static void PrettifyInputBindingPart(const std::string_view binding, SmallString& ret, bool& changed, bool use_icons);
 	static std::shared_ptr<InputBinding> AddBinding(const std::string_view binding, const InputEventHandler& handler);
 	// Will also apply SDL2-SDL3 migrations and update the provided section & key
-	static void AddBindings(const std::vector<std::string>& bindings, const InputEventHandler& handler,
+	static std::vector<std::shared_ptr<InputBinding>> AddBindings(const std::vector<std::string>& bindings, const InputEventHandler& handler,
 		InputBindingInfo::Type binding_type, SettingsInterface& si, const char* section, const char* key, bool is_profile);
 	static bool ParseBindingAndGetSource(const std::string_view binding, InputBindingKey* key, InputSource** source);
 
@@ -108,13 +116,14 @@ namespace InputManager
 	static float ApplySingleBindingScale(float sensitivity, float deadzone, float value);
 
 	static void AddHotkeyBindings(SettingsInterface& si, bool is_profile);
-	static void AddPadBindings(SettingsInterface& si, u32 pad, bool is_profile);
+	static void AddPadBindings(SettingsInterface& si, u32 pad, bool is_profile, SettingsInterface* nav_si);
 	static void AddUSBBindings(SettingsInterface& si, u32 port, bool is_profile);
 	static void UpdateContinuedVibration();
 	static void GenerateRelativeMouseEvents();
 
 	static bool DoEventHook(InputBindingKey key, float value);
-	static bool PreprocessEvent(InputBindingKey key, float value, GenericInputBinding generic_key);
+	static bool PreprocessEvent(InputBindingKey key, float value, GenericInputBinding generic_key,
+		GenericInputBinding axis_neg_key, GenericInputBinding axis_pos_key);
 	static bool ProcessEvent(InputBindingKey key, float value, bool skip_button_handlers);
 
 	template <typename T>
@@ -129,8 +138,16 @@ namespace InputManager
 using BindingMap = std::unordered_multimap<InputBindingKey, std::shared_ptr<InputBinding>, InputBindingKeyHash>;
 using VibrationBindingArray = std::vector<PadVibrationBinding>;
 static BindingMap s_binding_map;
+static std::vector<std::shared_ptr<InputBinding>> s_turbo_bindings;
 static VibrationBindingArray s_pad_vibration_array;
 static std::mutex s_binding_map_write_lock;
+
+// Reverse lookups for controller navigation; user bindings take priority over static defaults.
+using ControllerButtonGenericMap = std::unordered_map<InputBindingKey, GenericInputBinding, InputBindingKeyHash>;
+static ControllerButtonGenericMap s_controller_button_generic_map;
+
+using ControllerAxisGenericMap = std::unordered_map<InputBindingKey, std::array<GenericInputBinding, 2>, InputBindingKeyHash>;
+static ControllerAxisGenericMap s_controller_axis_generic_map;
 
 // Hooks/intercepting (for setting bindings)
 static std::mutex m_event_intercept_mutex;
@@ -595,7 +612,7 @@ std::shared_ptr<InputBinding> InputManager::AddBinding(const std::string_view bi
 	return ibinding;
 }
 
-void InputManager::AddBindings(const std::vector<std::string>& bindings, const InputEventHandler& handler,
+std::vector<std::shared_ptr<InputBinding>> InputManager::AddBindings(const std::vector<std::string>& bindings, const InputEventHandler& handler,
 	InputBindingInfo::Type binding_type, SettingsInterface& si, const char* section, const char* key, bool is_profile)
 {
 	std::vector<std::shared_ptr<InputBinding>> ibindings;
@@ -637,7 +654,7 @@ void InputManager::AddBindings(const std::vector<std::string>& bindings, const I
 			// INISettingsInterface, can just update directly
 			si.SetStringList(section, key, new_bindings);
 			si.Save();
-		} 
+		}
 		else
 		{
 			// LayeredSettingsInterface, Need to find which layer our binding came from
@@ -654,6 +671,7 @@ void InputManager::AddBindings(const std::vector<std::string>& bindings, const I
 			}
 		}
 	}
+	return ibindings;
 }
 
 // ------------------------------------------------------------------------
@@ -851,8 +869,26 @@ std::vector<const HotkeyInfo*> InputManager::GetHotkeyList()
 	return ret;
 }
 
+static bool TurboHeld()
+{
+	return std::any_of(s_turbo_bindings.begin(), s_turbo_bindings.end(),
+		[](const auto& binding) { return binding->current_mask == binding->full_mask; });
+}
+
+void InputManager::ClearTurboBindings()
+{
+	for (const auto& binding : s_turbo_bindings)
+	{
+		if (binding->current_mask == binding->full_mask)
+			binding->current_mask = 0;
+	}
+}
+
 void InputManager::AddHotkeyBindings(SettingsInterface& si, bool is_profile)
 {
+	auto previous = std::exchange(s_turbo_bindings, {});
+	if (!VMManager::HasValidVM())
+		previous.clear();
 	for (const HotkeyInfo* hotkey_list : s_hotkey_list)
 	{
 		for (const HotkeyInfo* hotkey = hotkey_list; hotkey->name != nullptr; hotkey++)
@@ -861,12 +897,37 @@ void InputManager::AddHotkeyBindings(SettingsInterface& si, bool is_profile)
 			if (bindings.empty())
 				continue;
 
-			AddBindings(bindings, InputButtonEventHandler{hotkey->handler}, InputBindingInfo::Type::Button, si, "Hotkeys", hotkey->name, is_profile);
+			auto added = AddBindings(bindings, InputButtonEventHandler{hotkey->handler},
+				InputBindingInfo::Type::Button, si, "Hotkeys", hotkey->name, is_profile);
+			if (std::string_view(hotkey->name) != "HoldTurbo")
+				continue;
+
+			// Settings reloads rebuild the map even when the binding is unchanged.
+			// Keep its chord state so the release still reaches the handler.
+			for (auto& binding : added)
+			{
+				if (!binding)
+					continue;
+				for (const auto& old : previous)
+				{
+					if (old->num_keys == binding->num_keys && std::equal(old->keys, old->keys + old->num_keys, binding->keys))
+						binding->current_mask = old->current_mask;
+				}
+				binding->handler = InputButtonEventHandler{[hotkey, key = binding.get()](s32 pressed) {
+					if (pressed < 0 || VMManager::GetState() != VMState::Running)
+						key->current_mask = 0;
+					if (pressed > 0 || !TurboHeld())
+						hotkey->handler(pressed);
+				}};
+				s_turbo_bindings.push_back(std::move(binding));
+			}
 		}
 	}
+	if (!previous.empty() && !TurboHeld())
+		VMManager::Internal::CancelTurboHold();
 }
 
-void InputManager::AddPadBindings(SettingsInterface& si, u32 pad_index, bool is_profile)
+void InputManager::AddPadBindings(SettingsInterface& si, u32 pad_index, bool is_profile, SettingsInterface* nav_si)
 {
 	const Pad::ControllerType type = EmuConfig.Pad.Ports[pad_index].Type;
 
@@ -901,10 +962,39 @@ void InputManager::AddPadBindings(SettingsInterface& si, u32 pad_index, bool is_
 					const float sensitivity = si.GetFloatValue(section.c_str(), fmt::format("{}Scale", bi.name).c_str(), 1.0f);
 					const float deadzone = si.GetFloatValue(section.c_str(), fmt::format("{}Deadzone", bi.name).c_str(), 0.0f);
 					AddBindings(
-						bindings, InputAxisEventHandler{[pad_index, bind_index = bi.bind_index, sensitivity, deadzone](InputBindingKey key, float value) {
-							Pad::SetControllerState(pad_index, bind_index, ApplySingleBindingScale(sensitivity, deadzone, value));
+						bindings, InputAxisEventHandler{[pad_index, bind_index = bi.bind_index, generic = bi.generic_mapping, sensitivity, deadzone](InputBindingKey key, float value) {
+							// An arcade cabinet has no DualShock: its controls go to the JVS board instead.
+							const float scaled = ApplySingleBindingScale(sensitivity, deadzone, value);
+							if (!ArcadeInput::HandleBinding(pad_index, generic, scaled))
+								Pad::SetControllerState(pad_index, bind_index, scaled);
 						}},
 						bi.bind_type, si, section.c_str(), bi.name, is_profile);
+				}
+
+				// So per-game bindings never affect FullscreenUI navigation.
+				if (nav_si && bi.generic_mapping != GenericInputBinding::Unknown)
+				{
+					for (const std::string& binding_str : nav_si->GetStringList(section.c_str(), bi.name))
+					{
+						InputBindingKey bkey;
+						InputSource* bsrc;
+						if (!ParseBindingAndGetSource(binding_str, &bkey, &bsrc))
+							continue;
+
+						if (bkey.source_subtype == InputSubclass::ControllerButton)
+						{
+							s_controller_button_generic_map.emplace(bkey.MaskDirection(), bi.generic_mapping);
+						}
+						else if (bkey.source_subtype == InputSubclass::ControllerAxis)
+						{
+							auto& entry = s_controller_axis_generic_map[bkey.MaskDirection()];
+							// Negate modifier = negative half of axis (e.g. "-Axis0" → LeftStickLeft)
+							if (bkey.modifier == InputModifier::Negate)
+								entry[0] = bi.generic_mapping;
+							else
+								entry[1] = bi.generic_mapping;
+						}
+					}
 				}
 			}
 			break;
@@ -1071,13 +1161,14 @@ bool InputManager::IsAxisHandler(const InputEventHandler& handler)
 	return std::holds_alternative<InputAxisEventHandler>(handler);
 }
 
-bool InputManager::InvokeEvents(InputBindingKey key, float value, GenericInputBinding generic_key)
+bool InputManager::InvokeEvents(InputBindingKey key, float value, GenericInputBinding generic_key,
+	GenericInputBinding axis_neg_key, GenericInputBinding axis_pos_key)
 {
 	if (DoEventHook(key, value))
 		return true;
 
 	// If imgui ate the event, don't fire our handlers.
-	const bool skip_button_handlers = PreprocessEvent(key, value, generic_key);
+	const bool skip_button_handlers = PreprocessEvent(key, value, generic_key, axis_neg_key, axis_pos_key);
 	return ProcessEvent(key, value, skip_button_handlers);
 }
 
@@ -1258,7 +1349,8 @@ void InputManager::ClearBindStateFromSource(InputBindingKey key)
 	} while (matched);
 }
 
-bool InputManager::PreprocessEvent(InputBindingKey key, float value, GenericInputBinding generic_key)
+bool InputManager::PreprocessEvent(InputBindingKey key, float value, GenericInputBinding generic_key,
+	GenericInputBinding axis_neg_key, GenericInputBinding axis_pos_key)
 {
 	// does imgui want the event?
 	if (key.source_type == InputSourceType::Keyboard)
@@ -1271,14 +1363,51 @@ bool InputManager::PreprocessEvent(InputBindingKey key, float value, GenericInpu
 	}
 	else if (key.source_type == InputSourceType::Pointer && key.source_subtype == InputSubclass::PointerButton)
 	{
-		if (ImGuiManager::ProcessPointerButtonEvent(key, value))
+		const bool imgui_took = ImGuiManager::ProcessPointerButtonEvent(key, value);
+		// An arcade light gun or touch panel game: the mouse is its gun. Taken after ImGui, so a menu keeps its click.
+		if (ArcadeInput::HandlePointerButton(key.data, value != 0.0f, imgui_took) || imgui_took)
 			return true;
 	}
-	else if (generic_key != GenericInputBinding::Unknown)
+	else if (key.source_subtype == InputSubclass::ControllerButton)
 	{
-		InputLayout layout = s_input_sources[static_cast<u32>(InputSourceType::SDL)]->GetControllerLayout(key.source_index);
-		if (ImGuiManager::ProcessGenericInputEvent(generic_key, layout, value) && value != 0.0f)
-			return true;
+		// Static table takes priority; falls back to the Shared/global map only if the source has none (e.g. DInput).
+		GenericInputBinding resolved = generic_key;
+		if (resolved == GenericInputBinding::Unknown)
+		{
+			const auto it = s_controller_button_generic_map.find(key.MaskDirection());
+			if (it != s_controller_button_generic_map.end())
+				resolved = it->second;
+		}
+		if (resolved != GenericInputBinding::Unknown)
+		{
+			const u32 controller_id = (static_cast<u32>(key.source_type) << 8) | key.source_index;
+			const InputLayout layout = s_input_sources[static_cast<u32>(key.source_type)]->GetControllerLayout(key.source_index);
+			if (ImGuiManager::ProcessGenericInputEvent(resolved, layout, value, controller_id) && value != 0.0f)
+				return true;
+		}
+	}
+	else if (key.source_subtype == InputSubclass::ControllerAxis)
+	{
+		// Same priority as above; map only fills in directions the source couldn't resolve.
+		GenericInputBinding neg = axis_neg_key;
+		GenericInputBinding pos = axis_pos_key;
+		if (neg == GenericInputBinding::Unknown || pos == GenericInputBinding::Unknown)
+		{
+			const auto it = s_controller_axis_generic_map.find(key.MaskDirection());
+			if (it != s_controller_axis_generic_map.end())
+			{
+				if (neg == GenericInputBinding::Unknown)
+					neg = it->second[0];
+				if (pos == GenericInputBinding::Unknown)
+					pos = it->second[1];
+			}
+		}
+		if (neg != GenericInputBinding::Unknown || pos != GenericInputBinding::Unknown)
+		{
+			const u32 controller_id = (static_cast<u32>(key.source_type) << 8) | key.source_index;
+			const InputLayout layout = s_input_sources[static_cast<u32>(key.source_type)]->GetControllerLayout(key.source_index);
+			ImGuiManager::ProcessGenericAxisEvent(neg, pos, layout, value, controller_id);
+		}
 	}
 
 	return false;
@@ -1355,7 +1484,11 @@ void InputManager::UpdatePointerAbsolutePosition(u32 index, float x, float y)
 			static_cast<s32>(dy * 65536.0f), std::memory_order_release);
 
 	if (index == 0)
+	{
 		ImGuiManager::UpdateMousePosition(x, y);
+		if (dx != 0.0f || dy != 0.0f)
+			ArcadeInput::OnPointerMoved();
+	}
 }
 
 void InputManager::UpdatePointerRelativeDelta(u32 index, InputPointerAxis axis, float d, bool raw_input)
@@ -1364,7 +1497,10 @@ void InputManager::UpdatePointerRelativeDelta(u32 index, InputPointerAxis axis, 
 	s_pointer_state[index][static_cast<u8>(axis)].delta.fetch_add(static_cast<s32>(d * 65536.0f), std::memory_order_release);
 
 	if (index == 0 && axis <= InputPointerAxis::Y)
+	{
 		ImGuiManager::UpdateMousePosition(s_host_pointer_positions[0][0], s_host_pointer_positions[0][1]);
+		ArcadeInput::OnPointerMoved();
+	}
 }
 
 void InputManager::OnInputDeviceConnected(const std::string_view identifier, const std::string_view device_name)
@@ -1377,6 +1513,18 @@ void InputManager::OnInputDeviceConnected(const std::string_view identifier, con
 
 void InputManager::OnInputDeviceDisconnected(const InputBindingKey key, const std::string_view identifier)
 {
+	for (const auto& binding : s_turbo_bindings)
+	{
+		for (u32 i = 0; i < binding->num_keys; i++)
+		{
+			const auto& part = binding->keys[i];
+			if (part.source_type == key.source_type && part.source_index == key.source_index)
+				binding->current_mask = 0;
+		}
+	}
+	if (!TurboHeld())
+		VMManager::Internal::CancelTurboHold();
+
 	if (VMManager::HasValidVM())
 		USB::InputDeviceDisconnected(identifier);
 
@@ -1392,8 +1540,62 @@ void InputManager::SetUSBVibrationIntensity(u32 port, float large_or_single_moto
 	SetPadVibrationIntensity(Pad::NUM_CONTROLLER_PORTS + port, large_or_single_motor_intensity, small_motor_intensity);
 }
 
+// Three frontends bind no motors at all, so for each of them the loop at the bottom of
+// SetPadVibrationIntensity walks an empty s_pad_vibration_array and nothing ever rumbles.
+// Each hands intensity changes to whoever does own the pad instead. Two declare their
+// hook here; the libretro one is Host::SetPadVibration, declared in Host.h because it is
+// a frontend callback like the rest of that header.
+
+#if defined(__ANDROID__) && !defined(ENABLE_LIBRETRO)
+// The Android pad is fed by the custom JNI input path, not an input source with motor
+// bindings (this is why rumble did nothing after the mono migration). Forward intensity
+// changes straight to the gamepad's Android vibrator via onPadRumble (NativeApp routes
+// them to that player's controller, or the handheld's own haptic as a fallback). Java plays
+// a level as one vibration of RUMBLE_MS and cancels it on 0; RumbleRelay sends what changes
+// and what is held. NOT the libretro core, even on Android: it is linked without the JNI layer, so
+// there is no vibrator at this end of the call - it uses the frontend's interface below.
+#include "Input/AndroidNativeRumble.h"
+static RumbleRelay s_android_rumble;
+static_assert(RumbleRelay::NUM_PADS == Pad::NUM_CONTROLLER_PORTS);
+#endif
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+// Same story as Android above: iOS drives pads through its own SDL bridge and binds no
+// motors, so s_pad_vibration_array is empty and the loop below never reaches a motor.
+// Hand every intensity change to the iOS rumble queue, which the VM thread drains once a
+// frame and turns into SDL rumble, a CoreHaptics pulse, or the phone's own taptic engine.
+extern "C" void ARMSX2_iOSUpdatePadVibration(u32 pad_index, float large_intensity, float small_intensity);
+#endif
+
 void InputManager::SetPadVibrationIntensity(u32 pad_index, float large_or_single_motor_intensity, float small_motor_intensity)
 {
+	// The IOP thread posts a pad's levels, so those of its last poll can arrive after PauseVibration and would
+	// start the motors again. A pad gives them at every poll. A USB device gives a level once, so it is kept.
+	if (pad_index < Pad::NUM_CONTROLLER_PORTS && VMManager::GetState() != VMState::Running)
+		return;
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	ARMSX2_iOSUpdatePadVibration(pad_index, large_or_single_motor_intensity, small_motor_intensity);
+#endif
+#if defined(__ANDROID__) && !defined(ENABLE_LIBRETRO)
+	if (pad_index < Pad::NUM_CONTROLLER_PORTS)
+	{
+		if (s_android_rumble.Set(pad_index, large_or_single_motor_intensity, small_motor_intensity,
+				Common::Timer::ConvertValueToSeconds(Common::Timer::GetCurrentValue())))
+		{
+			Native::onPadRumble(static_cast<int>(pad_index),
+				static_cast<int>(large_or_single_motor_intensity * 255.0f + 0.5f),
+				static_cast<int>(small_motor_intensity * 255.0f + 0.5f));
+		}
+	}
+#endif
+#ifdef ENABLE_LIBRETRO
+	// Pads only. The USB entry point above maps its ports past NUM_CONTROLLER_PORTS,
+	// and a libretro port number means a controller - there is nothing for a trance
+	// vibrator to be.
+	if (pad_index < Pad::NUM_CONTROLLER_PORTS)
+		Host::SetPadVibration(pad_index, large_or_single_motor_intensity, small_motor_intensity);
+#endif
 	for (PadVibrationBinding& pad : s_pad_vibration_array)
 	{
 		if (pad.pad_index != pad_index)
@@ -1443,6 +1645,27 @@ void InputManager::SetPadVibrationIntensity(u32 pad_index, float large_or_single
 
 void InputManager::PauseVibration()
 {
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	// Nothing else stops the motor on the iOS path, so without this a pad that was
+	// rumbling when you opened the menu keeps rumbling behind it.
+	for (u32 pad_index = 0; pad_index < Pad::NUM_CONTROLLER_PORTS; pad_index++)
+		ARMSX2_iOSUpdatePadVibration(pad_index, 0.0f, 0.0f);
+#endif
+#if defined(__ANDROID__) && !defined(ENABLE_LIBRETRO)
+	// A DualShock 3, DualShock 4 or DualSense on USB runs its motors until it is told to stop.
+	for (u32 pad_index = 0; pad_index < Pad::NUM_CONTROLLER_PORTS; pad_index++)
+	{
+		if (s_android_rumble.Stop(pad_index))
+			Native::onPadRumble(static_cast<int>(pad_index), 0, 0);
+	}
+#endif
+#ifdef ENABLE_LIBRETRO
+	// Same reason, and it matters more here: the frontend's rumble state is sticky -
+	// it holds whatever strength it was last given until something changes it - so a
+	// pad rumbling when the VM pauses would keep rumbling with nothing running.
+	for (u32 pad_index = 0; pad_index < Pad::NUM_CONTROLLER_PORTS; pad_index++)
+		Host::SetPadVibration(pad_index, 0.0f, 0.0f);
+#endif
 	for (PadVibrationBinding& binding : s_pad_vibration_array)
 	{
 		for (u32 motor_index = 0; motor_index < MAX_MOTORS_PER_PAD; motor_index++)
@@ -1557,21 +1780,25 @@ void InputManager::ReloadBindings(SettingsInterface& si, SettingsInterface& bind
 	s_pad_vibration_array.clear();
 	s_keyboard_event_callbacks.clear();
 	s_pointer_move_callbacks.clear();
+	s_controller_button_generic_map.clear();
+	s_controller_axis_generic_map.clear();
 
 	// Hotkeys use the base configuration, except if the custom hotkeys option is enabled.
 	AddHotkeyBindings(hotkey_binding_si, is_hotkey_profile);
 
-	// If there's an input profile, we load pad bindings from it alone, rather than
-	// falling back to the base configuration.
+	// nav_si is always the base config, so per-game profiles can't affect UI navigation.
+	const LayeredSettingsInterface& lsi = static_cast<LayeredSettingsInterface&>(si);
+	SettingsInterface* base_si = lsi.GetLayer(LayeredSettingsInterface::LAYER_BASE);
 	for (u32 pad = 0; pad < Pad::NUM_CONTROLLER_PORTS; pad++)
-		AddPadBindings(binding_si, pad, is_binding_profile);
+		AddPadBindings(binding_si, pad, is_binding_profile, base_si);
+	ArcadeInput::ReloadSettings(base_si, lsi.GetLayer(LayeredSettingsInterface::LAYER_GAME));
 
 	constexpr float ui_ctrl_range = 100.0f;
 	constexpr float pointer_sensitivity = 0.05f;
 	for (u32 axis = 0; axis <= static_cast<u32>(InputPointerAxis::Y); axis++)
 	{
 		s_pointer_axis_speed[axis] = si.GetFloatValue("Pad", fmt::format("Pointer{}Speed", s_pointer_axis_setting_names[axis]).c_str(), 40.0f) /
-									 ui_ctrl_range * pointer_sensitivity;
+		                             ui_ctrl_range * pointer_sensitivity;
 		s_pointer_axis_dead_zone[axis] = std::min(
 			si.GetFloatValue("Pad", fmt::format("Pointer{}DeadZone", s_pointer_axis_setting_names[axis]).c_str(), 20.0f) / ui_ctrl_range, 1.0f);
 		s_pointer_axis_range[axis] = 1.0f - s_pointer_axis_dead_zone[axis];
@@ -1758,7 +1985,13 @@ void InputManager::UpdateInputSourceState(SettingsInterface& si, std::unique_loc
 	if (!s_input_sources[static_cast<u32>(type)])
 	{
 		std::unique_ptr<InputSource> source = std::make_unique<T>();
+#ifdef READER_CORE
+		// Reader fork: in Furoshiki a source switched off is not started even for a moment (the
+		// program has the controllers, and SDL here would want an app's Java classes of its own).
+		if (IsInputSourceEnabled(si, type) && !source->Initialize(si, settings_lock))
+#else
 		if (!source->Initialize(si, settings_lock))
+#endif
 			Console.Error("(InputManager) Source '%s' failed to initialize.", InputSourceToString(type));
 
 		s_input_sources[static_cast<u32>(type)] = std::move(source);

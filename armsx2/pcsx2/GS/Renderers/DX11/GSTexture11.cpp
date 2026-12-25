@@ -12,13 +12,13 @@
 #include "fmt/format.h"
 
 GSTexture11::GSTexture11(wil::com_ptr_nothrow<ID3D11Texture2D> texture, const D3D11_TEXTURE2D_DESC& desc,
-	GSTexture::Type type, GSTexture::Format format)
+	Usage usage, Format format)
 	: m_texture(std::move(texture))
 	, m_desc(desc)
 {
 	m_size.x = static_cast<int>(desc.Width);
 	m_size.y = static_cast<int>(desc.Height);
-	m_type = type;
+	m_usage = usage;
 	m_format = format;
 	m_mipmap_levels = static_cast<int>(desc.MipLevels);
 }
@@ -55,7 +55,7 @@ void* GSTexture11::GetNativeHandle() const
 	return static_cast<ID3D11ShaderResourceView*>(*const_cast<GSTexture11*>(this));
 }
 
-bool GSTexture11::Update(const GSVector4i& r, const void* data, int pitch, int layer)
+bool GSTexture11::DoUpdate(const GSVector4i& r, const void* data, int pitch, int layer)
 {
 	if (layer >= m_mipmap_levels)
 		return false;
@@ -74,7 +74,7 @@ bool GSTexture11::Update(const GSVector4i& r, const void* data, int pitch, int l
 	return true;
 }
 
-bool GSTexture11::Map(GSMap& m, const GSVector4i* r, int layer)
+bool GSTexture11::DoMap(GSMap& m, const GSVector4i* r, int layer)
 {
 	// Not supported
 	return false;
@@ -102,6 +102,8 @@ void GSTexture11::SetDebugName(std::string_view name)
 		GSDevice11::SetD3DDebugObjectName(m_srv.get(), fmt::format("{} SRV", name));
 	if (m_rtv)
 		GSDevice11::SetD3DDebugObjectName(m_rtv.get(), fmt::format("{} RTV", name));
+	if (m_uav)
+		GSDevice11::SetD3DDebugObjectName(m_uav.get(), fmt::format("{} UAV", name));
 
 	m_debug_name = name;
 }
@@ -230,7 +232,7 @@ std::unique_ptr<GSDownloadTexture11> GSDownloadTexture11::Create(u32 width, u32 
 	return std::unique_ptr<GSDownloadTexture11>(new GSDownloadTexture11(std::move(tex), width, height, format));
 }
 
-void GSDownloadTexture11::CopyFromTexture(
+void GSDownloadTexture11::DoCopyFromTexture(
 	const GSVector4i& drc, GSTexture* stex, const GSVector4i& src, u32 src_level, bool use_transfer_pitch)
 {
 	pxAssert(stex->GetFormat() == m_format);

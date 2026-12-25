@@ -99,10 +99,12 @@ PROFILE_FOLDERS = {
     "eden/src/android/app/src/main/assets/reader/profiles": "switch",
     "xsystem4-upstream/reader/profiles": "system4",
     "xsystem4/reader/profiles": "system4",
+    "xsystem4-dohna/reader/profiles": "system4",
     "openbgi/reader/profiles": "bgi",
     "lucifen/reader/profiles": "lucifen",
     "kirikiri/reader/profiles": "kirikiri",
     "nscripter/reader/profiles": "nscripter",
+    "catsystem2/reader/profiles": "catsystem2",
 }
 KINDS = ("person", "place", "thing")
 ROLES = ("main", "primary", "side", "appears")

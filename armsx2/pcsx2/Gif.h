@@ -7,7 +7,6 @@
 
 #include "common/StringUtil.h"
 
-#define COPY_GS_PACKET_TO_MTGS 0
 #define PRINT_GIF_PACKET 0
 
 //#define GUNIT_LOG DevCon.WriteLn
@@ -65,6 +64,8 @@ struct gifStruct {
 	u32 mfifocycles;
 	u32 gifqwc;
 	bool gifmfifoirq;
+	u8 ophReadPhase;
+	u16 ophReadTag;
 };
 
 alignas(16) extern gifStruct gif;
@@ -273,12 +274,10 @@ struct GIFregisters
 static GIFregisters& gifRegs = (GIFregisters&)eeHw[0x3000];
 
 extern void gifInterrupt();
+extern void Gif_FinishIRQEvent();
 extern void GIFdma();
 extern void dmaGIF();
 extern void mfifoGIFtransfer();
 extern void gifMFIFOInterrupt();
 extern void clearFIFOstuff(bool full);
 extern void gifCheckPathStatus(bool calledFromGIF);
-extern void GifDMAInt(int cycles);
-extern bool CheckPaths();
-extern void CalculateFIFOCSR();

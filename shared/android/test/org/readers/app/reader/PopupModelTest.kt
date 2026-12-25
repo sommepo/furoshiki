@@ -27,6 +27,14 @@ class PopupModelTest {
         LookupResult("紅莉栖", "くりす", "紅莉栖", emptyList(), entries, emptyList(), emptyList())
 
     @Test
+    fun theReadingIsGivenOverTheKanjiAlone() {
+        val word = LookupResult("食べる", "たべる", "食べる", emptyList(), listOf(sense("JMdict", "v1", """["to eat"]""")), emptyList(), emptyList())
+        assertEquals("""[["食","た"],["べる",""]]""", PopupModel.entry(word, null).getJSONArray("furigana").toString())
+        val kana = LookupResult("これ", "", "これ", emptyList(), listOf(sense("JMdict", "pn", """["this"]""")), emptyList(), emptyList())
+        assertFalse(PopupModel.entry(kana, null).has("furigana"))
+    }
+
+    @Test
     fun aNameInTheRunningGameIsTaggedOnce() {
         val name = sense("名前 · STEINS;GATE", "名前", """["牧瀬 紅莉栖（まきせ くりす）"]""", scoped = true)
         val other = sense("JMdict", "n", """["Chris"]""")

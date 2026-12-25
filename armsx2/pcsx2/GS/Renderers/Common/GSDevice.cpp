@@ -2,6 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GS/Renderers/Common/GSDevice.h"
+#include "DebugTools/PineDraw.h"
+#include "DebugTools/PineImage.h"
+#ifdef ARMSX2_EMBEDDED_RESOURCES
+#include "EmbeddedResources.h"
+#endif
+#include "GS/Renderers/Common/GSHeadlessPresent.h"
+#include "GS/Renderers/Common/GSPassScheduler.h"
+#include "GS/Renderers/Common/GSRowEmitter.h"
+#include "GS/Renderers/Common/GSMeasurementOverrides.h"
 #include <cstring>
 #include "reader/render/crt_present.h" // Reader fork
 #include "GS/GSGL.h"
@@ -21,8 +30,84 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <cmath>
 #include <ostream>
 #include <fstream>
+#include <atomic>
+#include <mutex>
+
+namespace
+{
+	// Shader-chain parameter overrides, handed from the UI thread to the GS thread. See
+	// GSDevice::SetShaderChainParams for the contract; the generation is what keeps the
+	// per-frame read down to one atomic load on the frame path.
+	std::mutex s_shader_param_mutex;
+	std::string s_shader_param_preset;
+	std::vector<std::pair<std::string, float>> s_shader_params;
+	std::atomic<u64> s_shader_param_generation{0};
+	std::atomic<u64> s_shader_chain_retry{0};
+	std::mutex s_shader_chain_error_mutex;
+	std::string s_shader_chain_error_preset;
+	std::string s_shader_chain_error;
+} // namespace
+
+void GSDevice::SetShaderChainParams(std::string preset, std::vector<std::pair<std::string, float>> params)
+{
+	{
+		std::unique_lock lock(s_shader_param_mutex);
+		s_shader_param_preset = std::move(preset);
+		s_shader_params = std::move(params);
+	}
+
+	// Bumped after the store is populated, never before: the GS thread treats a new
+	// generation as "the values are ready to read".
+	s_shader_param_generation.fetch_add(1, std::memory_order_release);
+}
+
+u64 GSDevice::GetShaderChainParamGeneration()
+{
+	return s_shader_param_generation.load(std::memory_order_acquire);
+}
+
+void GSDevice::RetryShaderChain()
+{
+	{
+		std::unique_lock lock(s_shader_chain_error_mutex);
+		s_shader_chain_error_preset.clear();
+	}
+	s_shader_chain_retry.fetch_add(1, std::memory_order_release);
+}
+
+u64 GSDevice::GetShaderChainRetry()
+{
+	return s_shader_chain_retry.load(std::memory_order_acquire);
+}
+
+void GSDevice::SetShaderChainError(std::string preset, std::string message)
+{
+	std::unique_lock lock(s_shader_chain_error_mutex);
+	s_shader_chain_error_preset = std::move(preset);
+	s_shader_chain_error = std::move(message);
+}
+
+bool GSDevice::GetShaderChainError(const std::string& preset, std::string* message)
+{
+	std::unique_lock lock(s_shader_chain_error_mutex);
+	if (preset.empty() || s_shader_chain_error_preset != preset)
+		return false;
+	*message = s_shader_chain_error;
+	return true;
+}
+
+bool GSDevice::GetShaderChainParams(const std::string& preset, std::vector<std::pair<std::string, float>>* out)
+{
+	std::unique_lock lock(s_shader_param_mutex);
+	if (s_shader_param_preset != preset || s_shader_params.empty())
+		return false;
+
+	*out = s_shader_params;
+	return true;
+}
 
 const char* ShaderEntryPoint(ShaderConvert value)
 {
@@ -51,6 +136,7 @@ const char* ShaderEntryPoint(ShaderConvert value)
 		case ShaderConvert::RGB5A1_TO_DEPTH16:      return "ps_convert_rgb5a1_depth16";
 		case ShaderConvert::DEPTH32_TO_DEPTH24:     return "ps_convert_depth32_depth24";
 		case ShaderConvert::DEPTH_COPY:             return "ps_depth_copy";
+		case ShaderConvert::PRIMID_TO_RGBA8:        return "ps_convert_primid_rgba8";
 		case ShaderConvert::DOWNSAMPLE_COPY:        return "ps_downsample_copy";
 		case ShaderConvert::RGBA_TO_8I:             return "ps_convert_rgba_8i";
 		case ShaderConvert::RGB5A1_TO_8I:           return "ps_convert_rgb5a1_8i";
@@ -121,6 +207,7 @@ const char* ShaderConvertName(ShaderConvert shader)
 		ENTRY(RGBA8_TO_DEPTH16);
 		ENTRY(RGB5A1_TO_DEPTH16);
 		ENTRY(DEPTH32_TO_DEPTH24);
+		ENTRY(PRIMID_TO_RGBA8);
 		ENTRY(DOWNSAMPLE_COPY);
 		ENTRY(RGBA_TO_8I);
 		ENTRY(RGB5A1_TO_8I);
@@ -156,53 +243,59 @@ enum class TextureLabel
 
 static std::array<u32, static_cast<u32>(TextureLabel::Last) + 1> s_texture_counts;
 
-static TextureLabel GetTextureLabel(GSTexture::Type type, GSTexture::Format format)
+static TextureLabel GetTextureLabel(GSTexture::Usage usage, GSTexture::Format format)
 {
-	switch (type)
+	if (GSTexture::IsRenderTarget(usage))
 	{
-		case GSTexture::Type::RenderTarget:
-			switch (format)
-			{
-				case GSTexture::Format::Color:
-					return TextureLabel::ColorRT;
-				case GSTexture::Format::ColorHQ:
-					return TextureLabel::ColorHQRT;
-				case GSTexture::Format::ColorHDR:
-					return TextureLabel::ColorHDRRT;
-				case GSTexture::Format::ColorClip:
-					return TextureLabel::ColorClipRT;
-				case GSTexture::Format::UInt16:
-					return TextureLabel::U16RT;
-				case GSTexture::Format::UInt32:
-					return TextureLabel::U32RT;
-				case GSTexture::Format::PrimID:
-					return TextureLabel::PrimIDTexture;
-				default:
-					return TextureLabel::Other;
-			}
-		case GSTexture::Type::Texture:
-			switch (format)
-			{
-				case GSTexture::Format::Color:
-					return TextureLabel::Texture;
-				case GSTexture::Format::UNorm8:
-					return TextureLabel::CLUTTexture;
-				case GSTexture::Format::BC1:
-				case GSTexture::Format::BC2:
-				case GSTexture::Format::BC3:
-				case GSTexture::Format::BC7:
-				case GSTexture::Format::ColorHDR:
-					return TextureLabel::ReplacementTexture;
-				default:
-					return TextureLabel::Other;
-			}
-		case GSTexture::Type::DepthStencil:
-			return TextureLabel::DepthStencil;
-		case GSTexture::Type::RWTexture:
-			return TextureLabel::RWTexture;
-		case GSTexture::Type::Invalid:
-		default:
-			return TextureLabel::Other;
+		switch (format)
+		{
+			case GSTexture::Format::Color:
+				return TextureLabel::ColorRT;
+			case GSTexture::Format::ColorHQ:
+				return TextureLabel::ColorHQRT;
+			case GSTexture::Format::ColorHDR:
+				return TextureLabel::ColorHDRRT;
+			case GSTexture::Format::ColorClip:
+				return TextureLabel::ColorClipRT;
+			case GSTexture::Format::UInt16:
+				return TextureLabel::U16RT;
+			case GSTexture::Format::UInt32:
+				return TextureLabel::U32RT;
+			case GSTexture::Format::PrimID:
+				return TextureLabel::PrimIDTexture;
+			default:
+				return TextureLabel::Other;
+		}
+	}
+	else if (GSTexture::IsTexture(usage))
+	{
+		switch (format)
+		{
+			case GSTexture::Format::Color:
+				return TextureLabel::Texture;
+			case GSTexture::Format::UNorm8:
+				return TextureLabel::CLUTTexture;
+			case GSTexture::Format::BC1:
+			case GSTexture::Format::BC2:
+			case GSTexture::Format::BC3:
+			case GSTexture::Format::BC7:
+			case GSTexture::Format::ColorHDR:
+				return TextureLabel::ReplacementTexture;
+			default:
+				return TextureLabel::Other;
+		}
+	}
+	else if (GSTexture::IsDepthStencil(usage))
+	{
+		return TextureLabel::DepthStencil;
+	}
+	else if (GSTexture::IsShaderWrite(usage))
+	{
+		return TextureLabel::RWTexture;
+	}
+	else
+	{
+		return TextureLabel::Other;
 	}
 }
 
@@ -246,6 +339,8 @@ static const char* TextureLabelString(TextureLabel label)
 std::unique_ptr<GSDevice> g_gs_device;
 
 GSDevice::GSDevice()
+	: m_pass_scheduler(std::make_unique<GSPassScheduler>())
+	, m_rows(std::make_unique<GSRowEmitter>())
 {
 #ifdef PCSX2_DEVBUILD
 	s_texture_counts.fill(0);
@@ -255,7 +350,22 @@ GSDevice::GSDevice()
 GSDevice::~GSDevice()
 {
 	// should've been cleaned up in Destroy()
-	pxAssert(m_pool[0].empty() && m_pool[1].empty() && !m_merge && !m_weavebob && !m_blend && !m_mad && !m_target_tmp && !m_cas);
+	pxAssert(m_pool[0].empty() && m_pool[1].empty() && !m_merge && !m_weavebob && !m_blend && !m_mad && !m_target_tmp && !m_cas && !m_mfx_output && !m_fsr1_easu && !m_fsr1_output && !m_sgsr_output);
+}
+
+GSVector2i GSDevice::GetPresentationSize() const
+{
+	const s32 w = GetWindowWidth();
+	const s32 h = GetWindowHeight();
+	return (GSConfig.Rotation == DisplayRotation::Rot90 || GSConfig.Rotation == DisplayRotation::Rot270)
+			   ? GSVector2i(h, w)
+			   : GSVector2i(w, h);
+}
+
+DisplayRotation GSDevice::GetPresentRotation() const
+{
+	const u32 quarter_turns = static_cast<u32>(GSConfig.Rotation) + static_cast<u32>(GetSurfacePreRotation());
+	return static_cast<DisplayRotation>(quarter_turns % 4u);
 }
 
 const char* GSDevice::RenderAPIToString(RenderAPI api)
@@ -372,9 +482,99 @@ GSVector4i GSDevice::ProcessCopyArea(const GSVector4i& rtsize, const GSVector4i&
 	return snapped_drawarea;
 }
 
+#ifdef BAKE_SHADERS_IN_CPP
+#include "common_fxaa.cpp"
+#include "common_ffx_a.cpp"
+#include "common_ffx_cas.cpp"
+#include "vulkan_cas.cpp"
+#include "vulkan_convert.cpp"
+#include "vulkan_imgui.cpp"
+#include "vulkan_interlace.cpp"
+#include "vulkan_merge.cpp"
+#include "vulkan_present.cpp"
+#include "vulkan_shadeboost.cpp"
+#include "vulkan_tfx.cpp"
+#include "opengl_cas.cpp"
+#include "opengl_convert.cpp"
+#include "opengl_imgui.cpp"
+#include "opengl_interlace.cpp"
+#include "opengl_merge.cpp"
+#include "opengl_present.cpp"
+#include "opengl_shadeboost.cpp"
+#include "opengl_tfx_fs.cpp"
+#include "opengl_tfx_vgs.cpp"
+#ifdef _WIN32
+#include "dx11_cas.cpp"
+#include "dx11_convert.cpp"
+#include "dx11_imgui.cpp"
+#include "dx11_interlace.cpp"
+#include "dx11_merge.cpp"
+#include "dx11_present.cpp"
+#include "dx11_shadeboost.cpp"
+#include "dx11_tfx.cpp"
+#endif
+
+static const std::map<std::string, const unsigned char*> s_baked_shaders = {
+	{ "shaders/common/fxaa.fx"         , common_fxaa},
+	{ "shaders/common/fxaa.fx"         , common_fxaa },
+	{ "shaders/common/ffx_a.h"         , common_ffx_a },
+	{ "shaders/common/ffx_cas.h"       , common_ffx_cas },
+	{ "shaders/vulkan/cas.glsl"        , vulkan_cas },
+	{ "shaders/vulkan/convert.glsl"    , vulkan_convert},
+	{ "shaders/vulkan/imgui.glsl"      , vulkan_imgui},
+	{ "shaders/vulkan/interlace.glsl"  , vulkan_interlace},
+	{ "shaders/vulkan/merge.glsl"      , vulkan_merge },
+	{ "shaders/vulkan/present.glsl"    , vulkan_present },
+	{ "shaders/vulkan/shadeboost.glsl" , vulkan_shadeboost },
+	{ "shaders/vulkan/tfx.glsl"        , vulkan_tfx },
+	{ "shaders/opengl/cas.glsl"        , opengl_cas },
+	{ "shaders/opengl/convert.glsl"    , opengl_convert },
+	{ "shaders/opengl/imgui.glsl"      , opengl_imgui },
+	{ "shaders/opengl/interlace.glsl"  , opengl_interlace },
+	{ "shaders/opengl/merge.glsl"      , opengl_merge },
+	{ "shaders/opengl/present.glsl"    , opengl_present },
+	{ "shaders/opengl/shadeboost.glsl" , opengl_shadeboost },
+	{ "shaders/opengl/tfx_fs.glsl"     , opengl_tfx_fs },
+	{ "shaders/opengl/tfx_vgs.glsl"    , opengl_tfx_vgs },
+#ifdef _WIN32
+	{ "shaders/dx11/cas.hlsl"          , dx11_cas },
+	{ "shaders/dx11/convert.fx"        , dx11_convert },
+	{ "shaders/dx11/imgui.fx"          , dx11_imgui },
+	{ "shaders/dx11/interlace.fx"      , dx11_interlace },
+	{ "shaders/dx11/merge.fx"          , dx11_merge },
+	{ "shaders/dx11/present.fx"        , dx11_present },
+	{ "shaders/dx11/shadeboost.fx"     , dx11_shadeboost },
+	{ "shaders/dx11/tfx.fx"            , dx11_tfx },
+#endif
+};
+#endif
+
 std::optional<std::string> GSDevice::ReadShaderSource(const char* filename)
 {
-	return FileSystem::ReadFileToString(Path::Combine(EmuFolders::Resources, filename).c_str());
+#ifdef ARMSX2_EMBEDDED_RESOURCES
+	// The built-in copy wins: it always matches the code that compiles it. A copy
+	// in the resources directory can be stale or empty, and the libretro core may
+	// have no resources directory at all.
+	if (std::optional<std::string> embedded = EmbeddedResources::Read(filename))
+		return embedded;
+#endif
+
+	std::optional<std::string> source =
+		FileSystem::ReadFileToString(Path::Combine(EmuFolders::Resources, filename).c_str());
+
+#ifdef BAKE_SHADERS_IN_CPP
+	// Checked after the resources directory, unlike upstream: the rig links the
+	// resources directory to the source tree so a shader edit can never be
+	// stale, and a baked copy consulted first would silently defeat that.
+	if (!source.has_value())
+	{
+		const auto it = s_baked_shaders.find(filename);
+		if (it != s_baked_shaders.end())
+			source = reinterpret_cast<const char*>(it->second);
+	}
+#endif
+
+	return source;
 }
 
 int GSDevice::GetMipmapLevelsForSize(int width, int height)
@@ -391,6 +591,21 @@ bool GSDevice::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 
 void GSDevice::Destroy()
 {
+	// Drop rather than emit: nothing is going to present these, and the targets they name
+	// are about to be destroyed.
+	m_pass_scheduler->Clear();
+	RowsDrop();
+	m_rows->Clear();
+	m_deferred_draw_count = 0;
+
+	// Nothing references these any more, and PurgePool() below deletes whatever the pool
+	// holds - so putting them back is how they get freed.
+	std::vector<GSTexture*> pending;
+	pending.swap(m_deferred_recycle);
+	for (GSTexture* tex : pending)
+		Recycle(tex);
+
+	GSHeadless::ForgetPresented();
 	ClearCurrent();
 	PurgePool();
 }
@@ -449,16 +664,19 @@ void GSDevice::ThrottlePresentation()
 
 void GSDevice::ClearRenderTarget(GSTexture* t, u32 c)
 {
+	FlushDeferredDrawsFor(t);
 	t->SetClearColor(c);
 }
 
 void GSDevice::ClearDepth(GSTexture* t, float d)
 {
+	FlushDeferredDrawsFor(t);
 	t->SetClearDepth(d);
 }
 
 bool GSDevice::ProcessClearsBeforeCopy(GSTexture* sTex, GSTexture* dTex, const bool full_copy)
 {
+	FlushDeferredDraws();
 	pxAssert(sTex->GetState() == GSTexture::State::Cleared && dTex->IsRenderTargetOrDepthStencil());
 
 	// Pass it forward if we're clearing the whole thing.
@@ -494,6 +712,7 @@ bool GSDevice::ProcessClearsBeforeCopy(GSTexture* sTex, GSTexture* dTex, const b
 
 void GSDevice::InvalidateRenderTarget(GSTexture* t)
 {
+	FlushDeferredDrawsFor(t);
 	t->SetState(GSTexture::State::Invalidated);
 }
 
@@ -508,68 +727,67 @@ void GSDevice::UpdateImGuiTextures()
 			case ImTextureStatus_Destroyed:
 				continue;
 			case ImTextureStatus_WantCreate:
-			{
-				GSTexture* gs_tex = g_gs_device->CreateTexture(im_tex->Width, im_tex->Height, 1, GSTexture::Format::Color);
-				if (!gs_tex)
-					pxFailRel("Failed to create ImGui texture");
-
-				im_tex->SetTexID(reinterpret_cast<ImTextureID>(gs_tex->GetNativeHandle()));
-				im_tex->BackendUserData = gs_tex;
-				[[fallthrough]];
-			}
-			case ImTextureStatus_WantUpdates:
-			{
-				// If we fell through from WantCreate, then we are uploading the full size
-				// Otherwise, we are just updating the specified region
-				// clange-format off
-				const int upload_x = (im_tex->Status == ImTextureStatus_WantCreate) ? 0 : im_tex->UpdateRect.x;
-				const int upload_y = (im_tex->Status == ImTextureStatus_WantCreate) ? 0 : im_tex->UpdateRect.y;
-				const int upload_w = (im_tex->Status == ImTextureStatus_WantCreate) ? im_tex->Width : im_tex->UpdateRect.w;
-				const int upload_h = (im_tex->Status == ImTextureStatus_WantCreate) ? im_tex->Height : im_tex->UpdateRect.h;
-				const int upload_pitch = upload_w * im_tex->BytesPerPixel;
-				// clange-format on
-
-				const GSVector4i rect{
-					upload_x,
-					upload_y,
-					upload_x + upload_w,
-					upload_y + upload_h,
-				};
-
-				GSTexture* gs_tex = static_cast<GSTexture*>(im_tex->BackendUserData);
-				GSTexture::GSMap map;
-				if (gs_tex->Map(map, &rect))
+				if (GSTexture* gs_tex = g_gs_device->CreateTexture(im_tex->Width, im_tex->Height, 1, GSTexture::Format::Color))
 				{
-					for (int y = 0; y < upload_h; y++)
-						std::memcpy(map.bits + map.pitch * y, im_tex->GetPixelsAt(rect.x, rect.y + y), upload_pitch);
-
-					gs_tex->Unmap();
+					im_tex->SetTexID(reinterpret_cast<ImTextureID>(gs_tex->GetNativeHandle()));
+					im_tex->BackendUserData = gs_tex;
 				}
 				else
 				{
-					for (int y = 0; y < upload_h; y++)
-						gs_tex->Update({rect.left, rect.top + y, rect.right, rect.top + y + 1},
-							im_tex->GetPixelsAt(rect.x, rect.y + y), upload_pitch);
-				}
-
-				im_tex->Status = ImTextureStatus_OK;
-				break;
-			}
-			case ImTextureStatus_WantDestroy:
-			{
-				GSTexture* gs_tex = static_cast<GSTexture*>(im_tex->BackendUserData);
-				if (gs_tex == nullptr)
+					pxFailRel("Failed to create ImGui texture");
 					break;
+				}
+				[[fallthrough]];
+			case ImTextureStatus_WantUpdates:
+				if (GSTexture* gs_tex = static_cast<GSTexture*>(im_tex->BackendUserData))
+				{
+					// If we fell through from WantCreate, then we are uploading the full size
+					// Otherwise, we are just updating the specified region
+					// clange-format off
+					const int upload_x = (im_tex->Status == ImTextureStatus_WantCreate) ? 0 : im_tex->UpdateRect.x;
+					const int upload_y = (im_tex->Status == ImTextureStatus_WantCreate) ? 0 : im_tex->UpdateRect.y;
+					const int upload_w = (im_tex->Status == ImTextureStatus_WantCreate) ? im_tex->Width : im_tex->UpdateRect.w;
+					const int upload_h = (im_tex->Status == ImTextureStatus_WantCreate) ? im_tex->Height : im_tex->UpdateRect.h;
+					const int upload_pitch = upload_w * im_tex->BytesPerPixel;
+					// clange-format on
 
-				// While it's unlikely we're going to reuse the same size as imgui for rendering,
-				// imgui may request a new atlas of the same size if old font sizes are evicted.
-				Recycle(gs_tex);
+					const GSVector4i rect{
+						upload_x,
+						upload_y,
+						upload_x + upload_w,
+						upload_y + upload_h,
+					};
 
-				im_tex->SetTexID(ImTextureID_Invalid);
-				im_tex->BackendUserData = nullptr;
-				im_tex->Status = ImTextureStatus_Destroyed;
+					GSTexture::GSMap map;
+					if (gs_tex->Map(map, &rect))
+					{
+						for (int y = 0; y < upload_h; y++)
+							std::memcpy(map.bits + map.pitch * y, im_tex->GetPixelsAt(rect.x, rect.y + y), upload_pitch);
+
+						gs_tex->Unmap();
+					}
+					else
+					{
+						for (int y = 0; y < upload_h; y++)
+							gs_tex->Update({rect.left, rect.top + y, rect.right, rect.top + y + 1},
+								im_tex->GetPixelsAt(rect.x, rect.y + y), upload_pitch);
+					}
+
+					im_tex->Status = ImTextureStatus_OK;
+				}
 				break;
-			}
+			case ImTextureStatus_WantDestroy:
+				if (GSTexture* gs_tex = static_cast<GSTexture*>(im_tex->BackendUserData))
+				{
+					// While it's unlikely we're going to reuse the same size as imgui for rendering,
+					// imgui may request a new atlas of the same size if old font sizes are evicted.
+					Recycle(gs_tex);
+
+					im_tex->SetTexID(ImTextureID_Invalid);
+					im_tex->BackendUserData = nullptr;
+					im_tex->Status = ImTextureStatus_Destroyed;
+				}
+				break;
 			default:
 				pxAssert(false);
 				break;
@@ -606,11 +824,40 @@ void GSDevice::TextureRecycleDeleter::operator()(GSTexture* const tex)
 	g_gs_device->Recycle(tex);
 }
 
-GSTexture* GSDevice::FetchSurface(GSTexture::Type type, int width, int height, int levels, GSTexture::Format format, bool clear, bool prefer_unused_texture)
+GSTexture* GSDevice::FetchSurface(GSTexture::Usage usage, const GSVector2i& size, int levels, GSTexture::Format format, bool clear, bool prefer_reuse)
 {
+	return FetchSurface(usage, size.x, size.y, levels, format, clear, prefer_reuse);
+}
+
+GSTexture* GSDevice::FetchSurface(GSTexture::Usage usage, int width, int height, int levels, GSTexture::Format format, bool clear, bool prefer_reuse)
+{
+	// No blanket flush here: what comes back is either brand new or was recycled into the
+	// pool. The deferred-clear calls at the tail guard themselves.
 	const GSVector2i size(std::clamp(width, 1, static_cast<int>(g_gs_device->GetMaxTextureSize())),
 		std::clamp(height, 1, static_cast<int>(g_gs_device->GetMaxTextureSize())));
-	FastList<GSTexture*>& pool = m_pool[type != GSTexture::Type::Texture];
+
+	// Recycle() parks a texture a queued draw still names instead of returning it to the pool.
+	// That is invisible to correctness but not to allocation: if the surface being asked for is
+	// one of those, skipping the flush hands back a different texture than an undeferred run
+	// would, and the working set stays one larger for the rest of the frame. On God of War II
+	// that alone cost +7 render passes. Drain the queue when the answer is in that list, and
+	// only then - an unconditional flush here is what the scheduler exists to avoid.
+	if (!m_deferred_recycle.empty() && !m_flushing)
+	{
+		for (const GSTexture* held : m_deferred_recycle)
+		{
+			if (held->GetUsage() == usage && held->GetFormat() == format && held->GetSize() == size &&
+				held->GetMipmapLevels() == levels)
+			{
+				// Not FlushDeferredDraws: a backend that recorded its rows of its own accord leaves the count at zero
+				// with textures still parked here.
+				FlushDeferredDrawsImpl();
+				break;
+			}
+		}
+	}
+
+	FastList<GSTexture*>& pool = m_pool[!GSTexture::IsTexture(usage)];
 
 	GSTexture* t = nullptr;
 	auto fallback = pool.end();
@@ -621,9 +868,9 @@ GSTexture* GSDevice::FetchSurface(GSTexture::Type type, int width, int height, i
 
 		pxAssert(t);
 
-		if (t->GetType() == type && t->GetFormat() == format && t->GetSize() == size && t->GetMipmapLevels() == levels)
+		if (t->GetUsage() == usage && t->GetFormat() == format && t->GetSize() == size && t->GetMipmapLevels() == levels)
 		{
-			if (!prefer_unused_texture || t->GetLastFrameUsed() != m_frame)
+			if (prefer_reuse || t->GetLastFrameUsed() != m_frame)
 			{
 				m_pool_memory_usage -= t->GetMemUsage();
 				pool.erase(i);
@@ -640,8 +887,7 @@ GSTexture* GSDevice::FetchSurface(GSTexture::Type type, int width, int height, i
 
 	if (!t)
 	{
-		if (pool.size() >= ((type == GSTexture::Type::Texture) ? MAX_POOLED_TEXTURES : MAX_POOLED_TARGETS) &&
-			fallback != pool.end())
+		if (pool.size() >= GetPoolLimit(GSTexture::IsTexture(usage)) && fallback != pool.end())
 		{
 			t = *fallback;
 			m_pool_memory_usage -= t->GetMemUsage();
@@ -649,12 +895,12 @@ GSTexture* GSDevice::FetchSurface(GSTexture::Type type, int width, int height, i
 		}
 		else
 		{
-			t = CreateSurface(type, size.x, size.y, levels, format);
+			t = CreateSurface(usage, size.x, size.y, levels, format);
 			if (!t)
 			{
 				ERROR_LOG("GS: Memory allocation failure for {}x{} texture. Purging pool and retrying.", size.x, size.y);
 				PurgePool();
-				t = CreateSurface(type, size.x, size.y, levels, format);
+				t = CreateSurface(usage, size.x, size.y, levels, format);
 				if (!t)
 				{
 					ERROR_LOG("GS: Memory allocation failure for {}x{} texture after purging pool.", size.x, size.y);
@@ -665,7 +911,7 @@ GSTexture* GSDevice::FetchSurface(GSTexture::Type type, int width, int height, i
 #ifdef PCSX2_DEVBUILD
 			if (GSConfig.UseDebugDevice)
 			{
-				const TextureLabel label = GetTextureLabel(type, format);
+				const TextureLabel label = GetTextureLabel(usage, format);
 				const u32 id = ++s_texture_counts[static_cast<u32>(label)];
 				t->SetDebugName(TinyString::from_format("{} {}", TextureLabelString(label), id));
 			}
@@ -673,26 +919,24 @@ GSTexture* GSDevice::FetchSurface(GSTexture::Type type, int width, int height, i
 		}
 	}
 
-	switch (type)
+	static u64 s_next_lease = 0;
+	t->SetLease(++s_next_lease);
+
+	if (t->IsRenderTarget())
 	{
-	case GSTexture::Type::RenderTarget:
-		{
-			if (clear)
-				ClearRenderTarget(t, 0);
-			else
-				InvalidateRenderTarget(t);
-		}
-		break;
-	case GSTexture::Type::DepthStencil:
-		{
-			if (clear)
-				ClearDepth(t, 0.0f);
-			else
-				InvalidateRenderTarget(t);
-		}
-		break;
-	default:
-		break;
+		if (clear)
+			ClearRenderTarget(t, 0);
+		else
+			InvalidateRenderTarget(t);
+	}
+	else if (t->IsDepthStencil())
+	{
+		// A reused depth buffer's request for stencil was its last owner's.
+		t->ForgetStencilRequest();
+		if (clear)
+			ClearDepth(t, 0.0f);
+		else
+			InvalidateRenderTarget(t);
 	}
 
 	return t;
@@ -703,9 +947,16 @@ void GSDevice::Recycle(GSTexture* t)
 	if (!t)
 		return;
 
-	t->SetLastFrameUsed(m_frame);
+	// Holding the texture back is much cheaper than flushing for it. The texture cache has
+	// dropped its reference, so nobody but the queue can still name it, and the queue is
+	// drained before this list is.
+	if (m_deferred_draw_count != 0 && !m_flushing && DeferredDrawsReference(t))
+	{
+		m_deferred_recycle.push_back(t);
+		return;
+	}
 
-	t->ClearUnorderedAccess();
+	t->SetLastFrameUsed(m_frame);
 	
 #ifdef PCSX2_DEVBUILD
 	t->SetDebugName("");
@@ -715,8 +966,8 @@ void GSDevice::Recycle(GSTexture* t)
 	pool.push_front(t);
 	m_pool_memory_usage += t->GetMemUsage();
 
-	const u32 max_size = t->IsTexture() ? MAX_POOLED_TEXTURES : MAX_POOLED_TARGETS;
-	const u32 max_age = t->IsTexture() ? MAX_TEXTURE_AGE : MAX_TARGET_AGE;
+	const u32 max_size = GetPoolLimit(t->IsTexture());
+	const u32 max_age = GetPoolMaxAge(t->IsTexture());
 	while (pool.size() > max_size)
 	{
 		// Don't toss when the texture was last used in this frame.
@@ -732,20 +983,41 @@ void GSDevice::Recycle(GSTexture* t)
 	}
 }
 
+// The pool budget is per-GPU on mobile: the GPU-profile tables resolve a MobileGsTuning
+// whose pool sizes and ages are sized for the part (an Adreno 200 wants ~48 pooled, a
+// laptop-class Adreno X ~160), instead of the one-size 300 that suits a desktop GPU.
+// Ported from sashkinbro/EmuCoreX, including its __ANDROID__ scoping: off Android the
+// profile is never resolved, so the tuning would still hold its conservative default
+// (96/8/96/6) and would silently cut the desktop pool from 300 to 96.
+u32 GSDevice::GetPoolLimit(bool texture) const
+{
+#if defined(__ANDROID__)
+	return texture ? m_mobile_gs_tuning.pooled_textures : m_mobile_gs_tuning.pooled_targets;
+#else
+	return texture ? MAX_POOLED_TEXTURES : MAX_POOLED_TARGETS;
+#endif
+}
+
+u32 GSDevice::GetPoolMaxAge(bool texture) const
+{
+#if defined(__ANDROID__)
+	return texture ? m_mobile_gs_tuning.texture_age : m_mobile_gs_tuning.target_age;
+#else
+	return texture ? MAX_TEXTURE_AGE : MAX_TARGET_AGE;
+#endif
+}
+
 bool GSDevice::UsesLowerLeftOrigin() const
 {
 	const RenderAPI api = GetRenderAPI();
 	return (api == RenderAPI::OpenGL);
 }
 
-void GSDevice::AgePool()
+void GSDevice::EvictOldPoolTextures()
 {
-	m_frame++;
-
-	// Toss out textures when they're not too-recently used.
 	for (u32 pool_idx = 0; pool_idx < m_pool.size(); pool_idx++)
 	{
-		const u32 max_age = (pool_idx == 0) ? MAX_TEXTURE_AGE : MAX_TARGET_AGE;
+		const u32 max_age = GetPoolMaxAge(pool_idx == 0);
 		FastList<GSTexture*>& pool = m_pool[pool_idx];
 		while (!pool.empty())
 		{
@@ -761,8 +1033,31 @@ void GSDevice::AgePool()
 	}
 }
 
+void GSDevice::AgePool()
+{
+	FlushDeferredDraws();
+	m_frame++;
+	EvictOldPoolTextures();
+}
+
+void GSDevice::AgePoolAfterPresentCapSkip()
+{
+	FlushDeferredDraws();
+	m_frame++;
+
+	// Frame age and deferred draw ordering remain per-frame. Only the deletion
+	// scan is amortized, and its four-frame bound prevents retained pool growth.
+	static constexpr u32 MAX_CLEANUP_DEFERRAL = 4;
+	if (++m_frames_since_pool_cleanup < MAX_CLEANUP_DEFERRAL)
+		return;
+	m_frames_since_pool_cleanup = 0;
+	EvictOldPoolTextures();
+}
+
 void GSDevice::PurgePool()
 {
+	FlushDeferredDraws();
+	m_frames_since_pool_cleanup = 0;
 	for (FastList<GSTexture*>& pool : m_pool)
 	{
 		for (GSTexture* t : pool)
@@ -774,46 +1069,53 @@ void GSDevice::PurgePool()
 
 GSTexture* GSDevice::CreateRenderTarget(int w, int h, GSTexture::Format format, bool clear, bool prefer_reuse)
 {
-	return FetchSurface(GSTexture::Type::RenderTarget, w, h, 1, format, clear, !prefer_reuse);
+	return FetchSurface(GSTexture::RenderTarget, w, h, 1, format, clear, prefer_reuse);
 }
 
 GSTexture* GSDevice::CreateRenderTarget(const GSVector2i& size, GSTexture::Format format, bool clear, bool prefer_reuse)
 {
-	return FetchSurface(GSTexture::Type::RenderTarget, size.x, size.y, 1, format, clear, !prefer_reuse);
+	return FetchSurface(GSTexture::RenderTarget, size.x, size.y, 1, format, clear, prefer_reuse);
 }
 
-GSTexture* GSDevice::CreateDepthStencil(int w, int h, bool clear, bool prefer_reuse)
+GSTexture* GSDevice::CreateFeedbackTarget(int w, int h, GSTexture::Format format, bool clear, bool prefer_reuse)
 {
-	return FetchSurface(GSTexture::Type::DepthStencil, w, h, 1, GSTexture::Format::DepthStencil,
-		clear, !prefer_reuse);
+	return FetchSurface(GSTexture::FeedbackTarget, w, h, 1, format, clear, prefer_reuse);
 }
 
-GSTexture* GSDevice::CreateDepthStencil(const GSVector2i& size, bool clear, bool prefer_reuse)
+GSTexture* GSDevice::CreateFeedbackTarget(const GSVector2i& size, GSTexture::Format format, bool clear, bool prefer_reuse)
 {
-	return FetchSurface(GSTexture::Type::DepthStencil, size.x, size.y, 1, GSTexture::Format::DepthStencil,
-		clear, !prefer_reuse);
+	return FetchSurface(GSTexture::FeedbackTarget, size.x, size.y, 1, format, clear, prefer_reuse);
 }
 
-GSTexture* GSDevice::CreateDepthColor(int w, int h, bool clear, bool prefer_reuse)
+GSTexture::Usage GSDevice::GetDepthStencilUsage() const
 {
-	return FetchSurface(GSTexture::Type::RenderTarget, w, h, 1, GSTexture::Format::DepthColor,
-		clear, !prefer_reuse);
+	GSTexture::Usage usage = m_features.depth_feedback ? GSTexture::FeedbackDepth : GSTexture::DepthStencil;
+	if (m_features.stencil_on_request && m_frame < m_depth_stencil_until)
+		usage |= GSTexture::Usage::Stencil;
+	return usage;
 }
 
-GSTexture* GSDevice::CreateDepthColor(const GSVector2i& size, bool clear, bool prefer_reuse)
+GSTexture* GSDevice::CreateDepthStencil(int w, int h, bool clear, bool prefer_reuse, bool stencil)
 {
-	return FetchSurface(GSTexture::Type::RenderTarget, size.x, size.y, 1, GSTexture::Format::DepthColor,
-		clear, !prefer_reuse);
+	GSTexture::Usage usage = GetDepthStencilUsage();
+	if (stencil && m_features.stencil_on_request)
+		usage |= GSTexture::Usage::Stencil;
+	return FetchSurface(usage, w, h, 1, GSTexture::Format::DepthStencil, clear, prefer_reuse);
 }
 
-GSTexture* GSDevice::CreateTexture(int w, int h, int mipmap_levels, GSTexture::Format format, bool prefer_reuse /* = false */)
+GSTexture* GSDevice::CreateDepthStencil(const GSVector2i& size, bool clear, bool prefer_reuse, bool stencil)
+{
+	return CreateDepthStencil(size.x, size.y, clear, prefer_reuse, stencil);
+}
+
+GSTexture* GSDevice::CreateTexture(int w, int h, int mipmap_levels, GSTexture::Format format, bool prefer_reuse)
 {
 	pxAssert(mipmap_levels != 0 && (mipmap_levels < 0 || mipmap_levels <= GetMipmapLevelsForSize(w, h)));
 	const int levels = mipmap_levels < 0 ? GetMipmapLevelsForSize(w, h) : mipmap_levels;
-	return FetchSurface(GSTexture::Type::Texture, w, h, levels, format, false, m_features.prefer_new_textures && !prefer_reuse);
+	return FetchSurface(GSTexture::Texture, w, h, levels, format, false, m_features.prefer_new_textures && prefer_reuse);
 }
 
-GSTexture* GSDevice::CreateTexture(const GSVector2i& size, int mipmap_levels, GSTexture::Format format, bool prefer_reuse /* = false */)
+GSTexture* GSDevice::CreateTexture(const GSVector2i& size, int mipmap_levels, GSTexture::Format format, bool prefer_reuse)
 {
 	return CreateTexture(size.x, size.y, mipmap_levels, format, prefer_reuse);
 }
@@ -830,7 +1132,7 @@ GSTexture* GSDevice::CreateCompatible(GSTexture* tex, const GSVector2i& size, bo
 
 GSTexture* GSDevice::CreateCompatible(GSTexture* tex, int w, int h, bool clear, bool prefer_reuse)
 {
-	return FetchSurface(tex->GetType(), w, h, 1, tex->GetFormat(), clear, !prefer_reuse);
+	return FetchSurface(tex->GetUsage(), w, h, 1, tex->GetFormat(), clear, prefer_reuse);
 }
 
 void GSDevice::DoStretchRectWithAssertions(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex,
@@ -838,6 +1140,7 @@ void GSDevice::DoStretchRectWithAssertions(GSTexture* sTex, const GSVector4& sRe
 {
 	pxAssert((dTex && dTex->IsDepthLike()) == shader.Float32Output());
 	pxAssert(!(filter == Biln && shader.SupportsBilinear())); // Don't allow HW bilinear if SW bilinear is required.
+	FlushDeferredDraws();
 	GL_INS("StretchRect(%s) {%d,%d} %dx%d -> {%d,%d) %dx%d", ShaderConvertName(shader.Shader()),
 		int(sRect.left), int(sRect.top),
 		int(sRect.right - sRect.left), int(sRect.bottom - sRect.top), int(dRect.left), int(dRect.top),
@@ -845,9 +1148,82 @@ void GSDevice::DoStretchRectWithAssertions(GSTexture* sTex, const GSVector4& sRe
 	DoStretchRect(sTex, sRect, dTex, dRect, shader, filter);
 }
 
+// Resolves a StretchRect edge onto the texel grid. Both coordinate spaces reach us as integer
+// rects that were divided and re-multiplied by a texture dimension along the way, so the value
+// we see is the intended integer plus a few ULPs of round-trip error. Anything further off the
+// grid than that is a deliberate offset -- a half-texel inset, say -- and has to keep going
+// through the shader, which is why the tolerance is far below the smallest offset anyone means.
+static bool SnapStretchRectEdgeToTexel(float v, s32& out)
+{
+	constexpr float tolerance = 1.0f / 512.0f;
+	const float rounded = std::round(v);
+	out = static_cast<s32>(rounded);
+	return std::abs(v - rounded) <= tolerance;
+}
+
+bool GSDevice::TryStretchRectAsCopy(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex,
+	const GSVector4& dRect, ShaderConvertSelector shader)
+{
+	// Only a plain copy is equivalent. Anything that reformats, rewrites channels or moves
+	// colour into depth needs the shader that was asked for.
+	const ShaderConvert sh = shader.Shader();
+	if ((sh != ShaderConvert::COPY && sh != ShaderConvert::DEPTH_COPY) || shader.Mask() != 0xf)
+		return false;
+
+	if (!sTex || !dTex || sTex == dTex || sTex->GetFormat() != dTex->GetFormat())
+		return false;
+
+	// Copies are per-aspect, so a colour-usage texture and a depth-usage one can't be copied
+	// between even when their formats agree.
+	if (sTex->IsDepthStencil() != dTex->IsDepthStencil())
+		return false;
+
+	// A source that is a pending clear or is invalidated has no contents to copy, and the two
+	// paths resolve that from opposite ends -- the draw path carries the clear into the
+	// destination's load op, the copy path commits it to the source first. Neither is what this
+	// exists for, so leave them where they already work.
+	if (sTex->GetState() != GSTexture::State::Dirty)
+		return false;
+
+	const GSVector2i ssize = sTex->GetSize();
+	const GSVector2i dsize = dTex->GetSize();
+
+	// Source coordinates arrive normalized, destination coordinates in pixels.
+	s32 sx, sy, sz, sw, dx, dy, dz, dw;
+	if (!SnapStretchRectEdgeToTexel(sRect.x * static_cast<float>(ssize.x), sx) ||
+		!SnapStretchRectEdgeToTexel(sRect.y * static_cast<float>(ssize.y), sy) ||
+		!SnapStretchRectEdgeToTexel(sRect.z * static_cast<float>(ssize.x), sz) ||
+		!SnapStretchRectEdgeToTexel(sRect.w * static_cast<float>(ssize.y), sw) ||
+		!SnapStretchRectEdgeToTexel(dRect.x, dx) || !SnapStretchRectEdgeToTexel(dRect.y, dy) ||
+		!SnapStretchRectEdgeToTexel(dRect.z, dz) || !SnapStretchRectEdgeToTexel(dRect.w, dw))
+	{
+		return false;
+	}
+
+	// 1:1 only -- a scaled copy is a resample, and then the filter the caller asked for matters.
+	// At 1:1 every sample lands dead centre on its texel, so Nearest and Biln agree with each
+	// other and with the copy, which is why the filter isn't consulted here.
+	if ((sz - sx) != (dz - dx) || (sw - sy) != (dw - dy) || sz <= sx || sw <= sy)
+		return false;
+
+	// The draw path scissors an out-of-bounds destination and clamps out-of-bounds source
+	// coordinates to the edge texel. A copy can do neither, so those stay with the shader.
+	if (sx < 0 || sy < 0 || sz > ssize.x || sw > ssize.y || dx < 0 || dy < 0 || dz > dsize.x || dw > dsize.y)
+		return false;
+
+	GL_INS("StretchRect(%s) served as copy: {%d,%d} %dx%d -> {%d,%d}", ShaderConvertName(sh), sx, sy, sz - sx,
+		sw - sy, dx, dy);
+
+	CopyRect(sTex, dTex, GSVector4i(sx, sy, sz, sw), static_cast<u32>(dx), static_cast<u32>(dy));
+	return true;
+}
+
 void GSDevice::StretchRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect,
 	ShaderConvertSelector shader, Filter filter)
 {
+	if (TryStretchRectAsCopy(sTex, sRect, dTex, dRect, shader))
+		return;
+
 	DoStretchRectWithAssertions(sTex, sRect, dTex, dRect, shader, filter);
 }
 
@@ -868,7 +1244,7 @@ void GSDevice::StretchRectAuto(GSTexture* sTex, const GSVector4& sRect, GSTextur
 	if (shader.SupportsBilinear() && filter == Biln)
 	{
 		// Bilinear is emulated in the shader.
-		shader.SetFilter(Biln);
+		shader = shader.SetFilter(Biln);
 		filter = Nearest;
 	}
 	StretchRect(sTex, sRect, dTex, dRect, shader, filter);
@@ -901,14 +1277,153 @@ void GSDevice::StretchRectAutoMask(GSTexture* sTex, GSTexture* dTex, bool red, b
 	StretchRectAutoMask(sTex, dTex, GSVector4(dTex->GetRect()), red, green, blue, alpha, src_bpp, dst_bpp);
 }
 
-void GSDevice::DrawMultiStretchRects(
+void GSDevice::RenderHW(GSHWDrawConfig& config)
+{
+	if (m_rows_defer)
+		RowsOtherDraw();
+	// m_flushing: we are already inside Emit(), so this is a draw the backend is issuing
+	// on its own behalf. IsDSInRTActive: the caller is mid depth-as-colour sequence and
+	// will tear the temporary target down as soon as we return. colclip_hw: the backend
+	// grows colclip_update_area in the caller's config, and the scheduler replays a copy,
+	// so a held draw's area would never reach the resolve. m_colclip_rt: while the colclip
+	// texture exists the backend turns colclip on for every draw at replay.
+	if (!GSConfig.CoalesceRenderPasses || m_flushing || IsDSInRTActive() || config.ps.colclip_hw || m_colclip_rt ||
+		!GSPassScheduler::IsDeferrable(config))
+	{
+		FlushDeferredDraws();
+		DoRenderHW(config);
+		return;
+	}
+
+	if (m_pass_scheduler->TryEnqueue(config) != GSPassScheduler::Disposition::Queued)
+	{
+		// Either this draw can see something already queued, or a cap was reached. Emit the
+		// backlog and retry once against an empty queue; a draw that still will not fit is
+		// bigger than the whole arena, so just render it.
+		FlushDeferredDraws();
+		if (m_pass_scheduler->TryEnqueue(config) != GSPassScheduler::Disposition::Queued)
+		{
+			DoRenderHW(config);
+			return;
+		}
+	}
+
+	m_deferred_draw_count = m_pass_scheduler->GetCount();
+}
+
+bool GSDevice::DeferredDrawsReference(const GSTexture* tex) const
+{
+	return m_pass_scheduler->References(tex) || m_rows->References(tex);
+}
+
+void GSDevice::DrawRow(GSHWDrawConfig& config, GSRowDeviceCache& cache)
+{
+	m_rows_serial++;
+	// With coalescing on a row is a draw like any other, so that the render-pass scheduler can hold it. Drawn at once it
+	// would first empty the scheduler's queue, and most draws in a frame are rows, so no run would ever get together.
+	// The rows' own hold below stays out of it: two queues would have to be ordered against each other.
+	if (GSConfig.CoalesceRenderPasses)
+	{
+		RenderHW(config);
+		return;
+	}
+	// m_flushing: a row drawn while pending rows are recorded.
+	// Colour clipping is a state machine across draws that lives in the caller's configuration: the backend writes its
+	// mode and update area back into it, and the next draws read them. Such a draw is drawn now.
+	if (!m_rows_defer || m_flushing || IsDSInRTActive() || m_colclip_rt ||
+		config.colclip_mode != GSHWDrawConfig::ColClipMode::NoModify || config.ps.colclip_hw ||
+		config.colclip_native_scale > 1.0f)
+	{
+		FlushDeferredDraws();
+		DoDrawRow(config, cache);
+		return;
+	}
+
+	GSRowEmitter& rows = *m_rows;
+
+	// The twin of the base drawn just before it waits for later bases, if the backend can hold it.
+	if (rows.IsTwin(config))
+	{
+		if (rows.Held() < GSRowEmitter::MAX_HELD && RowsHoldTwin(config, cache))
+		{
+			rows.NoteHeld(config);
+			UpdateDeferredCount();
+			return;
+		}
+		FlushDeferredDraws();
+		DoDrawRow(config, cache);
+		UpdateDeferredCount();
+		return;
+	}
+
+	// While twins are held, only a base on their targets that reads neither, and that the backend draws in the open
+	// pass, goes ahead of them. Anything else records what is pending first: the open group, then the twins.
+	const bool base = GSRowEmitter::CanBeTwinBase(config);
+	if (rows.Held() != 0 && !(base && rows.MayGoAhead(config) && RowsMayGoAhead(config)))
+		FlushDeferredDraws();
+
+	if (RowsJoin(config, cache))
+	{
+		rows.Mark(config.tex);
+		rows.Mark(config.pal);
+		rows.SetGroupTargets(config.rt, config.ds);
+	}
+	else
+	{
+		RowsRecordOpen();
+		DoDrawRow(config, cache);
+	}
+
+	if (base)
+		rows.RememberBase(config);
+	else
+		rows.ForgetBase();
+	UpdateDeferredCount();
+}
+
+void GSDevice::FlushDeferredRows()
+{
+	if (!m_flushing && (m_rows->Pending() != 0 || RowsOpen()))
+		FlushDeferredDrawsImpl();
+}
+
+void GSDevice::UpdateDeferredCount()
+{
+	m_deferred_draw_count = m_pass_scheduler->GetCount() + m_rows->Pending() + (RowsOpen() ? 1u : 0u);
+}
+
+void GSDevice::FlushDeferredDrawsImpl()
+{
+	pxAssert(!m_flushing);
+
+	m_flushing = true;
+	m_pass_scheduler->Emit(this);
+	RowsEmit();
+	m_rows->Clear();
+	m_flushing = false;
+
+	m_deferred_draw_count = 0;
+
+	// The draws that were holding these back have run, so the pool can have them. Swap
+	// first: Recycle() is re-entrant through the backend overrides.
+	if (!m_deferred_recycle.empty())
+	{
+		std::vector<GSTexture*> pending;
+		pending.swap(m_deferred_recycle);
+		for (GSTexture* tex : pending)
+			Recycle(tex);
+	}
+}
+
+void GSDevice::DoDrawMultiStretchRects(
 	const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader)
 {
 	for (u32 i = 0; i < num_rects; i++)
 	{
+		// A shader that filters by itself keeps the filter the caller gave it, and takes a point sampler.
 		const MultiStretchRect& sr = rects[i];
-		g_gs_device->StretchRect(sr.src, sr.src_rect, dTex, sr.dst_rect,
-			shader.SetMask(rects[0].wmask.wrgba).SetFilter(sr.filter), sr.filter);
+		StretchRect(sr.src, sr.src_rect, dTex, sr.dst_rect, shader.SetMask(sr.wmask.wrgba),
+			shader.SupportsBilinear() ? Nearest : sr.filter);
 	}
 }
 
@@ -916,12 +1431,18 @@ void GSDevice::SortMultiStretchRects(MultiStretchRect* rects, u32 num_rects)
 {
 	// Depending on num_rects, insertion sort may be better here.
 	std::sort(rects, rects + num_rects, [](const MultiStretchRect& lhs, const MultiStretchRect& rhs) {
-		return lhs.src < rhs.src || lhs.filter < rhs.filter;
+		// Strict weak ordering: only tie-break on filter when src is equal. The old
+		// `lhs.src < rhs.src || lhs.filter < rhs.filter` is not a valid comparator
+		// (it can report both a<b and b<a), which is undefined behaviour in std::sort.
+		if (lhs.src != rhs.src)
+			return lhs.src < rhs.src;
+		return lhs.filter < rhs.filter;
 	});
 }
 
 void GSDevice::ClearCurrent()
 {
+	FlushDeferredDraws();
 	m_current = nullptr;
 
 	delete m_merge;
@@ -929,31 +1450,47 @@ void GSDevice::ClearCurrent()
 	delete m_blend;
 	delete m_mad;
 	delete m_target_tmp;
+	delete m_shader_chain_in;
+	delete m_shader_chain_out;
 	delete m_cas;
+	delete m_mfx_output;
+	delete m_fsr1_easu;
+	delete m_fsr1_output;
+	delete m_sgsr_output;
 
 	m_merge = nullptr;
 	m_weavebob = nullptr;
 	m_blend = nullptr;
 	m_mad = nullptr;
 	m_target_tmp = nullptr;
+	m_shader_chain_in = nullptr;
+	m_shader_chain_out = nullptr;
+	m_chain_source = {};
 	m_cas = nullptr;
+	m_mfx_output = nullptr;
+	m_fsr1_easu = nullptr;
+	m_fsr1_output = nullptr;
+	m_sgsr_output = nullptr;
 }
 
-void GSDevice::Merge(GSTexture* sTex[3], GSVector4* sRect, GSVector4* dRect, const GSVector2i& fs, const GSRegPMODE& PMODE, const GSRegEXTBUF& EXTBUF, u32 c)
+void GSDevice::Merge(GSTexture* sTex[3], GSVector4* sRect, GSVector4* dRect, const MergeTopBand* top_band, const GSVector2i& fs, const GSRegPMODE& PMODE, const GSRegEXTBUF& EXTBUF, u32 c)
 {
+	FlushDeferredDraws();
 	if (ResizeRenderTarget(&m_merge, fs.x, fs.y, false, false))
-		DoMerge(sTex, sRect, m_merge, dRect, PMODE, EXTBUF, c, BilnIf(GSConfig.PCRTCOffsets));
+		DoMerge(sTex, sRect, m_merge, dRect, top_band, PMODE, EXTBUF, c, BilnIf(GSConfig.PCRTCOffsets));
 
 	m_current = m_merge;
 }
 
-void GSDevice::Interlace(const GSVector2i& ds, int field, int mode, float yoffset)
+void GSDevice::Interlace(const GSVector2i& ds, int field, int mode, float yoffset, const GSFieldPadRows& top_pad,
+	float line_rows, float line_origin)
 {
+	FlushDeferredDraws();
 	static int bufIdx = 0;
 	float offset = yoffset * static_cast<float>(field);
 	offset = GSConfig.DisableInterlaceOffset ? 0.0f : offset;
 
-	auto do_interlace = [this](GSTexture* sTex, GSTexture* dTex, ShaderInterlace shader, Filter filter, float yoffset, int bufIdx) {
+	auto do_interlace = [this, top_pad, line_rows, line_origin](GSTexture* sTex, GSTexture* dTex, ShaderInterlace shader, Filter filter, float yoffset, int bufIdx) {
 		const GSVector2i ds_i = dTex->GetSize();
 		const GSVector2 ds = GSVector2(static_cast<float>(ds_i.x), static_cast<float>(ds_i.y));
 
@@ -971,7 +1508,8 @@ void GSDevice::Interlace(const GSVector2i& ds, int field, int mode, float yoffse
 		}
 
 		const InterlaceConstantBuffer cb = {
-			GSVector4(static_cast<float>(bufIdx), 1.0f / ds.y, ds.y, MAD_SENSITIVITY)
+			GSVector4(static_cast<float>(bufIdx), 1.0f / ds.y, ds.y, MAD_SENSITIVITY),
+			GSVector4(top_pad.first, top_pad.end, line_rows, line_origin)
 		};
 
 		GL_PUSH("DoInterlace %dx%d Shader:%d Filter:%d", ds_i.x, ds_i.y, static_cast<int>(shader), filter);
@@ -1009,6 +1547,12 @@ void GSDevice::Interlace(const GSVector2i& ds, int field, int mode, float yoffse
 			do_interlace(m_mad, m_weavebob, ShaderInterlace::MAD_RECONSTRUCT, Nearest, 0, bufIdx);
 			m_current = m_weavebob;
 			break;
+		case 4: // Comb-adaptive, for woven interlaced video: keeps this field's lines, rebuilds the other
+		        // field's where they comb.
+			ResizeRenderTarget(&m_weavebob, ds.x, ds.y, true, false);
+			do_interlace(m_merge, m_weavebob, ShaderInterlace::COMB, Nearest, 0.0f, field);
+			m_current = m_weavebob;
+			break;
 		default:
 			m_current = m_merge;
 			break;
@@ -1017,6 +1561,7 @@ void GSDevice::Interlace(const GSVector2i& ds, int field, int mode, float yoffse
 
 void GSDevice::FXAA()
 {
+	FlushDeferredDraws();
 	// Combining FXAA+ShadeBoost can't share the same target.
 	GSTexture*& dTex = (m_current == m_target_tmp) ? m_merge : m_target_tmp;
 	if (ResizeRenderTarget(&dTex, m_current->GetWidth(), m_current->GetHeight(), false, false))
@@ -1026,8 +1571,74 @@ void GSDevice::FXAA()
 	}
 }
 
+bool GSDevice::ApplyShaderChain(const GSVector2i& output_size)
+{
+	FlushDeferredDraws();
+	// Guarded here rather than in the backends so a device that never overrides
+	// DoApplyShaderChain (software, or a build without librashader) costs nothing.
+	const bool wanted = GSConfig.ShaderChainEnabled && !GSConfig.ShaderChainPreset.empty();
+	// Frees a chain that is no longer wanted. GSRenderer::Merge only calls this while one is,
+	// so the release doesn't run from there.
+	if (!wanted && m_shader_chain_loaded)
+	{
+		ReleaseShaderChain();
+		m_shader_chain_loaded = false;
+		delete m_shader_chain_in;
+		delete m_shader_chain_out;
+		m_shader_chain_in = nullptr;
+		m_shader_chain_out = nullptr;
+	}
+	if (!wanted || !m_current)
+		return false;
+
+	// A minimised or mid-resize window yields a degenerate rect; never build a 0-sized target.
+	if (output_size.x <= 0 || output_size.y <= 0)
+		return false;
+
+	// Same ping-pong as FXAA: the chain reads m_current, so it can't also write it. Unlike FXAA
+	// the target is sized to the caller's on-screen rect rather than to m_current — see the
+	// header for why that has to be the aspect-corrected rect and not the window.
+	GSTexture*& dTex = (m_current == m_target_tmp) ? m_merge : m_target_tmp;
+	if (!ResizeRenderTarget(&dTex, output_size.x, output_size.y, false, false))
+		return false;
+
+	// Shader Resolution: below 100%, the chain runs that much smaller at both ends. The game's
+	// frame is shrunk into it going in, it draws into an image that much smaller than the screen,
+	// and that image is stretched to the screen. Presets run passes at a multiple of their source,
+	// so the saving compounds: at 67% the chain draws about 0.44 of the pixels.
+	GSTexture* chain_in = m_current;
+	GSTexture* chain_out = dTex;
+	const int scale = std::clamp(GSConfig.ShaderChainScale, 25, 100);
+	if (scale < 100)
+	{
+		const auto shrink = [scale](int size) { return std::max(1, size * scale / 100); };
+		if (!ResizeRenderTarget(&m_shader_chain_in, shrink(m_current->GetWidth()), shrink(m_current->GetHeight()), false, false) ||
+			!ResizeRenderTarget(&m_shader_chain_out, shrink(output_size.x), shrink(output_size.y), false, false))
+			return false;
+		StretchRect(m_current, m_shader_chain_in, ShaderConvert::COPY, Biln);
+		chain_in = m_shader_chain_in;
+		chain_out = m_shader_chain_out;
+	}
+
+	// Only swap on success — a failed chain (bad preset, unsupported backend) must leave
+	// m_current pointing at the unshaded frame rather than at a target nothing rendered to.
+	if (!DoApplyShaderChain(chain_in, chain_out))
+		return false;
+	if (chain_out != dTex)
+		StretchRect(chain_out, dTex, ShaderConvert::COPY, Biln);
+
+	m_shader_chain_loaded = true;
+	// Frame generation reads the unshaded frame. Nothing writes it again before this vsync's
+	// present: the ping-pong above drew into the other target.
+	m_chain_source = {m_current, GSVector2i(chain_out->GetWidth(), chain_out->GetHeight()),
+		GSVector2i(chain_in->GetWidth(), chain_in->GetHeight())};
+	m_current = dTex;
+	return true;
+}
+
 void GSDevice::ShadeBoost()
 {
+	FlushDeferredDraws();
 	if (ResizeRenderTarget(&m_target_tmp, m_current->GetWidth(), m_current->GetHeight(), false, false))
 	{
 		// predivide to avoid the divide (multiply) in the shader
@@ -1045,6 +1656,7 @@ void GSDevice::ShadeBoost()
 
 void GSDevice::Resize(int width, int height)
 {
+	FlushDeferredDraws();
 	GSTexture*& dTex = (m_current == m_target_tmp) ? m_merge : m_target_tmp;
 	GSVector2i s = m_current->GetSize();
 	int multiplier = 1;
@@ -1082,10 +1694,16 @@ bool GSDevice::ResizeRenderTarget(GSTexture** t, int w, int h, bool preserve_con
 	}
 
 	const GSTexture::Format fmt = orig_tex ? orig_tex->GetFormat() : GSTexture::Format::Color;
+	const GSTexture::Usage usage = orig_tex ? orig_tex->GetUsage() : GSTexture::RenderTarget;
 	const bool really_preserve_contents = (preserve_contents && orig_tex);
-	GSTexture* new_tex = FetchSurface(GSTexture::Type::RenderTarget, w, h, 1, fmt, !really_preserve_contents, true);
+	GSTexture* new_tex = FetchSurface(usage, w, h, 1, fmt, !really_preserve_contents, false);
 	if (!new_tex)
 	{
+		// A failed resize leaves the old target installed.
+		if (PineDraw::Active()) [[unlikely]]
+			PineDraw::RejectFrame();
+		if (PineImage::Pending()) [[unlikely]]
+			PineImage::Reject();
 		Console.WriteLn("%dx%d texture allocation failed in ResizeTexture()", w, h);
 		return false;
 	}
@@ -1109,15 +1727,17 @@ bool GSDevice::ResizeRenderTarget(GSTexture** t, int w, int h, bool preserve_con
 	return true;
 }
 
-void GSDevice::BeginDSAsRT(GSTexture* ds, const GSVector4i& drawarea)
+void GSDevice::DoBeginDSAsRT(GSTexture* ds, const GSVector4i& drawarea)
 {
 	// Create a temporary RT and copy the area needed for the draw.
 	const int w = ds->GetWidth();
 	const int h = ds->GetHeight();
-	m_ds_as_rt = g_gs_device->CreateRenderTarget(w, h, GSTexture::Format::DepthColor, false, true);
-	const GSVector4 dRect(drawarea);
-	const GSVector4 sRect(dRect.x / w, dRect.y / h, dRect.z / w, dRect.w / h);
-	StretchRectAuto(ds, sRect, m_ds_as_rt, dRect, Nearest);
+	if ((m_ds_as_rt = g_gs_device->CreateFeedbackTarget(w, h, GSTexture::Format::DepthColor, false, true)))
+	{
+		const GSVector4 dRect(drawarea);
+		const GSVector4 sRect(dRect.x / w, dRect.y / h, dRect.z / w, dRect.w / h);
+		StretchRectAuto(ds, sRect, m_ds_as_rt, dRect, Nearest);
+	}
 }
 
 void GSDevice::EndDSAsRT()
@@ -1139,6 +1759,11 @@ void GSDevice::EndDSAsRT()
 #define A_CPU 1
 #include "bin/resources/shaders/common/ffx_a.h"
 #include "bin/resources/shaders/common/ffx_cas.h"
+// FSR needs the 2021 revision of ffx_a.h on the GPU side, but its CPU-side constant setup
+// (FsrEasuConOffset/FsrRcasCon) is satisfied by the 2019 header above - which is the one
+// PCSX2 patched locally for Metal (A16/A_MSL/A_MAYBE_UNUSED) and that ffx_cas.h depends on.
+// So only the shader gets the 2021 copy; nothing here includes ffx_a_fsr1.h.
+#include "bin/resources/shaders/common/ffx_fsr1.h"
 
 #if defined(__clang__)
 #pragma clang diagnostic pop
@@ -1159,24 +1784,48 @@ bool GSDevice::GetCASShaderSource(std::string* source)
 	return true;
 }
 
+bool GSDevice::GetFSR1ShaderSource(std::string* source, bool easu_pass)
+{
+	std::optional<std::string> ffx_a_source = ReadShaderSource("shaders/common/ffx_a_fsr1.h");
+	std::optional<std::string> ffx_fsr1_source = ReadShaderSource("shaders/common/ffx_fsr1.h");
+	if (!ffx_a_source.has_value() || !ffx_fsr1_source.has_value())
+		return false;
+
+	// FSR_EASU_F/FSR_RCAS_F gate which function bodies ffx_fsr1.h emits at all, so the pass has
+	// to be chosen before the preprocessor runs. That is why this takes easu_pass rather than
+	// letting the backend pick with a specialization constant the way cas.glsl does.
+	source->insert(0, easu_pass ? "#version 460 core\n#define FSR_PASS_EASU 1\n"
+	                            : "#version 460 core\n#define FSR_PASS_EASU 0\n");
+
+	// Same cheeky string replace as CAS above - our shader compilers don't support includes.
+	StringUtil::ReplaceAll(source, "#include \"ffx_a_fsr1.h\"", ffx_a_source.value());
+	StringUtil::ReplaceAll(source, "#include \"ffx_fsr1.h\"", ffx_fsr1_source.value());
+	return true;
+}
+
+bool GSDevice::ResizeShaderWriteTexture(GSTexture*& tex, int width, int height, const char* name)
+{
+	if (tex && tex->GetWidth() == width && tex->GetHeight() == height)
+		return true;
+
+	delete tex;
+	tex = CreateSurface(GSTexture::ShaderWriteTexture, width, height, 1, GSTexture::Format::Color);
+	if (!tex)
+		Console.Error("Failed to allocate %s texture.", name);
+	return tex != nullptr;
+}
+
 void GSDevice::CAS(GSTexture*& tex, GSVector4i& src_rect, GSVector4& src_uv, const GSVector4& draw_rect, bool sharpen_only)
 {
+	FlushDeferredDraws();
 	const int dst_width = sharpen_only ? src_rect.width() : static_cast<int>(std::ceil(draw_rect.z - draw_rect.x));
 	const int dst_height = sharpen_only ? src_rect.height() : static_cast<int>(std::ceil(draw_rect.w - draw_rect.y));
 	const int src_offset_x = static_cast<int>(src_rect.x);
 	const int src_offset_y = static_cast<int>(src_rect.y);
 
 	GSTexture* src_tex = tex;
-	if (!m_cas || m_cas->GetWidth() != dst_width || m_cas->GetHeight() != dst_height)
-	{
-		delete m_cas;
-		m_cas = CreateSurface(GSTexture::Type::RWTexture, dst_width, dst_height, 1, GSTexture::Format::Color);
-		if (!m_cas)
-		{
-			Console.Error("Failed to allocate CAS RW texture.");
-			return;
-		}
-	}
+	if (!ResizeShaderWriteTexture(m_cas, dst_width, dst_height, "CAS RW"))
+		return;
 
 	std::array<u32, NUM_CAS_CONSTANTS> consts;
 	CasSetup(&consts[0], &consts[4], static_cast<float>(GSConfig.CAS_Sharpness) * 0.01f,
@@ -1193,6 +1842,174 @@ void GSDevice::CAS(GSTexture*& tex, GSVector4i& src_rect, GSVector4& src_uv, con
 	}
 
 	tex = m_cas;
+	src_rect = GSVector4i(0, 0, dst_width, dst_height);
+	src_uv = GSVector4(0.0f, 0.0f, 1.0f, 1.0f);
+}
+
+bool GSDevice::MetalFXUpscale(GSTexture*& tex, GSVector4i& src_rect, const GSVector4& draw_rect)
+{
+	static constexpr std::array<float, static_cast<size_t>(GSMetalFXQuality::MaxCount)> scales = {1.0f, 0.85f, 0.7f};
+	const float scale = scales[static_cast<size_t>(GSConfig.MetalFXQuality)];
+	const float target_width = std::ceil((draw_rect.z - draw_rect.x) * scale);
+	const float target_height = std::ceil((draw_rect.w - draw_rect.y) * scale);
+
+	// The whole texture, not src_rect: a shader pack's picture is already screen sized, and the
+	// trimmed edges would make it look smaller.
+	if (src_rect.rempty() || tex->GetWidth() >= target_width || tex->GetHeight() >= target_height)
+		return false;
+
+	const float scale_x = target_width / static_cast<float>(src_rect.width());
+	const float scale_y = target_height / static_cast<float>(src_rect.height());
+	const float width = std::round(static_cast<float>(tex->GetWidth()) * scale_x);
+	const float height = std::round(static_cast<float>(tex->GetHeight()) * scale_y);
+	if (std::max(width, height) > static_cast<float>(m_max_texture_size))
+		return false;
+
+	FlushDeferredDraws();
+	if (!DoMetalFXSpatial(tex, static_cast<int>(width), static_cast<int>(height)))
+	{
+		// leave textures intact if we failed
+		Console.Warning("Applying MetalFX spatial upscale failed.");
+		return false;
+	}
+
+	tex = m_mfx_output;
+	src_rect = GSVector4i(GSVector4(src_rect) * GSVector4(scale_x, scale_y, scale_x, scale_y), false);
+	return true;
+}
+
+void GSDevice::FSR1Upscale(GSTexture*& tex, GSVector4i& src_rect, GSVector4& src_uv, const GSVector4& draw_rect)
+{
+	FlushDeferredDraws();
+	const int dst_width = static_cast<int>(std::ceil(draw_rect.z - draw_rect.x));
+	const int dst_height = static_cast<int>(std::ceil(draw_rect.w - draw_rect.y));
+	if (dst_width <= 0 || dst_height <= 0)
+		return;
+
+	static int s_logged_w = 0, s_logged_h = 0;
+	if (s_logged_w != dst_width || s_logged_h != dst_height)
+	{
+		s_logged_w = dst_width;
+		s_logged_h = dst_height;
+		Console.WriteLnFmt("@@ANDROID_FSR1@@ upscaling {}x{} -> {}x{} (sharpness {})",
+			tex->GetWidth(), tex->GetHeight(), dst_width, dst_height, GSConfig.FSR_Sharpness);
+	}
+
+	GSTexture* src_tex = tex;
+
+	// Two targets, not one: RCAS is a separate dispatch that reads EASU's whole output, so it
+	// cannot write in place.
+	if (!ResizeShaderWriteTexture(m_fsr1_easu, dst_width, dst_height, "FSR1 EASU") ||
+		!ResizeShaderWriteTexture(m_fsr1_output, dst_width, dst_height, "FSR1 RCAS"))
+	{
+		return;
+	}
+
+	// Zero-initialised, and pushed whole by both passes: the shader reads the fifth vector
+	// ("Sample") unconditionally to pick AMD's gamma2 output path, which we never want.
+	std::array<u32, NUM_FSR1_CONSTANTS> consts = {};
+
+	// EASU distinguishes the displayed region from the resource holding it: the viewport is the
+	// cropped src_rect, the size is the whole texture, and the offset puts the two together.
+	FsrEasuConOffset(&consts[0], &consts[4], &consts[8], &consts[12],
+		static_cast<AF1>(src_rect.width()), static_cast<AF1>(src_rect.height()),
+		static_cast<AF1>(src_tex->GetWidth()), static_cast<AF1>(src_tex->GetHeight()),
+		static_cast<AF1>(dst_width), static_cast<AF1>(dst_height),
+		static_cast<AF1>(src_rect.x), static_cast<AF1>(src_rect.y));
+
+	if (!DoFSR1EASU(src_tex, m_fsr1_easu, consts))
+	{
+		// leave textures intact if we failed
+		Console.Warning("Applying FSR1 EASU failed.");
+		return;
+	}
+
+	// RCAS takes sharpness in stops - 0 is the maximum and each stop halves it - so the 0..100
+	// slider runs backwards across the 2..0 range AMD's own sample exposes.
+	std::array<u32, NUM_FSR1_CONSTANTS> rcas_consts = {};
+	FsrRcasCon(&rcas_consts[0], 2.0f - (static_cast<float>(GSConfig.FSR_Sharpness) * 0.02f));
+
+	if (!DoFSR1RCAS(m_fsr1_easu, m_fsr1_output, rcas_consts))
+	{
+		Console.Warning("Applying FSR1 RCAS failed.");
+		return;
+	}
+
+	tex = m_fsr1_output;
+	src_rect = GSVector4i(0, 0, dst_width, dst_height);
+	src_uv = GSVector4(0.0f, 0.0f, 1.0f, 1.0f);
+}
+
+// Qualcomm Snapdragon Game Super Resolution 1, "mobile" variant. A single compute pass, unlike
+// FSR1's two, and written by Qualcomm for Adreno — which is why it is here at all.
+//
+// Feature suggested by CamilleLaVey, who authored the upstream refinements this is based on
+// (eden-emu/eden PR #4293: wider sharpening range and explicit crop handling). The filter itself
+// is Qualcomm's, BSD-3-Clause; see shaders/vulkan/sgsr.glsl for the notices and for what the
+// fragment-to-compute conversion changed.
+void GSDevice::SGSRUpscale(GSTexture*& tex, GSVector4i& src_rect, GSVector4& src_uv, const GSVector4& draw_rect,
+	bool edge_direction)
+{
+	FlushDeferredDraws();
+	const int dst_width = static_cast<int>(std::ceil(draw_rect.z - draw_rect.x));
+	const int dst_height = static_cast<int>(std::ceil(draw_rect.w - draw_rect.y));
+	if (dst_width <= 0 || dst_height <= 0)
+		return;
+
+	GSTexture* src_tex = tex;
+
+	static int s_logged_w = 0, s_logged_h = 0;
+	if (s_logged_w != dst_width || s_logged_h != dst_height)
+	{
+		s_logged_w = dst_width;
+		s_logged_h = dst_height;
+		Console.WriteLnFmt("@@ANDROID_SGSR@@ upscaling {}x{} -> {}x{} (sharpness {}{})",
+			src_rect.width(), src_rect.height(), dst_width, dst_height, GSConfig.SGSR_Sharpness,
+			edge_direction ? ", edge-direction" : "");
+	}
+
+	// One target, unlike FSR1: SGSR is a single pass, so there is no intermediate to hand on.
+	if (!ResizeShaderWriteTexture(m_sgsr_output, dst_width, dst_height, "SGSR output"))
+		return;
+
+	// The picture occupies src_rect inside a larger merge target, so the shader is told where it
+	// is rather than assuming the whole texture — the same problem FsrEasuConOffset solves for
+	// FSR1 by taking an offset.
+	const float src_tex_w = static_cast<float>(src_tex->GetWidth());
+	const float src_tex_h = static_cast<float>(src_tex->GetHeight());
+	const float uv_off_x = static_cast<float>(src_rect.x) / src_tex_w;
+	const float uv_off_y = static_cast<float>(src_rect.y) / src_tex_h;
+	const float uv_scale_x = static_cast<float>(src_rect.width()) / src_tex_w;
+	const float uv_scale_y = static_cast<float>(src_rect.height()) / src_tex_h;
+
+	// Its OWN setting, 0..200, where 100 is Qualcomm's default of 1.0. Sharing FSR's would mean
+	// an existing FSR configuration quietly means something different under SGSR, and widening
+	// FSR's to reach 2.0 would change what every FSR value already in the wild means. Neither is
+	// worth saving one setting. See Pcsx2Config::GSOptions::SGSR_Sharpness.
+	const float sharpness = std::clamp(static_cast<float>(GSConfig.SGSR_Sharpness) * 0.01f, 0.0f, 2.0f);
+
+	std::array<u32, NUM_SGSR_CONSTANTS> consts = {};
+	const auto put_f = [&consts](u32 i, float v) { std::memcpy(&consts[i], &v, sizeof(float)); };
+	consts[0] = static_cast<u32>(dst_width);
+	consts[1] = static_cast<u32>(dst_height);
+	put_f(2, uv_off_x);
+	put_f(3, uv_off_y);
+	put_f(4, uv_scale_x);
+	put_f(5, uv_scale_y);
+	put_f(6, src_tex_w);
+	put_f(7, src_tex_h);
+	put_f(8, 1.0f / src_tex_w);
+	put_f(9, 1.0f / src_tex_h);
+	put_f(10, sharpness);
+
+	if (!DoSGSR(src_tex, m_sgsr_output, consts, edge_direction))
+	{
+		// leave textures intact if we failed
+		Console.Warning("Applying SGSR failed.");
+		return;
+	}
+
+	tex = m_sgsr_output;
 	src_rect = GSVector4i(0, 0, dst_width, dst_height);
 	src_uv = GSVector4(0.0f, 0.0f, 1.0f, 1.0f);
 }
@@ -1254,7 +2071,7 @@ private:
 	}
 };
 
-static const char* GetTopologyName(GSHWDrawConfig::Topology topology)
+const char* GSGetTopologyName(GSHWDrawConfig::Topology topology)
 {
 	switch (topology)
 	{
@@ -1275,6 +2092,7 @@ static const char* GetVSExpandName(GSHWDrawConfig::VSExpand vsexpand)
 		case GSHWDrawConfig::VSExpand::Sprite:      return "Sprite";
 		case GSHWDrawConfig::VSExpand::LineAA1:     return "LineAA1";
 		case GSHWDrawConfig::VSExpand::TriangleAA1: return "TriangleAA1";
+		case GSHWDrawConfig::VSExpand::LineRule:    return "LineRule";
 	}
 	return "Unknown";
 }
@@ -1478,7 +2296,7 @@ static const char* GetBlendFactorFormula(GSDevice::BlendFactor blendfactor)
 	return "Unknown";
 }
 
-static const char* GetDestinationAlphaModeName(GSHWDrawConfig::DestinationAlphaMode datm)
+const char* GSGetDestinationAlphaModeName(GSHWDrawConfig::DestinationAlphaMode datm)
 {
 	switch (datm)
 	{
@@ -1528,7 +2346,7 @@ static const char* GetPSAA1Name(GSHWDrawConfig::PS_AA1 aa1)
 	return "Unknown";
 }
 
-static const char* GetTexHazardName(u32 tex_hazard)
+const char* GSGetTexHazardName(u32 tex_hazard)
 {
 	switch (tex_hazard)
 	{
@@ -1554,7 +2372,7 @@ static void DumpPSSelector(DrawConfigWriter& out, const GSHWDrawConfig::PSSelect
 {
 	out.WriteLn("aem_fmt: {}", ps.aem_fmt);
 	out.WriteLn("pal_fmt: {}", ps.pal_fmt);
-	out.WriteLn("dst_fmt: {} ({})", GetPSDstFmtName(ps.dst_fmt), ps.depth_fmt);
+	out.WriteLn("dst_fmt: {} ({})", GetPSDstFmtName(ps.dst_fmt), ps.dst_fmt);
 	out.WriteLn("depth_fmt: {} ({})", GetPSDepthFmtName(ps.depth_fmt), ps.depth_fmt);
 	out.WriteLn("aem: {}", ps.aem);
 	out.WriteLn("fba: {}", ps.fba);
@@ -1579,6 +2397,8 @@ static void DumpPSSelector(DrawConfigWriter& out, const GSHWDrawConfig::PSSelect
 	out.WriteLn("shuffle_across: {}", ps.shuffle_across);
 	out.WriteLn("write_rg: {}", ps.write_rg);
 	out.WriteLn("fbmask: {}", ps.fbmask);
+	out.WriteLn("quantize_color: {}", ps.quantize_color);
+	out.WriteLn("substitute_alpha: {}", ps.substitute_alpha);
 	out.WriteLn("blend: ({} - {}) * {} + {}", GetPSBlendABDName(ps.blend_a), GetPSBlendABDName(ps.blend_b), GetPSBlendCName(ps.blend_c), GetPSBlendABDName(ps.blend_d));
 	out.WriteLn("fixed_one_a: {}", ps.fixed_one_a);
 	out.WriteLn("blend_hw: {} ({})", GetHWBlendTypeName(static_cast<HWBlendType>(ps.blend_hw), ps.blend_mix), ps.blend_hw);
@@ -1586,12 +2406,15 @@ static void DumpPSSelector(DrawConfigWriter& out, const GSHWDrawConfig::PSSelect
 	out.WriteLn("colclip_hw: {}", ps.colclip_hw);
 	out.WriteLn("rta_correction: {}", ps.rta_correction);
 	out.WriteLn("rta_source_correction: {}", ps.rta_source_correction);
+	out.WriteLn("replacement_alpha_snap: {}", ps.replacement_alpha_snap);
 	out.WriteLn("colclip: {}", ps.colclip);
 	out.WriteLn("blend_mix: {}", ps.blend_mix);
 	out.WriteLn("round_inv: {}", ps.round_inv);
 	out.WriteLn("pabe: {}", ps.pabe);
 	out.WriteLn("no_color: {}", ps.no_color);
 	out.WriteLn("no_color1: {}", ps.no_color1);
+	out.WriteLn("blend_factor_in_alpha: {}", ps.blend_factor_in_alpha);
+	out.WriteLn("af_in_src1: {}", ps.af_in_src1);
 	out.WriteLn("channel: {} ({})", GetPSChannelName(static_cast<ChannelFetch>(ps.channel)), ps.channel);
 	out.WriteLn("dither: {} ({})", GetPSDitherName(ps.dither), ps.dither);
 	out.WriteLn("dither_adjust: {}", ps.dither_adjust);
@@ -1604,6 +2427,7 @@ static void DumpPSSelector(DrawConfigWriter& out, const GSHWDrawConfig::PSSelect
 	out.WriteLn("manual_lod: {}", ps.manual_lod);
 	out.WriteLn("point_sampler: {}", ps.point_sampler);
 	out.WriteLn("region_rect: {}", ps.region_rect);
+	out.WriteLn("native_texel_grid: {}", ps.native_texel_grid);
 	out.WriteLn("scanmsk: {} ({})", GSUtil::GetSCANMSKName(ps.scanmsk), ps.scanmsk);
 	out.WriteLn("aa1: {} ({})", GetPSAA1Name(ps.aa1), static_cast<u32>(ps.aa1));
 	out.WriteLn("abe: {}", static_cast<u32>(ps.abe));
@@ -1612,6 +2436,11 @@ static void DumpPSSelector(DrawConfigWriter& out, const GSHWDrawConfig::PSSelect
 	out.WriteLn("rov_depth: {} ({})", GetPSROVDepthname(ps.rov_depth), static_cast<u32>(ps.rov_depth));
 	out.WriteLn("ztst: {} ({})", GSUtil::GetZTSTName(ps.ztst), static_cast<u32>(ps.ztst));
 	out.WriteLn("zfloor: {}", static_cast<u32>(ps.zfloor));
+	out.WriteLn("stencil_counter: {}", ps.stencil_counter);
+	out.WriteLn("sprite_edge_clamp: {}", ps.sprite_edge_clamp);
+	out.WriteLn("sprite_ramp: {}", ps.sprite_ramp);
+	out.WriteLn("line_rule: {}", ps.line_rule);
+	out.WriteLn("depth_at_pixel: {}", ps.depth_at_pixel);
 }
 
 static void DumpVSSelector(DrawConfigWriter& out, const GSHWDrawConfig::VSSelector& vs)
@@ -1621,6 +2450,8 @@ static void DumpVSSelector(DrawConfigWriter& out, const GSHWDrawConfig::VSSelect
 	out.WriteLn("iip: {}", vs.iip);
 	out.WriteLn("point_size: {}", vs.point_size);
 	out.WriteLn("expand: {} ({})", GetVSExpandName(vs.expand), static_cast<u32>(vs.expand));
+	out.WriteLn("sprite_edge_clamp: {}", vs.sprite_edge_clamp);
+	out.WriteLn("sprite_ramp: {}", vs.sprite_ramp);
 }
 
 static void DumpBlendEquation(DrawConfigWriter& out, const char* name, u32 op, u32 src_factor, u32 dst_factor)
@@ -1649,6 +2480,7 @@ static void DumpDepthStencilSelctor(DrawConfigWriter& out, const GSHWDrawConfig:
 	out.WriteLn("zwe: {}", dss.zwe);
 	out.WriteLn("date: {}", dss.date);
 	out.WriteLn("date_one: {}", dss.date_one);
+	out.WriteLn("alpha_bit_stencil: {}", dss.alpha_bit_stencil);
 }
 
 static void DumpSamplerSelector(DrawConfigWriter& out, const GSHWDrawConfig::SamplerSelector& ss)
@@ -1665,7 +2497,7 @@ static void DumpAlphaPass(DrawConfigWriter& out, const GSHWDrawConfig::AlphaPass
 	out.WriteLn("enable: {}", ap.enable);
 	out.WriteLn("require_one_barrier: {}", ap.require_one_barrier);
 	out.WriteLn("require_full_barrier: {}", ap.require_full_barrier);
-	out.WriteLn("colormask: {:x}", ap.colormask.wrgba);
+	out.WriteLn("colormask: 0x{:x}", ap.colormask.wrgba);
 	out.WriteLn("ps_aref: {}", ap.ps_aref);
 
 	out.WriteLn("ps:");
@@ -1681,12 +2513,13 @@ static void DumpBlendMultipass(DrawConfigWriter& out, const GSHWDrawConfig::Blen
 	out.WriteLn("no_color1: {}", bmp.no_color1);
 	out.WriteLn("blend_hw: {} ({})", GetPSBlendHWName(static_cast<HWBlendType>(bmp.blend_hw)), bmp.blend_hw);
 	out.WriteLn("dither: {}", bmp.dither);
+	out.WriteLn("clear_sw_blend: {}", bmp.clear_sw_blend);
 
 	out.WriteLn("blend:");
 	DumpBlendState(out.WithIndent(), bmp.blend);
 }
 
-template<typename T, typename U = int>
+template<typename T>
 static void DumpVector4(DrawConfigWriter& out, const char* name, const T& val)
 {
 	out.WriteLn("{}: [{}, {}, {}, {}]", name, val.x, val.y, val.z, val.w);
@@ -1717,6 +2550,9 @@ static void DumpPSConstantBuffer(DrawConfigWriter& out, const GSHWDrawConfig::PS
 	DumpVector4(out, "DitherMatrix_2", cb.DitherMatrix[2]);
 	DumpVector4(out, "DitherMatrix_3", cb.DitherMatrix[3]);
 	DumpVector4(out, "ScaleFactor", cb.ScaleFactor);
+	out.WriteLn("LineCovScale: {}", cb.LineCovScale);
+	out.WriteLn("DitherPhase: [{}, {}]", cb.DitherPhase & 3, (cb.DitherPhase >> 2) & 3);
+	DumpVector4(out, "NativeTexelGrid", cb.NativeTexelGrid);
 }
 
 static void DumpVSConstantBuffer(DrawConfigWriter& out, const GSHWDrawConfig::VSConstantBuffer& cb)
@@ -1726,23 +2562,31 @@ static void DumpVSConstantBuffer(DrawConfigWriter& out, const GSHWDrawConfig::VS
 	DumpVector2(out, "texture_scale", cb.texture_scale);
 	DumpVector2(out, "texture_offset", cb.texture_offset);
 	DumpVector2(out, "point_size", cb.point_size);
-	DumpVector2(out, "max_depth", cb.max_depth);
+	out.WriteLn("max_depth: {}", cb.max_depth);
+	out.WriteLn("line_aa1_width: {}", cb.line_aa1_width);
 }
 
 static void DumpConfig(DrawConfigWriter& out, const GSHWDrawConfig& conf,
 	bool ps, bool vs, bool bs, bool dss, bool ss, bool asp, bool bmp, bool cbvs, bool cbps)
 {
-	out.WriteLn("topology: {} ({})", GetTopologyName(conf.topology), static_cast<u32>(conf.topology));
+	out.WriteLn("topology: {} ({})", GSGetTopologyName(conf.topology), static_cast<u32>(conf.topology));
 	out.WriteLn("require_one_barrier: {}", conf.require_one_barrier);
 	out.WriteLn("require_full_barrier: {}", conf.require_full_barrier);
 	DumpVector4(out, "drawarea", conf.drawarea);
 	DumpVector4(out, "samplearea", conf.samplearea);
-	out.WriteLn("tex_hazard: {}", GetTexHazardName(conf.tex_hazard));
+	out.WriteLn("tex_hazard: {}", GSGetTexHazardName(conf.tex_hazard));
 
-	out.WriteLn("destination_alpha: {} ({})", GetDestinationAlphaModeName(conf.destination_alpha), static_cast<u32>(conf.destination_alpha));
+	out.WriteLn("destination_alpha: {} ({})", GSGetDestinationAlphaModeName(conf.destination_alpha), static_cast<u32>(conf.destination_alpha));
 	out.WriteLn("datm: {} ({})", GetSetDATMName(conf.datm), static_cast<u32>(conf.datm));
 	out.WriteLn("line_expand: {}", conf.line_expand);
-	out.WriteLn("colormask: {:x}", conf.colormask.wrgba);
+	out.WriteLn("colormask: 0x{:x}", conf.colormask.wrgba);
+	out.WriteLn("logic_op: {}", conf.colormask.logic_op);
+
+	out.WriteLn("colclip_mode: {}", GetColClipModeName(conf.colclip_mode));
+	out.WriteLn("colclip_frame: {{ FBP: 0x{:04x}, FBW: {}, PSM: {}, FBMSK: 0x{:08x} }}",
+		conf.colclip_frame.FBP, conf.colclip_frame.FBW, GSUtil::GetPSMName(conf.colclip_frame.PSM),
+		conf.colclip_frame.FBMSK);
+	DumpVector4(out, "colclip_update_area", conf.colclip_update_area);
 
 	if (ps)
 	{

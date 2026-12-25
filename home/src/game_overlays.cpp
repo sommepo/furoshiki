@@ -657,17 +657,11 @@ void GameBacklogOverlay::BuildWordsForChosen() {
     word_at = -1;
     const QString& text = entries[chosen].line.text;
     auto& session = ReaderUi::ReaderSession::Instance();
-    const bool any = session.Dictionaries().HasEnabledDictionaries();
-    auto& lookup = session.Lookup();
     const QString game = of_game.isEmpty() ? session.NamesKey() : of_game;
-    words = ReaderApp::WordWalk::Words(text, [any, &lookup, &text, &game](int offset, int most) {
-        if (!any) {
-            return 0;
-        }
-        const auto res = lookup.Lookup(
-            text.mid(offset, most > 0 ? most : ReaderApp::DictionaryLookup::MaxScanLength), 1, game);
-        return res.isEmpty() ? 0 : static_cast<int>(res.first().matched_text.size());
-    });
+    words.clear();
+    for (const ReaderApp::LineWord& word : session.Lookup().LineWords(text, 0, game)) {
+        words.append({word.first, word.last});
+    }
 }
 
 bool GameBacklogOverlay::LookUpText(const QString& text) {
@@ -680,7 +674,7 @@ bool GameBacklogOverlay::LookUpText(const QString& text) {
     return false;
 }
 
-void GameBacklogOverlay::LookupAt(int index, int offset, bool scroll) {
+void GameBacklogOverlay::LookupAt(int index, int offset, bool scroll, int longest) {
     if (!lookups || index < 0 || index >= entries.size()) {
         return;
     }
@@ -699,7 +693,7 @@ void GameBacklogOverlay::LookupAt(int index, int offset, bool scroll) {
     anchor.keep_clear = wr.toAlignedRect();
     anchor.near_x = static_cast<int>(std::lround(wr.left()));
     anchor.owner = this;
-    lookups->Lookup(PresentedFor(index), offset, anchor);
+    lookups->Lookup(PresentedFor(index), offset, anchor, false, longest);
     update();
 }
 
@@ -1040,7 +1034,7 @@ bool GameBacklogOverlay::Key(int key) {
                         word_at = std::clamp(word_at + (key == Qt::Key_Right ? 1 : -1),
                                              0, static_cast<int>(words.size()) - 1);
                     }
-                    LookupAt(chosen, words[word_at].first);
+                    LookupAt(chosen, words[word_at].first, true, words[word_at].last - words[word_at].first + 1);
                 }
             }
             return true;
@@ -1136,7 +1130,7 @@ bool GameBacklogOverlay::Key(int key) {
                     word_at = std::clamp(word_at + (key == Qt::Key_Right ? 1 : -1),
                                          0, static_cast<int>(words.size()) - 1);
                 }
-                LookupAt(chosen, words[word_at].first);
+                LookupAt(chosen, words[word_at].first, true, words[word_at].last - words[word_at].first + 1);
             }
         }
         return true;
@@ -1149,7 +1143,7 @@ bool GameBacklogOverlay::Key(int key) {
                 if (word_at < 0 || word_at >= words.size()) {
                     word_at = 0;
                 }
-                LookupAt(chosen, words[word_at].first);
+                LookupAt(chosen, words[word_at].first, true, words[word_at].last - words[word_at].first + 1);
             } else {
                 QApplication::clipboard()->setText(entries[chosen].line.text);
                 Notify(QStringLiteral("Copied line to clipboard"));

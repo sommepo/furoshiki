@@ -667,6 +667,7 @@ TEST_CASE("ReaderDatabase: reading time tidied from when the lines came, and put
     const qint64 counted = f.db.Totals(f.game).active_ms;
     REQUIRE(counted > read_ms + 4 * Minute - 10'000);
 
+    CHECK_FALSE(f.db.HasTidiedTime());
     const TidyReport report = f.db.TidyReadingTime(30'000, session, std::nullopt, day_of);
     REQUIRE(report.sessions == 1);
     REQUIRE(report.changed == 1);

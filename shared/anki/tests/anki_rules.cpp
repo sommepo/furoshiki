@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "anki/decks.h"
+#include "anki/refusals.h"
 #include "reader/lookup/dictionary_titles.h"
 #include "testdata/test_data.h"
 
@@ -22,4 +23,17 @@ TEST_CASE("Dictionary markers: the dictionary meant", "[anki]") {
         const int at = ReaderLookup::NamedDictionary(c.at(0).get<std::string>(), names);
         REQUIRE((at < 0 ? std::string() : names.at(static_cast<std::size_t>(at))) == c.at(2).get<std::string>());
     }
+}
+
+TEST_CASE("Refusals: what Anki's text means", "[anki]") {
+    const auto is = [](const char* said, Anki::Refusal kind, const std::string& name) {
+        const Anki::Advice advice = Anki::RefusalAdvice(said, "Mining", "Vocab");
+        return advice.kind == kind && advice.name == name;
+    };
+    REQUIRE(is("deck was not found: Games::PSP", Anki::Refusal::MissingDeck, "Games::PSP"));
+    REQUIRE(is("deck was not found: ", Anki::Refusal::MissingDeck, "Mining"));
+    REQUIRE(is("model was not found: Card: new", Anki::Refusal::MissingNoteType, "Card: new"));
+    REQUIRE(is("cannot create note because it is empty", Anki::Refusal::EmptyFirstField, ""));
+    REQUIRE(is("cannot create note because it is a duplicate", Anki::Refusal::Other, ""));
+    REQUIRE(is("", Anki::Refusal::Other, ""));
 }

@@ -6,12 +6,11 @@ package io.github.sommepo.furoshiki
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
-import android.view.View
-import android.view.ViewGroup
-import android.widget.ArrayAdapter
-import android.widget.CheckedTextView
-import androidx.appcompat.app.AlertDialog
 import org.json.JSONObject
+import android.widget.ImageView
+import android.widget.LinearLayout
+import io.github.sommepo.furoshiki.reader.ui.ReaderSheet
+import io.github.sommepo.furoshiki.reader.ui.SheetBuilder
 
 /**
  * The launcher's icon. A launcher takes an app's icon from its manifest, so each colour of
@@ -63,24 +62,20 @@ object AppIcon {
     /** The colours as a list with their pictures; `done` runs after a choice. */
     fun pick(context: Context, done: () -> Unit) {
         val table = table(context)
-        val rows = object : ArrayAdapter<Choice>(context, android.R.layout.select_dialog_singlechoice, table.choices) {
-            override fun getView(position: Int, reuse: View?, parent: ViewGroup): View {
-                val row = super.getView(position, reuse, parent) as CheckedTextView
-                val size = (40 * context.resources.displayMetrics.density).toInt()
-                val id = context.resources.getIdentifier("ic_furoshiki_${table.choices[position].key}", "mipmap", context.packageName)
-                val picture = context.getDrawable(id)?.apply { setBounds(0, 0, size, size) }
-                row.setCompoundDrawablesRelative(picture, null, null, null)
-                row.compoundDrawablePadding = size / 3
-                return row
+        val now = chosen(context, table)
+        val sheet = ReaderSheet(SheetBuilder.activityOf(context), "Icon")
+        val size = (40 * context.resources.displayMetrics.density).toInt()
+        for (choice in table.choices) {
+            val id = context.resources.getIdentifier("ic_furoshiki_${choice.key}", "mipmap", context.packageName)
+            val picture = ImageView(context).apply {
+                setImageDrawable(context.getDrawable(id))
+                layoutParams = LinearLayout.LayoutParams(size, size)
             }
-        }
-        AlertDialog.Builder(context)
-            .setTitle("Icon")
-            .setSingleChoiceItems(rows, table.choices.indexOf(chosen(context, table))) { dialog, which ->
-                choose(context, table, table.choices[which].key)
-                dialog.dismiss()
+            sheet.row(choice.toString(), chosen = choice.key == now.key, widget = picture) {
+                choose(context, table, choice.key)
                 done()
             }
-            .show()
+        }
+        sheet.show()
     }
 }

@@ -48,6 +48,7 @@
 #include "core_session.h"
 #include "game_id.h"
 #include "kirikiri.h"
+#include "catsystem2.h"
 #include "nscripter.h"
 #include "reader/core/audio_tap.h"
 #include "reader/core/console.h"
@@ -136,33 +137,14 @@ std::string MemoryText(uint64_t address) {
 /// Reading with a controller: the walk from word to word (ReaderApp::WordWalk, screen_text.h).
 void TestWordWalk() {
     using namespace ReaderApp::WordWalk;
-    // A made-up dictionary: the longest of these that begins at a character is its word.
-    const QStringList known{QStringLiteral("彼女"), QStringLiteral("は"), QStringLiteral("死ぬほど"), QStringLiteral("死ぬ"),
-                            QStringLiteral("疲れた"), QStringLiteral("疲れ"), QStringLiteral("と"), QStringLiteral("言った"),
-                            QStringLiteral("言")};
     const QString text = QStringLiteral("彼女は「死ぬほど疲れた」と\n言った。𠮷x");
-    const auto match = [&](int offset, int) {
-        int longest = 0;
-        for (const QString& word : known) {
-            if (text.mid(offset).startsWith(word)) {
-                longest = std::max(longest, static_cast<int>(word.size()));
-            }
-        }
-        return longest;
-    };
-    const QList<Span> spans = Words(text, match);
-    const auto said = [&](const Span& span) { return text.mid(span.first, span.last - span.first + 1); };
-    QStringList words;
-    for (const Span& span : spans) {
-        words.append(said(span));
+    QList<Span> spans;
+    for (const QString& word : {QStringLiteral("彼女"), QStringLiteral("は"), QStringLiteral("死ぬほど"), QStringLiteral("疲れた"),
+                                QStringLiteral("と"), QStringLiteral("言った"), QStringLiteral("𠮷"), QStringLiteral("x")}) {
+        const int first = static_cast<int>(text.indexOf(word, spans.isEmpty() ? 0 : spans.last().last + 1));
+        spans.append({first, first + static_cast<int>(word.size()) - 1});
     }
-    // The longest match, on from its end; brackets, the full stop and the line break are no
-    // words; a character no word begins at is one alone, a pair of units whole.
-    CHECK(words == (QStringList{QStringLiteral("彼女"), QStringLiteral("は"), QStringLiteral("死ぬほど"), QStringLiteral("疲れた"),
-                                QStringLiteral("と"), QStringLiteral("言った"), QStringLiteral("𠮷"), QStringLiteral("x")}));
-    CHECK(Words(text, match, spans.at(3).first).size() == 5);
-    CHECK(Words(QStringLiteral("、。 \n"), match).isEmpty());
-    CHECK(Words(QStringLiteral("ねこ"), nullptr).size() == 2);
+    const auto said = [&](const Span& span) { return text.mid(span.first, span.last - span.first + 1); };
 
     // Shorter and longer at its end: a character at a time, never empty, on over a line break
     // (a word may wrap onto the next row), not past the text or the longest stretch looked for.

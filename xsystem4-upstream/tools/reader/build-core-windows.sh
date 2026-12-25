@@ -59,6 +59,14 @@ fi
 "${limit[@]}" ninja -C "$build" -j "$jobs" "$@"
 if [ $# -eq 0 ]; then
   "${limit[@]}" ninja -C "$build" install >/dev/null
+  # A library that is not Windows' own would have to be shipped beside the core, and without it the
+  # core does not load.
+  strays="$("$mingw/bin/x86_64-w64-mingw32-objdump" -p "$build/out/reader_core_$name.dll" | sed -n 's/^\s*DLL Name: //p' |
+    grep -E '^lib.*\.dll$|^(SDL2|zlib1)\.dll$' || true)"
+  if [ -n "$strays" ]; then
+    echo "reader_core_$name.dll needs these beside it: "$strays >&2
+    exit 1
+  fi
   rm -rf "$build/out/$name"
   mkdir -p "$build/out/$name"
   cp -r "$root/shaders" "$root/fonts" "$build/out/$name/"

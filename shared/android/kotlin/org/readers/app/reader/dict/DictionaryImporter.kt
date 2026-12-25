@@ -30,10 +30,18 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
     class ImportException(
         message: String,
         val alreadyThere: Boolean = false,
-        val updateAddressAdded: Boolean = false
+        val updateAddressAdded: Boolean = false,
+        /** Already there: its title, the installed one's id, and whether the file is another revision of it. */
+        val title: String = "",
+        val sameTitleId: Long = 0L,
+        val newer: Boolean = false
     ) : Exception(message)
 
-    data class Result(val title: String, val terms: Long, val metas: Long, val media: Long = 0, val kanji: Long = 0)
+    /** [olderEditionId]: an installed dictionary whose title differs from this one's in its date alone, or 0. */
+    data class Result(
+        val title: String, val terms: Long, val metas: Long, val media: Long = 0, val kanji: Long = 0,
+        val id: Long = 0L, val olderEditionId: Long = 0L
+    )
 
     /** For the tests: true or false uses SQLite's JSON functions or not; null asks SQLite whether it has them. */
     internal var jsonFunctions: Boolean? = null
@@ -153,7 +161,7 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
             org.readers.app.reader.ReaderLog.warning("[Reader] Dictionary import of ${archive.name} failed after $seconds s: ${failure.message}")
             throw failure
         }
-        val result = Result(f[4], f[6].toLong(), f[7].toLong(), f[8].toLong(), f[9].toLong())
+        val result = Result(f[4], f[6].toLong(), f[7].toLong(), f[8].toLong(), f[9].toLong(), f[5].toLong(), f.getOrNull(13)?.toLongOrNull() ?: 0L)
         org.readers.app.reader.ReaderLog.info(
             "[Reader] Dictionary imported ${result.title}: ${result.terms} terms, ${result.metas} metas, " +
                 "${result.media} pictures, ${result.kanji} kanji in $seconds s (${archive.name}, ${archive.length() / 1048576} MB; " +
@@ -677,7 +685,10 @@ class DictionaryImporter(private val database: DictionaryDatabase) {
             return ImportException(
                 error,
                 alreadyThere = fields.getOrNull(1) == "1",
-                updateAddressAdded = fields.getOrNull(10) == "1"
+                updateAddressAdded = fields.getOrNull(10) == "1",
+                title = fields.getOrNull(4).orEmpty(),
+                sameTitleId = fields.getOrNull(11)?.toLongOrNull() ?: 0L,
+                newer = fields.getOrNull(12) == "1"
             )
         }
 

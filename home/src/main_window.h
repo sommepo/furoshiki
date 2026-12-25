@@ -241,6 +241,13 @@ private:
     int chosen_tries{0};  ///< How often its load is still asked again when the core refuses it
     /// The settings that apply to the running core's console (and game), handed to it.
     void ApplyPlaySettings(const QString& game);
+    /// Says something where the user is: at the foot of the pages, or over the game.
+    void Tell(const QString& text);
+    /// Every setting for playing that was saved, or could not be (PlaySettings::SetSaved): handed to
+    /// the running game, and said where it takes effect only with the next start.
+    void PlaySettingsSaved(bool written);
+    /// The running game's values of the settings its core takes at a start, by their keys.
+    [[nodiscard]] QMap<QString, QString> StartValues() const;
     /// The add-ons of the game starting (addons.h): their scripts into the reader's profiles,
     /// their settings into the game's layer (once), their companion started. True when a
     /// script changed.
@@ -265,7 +272,10 @@ private:
     /// Settings › Popup › Style files, and the two settings of some lines' length.
     void ImportPopupStyle();
     void ExportPopupStyle();
-    void EditPopupText(const QString& key, const QString& title, const QString& hint);
+    void EditPopupText(const QString& key, const QString& title, const QString& hint, const QString& example);
+    /// The popup's opacity in per cent, on the layer that the Popup page edits.
+    [[nodiscard]] int PopupOpacity() const;
+    void SetPopupOpacity(int per_cent);
     /// Where the Popup page reads and writes the popup's settings (PopupStyle::PageLayer, for the
     /// game playing), and the key of one of its rows (empty: not the popup's).
     [[nodiscard]] PopupStyle::Layer PopupPageLayer() const;
@@ -328,6 +338,9 @@ private:
     void RememberGame(const QString& key, const QString& id, const QString& path);
     void ShowGame(bool shown);
     QStringList picture_settings;
+    QMap<QString, QString> started_with; ///< StartValues as the running game was started
+    QMap<QString, QString> start_said;   ///< StartValues as they last were when said to wait for a start
+    bool apply_waiting{};                ///< PlaySettingsSaved hands the settings to the game in a moment
     void SendWindow();
     void PollPads();
     /// Reading with the controller's d-pad: what a test says in place

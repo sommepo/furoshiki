@@ -4,6 +4,7 @@
 #include "Achievements.h"
 #include "BuildVersion.h"
 #include "CDVD/CDVD.h"
+#include "CDVD/CDVDcommon.h"
 #include "Elfheader.h"
 #include "Host.h"
 #include "GS/Renderers/Common/GSTexture.h"
@@ -11,6 +12,7 @@
 #include "ImGui/ImGuiFullscreen.h"
 #include "ImGui/ImGuiManager.h"
 #include "IopMem.h"
+#include "LeaderboardEntries.h"
 #include "MTGS.h"
 #include "Memory.h"
 #include "SaveState.h"
@@ -29,22 +31,31 @@
 #include "common/SettingsInterface.h"
 #include "common/SmallString.h"
 #include "common/StringUtil.h"
+#include "common/Threading.h"
 #include "common/Timer.h"
 
 #include "IconsPromptFont.h"
 #include "fmt/format.h"
+#include "rc_api_info.h"
+#include "rc_api_runtime.h"
+#include "rc_api_user.h"
 #include "rc_client.h"
+#include "rc_consoles.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <future>
 #include <limits>
 #include <map>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #ifdef ENABLE_RAINTEGRATION
@@ -76,6 +87,9 @@ namespace Achievements
 	// Some API calls are really slow. Set a longer timeout.
 	static constexpr float SERVER_CALL_TIMEOUT = 60.0f;
 
+	// How long GetAchievementsAsJSON() waits for the lock.
+	static constexpr double SNAPSHOT_LOCK_TIMEOUT_MS = 50.0;
+
 	// Chrome uses 10 server calls per domain, seems reasonable.
 	static constexpr u32 MAX_CONCURRENT_SERVER_CALLS = 10;
 
@@ -87,6 +101,7 @@ namespace Achievements
 			Error* error;
 			rc_client_async_handle_t* request;
 			bool result;
+			std::string token;
 		};
 		struct LeaderboardTrackerIndicator
 		{
@@ -128,6 +143,7 @@ namespace Achievements
 	static void SetHardcoreMode(bool enabled, bool force_display_message);
 	static bool IsLoggedInOrLoggingIn();
 	static bool CanEnableHardcoreMode();
+	static void BeginTokenLogin(std::string username, std::string token);
 	static void ShowLoginSuccess(const rc_client_t* client);
 	static void IdentifyGame(u32 disc_crc, u32 crc);
 	static void BeginLoadGame();
@@ -137,8 +153,12 @@ namespace Achievements
 	// Size of the EE physical memory exposed to RetroAchievements.
 	static u32 GetExposedEEMemorySize();
 
-	static bool CreateClient(rc_client_t** client, std::unique_ptr<HTTPDownloader>* http);
+	static bool CreateClient(rc_client_t** client, std::unique_ptr<HTTPDownloader>* http, const std::string& custom_host);
 	static void DestroyClient(rc_client_t** client, std::unique_ptr<HTTPDownloader>* http);
+	static bool IsSubmission(const HTTPDownloader::Request& request);
+	static void FinishSubmissions(rc_client_t* client, std::unique_ptr<HTTPDownloader> http);
+	static bool HasEnded(const std::future<void>& thread);
+	static void RestoreProgress(std::span<const u8> data);
 	static void ClientMessageCallback(const char* message, const rc_client_t* client);
 	static uint32_t ClientReadMemory(uint32_t address, uint8_t* buffer, uint32_t num_bytes, rc_client_t* client);
 	static void ClientServerCall(
@@ -175,7 +195,7 @@ namespace Achievements
 	static void UpdateNotificationPosition();
 
 	static std::string GetAchievementBadgePath(const rc_client_achievement_t* achievement, int state);
-	static std::string GetSubsetBadgePath(const rc_client_subset_t* subset);
+	static std::string GetSubsetBadgePath(const rc_client_subset_t* subset, bool download_if_missing);
 	static std::string GetUserBadgePath(const std::string_view username);
 	static std::string GetLeaderboardUserBadgePath(const rc_client_leaderboard_entry_t* entry);
 
@@ -184,6 +204,8 @@ namespace Achievements
 	static void DrawLeaderboardEntry(const rc_client_leaderboard_entry_t& entry, bool is_self, float rank_column_width,
 		float name_column_width, float time_column_width, float column_spacing);
 	static void OpenSubset(const rc_client_subset_t* subset);
+	static bool DrawSubsetSidebar(float sidebar_width, bool& sidebar_has_focus, bool& focus_sidebar, bool leaderboards_only);
+	static void DrawSubsetSidebarFooter(bool sidebar_has_focus);
 	static void OpenLeaderboard(const rc_client_leaderboard_t* lboard);
 	static void LeaderboardFetchNearbyCallback(
 		int result, const char* error_message, rc_client_leaderboard_entry_list_t* list, rc_client_t* client, void* callback_userdata);
@@ -193,7 +215,12 @@ namespace Achievements
 	static void CloseLeaderboard();
 	static void CloseSubset();
 
+	static bool IsHardcoreModeWanted();
+
 	static bool s_hardcore_mode = false;
+
+	// Whether the client's server is on this device: see IsHardcoreModeWanted().
+	static bool s_server_is_local = false;
 
 #ifdef ENABLE_RAINTEGRATION
 	static bool s_using_raintegration = false;
@@ -219,15 +246,31 @@ namespace Achievements
 	static Common::Timer s_rich_presence_poll_time;
 
 	static rc_client_async_handle_t* s_login_request;
+	// The name and token of a login that starts when s_login_request has its answer. Empty for none.
+	static std::pair<std::string, std::string> s_next_login;
 	static rc_client_async_handle_t* s_load_game_request;
+	// The progress in a state that was loaded while the game's set was on its way. ClientLoadGameCallback() restores it.
+	static std::vector<u8> s_waiting_progress;
+	// An unlock or score waits for a retry (rcheevos raises DISCONNECTED exactly then).
+	static bool s_server_disconnected = false;
+
+	// The threads of FinishSubmissions(). The list is never destroyed, because that would wait for them.
+	static std::vector<std::future<void>>& s_submission_threads = *new std::vector<std::future<void>>;
+	static std::atomic_bool s_stop_submissions{false};
 
 	static rc_client_achievement_list_t* s_achievement_list;
 	static rc_client_subset_list_t* s_subset_list;
 	static rc_client_leaderboard_list_t* s_leaderboard_list;
 	static std::vector<std::pair<const void*, std::string>> s_achievement_badge_paths;
+	// Files of the images that are on their way or that the server does not have. They are not asked for again until the
+	// game changes.
+	static std::unordered_set<std::string> s_requested_images;
+	// Sets whose badge the sidebar has looked for since the page was opened or the game changed. It looks every frame,
+	// and a badge that could not be downloaded would be asked for each time.
+	static std::unordered_set<u32> s_sidebar_subset_badges;
 	static const rc_client_leaderboard_t* s_open_leaderboard = nullptr;
 	static const rc_client_subset_t* s_open_subset = nullptr;
-	static rc_client_async_handle_t* s_leaderboard_fetch_handle = nullptr;
+	static LeaderboardRequest s_leaderboard_request;
 	static std::vector<rc_client_leaderboard_entry_list_t*> s_leaderboard_entry_lists;
 	static rc_client_leaderboard_entry_list_t* s_leaderboard_nearby_entries;
 	static std::vector<std::pair<const rc_client_leaderboard_entry_t*, std::string>> s_leaderboard_user_icon_paths;
@@ -237,6 +280,9 @@ namespace Achievements
 	static bool s_restore_leaderboard_focus = false;
 	static float s_leaderboard_list_scroll = 0.0f;
 	static bool s_restore_leaderboard_scroll = false;
+
+	static std::map<std::pair<u32, u32>, bool> s_achievement_buckets_collapsed;
+	static std::map<std::pair<u32, u8>, bool> s_leaderboard_buckets_collapsed;
 
 	static std::vector<LeaderboardTrackerIndicator> s_active_leaderboard_trackers;
 	static std::vector<AchievementChallengeIndicator> s_active_challenge_indicators;
@@ -251,6 +297,11 @@ std::unique_lock<std::recursive_mutex> Achievements::GetLock()
 
 void Achievements::BeginLoadingScreen(const char* text, bool* was_running_idle)
 {
+	// FullscreenUI's progress dialog is offscreen on platforms with their own UI (iOS),
+	// and initializing it here would spin up its per-frame render loop for nothing.
+	if (Host::HasNativeAchievementNotifications())
+		return;
+
 	MTGS::RunOnGSThread(&ImGuiManager::InitializeFullscreenUI);
 	ImGuiFullscreen::OpenProgressDialog("achievements_loading", text, 0, 0, 0);
 }
@@ -271,7 +322,7 @@ template <typename... T>
 void Achievements::ReportFmtError(fmt::format_string<T...> fmt, T&&... args)
 {
 	SmallString str;
-	fmt::vformat_to(std::back_inserter(str), fmt, fmt::make_format_args(args...));
+	fmt::vformat_to(std::back_inserter(str), fmt.get(), fmt::make_format_args(args...));
 	ReportError(str);
 }
 
@@ -279,7 +330,7 @@ template <typename... T>
 void Achievements::ReportRCError(int err, fmt::format_string<T...> fmt, T&&... args)
 {
 	SmallString str;
-	fmt::vformat_to(std::back_inserter(str), fmt, fmt::make_format_args(args...));
+	fmt::vformat_to(std::back_inserter(str), fmt.get(), fmt::make_format_args(args...));
 	str.append_format("{} ({})", rc_error_str(err), err);
 	ReportError(str);
 }
@@ -339,10 +390,254 @@ std::string Achievements::GetGameHash(const std::string& elf_path)
 	return hash_str;
 }
 
+std::string Achievements::GetGameHashForImage(const std::string& image_path)
+{
+	// CDVD is a global, not thread-local (see the same note in GameList::GetIsoSerialAndCRC), and a
+	// game that is booting or running keeps it until it shuts down. Refuse instead of waiting for
+	// that. A caller hashing a whole library stops here once a boot begins, so the boot waits for one
+	// image and not for the rest.
+	const VMState state = VMManager::GetState();
+	if (state != VMState::Shutdown && state != VMState::Stopping)
+	{
+		Console.Warning("Achievements: refusing to hash '%s' while a VM is running.", image_path.c_str());
+		return {};
+	}
+
+	Error error;
+	if (!cdvdLock(&error, CDVD_LOCK_WAIT))
+	{
+		Console.Warning(fmt::format("Achievements: cannot hash '{}': {}", image_path, error.GetDescription()));
+		return {};
+	}
+	ScopedGuard unlock_cdvd = &cdvdUnlock;
+
+	CDVD = &CDVDapi_Iso;
+	if (!CDVD->open(image_path, &error))
+	{
+		Console.Error(fmt::format("Achievements: CDVD open of '{}' failed: {}", image_path, error.GetDescription()));
+		return {};
+	}
+
+	// Mirrors the game-list scanner: detect, read the disc info, hash the boot ELF, close. The hash
+	// is of the ELF name plus its contents, so it needs the ELF path from SYSTEM.CNF rather than the
+	// image path — cdvdGetDiscInfo hands that back.
+	DoCDVDdetectDiskType();
+	std::string elf_path;
+	cdvdGetDiscInfo(nullptr, &elf_path, nullptr, nullptr, nullptr, nullptr);
+	std::string hash = elf_path.empty() ? std::string() : GetGameHash(elf_path);
+	DoCDVDclose();
+	return hash;
+}
+
+// JSON-quote a string into the buffer, escaping the bare minimum so
+// org.json on the Java side can parse the payload. We don't expect
+// achievement titles/descriptions to contain control chars beyond \n,
+// but escape them defensively. Characters > 0x7F are passed through —
+// the JSON spec allows raw UTF-8 in string contents.
+static void AppendJsonString(std::string& dst, const char* src)
+{
+	dst += '"';
+	if (src)
+	{
+		for (const char* p = src; *p; ++p)
+		{
+			const unsigned char c = static_cast<unsigned char>(*p);
+			switch (c)
+			{
+				case '"':  dst += "\\\""; break;
+				case '\\': dst += "\\\\"; break;
+				case '\n': dst += "\\n";  break;
+				case '\r': dst += "\\r";  break;
+				case '\t': dst += "\\t";  break;
+				default:
+					if (c < 0x20)
+					{
+						char esc[8];
+						std::snprintf(esc, sizeof(esc), "\\u%04x", c);
+						dst += esc;
+					}
+					else
+					{
+						dst += static_cast<char>(c);
+					}
+					break;
+			}
+		}
+	}
+	dst += '"';
+}
+
+// The app's user agent, then the rcheevos clause ("rcheevos/x.y") so the server can see which
+// runtime version every request comes from, as the rc_client integration guide recommends.
+static std::string ServerUserAgent(rc_client_t* client)
+{
+	std::string user_agent = Host::GetHTTPUserAgent();
+	char rc_user_agent_clause[128];
+	if (rc_client_get_user_agent_clause(client, rc_user_agent_clause, std::size(rc_user_agent_clause)) > 0)
+	{
+		user_agent += ' ';
+		user_agent += rc_user_agent_clause;
+	}
+	return user_agent;
+}
+
+// Sends `request` (and destroys it) on a downloader of its own: the client's is polled by the frame
+// loop under the achievements lock. On success `response` points into `body`.
+static bool PostServerRequest(rc_api_request_t* request, std::string* body, rc_api_server_response_t* response)
+{
+	s32 status = HTTPDownloader::HTTP_STATUS_ERROR;
+	if (std::unique_ptr<HTTPDownloader> http = HTTPDownloader::Create(ServerUserAgent(nullptr)))
+	{
+		http->SetTimeout(Achievements::SERVER_CALL_TIMEOUT);
+		http->CreatePostRequest(request->url, request->post_data,
+			[&status, body](s32 status_code, const std::string&, HTTPDownloader::Request::Data data) {
+				status = status_code;
+				body->assign(reinterpret_cast<const char*>(data.data()), data.size());
+			});
+		http->WaitForAllRequests();
+	}
+	rc_api_destroy_request(request);
+	if (status != HTTPDownloader::HTTP_STATUS_OK)
+		return false;
+
+	*response = {};
+	response->body = body->data();
+	response->body_length = body->size();
+	response->http_status_code = status;
+	return true;
+}
+
+std::string Achievements::GetGameSetsJSONForHash(const std::string& hash)
+{
+	// The saved login, as Initialize reads it: a sign-in with no game running writes it too.
+	const std::string username = Host::GetBaseStringSettingValue("Achievements", "Username");
+	const std::string api_token = Host::GetStringSettingValue("Achievements", "Token");
+	if (hash.empty() || username.empty() || api_token.empty())
+		return {};
+	const std::string custom_host = Host::GetBaseStringSettingValue("Achievements", "Host", "");
+
+	rc_api_host_t host = {};
+	host.host = custom_host.empty() ? nullptr : custom_host.c_str();
+	rc_api_fetch_game_sets_request_t params = {};
+	params.username = username.c_str();
+	params.api_token = api_token.c_str();
+	params.game_hash = hash.c_str();
+	rc_api_request_t request;
+	if (rc_api_init_fetch_game_sets_request_hosted(&request, &params, &host) != RC_OK)
+	{
+		rc_api_destroy_request(&request);
+		return {};
+	}
+
+	std::string body;
+	rc_api_server_response_t server_response;
+	if (!PostServerRequest(&request, &body, &server_response))
+		return {};
+
+	rc_api_fetch_game_sets_response_t response;
+	std::string out;
+	if (rc_api_process_fetch_game_sets_server_response(&response, &server_response) == RC_OK &&
+		response.response.succeeded)
+	{
+		out = "{\"sets\":[";
+		for (u32 i = 0; i < response.num_sets; i++)
+		{
+			const rc_api_achievement_set_definition_t& set = response.sets[i];
+			if (i > 0)
+				out += ',';
+			out += fmt::format("{{\"id\":{},\"gameId\":{},\"type\":{},\"title\":", set.id, set.game_id, set.type);
+			AppendJsonString(out, set.title);
+			out += '}';
+		}
+		out += "]}";
+	}
+	rc_api_destroy_fetch_game_sets_response(&response);
+	return out;
+}
+
+bool Achievements::FetchHashLibrary(std::unordered_map<std::string, u32>* game_ids)
+{
+	const std::string custom_host = Host::GetBaseStringSettingValue("Achievements", "Host", "");
+	rc_api_host_t host = {};
+	host.host = custom_host.empty() ? nullptr : custom_host.c_str();
+	rc_api_fetch_hash_library_request_t params = {};
+	params.console_id = RC_CONSOLE_PLAYSTATION_2;
+	rc_api_request_t request;
+	if (rc_api_init_fetch_hash_library_request_hosted(&request, &params, &host) != RC_OK)
+	{
+		rc_api_destroy_request(&request);
+		return false;
+	}
+
+	std::string body;
+	rc_api_server_response_t server_response;
+	if (!PostServerRequest(&request, &body, &server_response))
+		return false;
+
+	rc_api_fetch_hash_library_response_t response;
+	const bool ok = rc_api_process_fetch_hash_library_server_response(&response, &server_response) == RC_OK &&
+					response.response.succeeded;
+	if (ok)
+	{
+		for (u32 i = 0; i < response.num_entries; i++)
+			game_ids->emplace(response.entries[i].hash, response.entries[i].game_id);
+	}
+	rc_api_destroy_fetch_hash_library_response(&response);
+	return ok;
+}
+
+bool Achievements::FetchAllUserProgress(std::unordered_map<u32, UserProgress>* progress)
+{
+	const std::string username = Host::GetBaseStringSettingValue("Achievements", "Username");
+	const std::string api_token = Host::GetStringSettingValue("Achievements", "Token");
+	if (username.empty() || api_token.empty())
+		return false;
+	const std::string custom_host = Host::GetBaseStringSettingValue("Achievements", "Host", "");
+
+	rc_api_host_t host = {};
+	host.host = custom_host.empty() ? nullptr : custom_host.c_str();
+	rc_api_fetch_all_user_progress_request_t params = {};
+	params.username = username.c_str();
+	params.api_token = api_token.c_str();
+	params.console_id = RC_CONSOLE_PLAYSTATION_2;
+	rc_api_request_t request;
+	if (rc_api_init_fetch_all_user_progress_request_hosted(&request, &params, &host) != RC_OK)
+	{
+		rc_api_destroy_request(&request);
+		return false;
+	}
+
+	std::string body;
+	rc_api_server_response_t server_response;
+	if (!PostServerRequest(&request, &body, &server_response))
+		return false;
+
+	rc_api_fetch_all_user_progress_response_t response;
+	const bool ok = rc_api_process_fetch_all_user_progress_server_response(&response, &server_response) == RC_OK &&
+					response.response.succeeded;
+	if (ok)
+	{
+		for (u32 i = 0; i < response.num_entries; i++)
+		{
+			const rc_api_all_user_progress_entry_t& e = response.entries[i];
+			progress->emplace(e.game_id,
+				UserProgress{e.num_achievements, e.num_unlocked_achievements, e.num_unlocked_achievements_hardcore});
+		}
+	}
+	rc_api_destroy_fetch_all_user_progress_response(&response);
+	return ok;
+}
 
 void Achievements::DownloadImage(std::string url, std::string cache_filename)
 {
+	if (!s_requested_images.insert(cache_filename).second)
+		return;
+
 	auto callback = [cache_filename = std::move(cache_filename)](s32 status_code, const std::string& content_type, HTTPDownloader::Request::Data data) {
+		// 404: the server does not have it. Any other failure can pass, and the image may be asked for again.
+		if (status_code != 404)
+			s_requested_images.erase(cache_filename);
+
 		if (status_code != HTTPDownloader::HTTP_STATUS_OK)
 			return;
 
@@ -397,52 +692,57 @@ bool Achievements::HasAchievements()
 	return s_has_achievements;
 }
 
-std::string Achievements::GetAchievementsAsJSON()
+// Calls fn(bucket, achievement) for every achievement of the running game, in the order the menus show them. Returns false
+// when rc_client has no list. The caller holds the lock.
+template <typename F>
+static bool ForEachAchievement(const F& fn)
 {
-	// JSON-quote a string into the buffer, escaping the bare minimum so
-	// org.json on the Java side can parse the payload. We don't expect
-	// achievement titles/descriptions to contain control chars beyond \n,
-	// but escape them defensively. Characters > 0x7F are passed through —
-	// the JSON spec allows raw UTF-8 in string contents.
-	auto append_json_string = [](std::string& dst, const char* src) {
-		dst += '"';
-		if (src)
+	// Grouped by lock state, a bucket has the ID of its set. Grouped by progress, some achievements land in set 0.
+	rc_client_achievement_list_t* list = rc_client_create_achievement_list(Achievements::s_client,
+		RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE_AND_UNOFFICIAL, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE);
+	if (!list)
+		return false;
+
+	for (const u32 bucket_type : {RC_CLIENT_ACHIEVEMENT_BUCKET_ACTIVE_CHALLENGE, RC_CLIENT_ACHIEVEMENT_BUCKET_RECENTLY_UNLOCKED,
+			 RC_CLIENT_ACHIEVEMENT_BUCKET_UNLOCKED, RC_CLIENT_ACHIEVEMENT_BUCKET_ALMOST_THERE, RC_CLIENT_ACHIEVEMENT_BUCKET_LOCKED,
+			 RC_CLIENT_ACHIEVEMENT_BUCKET_UNOFFICIAL, RC_CLIENT_ACHIEVEMENT_BUCKET_UNSUPPORTED})
+	{
+		for (u32 b = 0; b < list->num_buckets; b++)
 		{
-			for (const char* p = src; *p; ++p)
+			const rc_client_achievement_bucket_t& bucket = list->buckets[b];
+			if (bucket.bucket_type != bucket_type)
+				continue;
+
+			for (u32 a = 0; a < bucket.num_achievements; a++)
 			{
-				const unsigned char c = static_cast<unsigned char>(*p);
-				switch (c)
-				{
-					case '"':  dst += "\\\""; break;
-					case '\\': dst += "\\\\"; break;
-					case '\n': dst += "\\n";  break;
-					case '\r': dst += "\\r";  break;
-					case '\t': dst += "\\t";  break;
-					default:
-						if (c < 0x20)
-						{
-							char esc[8];
-							std::snprintf(esc, sizeof(esc), "\\u%04x", c);
-							dst += esc;
-						}
-						else
-						{
-							dst += static_cast<char>(c);
-						}
-						break;
-				}
+				if (const rc_client_achievement_t* ach = bucket.achievements[a])
+					fn(bucket, *ach);
 			}
 		}
-		dst += '"';
-	};
+	}
+
+	rc_client_destroy_achievement_list(list);
+	return true;
+}
+
+std::string Achievements::GetAchievementsAsJSON()
+{
+	const auto append_json_string = AppendJsonString;
 
 	std::string out;
 	out.reserve(4096);
 	out += '{';
 
-	auto lock = GetLock();
+	// A menu calls this on its UI thread, and the CPU thread can hold the lock for longer than the menu may stop, for
+	// example while it reads the program of a game that starts. Then this gives up and reports no game. A frame holds the
+	// lock for a moment only.
+	std::unique_lock lock(s_achievements_mutex, std::defer_lock);
+	Common::Timer timer;
+	while (!lock.try_lock() && timer.GetTimeMilliseconds() < SNAPSHOT_LOCK_TIMEOUT_MS)
+		Threading::Sleep(1);
+	rc_client_t* const client = lock.owns_lock() ? s_client : nullptr;
 
-	const bool active = HasActiveGame() && s_has_achievements;
+	const bool active = client && HasActiveGame() && s_has_achievements;
 
 	// `s_client` is the persistent rc_client created by Achievements::Initialize,
 	// which only runs when a VM is initialized AND EmuConfig.Achievements.Enabled.
@@ -452,7 +752,7 @@ std::string Achievements::GetAchievementsAsJSON()
 	// "not logged in" even though the auth token was just written to the secrets
 	// layer. Fall back to the persisted Username / Token to detect post-login
 	// state. Token lives in the LAYER_SECRETS in-memory store; Username in BASE.
-	const rc_client_user_t* user = s_client ? rc_client_get_user_info(s_client) : nullptr;
+	const rc_client_user_t* user = client ? rc_client_get_user_info(client) : nullptr;
 	std::string display_name;
 	bool logged_in = false;
 	if (user && user->display_name)
@@ -480,105 +780,181 @@ std::string Achievements::GetAchievementsAsJSON()
 	out += ",\"userName\":";
 	append_json_string(out, display_name.c_str());
 
+	// Player score. Prefer the live persistent-client value; when it's unavailable — logged in
+	// but no game with achievements loaded yet, e.g. the library RA menu — fall back to the score
+	// cached at login (Host::OnAchievementsLoginSuccess persists it to secrets). Only a genuinely
+	// unknown score (never logged in) stays -1, which the panel treats as "hide the chip".
+	const long long score_val = user
+		? static_cast<long long>(user->score)
+		: static_cast<long long>(Host::GetIntSettingValue("Achievements", "LastScore", -1));
+	const long long score_sc_val = user
+		? static_cast<long long>(user->score_softcore)
+		: static_cast<long long>(Host::GetIntSettingValue("Achievements", "LastScoreSoftcore", -1));
+	out += ",\"score\":";
+	out += std::to_string(score_val);
+	out += ",\"softcoreScore\":";
+	out += std::to_string(score_sc_val);
+
+	// User avatar (RA UserPic). Prefer the client's canonical URL when a live user is
+	// present; otherwise reconstruct it from the saved account username so the library
+	// RA menu (logged in, no game loaded yet) can still show the picture.
+	std::string avatar_url;
+	if (user)
+	{
+		char url_buf[512];
+		if (rc_client_user_get_image_url(user, url_buf, std::size(url_buf)) == RC_OK)
+			avatar_url = url_buf;
+	}
+	if (avatar_url.empty())
+	{
+		const std::string uname = Host::GetBaseStringSettingValue("Achievements", "Username", "");
+		if (!uname.empty())
+			avatar_url = "https://media.retroachievements.org/UserPic/" + uname + ".png";
+	}
+	out += ",\"avatarUrl\":";
+	append_json_string(out, avatar_url.c_str());
+
+	// RA presentation options (global [Achievements] settings) so the panel
+	// can show + toggle them without a second JNI poll. Defaults mirror
+	// Pcsx2Config::AchievementsOptions() (all on).
+	out += ",\"notifications\":";
+	out += Host::GetBaseBoolSettingValue("Achievements", "Notifications", true) ? "true" : "false";
+	out += ",\"leaderboardNotifications\":";
+	out += Host::GetBaseBoolSettingValue("Achievements", "LeaderboardNotifications", true) ? "true" : "false";
+	out += ",\"overlays\":";
+	out += Host::GetBaseBoolSettingValue("Achievements", "Overlays", true) ? "true" : "false";
+	out += ",\"lbOverlays\":";
+	out += Host::GetBaseBoolSettingValue("Achievements", "LBOverlays", true) ? "true" : "false";
+	out += ",\"soundEffects\":";
+	out += Host::GetBaseBoolSettingValue("Achievements", "SoundEffects", true) ? "true" : "false";
+	// Achievement MODES (default off) — Encore / Spectator / Unofficial-test. The UI shows
+	// + toggles them like the options above; the native rc_client wiring already exists.
+	out += ",\"encoreMode\":";
+	out += Host::GetBaseBoolSettingValue("Achievements", "EncoreMode", false) ? "true" : "false";
+	out += ",\"spectatorMode\":";
+	out += Host::GetBaseBoolSettingValue("Achievements", "SpectatorMode", false) ? "true" : "false";
+	out += ",\"unofficialTestMode\":";
+	out += Host::GetBaseBoolSettingValue("Achievements", "UnofficialTestMode", false) ? "true" : "false";
+
+	// Notification/leaderboard durations (seconds) and the two overlay positions. Positions are
+	// stored as the enum's integer value (SettingsWrapIntEnumEx -> EntryBitfield): NotificationPosition
+	// is an OsdOverlayPos (None=0, TopLeft=1..BottomRight=9) and OverlayPosition an
+	// AchievementOverlayPosition (TopLeft=0..BottomRight=8). The Android RA panel exposes these as
+	// sliders + a 3x3 position grid and writes them back via setAchievementsOptionInt.
+	out += ",\"notificationsDuration\":";
+	out += std::to_string(Host::GetBaseIntSettingValue("Achievements", "NotificationsDuration", 5));
+	out += ",\"leaderboardsDuration\":";
+	out += std::to_string(Host::GetBaseIntSettingValue("Achievements", "LeaderboardsDuration", 10));
+	out += ",\"notificationPosition\":";
+	out += std::to_string(Host::GetBaseIntSettingValue("Achievements", "NotificationPosition",
+		static_cast<int>(OsdOverlayPos::TopLeft)));
+	out += ",\"overlayPosition\":";
+	out += std::to_string(Host::GetBaseIntSettingValue("Achievements", "OverlayPosition",
+		static_cast<int>(AchievementOverlayPosition::BottomRight)));
+
 	out += ",\"items\":[";
 
-	if (active && s_client)
+	if (active)
 	{
-		// Build a fresh list — don't reuse s_achievement_list, that one's
-		// owned by the ImGui pause-menu Achievements window and we don't
-		// want to step on its lifecycle.
-		rc_client_achievement_list_t* list = rc_client_create_achievement_list(
-			s_client, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE_AND_UNOFFICIAL,
-			RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_PROGRESS);
-
-		if (list)
-		{
-			// Same display order the ImGui window uses.
-			static constexpr u32 bucket_order[] = {
-				RC_CLIENT_ACHIEVEMENT_BUCKET_ACTIVE_CHALLENGE,
-				RC_CLIENT_ACHIEVEMENT_BUCKET_RECENTLY_UNLOCKED,
-				RC_CLIENT_ACHIEVEMENT_BUCKET_UNLOCKED,
-				RC_CLIENT_ACHIEVEMENT_BUCKET_ALMOST_THERE,
-				RC_CLIENT_ACHIEVEMENT_BUCKET_LOCKED,
-				RC_CLIENT_ACHIEVEMENT_BUCKET_UNOFFICIAL,
-				RC_CLIENT_ACHIEVEMENT_BUCKET_UNSUPPORTED,
-			};
-
-			bool first = true;
-			for (u32 bucket_type : bucket_order)
+		bool first = true;
+		ForEachAchievement([&](const rc_client_achievement_bucket_t& bucket, const rc_client_achievement_t& ach) {
+			if (!first)
+				out += ',';
+			first = false;
+			out += "{\"id\":";
+			out += std::to_string(ach.id);
+			out += ",\"title\":";
+			append_json_string(out, ach.title);
+			out += ",\"description\":";
+			append_json_string(out, ach.description);
+			out += ",\"points\":";
+			out += std::to_string(ach.points);
+			out += ",\"unlocked\":";
+			out += (ach.state == RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED) ? "true" : "false";
+			// ACTIVE CHALLENGE = RA "primed" (a can-do-right-now challenge = the
+			// on-screen challenge indicator). Per-achievement ach.bucket is refreshed
+			// every rebuild regardless of list grouping; the outer bucket.bucket_type
+			// can't carry it under LOCK_STATE grouping. The UI floats these to the top.
+			out += ",\"primed\":";
+			out += (ach.bucket == RC_CLIENT_ACHIEVEMENT_BUCKET_ACTIVE_CHALLENGE) ? "true" : "false";
+			out += ",\"bucket\":";
+			out += std::to_string(static_cast<int>(bucket.bucket_type));
+			// Subset this achievement belongs to (0 = base/shared set). Lets the
+			// Android UI split base-game vs bonus-subset achievements into tabs.
+			out += ",\"subsetId\":";
+			out += std::to_string(bucket.subset_id);
+			out += ",\"rarity\":";
 			{
-				for (u32 b = 0; b < list->num_buckets; b++)
-				{
-					const rc_client_achievement_bucket_t& bucket = list->buckets[b];
-					if (bucket.bucket_type != bucket_type)
-						continue;
-					for (u32 a = 0; a < bucket.num_achievements; a++)
-					{
-						const rc_client_achievement_t* ach = bucket.achievements[a];
-						if (!ach)
-							continue;
-						if (!first)
-							out += ',';
-						first = false;
-						out += "{\"id\":";
-						out += std::to_string(ach->id);
-						out += ",\"title\":";
-						append_json_string(out, ach->title);
-						out += ",\"description\":";
-						append_json_string(out, ach->description);
-						out += ",\"points\":";
-						out += std::to_string(ach->points);
-						out += ",\"unlocked\":";
-						out += (ach->state == RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED) ? "true" : "false";
-						out += ",\"bucket\":";
-						out += std::to_string(static_cast<int>(bucket.bucket_type));
-						out += ",\"rarity\":";
-						{
-							char buf[32];
-							std::snprintf(buf, sizeof(buf), "%.1f", ach->rarity);
-							out += buf;
-						}
-						out += ",\"measuredProgress\":";
-						append_json_string(out, ach->measured_progress);
-						out += ",\"measuredPercent\":";
-						{
-							char buf[32];
-							std::snprintf(buf, sizeof(buf), "%.1f", ach->measured_percent);
-							out += buf;
-						}
-						// Type lets the UI tag MISSABLE / PROGRESSION / WIN
-						// achievements (STANDARD = 0 → no tag). Unlocked is
-						// the SOFTCORE/HARDCORE bitmask — distinguishes how
-						// the user earned it for the HC indicator. unlockTime
-						// is unix-seconds (0 if locked) so the panel can
-						// render a relative timestamp.
-						out += ",\"type\":";
-						out += std::to_string(static_cast<int>(ach->type));
-						out += ",\"unlockedMask\":";
-						out += std::to_string(static_cast<int>(ach->unlocked));
-						out += ",\"unlockTime\":";
-						out += std::to_string(static_cast<long long>(ach->unlock_time));
-						// Badge image URL for the achievement's current state
-						// (unlocked variant vs `_lock` greyscale). Java side
-						// fetches via Coil into the persistent cover_cache —
-						// RA badge URLs are immutable per badge_name so they
-						// cache forever. Empty string on failure → panel
-						// falls back to the glyph placeholder.
-						{
-							char url_buf[256];
-							const int rc = rc_client_achievement_get_image_url(
-								ach, ach->state, url_buf, std::size(url_buf));
-							out += ",\"iconUrl\":";
-							append_json_string(out, rc == RC_OK ? url_buf : "");
-						}
-						out += '}';
-					}
-				}
+				char buf[32];
+				std::snprintf(buf, sizeof(buf), "%.1f", ach.rarity);
+				out += buf;
 			}
-			rc_client_destroy_achievement_list(list);
-		}
+			out += ",\"measuredProgress\":";
+			append_json_string(out, ach.measured_progress);
+			out += ",\"measuredPercent\":";
+			{
+				char buf[32];
+				std::snprintf(buf, sizeof(buf), "%.1f", ach.measured_percent);
+				out += buf;
+			}
+			// Type lets the UI tag MISSABLE / PROGRESSION / WIN
+			// achievements (STANDARD = 0 → no tag). Unlocked is
+			// the SOFTCORE/HARDCORE bitmask — distinguishes how
+			// the user earned it for the HC indicator. unlockTime
+			// is unix-seconds (0 if locked) so the panel can
+			// render a relative timestamp.
+			out += ",\"type\":";
+			out += std::to_string(static_cast<int>(ach.type));
+			out += ",\"unlockedMask\":";
+			out += std::to_string(static_cast<int>(ach.unlocked));
+			out += ",\"unlockTime\":";
+			out += std::to_string(static_cast<long long>(ach.unlock_time));
+			// Badge image URL for the achievement's current state
+			// (unlocked variant vs `_lock` greyscale). Java side
+			// fetches via Coil into the persistent cover_cache —
+			// RA badge URLs are immutable per badge_name so they
+			// cache forever. Empty string on failure → panel
+			// falls back to the glyph placeholder.
+			{
+				char url_buf[256];
+				const int rc = rc_client_achievement_get_image_url(
+					&ach, ach.state, url_buf, std::size(url_buf));
+				out += ",\"iconUrl\":";
+				append_json_string(out, rc == RC_OK ? url_buf : "");
+			}
+			out += '}';
+		});
 	}
 
+	out += "]";
+	// Subsets (RA bonus/base sets) so the UI can offer per-subset tabs; subset_id 0 is the
+	// base/shared set. Single-subset games get one entry and the UI shows no tabs.
+	out += ",\"subsets\":[";
+	if (active)
+	{
+		rc_client_subset_list_t* subset_list = rc_client_create_subset_list(client);
+		if (subset_list)
+		{
+			bool sfirst = true;
+			for (u32 si = 0; si < subset_list->num_subsets; si++)
+			{
+				const rc_client_subset_t* sub = subset_list->subsets[si];
+				if (!sub)
+					continue;
+				if (!sfirst)
+					out += ',';
+				sfirst = false;
+				out += "{\"id\":";
+				out += std::to_string(sub->id);
+				out += ",\"title\":";
+				append_json_string(out, sub->title);
+				out += ",\"numAchievements\":";
+				out += std::to_string(sub->num_achievements);
+				out += '}';
+			}
+			rc_client_destroy_subset_list(subset_list);
+		}
+	}
 	out += "]}";
 	return out;
 }
@@ -598,14 +974,32 @@ const std::string& Achievements::GetGameTitle()
 	return s_game_title;
 }
 
-const std::string& Achievements::GetRichPresenceString()
+std::string Achievements::GetRichPresenceString()
 {
+	const auto lock = GetLock();
 	return s_rich_presence_string;
 }
 
 const std::string& Achievements::GetGameIconURL()
 {
 	return s_game_icon_url;
+}
+
+// Whether the server named by the Host setting is on this device.
+static bool IsLocalServer(std::string_view host)
+{
+	if (const size_t scheme = host.find("://"); scheme != std::string_view::npos)
+		host.remove_prefix(scheme + 3);
+	host = host.substr(0, host.find_first_of(":/"));
+	return host == "127.0.0.1" || StringUtil::compareNoCase(host, "localhost");
+}
+
+// Whether games are to run in hardcore mode. Not with a server on this device, whatever the setting says: that is a
+// proxy which keeps unlocks while the player is offline, and the unlocks it passes on are not accepted as hardcore
+// ones, so they would be lost without a message.
+bool Achievements::IsHardcoreModeWanted()
+{
+	return EmuConfig.Achievements.HardcoreMode && !s_server_is_local;
 }
 
 bool Achievements::Initialize()
@@ -615,28 +1009,8 @@ bool Achievements::Initialize()
 
 	EnsureCacheDirectoriesExist();
 
-	auto lock = GetLock();
-	pxAssertRel(EmuConfig.Achievements.Enabled, "Achievements are enabled");
-	pxAssertRel(!s_client && !s_http_downloader, "No client and downloader");
-
-	if (!CreateClient(&s_client, &s_http_downloader))
-		return false;
-
-	// Hardcore starts off. We enable it on first boot.
-	s_hardcore_mode = false;
-
-	rc_client_set_event_handler(s_client, ClientEventHandler);
-
-	rc_client_set_hardcore_enabled(s_client, s_hardcore_mode);
-	rc_client_set_encore_mode_enabled(s_client, EmuConfig.Achievements.EncoreMode);
-	rc_client_set_unofficial_enabled(s_client, EmuConfig.Achievements.UnofficialTestMode);
-	rc_client_set_spectator_mode_enabled(s_client, EmuConfig.Achievements.SpectatorMode);
-
-	// Begin disc identification early, before the login finishes.
-	if (VMManager::HasValidVM())
-		IdentifyGame(VMManager::GetDiscCRC(), VMManager::GetCurrentCRC());
-
 	const std::string username = Host::GetBaseStringSettingValue("Achievements", "Username");
+	const std::string custom_host = Host::GetBaseStringSettingValue("Achievements", "Host", "");
 
 	// Check the base settings file to see if the token is defined inside. Move if found.
 	std::string oldToken = Host::GetBaseStringSettingValue("Achievements", "Token");
@@ -656,15 +1030,39 @@ bool Achievements::Initialize()
 	}
 
 	const std::string api_token = Host::GetStringSettingValue("Achievements", "Token");
+
+	auto lock = GetLock();
+	pxAssertRel(EmuConfig.Achievements.Enabled, "Achievements are enabled");
+	pxAssertRel(!s_client && !s_http_downloader, "No client and downloader");
+
+	s_server_disconnected = false;
+	if (!CreateClient(&s_client, &s_http_downloader, custom_host))
+		return false;
+
+	s_server_is_local = IsLocalServer(custom_host);
+	if (s_server_is_local && EmuConfig.Achievements.HardcoreMode)
+		Console.WriteLn("Achievements: Hardcore mode stays off while the server is on this device.");
+
+	// Hardcore starts off. We enable it on first boot.
+	s_hardcore_mode = false;
+
+	rc_client_set_event_handler(s_client, ClientEventHandler);
+
+	rc_client_set_hardcore_enabled(s_client, s_hardcore_mode);
+	rc_client_set_encore_mode_enabled(s_client, EmuConfig.Achievements.EncoreMode);
+	rc_client_set_unofficial_enabled(s_client, EmuConfig.Achievements.UnofficialTestMode);
+	rc_client_set_spectator_mode_enabled(s_client, EmuConfig.Achievements.SpectatorMode);
+	rc_client_set_bonus_sets_enabled(s_client, EmuConfig.Achievements.BonusSets);
+
+	// Begin disc identification early, before the login finishes.
+	if (VMManager::HasValidVM())
+		IdentifyGame(VMManager::GetDiscCRC(), VMManager::GetCurrentCRC());
+
 	if (!username.empty() && !api_token.empty())
-	{
-		Console.WriteLn("Achievements: Attempting login with user '%s'...", username.c_str());
-		s_login_request =
-			rc_client_begin_login_with_token(s_client, username.c_str(), api_token.c_str(), ClientLoginWithTokenCallback, nullptr);
-	}
+		BeginTokenLogin(username, api_token);
 
 	// Hardcore mode isn't enabled when achievements first starts, if a game is already running.
-	if (VMManager::HasValidVM() && IsLoggedInOrLoggingIn() && EmuConfig.Achievements.HardcoreMode)
+	if (VMManager::HasValidVM() && IsLoggedInOrLoggingIn() && IsHardcoreModeWanted())
 		DisplayHardcoreDeferredMessage();
 
 	// Set initial notification position
@@ -678,25 +1076,25 @@ u32 Achievements::GetExposedEEMemorySize()
 	return Ps2MemSize::ExposedRam + Ps2MemSize::Scratch;
 }
 
-bool Achievements::CreateClient(rc_client_t** client, std::unique_ptr<HTTPDownloader>* http)
+bool Achievements::CreateClient(rc_client_t** client, std::unique_ptr<HTTPDownloader>* http, const std::string& custom_host)
 {
-	*http = HTTPDownloader::Create(Host::GetHTTPUserAgent());
+	rc_client_t* new_client = rc_client_create(ClientReadMemory, ClientServerCall);
+	if (!new_client)
+	{
+		Host::ReportErrorAsync("Achievements Error", "rc_client_create() failed, cannot use achievements");
+		return false;
+	}
+
+	*http = HTTPDownloader::Create(ServerUserAgent(new_client));
 	if (!*http)
 	{
 		Host::ReportErrorAsync("Achievements Error", "Failed to create HTTPDownloader, cannot use achievements");
+		rc_client_destroy(new_client);
 		return false;
 	}
 
 	(*http)->SetTimeout(SERVER_CALL_TIMEOUT);
 	(*http)->SetMaxActiveRequests(MAX_CONCURRENT_SERVER_CALLS);
-
-	rc_client_t* new_client = rc_client_create(ClientReadMemory, ClientServerCall);
-	if (!new_client)
-	{
-		Host::ReportErrorAsync("Achievements Error", "rc_client_create() failed, cannot use achievements");
-		http->reset();
-		return false;
-	}
 
 #ifdef PCSX2_DEVBUILD
 	rc_client_enable_logging(new_client, RC_CLIENT_LOG_LEVEL_VERBOSE, ClientMessageCallback);
@@ -706,7 +1104,6 @@ bool Achievements::CreateClient(rc_client_t** client, std::unique_ptr<HTTPDownlo
 
 	rc_client_set_userdata(new_client, http->get());
 
-	const std::string custom_host = Host::GetBaseStringSettingValue("Achievements", "Host", "");
 	if (!custom_host.empty())
 	{
 		Console.WriteLn("Achievements: Using custom host %s", custom_host.c_str());
@@ -719,23 +1116,57 @@ bool Achievements::CreateClient(rc_client_t** client, std::unique_ptr<HTTPDownlo
 
 void Achievements::DestroyClient(rc_client_t** client, std::unique_ptr<HTTPDownloader>* http)
 {
-	// Be null-safe on both halves: Login's ScopedGuard fires
-	// DestroyClient unconditionally on early-return paths, including the
-	// CreateClient-failed case where `*http` is still a default-constructed
-	// (null) unique_ptr and `*client` is whatever CreateClient left it
-	// (typically null). Without these guards a failed login (e.g. no
-	// network on Android, curl_global_init refused) crashes in cleanup
-	// before the caller can read the error string.
-	if (*http)
-		(*http)->WaitForAllRequests();
+	(*http)->CancelRequests();
 
-	if (*client)
-	{
-		rc_client_destroy(*client);
-		*client = nullptr;
-	}
+	rc_client_destroy(*client);
+	*client = nullptr;
 
 	http->reset();
+}
+
+// An unlock or a score on its way to the server. The other requests are of no use once their client is shut down.
+bool Achievements::IsSubmission(const HTTPDownloader::Request& request)
+{
+	return request.post_data.starts_with("r=awardachievement&") || request.post_data.starts_with("r=submitlbentry&");
+}
+
+// The thread of a client that was shut down with submissions on their way. It uses nothing of the current client.
+void Achievements::FinishSubmissions(rc_client_t* client, std::unique_ptr<HTTPDownloader> http)
+{
+	Threading::SetNameOfCurrentThread("Achievement Submissions");
+	rc_client_set_event_handler(client, [](const rc_client_event_t* event, rc_client_t*) {
+		if (event->type == RC_CLIENT_EVENT_SERVER_ERROR)
+			HandleServerErrorEvent(event);
+	});
+
+	while (http->HasAnyRequests() && !s_stop_submissions.load(std::memory_order_relaxed))
+	{
+		Threading::Sleep(10);
+		http->PollRequests();
+	}
+	DestroyClient(&client, &http);
+}
+
+bool Achievements::HasEnded(const std::future<void>& thread)
+{
+	return thread.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+}
+
+void Achievements::WaitForSubmissions(float timeout_seconds)
+{
+	std::vector<std::future<void>> threads;
+	{
+		const auto lock = GetLock();
+		threads.swap(s_submission_threads);
+	}
+
+	const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<int>(timeout_seconds * 1000.0f));
+	for (const std::future<void>& thread : threads)
+		thread.wait_until(end);
+	s_stop_submissions = true;
+	for (const std::future<void>& thread : threads)
+		thread.wait();
+	s_stop_submissions = false;
 }
 
 void Achievements::UpdateNotificationPosition()
@@ -793,6 +1224,7 @@ void Achievements::UpdateNotificationPosition()
 	}
 
 	ImGuiFullscreen::SetNotificationPosition(horizontal_position, vertical_position, direction);
+	ImGuiFullscreen::SetNotificationScale(EmuConfig.Achievements.NotificationScale / 100.0f);
 }
 
 void Achievements::UpdateSettings(const Pcsx2Config::AchievementsOptions& old_config)
@@ -821,7 +1253,7 @@ void Achievements::UpdateSettings(const Pcsx2Config::AchievementsOptions& old_co
 		{
 			ResetHardcoreMode(false);
 		}
-		else if (!s_hardcore_mode && EmuConfig.Achievements.HardcoreMode)
+		else if (!s_hardcore_mode && IsHardcoreModeWanted())
 		{
 			if (HasActiveGame())
 				DisplayHardcoreDeferredMessage();
@@ -833,7 +1265,8 @@ void Achievements::UpdateSettings(const Pcsx2Config::AchievementsOptions& old_co
 	{
 		if (EmuConfig.Achievements.EncoreMode != old_config.EncoreMode ||
 			EmuConfig.Achievements.SpectatorMode != old_config.SpectatorMode ||
-			EmuConfig.Achievements.UnofficialTestMode != old_config.UnofficialTestMode)
+			EmuConfig.Achievements.UnofficialTestMode != old_config.UnofficialTestMode ||
+			EmuConfig.Achievements.BonusSets != old_config.BonusSets)
 		{
 			Shutdown(false);
 			Initialize();
@@ -848,10 +1281,13 @@ void Achievements::UpdateSettings(const Pcsx2Config::AchievementsOptions& old_co
 			rc_client_set_spectator_mode_enabled(s_client, EmuConfig.Achievements.SpectatorMode);
 		if (EmuConfig.Achievements.UnofficialTestMode != old_config.UnofficialTestMode)
 			rc_client_set_unofficial_enabled(s_client, EmuConfig.Achievements.UnofficialTestMode);
+		if (EmuConfig.Achievements.BonusSets != old_config.BonusSets)
+			rc_client_set_bonus_sets_enabled(s_client, EmuConfig.Achievements.BonusSets);
 	}
 
 	// Update notification position if it changed
-	if (EmuConfig.Achievements.NotificationPosition != old_config.NotificationPosition)
+	if (EmuConfig.Achievements.NotificationPosition != old_config.NotificationPosition ||
+		EmuConfig.Achievements.NotificationScale != old_config.NotificationScale)
 		UpdateNotificationPosition();
 
 	// in case cache directory changed
@@ -888,9 +1324,21 @@ bool Achievements::Shutdown(bool allow_cancel)
 		rc_client_abort_async(s_client, s_login_request);
 		s_login_request = nullptr;
 	}
+	s_next_login = {};
 
 	s_hardcore_mode = false;
-	DestroyClient(&s_client, &s_http_downloader);
+
+	// The caller does not wait for the server: that can take a minute, and a game may be running.
+	s_http_downloader->CancelRequests([](const HTTPDownloader::Request& request) { return !IsSubmission(request); });
+	if (!s_http_downloader->HasAnyRequests())
+	{
+		DestroyClient(&s_client, &s_http_downloader);
+		return true;
+	}
+
+	std::erase_if(s_submission_threads, &HasEnded);
+	s_submission_threads.push_back(std::async(
+		std::launch::async, &FinishSubmissions, std::exchange(s_client, nullptr), std::move(s_http_downloader)));
 	return true;
 }
 
@@ -945,7 +1393,7 @@ void Achievements::ClientServerCall(
 	{
 		const bool is_error = (status_code <= 0);
 		const bool is_retryable =
-			is_error && (status_code == HTTPDownloader::HTTP_STATUS_TIMEOUT);
+			is_error && (status_code != HTTPDownloader::HTTP_STATUS_CANCELLED);
 
 		rc_api_server_response_t rr;
 		rr.http_status_code =
@@ -988,6 +1436,9 @@ void Achievements::IdleUpdate()
 #endif
 
 	const auto lock = GetLock();
+	// A settings change can shut the client down between IsActive() and taking the lock.
+	if (!s_client)
+		return;
 
 	s_http_downloader->PollRequests();
 	rc_client_idle(s_client);
@@ -1007,6 +1458,8 @@ void Achievements::FrameUpdate()
 #endif
 
 	auto lock = GetLock();
+	if (!s_client)
+		return;
 
 	s_http_downloader->PollRequests();
 
@@ -1092,16 +1545,29 @@ void Achievements::ClientEventHandler(const rc_client_event_t* event, rc_client_
 			break;
 
 		case RC_CLIENT_EVENT_DISCONNECTED:
+			s_server_disconnected = true;
 			HandleServerDisconnectedEvent(event);
 			break;
 
 		case RC_CLIENT_EVENT_RECONNECTED:
+			s_server_disconnected = false;
 			HandleServerReconnectedEvent(event);
 			break;
 
 		default:
 			Console.Error("Unhandled event: %u", event->type);
 			break;
+	}
+
+	if (event->type >= RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW &&
+		event->type <= RC_CLIENT_EVENT_LEADERBOARD_TRACKER_UPDATE && Host::HasNativeAchievementNotifications())
+	{
+		// DrawGameOverlays fades and prunes hidden indicators, but nothing runs it on native frontends.
+		std::erase_if(s_active_challenge_indicators, [](const auto& i) { return !i.active; });
+		std::erase_if(s_active_leaderboard_trackers, [](const auto& i) { return !i.active; });
+		if (s_active_progress_indicator.has_value() && !s_active_progress_indicator->active)
+			s_active_progress_indicator.reset();
+		Host::OnAchievementIndicatorsChanged();
 	}
 }
 
@@ -1132,6 +1598,17 @@ void Achievements::UpdateRichPresence(std::unique_lock<std::recursive_mutex>& lo
 	lock.lock();
 }
 
+void Achievements::PlayAchievementSound(bool is_specific_sound_enabled, const std::string& custom_sound_name, const std::string& default_sound_name)
+{
+	if (!EmuConfig.Achievements.SoundEffects || !is_specific_sound_enabled)
+		return;
+
+	if (custom_sound_name.empty() || !FileSystem::FileExists(custom_sound_name.c_str()))
+		Common::PlaySoundAsync(Path::Combine(EmuFolders::Resources, default_sound_name).c_str());
+	else
+		Common::PlaySoundAsync(custom_sound_name.c_str());
+}
+
 void Achievements::GameChanged(u32 disc_crc, u32 crc)
 {
 	std::unique_lock lock(s_achievements_mutex);
@@ -1141,6 +1618,22 @@ void Achievements::GameChanged(u32 disc_crc, u32 crc)
 
 	IdentifyGame(disc_crc, crc);
 }
+
+#ifdef PCSX2_RECOMPILER_TESTS
+void Achievements::SetGameHashForTests(std::string hash)
+{
+	const auto lock = GetLock();
+	s_game_hash = std::move(hash);
+	if (IsLoggedInOrLoggingIn())
+		BeginLoadGame();
+}
+
+void Achievements::RunAchievementsForTests()
+{
+	const auto lock = GetLock();
+	rc_client_do_frame(s_client);
+}
+#endif
 
 void Achievements::IdentifyGame(u32 disc_crc, u32 crc)
 {
@@ -1214,6 +1707,7 @@ void Achievements::BeginLoadGame()
 void Achievements::ClientLoadGameCallback(int result, const char* error_message, rc_client_t* client, void* userdata)
 {
 	s_load_game_request = nullptr;
+	const std::vector<u8> progress = std::exchange(s_waiting_progress, {});
 
 	if (result == RC_NO_GAME_LOADED)
 	{
@@ -1230,7 +1724,9 @@ void Achievements::ClientLoadGameCallback(int result, const char* error_message,
 	}
 	else if (result != RC_OK)
 	{
-		ReportFmtError("Loading game failed: {}", error_message);
+		// A logout ends the load that waits for the login, which is no fault.
+		if (result != RC_ABORTED)
+			ReportFmtError("Loading game failed: {}", error_message);
 		DisableHardcoreMode();
 		return;
 	}
@@ -1264,8 +1760,11 @@ void Achievements::ClientLoadGameCallback(int result, const char* error_message,
 	s_game_icon = {};
 	s_game_icon_url = info->badge_url;
 
-	// ensure fullscreen UI is ready for notifications
-	MTGS::RunOnGSThread(&ImGuiManager::InitializeFullscreenUI);
+	// FullscreenUI is only needed when notifications render through ImGui. Platforms with
+	// native notifications skip this so FullscreenUI never initializes and its per-frame
+	// render work stays disabled.
+	if (!Host::HasNativeAchievementNotifications())
+		MTGS::RunOnGSThread(&ImGuiManager::InitializeFullscreenUI);
 
 	if (const std::string_view badge_name = info->badge_name; !badge_name.empty())
 	{
@@ -1273,6 +1772,9 @@ void Achievements::ClientLoadGameCallback(int result, const char* error_message,
 		if (!s_game_icon.empty() && !s_game_icon_url.empty() && !FileSystem::FileExists(s_game_icon.c_str()))
 			DownloadImage(s_game_icon_url, s_game_icon);
 	}
+
+	if (!progress.empty())
+		RestoreProgress(progress);
 
 	UpdateGameSummary();
 	DisplayAchievementSummary();
@@ -1295,6 +1797,8 @@ void Achievements::ClearGameInfo()
 	s_active_leaderboard_trackers = {};
 	s_active_challenge_indicators = {};
 	s_active_progress_indicator.reset();
+	s_requested_images.clear();
+	s_sidebar_subset_badges.clear();
 	s_game_id = 0;
 	s_game_title = {};
 	s_game_icon = {};
@@ -1312,6 +1816,31 @@ void Achievements::ClearGameHash()
 {
 	s_game_crc = 0;
 	std::string().swap(s_game_hash);
+	s_waiting_progress = {};
+}
+
+// Send an achievement notification to the native UI when
+// Host::HasNativeAchievementNotifications() is true, otherwise to the ImGui
+// overlay. On native platforms this also keeps FullscreenUI uninitialized,
+// which would otherwise render offscreen on iOS but still run every frame.
+static void PostAchievementNotification(std::string key, float duration, std::string title,
+	std::string message, std::string badge_path)
+{
+	if (Host::HasNativeAchievementNotifications())
+	{
+		Host::OnAchievementNotification(key.c_str(), duration, title.c_str(), message.c_str(),
+			badge_path.c_str());
+		return;
+	}
+
+	MTGS::RunOnGSThread([key = std::move(key), duration, title = std::move(title),
+		message = std::move(message), badge_path = std::move(badge_path)]() {
+		if (ImGuiManager::InitializeFullscreenUI())
+		{
+			ImGuiFullscreen::AddNotification(key, duration, std::move(title), std::move(message),
+				std::move(badge_path));
+		}
+	});
 }
 
 void Achievements::DisplayAchievementSummary()
@@ -1341,27 +1870,21 @@ void Achievements::DisplayAchievementSummary()
 			summary = TRANSLATE_STR("Achievements", "This game has no achievements.");
 		}
 
-		MTGS::RunOnGSThread([title = std::move(title), summary = std::move(summary), icon = s_game_icon]() {
-			if (ImGuiManager::InitializeFullscreenUI())
-			{
-				ImGuiFullscreen::AddNotification(
-					"achievement_summary", ACHIEVEMENT_SUMMARY_NOTIFICATION_TIME, std::move(title), std::move(summary), std::move(icon));
-			}
-		});
+		PostAchievementNotification("achievement_summary", ACHIEVEMENT_SUMMARY_NOTIFICATION_TIME,
+			std::move(title), std::move(summary), s_game_icon);
 	}
-
-	if (EmuConfig.Achievements.SoundEffects && EmuConfig.Achievements.InfoSound)
-		Common::PlaySoundAsync(
-			(EmuConfig.Achievements.InfoSoundName.empty()
-				? Path::Combine(EmuFolders::Resources, DEFAULT_INFO_SOUND_NAME)
-				: EmuConfig.Achievements.InfoSoundName).c_str()
-		);
+	Achievements::PlayAchievementSound(EmuConfig.Achievements.InfoSound, EmuConfig.Achievements.InfoSoundName, DEFAULT_INFO_SOUND_NAME);
 }
 
 void Achievements::DisplayHardcoreDeferredMessage()
 {
+	// This OSD message renders through ImGui FullscreenUI, which is invisible (and kept
+	// uninitialized) on platforms with native notifications.
+	if (Host::HasNativeAchievementNotifications())
+		return;
+
 	MTGS::RunOnGSThread([]() {
-		if (VMManager::HasValidVM() && EmuConfig.Achievements.HardcoreMode && !s_hardcore_mode &&
+		if (VMManager::HasValidVM() && IsHardcoreModeWanted() && !s_hardcore_mode &&
 			ImGuiManager::InitializeFullscreenUI())
 		{
 			Host::AddIconOSDMessage(
@@ -1399,19 +1922,11 @@ void Achievements::HandleUnlockEvent(const rc_client_event_t* event)
 
 		std::string badge_path = GetAchievementBadgePath(cheevo, cheevo->state);
 
-		MTGS::RunOnGSThread(
-			[title = std::move(title), summary = std::string(cheevo->description), badge_path = std::move(badge_path), id = cheevo->id]() {
-				ImGuiFullscreen::AddNotification(fmt::format("achievement_unlock_{}", id), EmuConfig.Achievements.NotificationsDuration,
-					std::move(title), std::move(summary), std::move(badge_path));
-			});
+		PostAchievementNotification(fmt::format("achievement_unlock_{}", cheevo->id),
+			EmuConfig.Achievements.NotificationsDuration, std::move(title),
+			std::string(cheevo->description), std::move(badge_path));
 	}
-
-	if (EmuConfig.Achievements.SoundEffects && EmuConfig.Achievements.UnlockSound)
-		Common::PlaySoundAsync(
-			(EmuConfig.Achievements.UnlockSoundName.empty()
-				? Path::Combine(EmuFolders::Resources, DEFAULT_UNLOCK_SOUND_NAME)
-				: EmuConfig.Achievements.UnlockSoundName).c_str()
-		);
+	Achievements::PlayAchievementSound(EmuConfig.Achievements.UnlockSound, EmuConfig.Achievements.UnlockSoundName, DEFAULT_UNLOCK_SOUND_NAME);
 }
 
 void Achievements::HandleGameCompleteEvent(const rc_client_event_t* event)
@@ -1428,13 +1943,8 @@ void Achievements::HandleGameCompleteEvent(const rc_client_event_t* event)
 				s_game_summary.num_unlocked_achievements),
 			TRANSLATE_PLURAL_STR("Achievements", "%n points", "Mastery popup", s_game_summary.points_unlocked));
 
-		MTGS::RunOnGSThread([title = std::move(title), message = std::move(message), icon = s_game_icon]() {
-			if (ImGuiManager::InitializeFullscreenUI())
-			{
-				ImGuiFullscreen::AddNotification(
-					"achievement_mastery", GAME_COMPLETE_NOTIFICATION_TIME, std::move(title), std::move(message), std::move(icon));
-			}
-		});
+		PostAchievementNotification("achievement_mastery", GAME_COMPLETE_NOTIFICATION_TIME,
+			std::move(title), std::move(message), s_game_icon);
 	}
 }
 
@@ -1453,15 +1963,10 @@ void Achievements::HandleSubsetCompleteEvent(const rc_client_event_t* event)
 				s_game_summary.num_unlocked_achievements),
 			TRANSLATE_PLURAL_STR("Achievements", "%n points", "Mastery popup", s_game_summary.points_unlocked));
 
-		std::string badge_path = GetSubsetBadgePath(subset);
+		std::string badge_path = GetSubsetBadgePath(subset, true);
 
-		MTGS::RunOnGSThread([title = std::move(title), message = std::move(message), badge_path = std::move(badge_path)]() {
-			if (ImGuiManager::InitializeFullscreenUI())
-			{
-				ImGuiFullscreen::AddNotification(
-					"achievement_subset_mastery", GAME_COMPLETE_NOTIFICATION_TIME, std::move(title), std::move(message), std::move(badge_path));
-			}
-		});
+		PostAchievementNotification("achievement_subset_mastery", GAME_COMPLETE_NOTIFICATION_TIME,
+			std::move(title), std::move(message), std::move(badge_path));
 	}
 }
 
@@ -1474,13 +1979,8 @@ void Achievements::HandleLeaderboardStartedEvent(const rc_client_event_t* event)
 		std::string title = event->leaderboard->title;
 		std::string message = TRANSLATE_STR("Achievements", "Leaderboard attempt started.");
 
-		MTGS::RunOnGSThread([title = std::move(title), message = std::move(message), icon = s_game_icon, id = event->leaderboard->id]() {
-			if (ImGuiManager::InitializeFullscreenUI())
-			{
-				ImGuiFullscreen::AddNotification(fmt::format("leaderboard_{}", id), LEADERBOARD_STARTED_NOTIFICATION_TIME, std::move(title),
-					std::move(message), std::move(icon));
-			}
-		});
+		PostAchievementNotification(fmt::format("leaderboard_{}", event->leaderboard->id),
+			LEADERBOARD_STARTED_NOTIFICATION_TIME, std::move(title), std::move(message), s_game_icon);
 	}
 }
 
@@ -1493,13 +1993,8 @@ void Achievements::HandleLeaderboardFailedEvent(const rc_client_event_t* event)
 		std::string title = event->leaderboard->title;
 		std::string message = TRANSLATE_STR("Achievements", "Leaderboard attempt failed.");
 
-		MTGS::RunOnGSThread([title = std::move(title), message = std::move(message), icon = s_game_icon, id = event->leaderboard->id]() {
-			if (ImGuiManager::InitializeFullscreenUI())
-			{
-				ImGuiFullscreen::AddNotification(fmt::format("leaderboard_{}", id), LEADERBOARD_FAILED_NOTIFICATION_TIME, std::move(title),
-					std::move(message), std::move(icon));
-			}
-		});
+		PostAchievementNotification(fmt::format("leaderboard_{}", event->leaderboard->id),
+			LEADERBOARD_FAILED_NOTIFICATION_TIME, std::move(title), std::move(message), s_game_icon);
 	}
 }
 
@@ -1522,21 +2017,10 @@ void Achievements::HandleLeaderboardSubmittedEvent(const rc_client_event_t* even
 				event->leaderboard->tracker_value ? event->leaderboard->tracker_value : "Unknown",
 				EmuConfig.Achievements.SpectatorMode ? std::string_view() : TRANSLATE_SV("Achievements", " (Submitting)"));
 
-		MTGS::RunOnGSThread([title = std::move(title), message = std::move(message), icon = s_game_icon, id = event->leaderboard->id]() {
-			if (ImGuiManager::InitializeFullscreenUI())
-			{
-				ImGuiFullscreen::AddNotification(fmt::format("leaderboard_{}", id), EmuConfig.Achievements.LeaderboardsDuration,
-					std::move(title), std::move(message), std::move(icon));
-			}
-		});
+		PostAchievementNotification(fmt::format("leaderboard_{}", event->leaderboard->id),
+			EmuConfig.Achievements.LeaderboardsDuration, std::move(title), std::move(message), s_game_icon);
 	}
-
-	if (EmuConfig.Achievements.SoundEffects && EmuConfig.Achievements.LBSubmitSound)
-		Common::PlaySoundAsync(
-			(EmuConfig.Achievements.LBSubmitSoundName.empty()
-				? Path::Combine(EmuFolders::Resources, DEFAULT_LBSUBMIT_SOUND_NAME)
-				: EmuConfig.Achievements.LBSubmitSoundName).c_str()
-		);
+	Achievements::PlayAchievementSound(EmuConfig.Achievements.LBSubmitSound, EmuConfig.Achievements.LBSubmitSoundName, DEFAULT_LBSUBMIT_SOUND_NAME);
 }
 
 void Achievements::HandleLeaderboardScoreboardEvent(const rc_client_event_t* event)
@@ -1559,13 +2043,8 @@ void Achievements::HandleLeaderboardScoreboardEvent(const rc_client_event_t* eve
 				event->leaderboard_scoreboard->submitted_score, event->leaderboard_scoreboard->best_score),
 			event->leaderboard_scoreboard->new_rank, event->leaderboard_scoreboard->num_entries);
 
-		MTGS::RunOnGSThread([title = std::move(title), message = std::move(message), icon = s_game_icon, id = event->leaderboard->id]() {
-			if (ImGuiManager::InitializeFullscreenUI())
-			{
-				ImGuiFullscreen::AddNotification(fmt::format("leaderboard_{}", id), EmuConfig.Achievements.LeaderboardsDuration,
-					std::move(title), std::move(message), std::move(icon));
-			}
-		});
+		PostAchievementNotification(fmt::format("leaderboard_{}", event->leaderboard->id),
+			EmuConfig.Achievements.LeaderboardsDuration, std::move(title), std::move(message), s_game_icon);
 	}
 }
 
@@ -1667,6 +2146,12 @@ void Achievements::HandleAchievementProgressIndicatorHideEvent(const rc_client_e
 
 void Achievements::HandleAchievementProgressIndicatorUpdateEvent(const rc_client_event_t* event)
 {
+	if (!s_active_progress_indicator.has_value())
+	{
+		HandleAchievementProgressIndicatorShowEvent(event);
+		return;
+	}
+
 	DevCon.WriteLn("Achievements: Updating progress indicator: %u (%s): %s", event->achievement->id, event->achievement->title,
 		event->achievement->measured_progress);
 	s_active_progress_indicator->achievement = event->achievement;
@@ -1686,26 +2171,20 @@ void Achievements::HandleServerDisconnectedEvent(const rc_client_event_t* event)
 {
 	Console.Warning("Achievements: Server disconnected.");
 
-	MTGS::RunOnGSThread([]() {
-		if (ImGuiManager::InitializeFullscreenUI())
-		{
-			ImGuiFullscreen::AddNotification("achievements_disconnect", Host::OSD_ERROR_DURATION, TRANSLATE_STR("Achievements", "Achievements Disconnected"),
-				TRANSLATE_STR("Achievements", "An unlock request could not be completed. We will keep retrying to submit this request."), s_game_icon);
-		}
-	});
+	PostAchievementNotification("achievements_disconnect", Host::OSD_ERROR_DURATION,
+		TRANSLATE_STR("Achievements", "Achievements Disconnected"),
+		TRANSLATE_STR("Achievements", "An unlock request could not be completed. We will keep retrying to submit this request."),
+		s_game_icon);
 }
 
 void Achievements::HandleServerReconnectedEvent(const rc_client_event_t* event)
 {
 	Console.Warning("Achievements: Server reconnected.");
 
-	MTGS::RunOnGSThread([]() {
-		if (ImGuiManager::InitializeFullscreenUI())
-		{
-			ImGuiFullscreen::AddNotification("achievements_reconnect", Host::OSD_INFO_DURATION, TRANSLATE_STR("Achievements", "Achievements Reconnected"),
-				TRANSLATE_STR("Achievements", "All pending unlock requests have completed."), s_game_icon);
-		}
-	});
+	PostAchievementNotification("achievements_reconnect", Host::OSD_INFO_DURATION,
+		TRANSLATE_STR("Achievements", "Achievements Reconnected"),
+		TRANSLATE_STR("Achievements", "All pending unlock requests have completed."),
+		s_game_icon);
 }
 
 
@@ -1719,10 +2198,12 @@ void Achievements::ResetClient()
 	}
 #endif
 
+	const auto lock = GetLock();
 	if (!IsActive())
 		return;
 
 	Console.WriteLn("Achievements: Reset client");
+	s_waiting_progress = {};
 	rc_client_reset(s_client);
 }
 
@@ -1783,7 +2264,7 @@ bool Achievements::ResetHardcoreMode(bool is_booting)
 	// because the gameid can be cached, and identify immediately on GameChanged(),
 	// which gets called before ResetHardcoreMode().
 	const bool wanted_hardcore_mode = (IsLoggedInOrLoggingIn() || s_load_game_request) &&
-	                                  EmuConfig.Achievements.HardcoreMode;
+	                                  IsHardcoreModeWanted();
 	if (s_hardcore_mode == wanted_hardcore_mode)
 		return false;
 
@@ -1802,7 +2283,8 @@ void Achievements::SetHardcoreMode(bool enabled, bool force_display_message)
 	// new mode
 	s_hardcore_mode = enabled;
 
-	if (VMManager::HasValidVM() && (HasActiveGame() || force_display_message))
+	if (VMManager::HasValidVM() && (HasActiveGame() || force_display_message) &&
+		!Host::HasNativeAchievementNotifications())
 	{
 		MTGS::RunOnGSThread([enabled]() {
 			if (ImGuiManager::InitializeFullscreenUI())
@@ -1828,6 +2310,7 @@ void Achievements::SetHardcoreMode(bool enabled, bool force_display_message)
 		MTGS::RunOnGSThread(&Achievements::ClearUIState);
 
 	Host::OnAchievementsHardcoreModeChanged(enabled);
+	Host::RunOnCPUThread(&VMManager::ReloadPINE);
 }
 
 void Achievements::LoadState(std::span<const u8> data)
@@ -1857,15 +2340,19 @@ void Achievements::LoadState(std::span<const u8> data)
 	}
 #endif
 
-	// if we're active, make sure we've downloaded and activated all the achievements
-	// before deserializing, otherwise that state's going to get lost.
-	if (s_http_downloader->HasAnyRequests())
-	{
-		bool was_running_idle;
-		BeginLoadingScreen("Downloading achievements data...", &was_running_idle);
-		s_http_downloader->WaitForAllRequests();
-		EndLoadingScreen(was_running_idle);
-	}
+	// The game's set may still be on its way, and a login loads it again. The progress is kept until then. The game does
+	// not wait: the server can take a minute to answer.
+	if (s_load_game_request || s_login_request)
+		s_waiting_progress.assign(data.begin(), data.end());
+
+	RestoreProgress(data);
+}
+
+// Gives the loaded set, if any, the progress in a state.
+void Achievements::RestoreProgress(std::span<const u8> data)
+{
+	if (!rc_client_is_game_loaded(s_client))
+		return;
 
 	if (data.empty())
 	{
@@ -1923,6 +2410,11 @@ void Achievements::SaveState(SaveStateBase& writer)
 				Console.Warning("Failed to serialize cheevos state (%d)", result);
 			else
 				writer.CommitBlock(static_cast<int>(data_size));
+		}
+		else if (!s_waiting_progress.empty())
+		{
+			// The set has not arrived yet, so the progress is still as it came from the last state.
+			writer.FreezeMem(s_waiting_progress.data(), static_cast<int>(s_waiting_progress.size()));
 		}
 	}
 }
@@ -1994,28 +2486,20 @@ bool Achievements::CanEnableHardcoreMode()
 
 bool Achievements::Login(const char* username, const char* password, Error* error)
 {
-	auto lock = GetLock();
+	const std::string custom_host = Host::GetBaseStringSettingValue("Achievements", "Host", "");
 
-	// We need to use a temporary client if achievements aren't currently active.
-	rc_client_t* client = s_client;
-	HTTPDownloader* http = s_http_downloader.get();
-	const bool is_temporary_client = (client == nullptr);
-	std::unique_ptr<HTTPDownloader> temporary_downloader;
-	ScopedGuard temporary_client_guard = [&client, is_temporary_client, &temporary_downloader]() {
-		if (is_temporary_client)
-			DestroyClient(&client, &temporary_downloader);
-	};
-	if (is_temporary_client)
+	// The server can take a minute to answer. The running client is polled once a frame under the lock, so the password
+	// goes to the server from a client of its own, without the lock, and the running client gets the token.
+	rc_client_t* client;
+	std::unique_ptr<HTTPDownloader> http;
+	if (!CreateClient(&client, &http, custom_host))
 	{
-		if (!CreateClient(&client, &temporary_downloader))
-		{
-			Error::SetString(error, "Failed to create client.");
-			return false;
-		}
-		http = temporary_downloader.get();
+		Error::SetString(error, "Failed to create client.");
+		return false;
 	}
+	ScopedGuard client_guard = [&client, &http]() { DestroyClient(&client, &http); };
 
-	LoginWithPasswordParameters params = {username, error, nullptr, false};
+	LoginWithPasswordParameters params = {username, error, nullptr, false, {}};
 
 	params.request = rc_client_begin_login_with_password(client, username, password, ClientLoginWithPasswordCallback, &params);
 	if (!params.request)
@@ -2032,11 +2516,26 @@ bool Achievements::Login(const char* username, const char* password, Error* erro
 	if (!params.result)
 		return false;
 
-	// If we were't a temporary client, get the game loaded.
-	if (VMManager::HasValidVM() && !is_temporary_client)
-		BeginLoadGame();
+	const auto lock = GetLock();
+	if (s_client)
+		BeginTokenLogin(username, std::move(params.token));
 
 	return true;
+}
+
+// Logs the running client in. The poll once a frame takes the answer, which loads the game. The caller holds the lock.
+void Achievements::BeginTokenLogin(std::string username, std::string token)
+{
+	// rc_client takes one login at a time, and one that is aborted still counts until the server has answered it.
+	if (s_login_request)
+	{
+		s_next_login = {std::move(username), std::move(token)};
+		return;
+	}
+
+	Console.WriteLn("Achievements: Attempting login with user '%s'...", username.c_str());
+	s_login_request =
+		rc_client_begin_login_with_token(s_client, username.c_str(), token.c_str(), ClientLoginWithTokenCallback, nullptr);
 }
 
 
@@ -2072,9 +2571,15 @@ void Achievements::ClientLoginWithPasswordCallback(int result, const char* error
 	Host::SetBaseStringSettingValue("Achievements", "LoginTimestamp", fmt::format("{}", std::time(nullptr)).c_str());
 	Host::CommitBaseSettingChanges();
 
-	SettingsInterface* secretsInterface = Host::Internal::GetSecretsSettingsLayer();
-	secretsInterface->SetStringValue("Achievements", "Token", user->token);
-	secretsInterface->Save();
+	params->token = user->token;
+	{
+		// Other threads read the secrets as one of the settings layers, under the settings lock.
+		const auto secrets_lock = Host::GetSecretsSettingsLock();
+		const auto settings_lock = Host::GetSettingsLock();
+		SettingsInterface* secretsInterface = Host::Internal::GetSecretsSettingsLayer();
+		secretsInterface->SetStringValue("Achievements", "Token", user->token);
+		secretsInterface->Save();
+	}
 
 	ShowLoginSuccess(client);
 }
@@ -2082,6 +2587,22 @@ void Achievements::ClientLoginWithPasswordCallback(int result, const char* error
 void Achievements::ClientLoginWithTokenCallback(int result, const char* error_message, rc_client_t* client, void* userdata)
 {
 	s_login_request = nullptr;
+
+	// The player has logged in since this one was sent.
+	if (!s_next_login.first.empty())
+	{
+		auto [username, token] = std::exchange(s_next_login, {});
+		BeginTokenLogin(std::move(username), std::move(token));
+		return;
+	}
+
+	// Without a login no set arrives.
+	if (result != RC_OK)
+		s_waiting_progress = {};
+
+	// The player has logged out since this one was sent.
+	if (result == RC_ABORTED)
+		return;
 
 	if (result != RC_OK)
 	{
@@ -2109,22 +2630,17 @@ void Achievements::ShowLoginSuccess(const rc_client_t* client)
 	if (s_client != client)
 		return;
 
-	if (EmuConfig.Achievements.Notifications && MTGS::IsOpen())
+	if (EmuConfig.Achievements.Notifications && (Host::HasNativeAchievementNotifications() || MTGS::IsOpen()))
 	{
 		std::string badge_path = GetLoggedInUserBadgePath();
 
 		//: Summary for login notification.
 		std::string title = user->display_name;
-		std::string summary = fmt::format(TRANSLATE_FS("Achievements", "Score: {0} pts (softcore: {1} pts)\nUnread messages: {2}"), user->score,
+		std::string summary = fmt::format(TRANSLATE_FS("Achievements", "Score: {0} pts (Casual: {1} pts)\nUnread messages: {2}"), user->score,
 			user->score_softcore, user->num_unread_messages);
 
-		MTGS::RunOnGSThread([title = std::move(title), summary = std::move(summary), badge_path = std::move(badge_path)]() {
-			if (ImGuiManager::InitializeFullscreenUI())
-			{
-				ImGuiFullscreen::AddNotification(
-					"achievements_login", LOGIN_NOTIFICATION_TIME, std::move(title), std::move(summary), std::move(badge_path));
-			}
-		});
+		PostAchievementNotification("achievements_login", LOGIN_NOTIFICATION_TIME,
+			std::move(title), std::move(summary), std::move(badge_path));
 	}
 }
 
@@ -2168,8 +2684,13 @@ void Achievements::Logout()
 		if (HasActiveGame())
 			ClearGameInfo();
 
+		s_next_login = {};
 		Console.WriteLn("Achievements: Logging out...");
 		rc_client_logout(s_client);
+
+		// This has also ended a load of the game's set that was on its way.
+		s_load_game_request = nullptr;
+		s_waiting_progress = {};
 	}
 
 	Console.WriteLn("Achievements: Clearing credentials...");
@@ -2177,9 +2698,13 @@ void Achievements::Logout()
 	Host::RemoveBaseSettingValue("Achievements", "LoginTimestamp");
 	Host::CommitBaseSettingChanges();
 
-	auto secretsLock = Host::GetSecretsSettingsLock();
+	// Other threads read the secrets as one of the settings layers, under the settings lock.
+	const auto secrets_lock = Host::GetSecretsSettingsLock();
+	const auto settings_lock = Host::GetSettingsLock();
 	SettingsInterface* secretsInterface = Host::Internal::GetSecretsSettingsLayer();
 	secretsInterface->DeleteValue("Achievements", "Token");
+	// Android keeps the name here as well, and copies it to the base settings at every start.
+	secretsInterface->DeleteValue("Achievements", "Username");
 	secretsInterface->Save();
 }
 
@@ -2230,6 +2755,9 @@ void Achievements::ClearUIState()
 		rc_client_destroy_achievement_list(s_achievement_list);
 		s_achievement_list = nullptr;
 	}
+
+	s_achievement_buckets_collapsed.clear();
+	s_leaderboard_buckets_collapsed.clear();
 }
 
 template <typename T>
@@ -2353,7 +2881,6 @@ static ImVec2 GetStackingDirection(AchievementOverlayPosition alignment)
 
 void Achievements::DrawGameOverlays()
 {
-	using ImGuiFullscreen::g_medium_font;
 	using ImGuiFullscreen::LayoutScale;
 
 	if (!HasActiveGame() || !(EmuConfig.Achievements.Overlays || EmuConfig.Achievements.LBOverlays))
@@ -2361,9 +2888,12 @@ void Achievements::DrawGameOverlays()
 
 	const auto lock = GetLock();
 
-	const float spacing = LayoutScale(10.0f);
-	const float padding = LayoutScale(10.0f);
-	const ImVec2 image_size = LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_HEIGHT, ImGuiFullscreen::LAYOUT_MENU_BUTTON_HEIGHT);
+	// ARMSX2: the indicators follow the notification size too, text and icons both.
+	const float scale = EmuConfig.Achievements.NotificationScale / 100.0f;
+	const std::pair<ImFont*, float> g_medium_font(ImGuiFullscreen::g_medium_font.first, ImGuiFullscreen::g_medium_font.second * scale);
+	const float spacing = LayoutScale(10.0f) * scale;
+	const float padding = LayoutScale(10.0f) * scale;
+	const ImVec2 image_size = LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_HEIGHT, ImGuiFullscreen::LAYOUT_MENU_BUTTON_HEIGHT) * scale;
 	const ImGuiIO& io = ImGui::GetIO();
 	ImVec2 position = CalculateOverlayPosition(io, padding, EmuConfig.Achievements.OverlayPosition);
 	ImDrawList* dl = ImGui::GetBackgroundDrawList();
@@ -2439,7 +2969,7 @@ void Achievements::DrawGameOverlays()
 
 		const ImVec2 box_min = box_position;
 		const ImVec2 box_max = box_position + progress_box_size;
-		const float box_rounding = LayoutScale(1.0f);
+		const float box_rounding = LayoutScale(1.0f) * scale;
 
 		dl->AddRectFilled(box_min, box_max, ImGui::GetColorU32(ImVec4(0.13f, 0.13f, 0.13f, opacity * 0.5f)), box_rounding);
 		dl->AddRect(box_min, box_max, ImGui::GetColorU32(ImVec4(0.8f, 0.8f, 0.8f, opacity)), box_rounding);
@@ -2488,7 +3018,7 @@ void Achievements::DrawGameOverlays()
 
 			const ImVec2 box_min = box_position;
 			const ImVec2 box_max = box_position + tracker_box_size;
-			const float box_rounding = LayoutScale(1.0f);
+			const float box_rounding = LayoutScale(1.0f) * scale;
 			dl->AddRectFilled(box_min, box_max, ImGui::GetColorU32(ImVec4(0.13f, 0.13f, 0.13f, opacity * 0.5f)), box_rounding);
 			dl->AddRect(box_min, box_max, ImGui::GetColorU32(ImVec4(0.8f, 0.8f, 0.8f, opacity)), box_rounding);
 
@@ -2608,6 +3138,7 @@ bool Achievements::PrepareAchievementsWindow()
 	auto lock = Achievements::GetLock();
 
 	s_achievement_badge_paths = {};
+	s_sidebar_subset_badges.clear();
 
 	if (s_subset_list)
 	{
@@ -2617,6 +3148,9 @@ bool Achievements::PrepareAchievementsWindow()
 	CloseSubset();
 
 	s_subset_list = rc_client_create_subset_list(s_client);
+	if (!s_subset_list)
+		Console.Warning("Achievements: rc_client_create_subset_list() returned null");
+	s_achievement_buckets_collapsed.clear();
 
 	if (s_achievement_list)
 		rc_client_destroy_achievement_list(s_achievement_list);
@@ -2631,12 +3165,150 @@ bool Achievements::PrepareAchievementsWindow()
 	return true;
 }
 
+bool Achievements::DrawSubsetSidebar(float sidebar_width, bool& sidebar_has_focus, bool& focus_sidebar, bool leaderboards_only)
+{
+	if (!s_subset_list)
+		return false;
+
+	using ImGuiFullscreen::g_medium_font;
+	using ImGuiFullscreen::LayoutScale;
+	using ImGuiFullscreen::UIBackgroundColor;
+
+	static constexpr float alpha = 0.8f;
+	const ImVec4 sidebar_bg(UIBackgroundColor.x, UIBackgroundColor.y, UIBackgroundColor.z, alpha);
+	ImGui::PushStyleColor(ImGuiCol_ChildBg, sidebar_bg);
+	ImGui::PushStyleColor(ImGuiCol_NavCursor, IM_COL32(0, 0, 0, 0));
+
+	bool subset_selected = false;
+
+	if (ImGui::BeginChild("subset_sidebar", ImVec2(sidebar_width, 0.0f), ImGuiChildFlags_NavFlattened, 0))
+	{
+		sidebar_has_focus = ImGui::IsWindowFocused();
+		ImGuiFullscreen::BeginMenuButtons();
+
+		const float padding = LayoutScale(10.0f);
+		const float spacing = LayoutScale(8.0f);
+		const float icon_size = LayoutScale(28.0f);
+
+		for (u32 i = 0; i < s_subset_list->num_subsets; i++)
+		{
+			const rc_client_subset_t* subset = s_subset_list->subsets[i];
+			if (leaderboards_only && subset->num_leaderboards == 0)
+				continue;
+
+			TinyString id_str;
+			id_str.format("sidebar_subset_{}", subset->id);
+
+			ImRect bb;
+			bool visible, hovered;
+			ImGuiFullscreen::MenuButtonFrame(id_str, true, ImGuiFullscreen::LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY,
+				&visible, &hovered, &bb.Min, &bb.Max, 0, 1.0f);
+
+			if (focus_sidebar && ((s_open_subset && s_open_subset->id == subset->id) || (!s_open_subset && i == 0)))
+			{
+				ImGui::SetItemDefaultFocus();
+			}
+
+			if (s_open_subset && s_open_subset->id == subset->id)
+			{
+				ImGui::GetWindowDrawList()->AddRectFilled(
+					ImVec2(bb.Min.x, bb.Min.y), ImVec2(bb.Min.x + LayoutScale(4.0f), bb.Max.y), IM_COL32(52, 152, 219, 255));
+			}
+
+			const ImVec2 icon_min(bb.Min.x + padding, bb.Min.y + (bb.Max.y - bb.Min.y - icon_size) * 0.5f);
+			const ImVec2 icon_max(icon_min.x + icon_size, icon_min.y + icon_size);
+
+			std::string badge_path = GetSubsetBadgePath(subset, s_sidebar_subset_badges.insert(subset->id).second);
+			if (!badge_path.empty())
+			{
+				GSTexture* badge = ImGuiFullscreen::GetCachedTextureAsync(badge_path);
+				if (badge)
+				{
+					ImGui::GetWindowDrawList()->AddImage(reinterpret_cast<ImTextureID>(badge->GetNativeHandle()),
+						icon_min, icon_max, ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), IM_COL32(255, 255, 255, 255));
+				}
+			}
+
+			const ImRect text_bb(ImVec2(icon_max.x + spacing, bb.Min.y), ImVec2(bb.Max.x - padding, bb.Max.y));
+			ImGui::PushFont(g_medium_font.first, g_medium_font.second);
+			ImGuiFullscreen::RenderTextClippedWithShadow(
+				text_bb.Min, text_bb.Max, subset->title, nullptr, nullptr, ImVec2(0.0f, 0.5f), &text_bb);
+			ImGui::PopFont();
+
+			if (ImGui::IsItemClicked() || ImGui::IsItemActivated())
+			{
+				OpenSubset(subset);
+				subset_selected = true;
+				break;
+			}
+		}
+
+		ImGuiFullscreen::EndMenuButtons();
+	}
+	ImGui::EndChild();
+
+	ImGui::PopStyleColor(2);
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+	ImGui::SameLine();
+	ImGui::PopStyleVar();
+
+	if (focus_sidebar)
+		focus_sidebar = false;
+
+	return subset_selected;
+}
+
+void Achievements::DrawSubsetSidebarFooter(bool sidebar_has_focus)
+{
+	if (ImGuiFullscreen::IsGamepadInputSource())
+	{
+		const bool circleOK = ImGui::GetIO().ConfigNavSwapGamepadButtons;
+		const auto glyphs = ImGuiFullscreen::GetGamepadGlyphs();
+		if (sidebar_has_focus)
+		{
+			ImGuiFullscreen::SetFullscreenFooterText(std::array{
+				std::make_pair(glyphs.dpad_ud, TRANSLATE_SV("Achievements", "Navigate Subsets")),
+				std::make_pair(glyphs.confirm(circleOK), TRANSLATE_SV("Achievements", "Select")),
+				std::make_pair(glyphs.cancel(circleOK), TRANSLATE_SV("Achievements", "Back")),
+			});
+		}
+		else
+		{
+			ImGuiFullscreen::SetFullscreenFooterText(std::array{
+				std::make_pair(glyphs.dpad_ud, TRANSLATE_SV("Achievements", "Change Selection")),
+				std::make_pair(glyphs.dpad_lr, TRANSLATE_SV("Achievements", "Subsets")),
+				std::make_pair(glyphs.cancel(circleOK), TRANSLATE_SV("Achievements", "Back")),
+			});
+		}
+	}
+	else
+	{
+		if (sidebar_has_focus)
+		{
+			ImGuiFullscreen::SetFullscreenFooterText(std::array{
+				std::make_pair(ICON_PF_ARROW_UP ICON_PF_ARROW_DOWN, TRANSLATE_SV("Achievements", "Navigate Subsets")),
+				std::make_pair(ICON_PF_ENTER, TRANSLATE_SV("Achievements", "Select")),
+				std::make_pair(ICON_PF_ESC, TRANSLATE_SV("Achievements", "Back")),
+			});
+		}
+		else
+		{
+			ImGuiFullscreen::SetFullscreenFooterText(std::array{
+				std::make_pair(ICON_PF_ARROW_UP ICON_PF_ARROW_DOWN, TRANSLATE_SV("Achievements", "Change Selection")),
+				std::make_pair(ICON_PF_ARROW_LEFT, TRANSLATE_SV("Achievements", "Subsets")),
+				std::make_pair(ICON_PF_ESC, TRANSLATE_SV("Achievements", "Back")),
+			});
+		}
+	}
+}
+
 void Achievements::DrawAchievementsWindow()
 {
 	using ImGuiFullscreen::g_large_font;
 	using ImGuiFullscreen::g_medium_font;
 	using ImGuiFullscreen::GetLineHeight;
 	using ImGuiFullscreen::LayoutScale;
+	using ImGuiFullscreen::UIBackgroundColor;
 
 	if (!s_achievement_list)
 		return;
@@ -2647,16 +3319,21 @@ void Achievements::DrawAchievementsWindow()
 	Achievements::IdleUpdate();
 
 	const bool has_multiple_subsets = (s_subset_list && s_subset_list->num_subsets > 1);
-	bool s_sidebar_has_focus = false;
+	static bool sidebar_has_focus = false;
+	static bool focus_sidebar = false;
+	if (!has_multiple_subsets)
+		sidebar_has_focus = false;
 
 	static constexpr float alpha = 0.8f;
 	static constexpr float heading_alpha = 0.95f;
 	static constexpr float heading_height_unscaled = 110.0f;
 
-	const ImVec4 background(0.13f, 0.13f, 0.13f, alpha);
-	const ImVec4 heading_background(0.13f, 0.13f, 0.13f, heading_alpha);
+	const ImVec4 background(UIBackgroundColor.x, UIBackgroundColor.y, UIBackgroundColor.z, alpha);
+	const ImVec4 heading_background(UIBackgroundColor.x, UIBackgroundColor.y, UIBackgroundColor.z, heading_alpha);
 	const ImVec2 display_size(ImGui::GetIO().DisplaySize);
 	const float heading_height = ImGuiFullscreen::LayoutScale(heading_height_unscaled);
+
+	ImGui::PushStyleColor(ImGuiCol_Text, ImGuiFullscreen::UIBackgroundTextColor);
 
 	if (ImGuiFullscreen::BeginFullscreenWindow(ImVec2(0.0f, 0.0f), ImVec2(display_size.x, heading_height), "achievements_heading",
 			heading_background, 0.0f, ImVec2(), ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoScrollWithMouse))
@@ -2691,9 +3368,11 @@ void Achievements::DrawAchievementsWindow()
 			SmallString text;
 			ImVec2 text_size;
 
+			const bool wants_close = ImGuiFullscreen::WantsToCloseMenu();
 			if (ImGuiFullscreen::FloatingButton(ICON_FA_SQUARE_XMARK, 10.0f, 10.0f, -1.0f, -1.0f, 1.0f, 0.0f, true, g_large_font) ||
-				ImGuiFullscreen::WantsToCloseMenu())
+				wants_close)
 			{
+				sidebar_has_focus = false;
 				FullscreenUI::ReturnToPreviousWindow();
 			}
 
@@ -2787,75 +3466,12 @@ void Achievements::DrawAchievementsWindow()
 	{
 		if (has_multiple_subsets)
 		{
-			const ImVec4 sidebar_bg(0.10f, 0.10f, 0.10f, alpha);
-			ImGui::PushStyleColor(ImGuiCol_ChildBg, sidebar_bg);
-
-			if (ImGui::BeginChild("subset_sidebar", ImVec2(sidebar_width, 0.0f), ImGuiChildFlags_NavFlattened, 0))
+			if (focus_sidebar)
 			{
-				ImGuiFullscreen::BeginMenuButtons();
-
-				for (u32 i = 0; i < s_subset_list->num_subsets; i++)
-				{
-					const rc_client_subset_t* subset = s_subset_list->subsets[i];
-					TinyString id_str;
-					id_str.format("sidebar_subset_{}", subset->id);
-
-					ImRect bb;
-					bool visible, hovered;
-					ImGuiFullscreen::MenuButtonFrame(id_str, true, ImGuiFullscreen::LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY,
-						&visible, &hovered, &bb.Min, &bb.Max, 0, 1.0f);
-
-					if (ImGui::IsItemHovered() || ImGui::IsItemFocused())
-						s_sidebar_has_focus = true;
-
-					const float padding = LayoutScale(10.0f);
-					const float spacing = LayoutScale(8.0f);
-					const float icon_size = LayoutScale(28.0f);
-
-					if (s_open_subset && s_open_subset->id == subset->id)
-					{
-						const float line_width = LayoutScale(4.0f);
-						const ImVec2 line_min(bb.Min.x, bb.Min.y);
-						const ImVec2 line_max(bb.Min.x + line_width, bb.Max.y);
-						ImGui::GetWindowDrawList()->AddRectFilled(line_min, line_max, IM_COL32(52, 152, 219, 255));
-					}
-
-					const ImVec2 icon_min(bb.Min.x + padding, bb.Min.y + (bb.Max.y - bb.Min.y - icon_size) * 0.5f);
-					const ImVec2 icon_max(icon_min.x + icon_size, icon_min.y + icon_size);
-
-					std::string badge_path = GetSubsetBadgePath(subset);
-					if (!badge_path.empty())
-					{
-						GSTexture* badge = ImGuiFullscreen::GetCachedTextureAsync(badge_path);
-						if (badge)
-						{
-							ImGui::GetWindowDrawList()->AddImage(reinterpret_cast<ImTextureID>(badge->GetNativeHandle()),
-								icon_min, icon_max, ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), IM_COL32(255, 255, 255, 255));
-						}
-					}
-
-					const float text_x = icon_max.x + spacing;
-					const ImRect text_bb(ImVec2(text_x, bb.Min.y), ImVec2(bb.Max.x - padding, bb.Max.y));
-
-					ImGui::PushFont(g_medium_font.first, g_medium_font.second);
-					ImGuiFullscreen::RenderTextClippedWithShadow(
-						text_bb.Min, text_bb.Max, subset->title, nullptr, nullptr, ImVec2(0.0f, 0.5f), &text_bb);
-					ImGui::PopFont();
-
-					if (ImGui::IsItemClicked() || ImGui::IsItemActivated())
-						OpenSubset(subset);
-				}
-
-				ImGuiFullscreen::EndMenuButtons();
+				ImGui::SetNextWindowFocus();
 			}
-			ImGui::EndChild();
-
-			if (ImGui::IsItemHovered() || ImGui::IsItemFocused())
-				s_sidebar_has_focus = true;
-
-			ImGui::PopStyleColor();
-
-			ImGui::SameLine();
+			if (DrawSubsetSidebar(sidebar_width, sidebar_has_focus, focus_sidebar, false))
+				ImGui::SetNextWindowFocus();
 		}
 
 		const float content_width = has_multiple_subsets ? (display_size.x - sidebar_width) : display_size.x;
@@ -2867,10 +3483,13 @@ void Achievements::DrawAchievementsWindow()
 
 		if (ImGui::BeginChild("achievements_content", ImVec2(content_width, 0.0f), ImGuiChildFlags_NavFlattened, 0))
 		{
-			if (ImGui::IsWindowHovered() || ImGui::IsWindowFocused())
-				s_sidebar_has_focus = false;
+			if (has_multiple_subsets && !sidebar_has_focus &&
+				(ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, false) || ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false)))
+			{
+				sidebar_has_focus = true;
+				focus_sidebar = true;
+			}
 
-			static std::map<std::pair<u32, u32>, bool> buckets_collapsed;
 			static const char* bucket_names[NUM_RC_CLIENT_ACHIEVEMENT_BUCKETS] = {
 				TRANSLATE_NOOP("Achievements", "Unknown"),
 				TRANSLATE_NOOP("Achievements", "Locked"),
@@ -2899,7 +3518,7 @@ void Achievements::DrawAchievementsWindow()
 
 					pxAssert(bucket.bucket_type < NUM_RC_CLIENT_ACHIEVEMENT_BUCKETS);
 
-					bool& bucket_collapsed = buckets_collapsed[std::make_pair(bucket.subset_id, bucket.bucket_type)];
+					bool& bucket_collapsed = s_achievement_buckets_collapsed[std::make_pair(bucket.subset_id, bucket.bucket_type)];
 					const char* translated_bucket_name = Host::TranslateToCString("Achievements", bucket_names[bucket.bucket_type]);
 
 					bucket_collapsed ^=
@@ -2922,56 +3541,12 @@ void Achievements::DrawAchievementsWindow()
 		ImGui::PopStyleVar();
 	}
 	ImGuiFullscreen::EndFullscreenWindow();
+	ImGui::PopStyleColor();
 
 	if (has_multiple_subsets)
-	{
-		if (ImGuiFullscreen::IsGamepadInputSource())
-		{
-			const bool circleOK = ImGui::GetIO().ConfigNavSwapGamepadButtons;
-			const auto glyphs = ImGuiFullscreen::GetGamepadGlyphs();
-			if (s_sidebar_has_focus)
-			{
-				ImGuiFullscreen::SetFullscreenFooterText(std::array{
-					std::make_pair(glyphs.dpad_ud, TRANSLATE_SV("Achievements", "Navigate Subsets")),
-					std::make_pair(glyphs.dpad_lr, TRANSLATE_SV("Achievements", "Back to List")),
-					std::make_pair(glyphs.confirm(circleOK), TRANSLATE_SV("Achievements", "Select")),
-					std::make_pair(glyphs.cancel(circleOK), TRANSLATE_SV("Achievements", "Back")),
-				});
-			}
-			else
-			{
-				ImGuiFullscreen::SetFullscreenFooterText(std::array{
-					std::make_pair(glyphs.dpad_lr, TRANSLATE_SV("Achievements", "Navigate Subsets")),
-					std::make_pair(glyphs.dpad_ud, TRANSLATE_SV("Achievements", "Change Selection")),
-					std::make_pair(glyphs.cancel(circleOK), TRANSLATE_SV("Achievements", "Back")),
-				});
-			}
-		}
-		else
-		{
-			if (s_sidebar_has_focus)
-			{
-				ImGuiFullscreen::SetFullscreenFooterText(std::array{
-					std::make_pair(ICON_PF_ARROW_UP ICON_PF_ARROW_DOWN, TRANSLATE_SV("Achievements", "Navigate Subsets")),
-					std::make_pair(ICON_PF_ARROW_LEFT ICON_PF_ARROW_RIGHT, TRANSLATE_SV("Achievements", "Back to List")),
-					std::make_pair(ICON_PF_ENTER, TRANSLATE_SV("Achievements", "Select")),
-					std::make_pair(ICON_PF_ESC, TRANSLATE_SV("Achievements", "Back")),
-				});
-			}
-			else
-			{
-				ImGuiFullscreen::SetFullscreenFooterText(std::array{
-					std::make_pair(ICON_PF_ARROW_LEFT ICON_PF_ARROW_RIGHT, TRANSLATE_SV("Achievements", "Navigate Subsets")),
-					std::make_pair(ICON_PF_ARROW_UP ICON_PF_ARROW_DOWN, TRANSLATE_SV("Achievements", "Change Selection")),
-					std::make_pair(ICON_PF_ESC, TRANSLATE_SV("Achievements", "Back")),
-				});
-			}
-		}
-	}
+		DrawSubsetSidebarFooter(sidebar_has_focus);
 	else
-	{
 		FullscreenUI::SetStandardSelectionFooterText(true);
-	}
 }
 
 void Achievements::DrawAchievement(const rc_client_achievement_t* cheevo)
@@ -3186,10 +3761,23 @@ bool Achievements::PrepareLeaderboardsWindow()
 	rc_client_t* const client = s_client;
 
 	s_achievement_badge_paths = {};
+	s_sidebar_subset_badges.clear();
 	CloseLeaderboard();
+
+	if (s_subset_list)
+	{
+		rc_client_destroy_subset_list(s_subset_list);
+		s_subset_list = nullptr;
+	}
+	CloseSubset();
+	s_subset_list = rc_client_create_subset_list(client);
+	if (!s_subset_list)
+		Console.Warning("Achievements: rc_client_create_subset_list() returned null");
+	s_leaderboard_buckets_collapsed.clear();
+
 	if (s_leaderboard_list)
 		rc_client_destroy_leaderboard_list(s_leaderboard_list);
-	s_leaderboard_list = rc_client_create_leaderboard_list(client, RC_CLIENT_LEADERBOARD_LIST_GROUPING_NONE);
+	s_leaderboard_list = rc_client_create_leaderboard_list(client, RC_CLIENT_LEADERBOARD_LIST_GROUPING_TRACKING);
 	if (!s_leaderboard_list)
 	{
 		Console.Error("Achievements: rc_client_create_leaderboard_list() returned null");
@@ -3202,6 +3790,18 @@ bool Achievements::PrepareLeaderboardsWindow()
 	s_restore_leaderboard_scroll = false;
 	s_leaderboard_list_scroll = 0.0f;
 
+	if (s_subset_list)
+	{
+		for (u32 i = 0; i < s_subset_list->num_subsets; i++)
+		{
+			if (s_subset_list->subsets[i]->num_leaderboards > 0)
+			{
+				OpenSubset(s_subset_list->subsets[i]);
+				break;
+			}
+		}
+	}
+
 	return true;
 }
 
@@ -3211,6 +3811,7 @@ void Achievements::DrawLeaderboardsWindow()
 	using ImGuiFullscreen::g_medium_font;
 	using ImGuiFullscreen::GetLineHeight;
 	using ImGuiFullscreen::LayoutScale;
+	using ImGuiFullscreen::UIBackgroundColor;
 
 	static constexpr float alpha = 0.8f;
 	static constexpr float heading_alpha = 0.95f;
@@ -3225,10 +3826,18 @@ void Achievements::DrawLeaderboardsWindow()
 	const bool is_leaderboard_open = (s_open_leaderboard != nullptr);
 	bool close_leaderboard_on_exit = false;
 
+	const bool has_multiple_subsets = (s_subset_list && std::count_if(s_subset_list->subsets, 
+		s_subset_list->subsets + s_subset_list->num_subsets,
+		[](const rc_client_subset_t* subset) { return subset->num_leaderboards > 0; }) > 1);
+	static bool sidebar_has_focus = false;
+	static bool focus_sidebar = false;
+	if (!has_multiple_subsets || is_leaderboard_open)
+		sidebar_has_focus = false;
+
 	ImRect bb;
 
-	const ImVec4 background(0.13f, 0.13f, 0.13f, alpha);
-	const ImVec4 heading_background(0.13f, 0.13f, 0.13f, heading_alpha);
+	const ImVec4 background(UIBackgroundColor.x, UIBackgroundColor.y, UIBackgroundColor.z, alpha);
+	const ImVec4 heading_background(UIBackgroundColor.x, UIBackgroundColor.y, UIBackgroundColor.z, heading_alpha);
 	const ImVec2 display_size(ImGui::GetIO().DisplaySize);
 	const float padding = LayoutScale(10.0f);
 	const float spacing = LayoutScale(10.0f);
@@ -3254,6 +3863,8 @@ void Achievements::DrawLeaderboardsWindow()
 	const float time_column_width =
 		g_large_font.first->CalcTextSizeA(g_large_font.second, std::numeric_limits<float>::max(), -1.0f, "WWWWWWWWWWW").x;
 	const float column_spacing = spacing * 2.0f;
+
+	ImGui::PushStyleColor(ImGuiCol_Text, ImGuiFullscreen::UIBackgroundTextColor);
 
 	if (ImGuiFullscreen::BeginFullscreenWindow(ImVec2(), ImVec2(display_size.x, heading_height), "leaderboards_heading",
 			heading_background, 0.0f, ImVec2(),
@@ -3287,9 +3898,11 @@ void Achievements::DrawLeaderboardsWindow()
 
 			if (!is_leaderboard_open)
 			{
+				const bool wants_close = ImGuiFullscreen::WantsToCloseMenu();
 				if (ImGuiFullscreen::FloatingButton(ICON_FA_SQUARE_XMARK, 10.0f, 10.0f, -1.0f, -1.0f, 1.0f, 0.0f, true, g_large_font) ||
-					ImGuiFullscreen::WantsToCloseMenu())
+					wants_close)
 				{
+					sidebar_has_focus = false;
 					FullscreenUI::ReturnToPreviousWindow();
 				}
 			}
@@ -3373,6 +3986,11 @@ void Achievements::DrawLeaderboardsWindow()
 				}
 
 				ImGuiFullscreen::BeginNavBar();
+				ImGui::PushStyleColor(ImGuiCol_Text, ImGuiFullscreen::UIBackgroundTextColor);
+				ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImGuiFullscreen::MulAlpha(ImGuiFullscreen::UIBackgroundTextColor, 0.7f));
+				ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGuiFullscreen::UIBackgroundColor);
+				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGuiFullscreen::UIBackgroundHighlightColor);
+				ImGui::PushStyleColor(ImGuiCol_Border, ImGuiFullscreen::UIBackgroundLineColor);
 
 				for (const bool show_all : {false, true})
 				{
@@ -3384,6 +4002,7 @@ void Achievements::DrawLeaderboardsWindow()
 					}
 				}
 
+				ImGui::PopStyleColor(5);
 				ImGuiFullscreen::EndNavBar();
 
 				const ImVec2 bg_pos = ImVec2(0.0f, ImGui::GetCurrentWindow()->DC.CursorPos.y + LayoutScale(tab_height_unscaled));
@@ -3448,36 +4067,110 @@ void Achievements::DrawLeaderboardsWindow()
 
 	if (!is_leaderboard_open)
 	{
+		const float sidebar_width = has_multiple_subsets ? LayoutScale(200.0f) : 0.0f;
+
 		if (ImGuiFullscreen::BeginFullscreenWindow(
 				ImVec2(0.0f, heading_height),
 				ImVec2(display_size.x, display_size.y - heading_height - LayoutScale(ImGuiFullscreen::LAYOUT_FOOTER_HEIGHT)),
-				"leaderboards", background, 0.0f, ImVec2(ImGuiFullscreen::LAYOUT_MENU_WINDOW_X_PADDING, 0.0f), 0))
+				"leaderboards", background, 0.0f, ImVec2(0.0f, 0.0f), 0))
 		{
-			if (s_restore_leaderboard_scroll)
+			if (has_multiple_subsets)
 			{
-				ImGui::SetScrollY(s_leaderboard_list_scroll);
-				s_restore_leaderboard_scroll = false;
+				if (focus_sidebar)
+				{
+					ImGui::SetNextWindowFocus();
+				}
+				if (DrawSubsetSidebar(sidebar_width, sidebar_has_focus, focus_sidebar, true))
+					ImGui::SetNextWindowFocus();
 			}
 
-			const bool had_pending_focus_request = s_restore_leaderboard_focus;
+			const float content_width = has_multiple_subsets ? (display_size.x - sidebar_width) : display_size.x;
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImGuiFullscreen::LAYOUT_MENU_WINDOW_X_PADDING, 0.0f));
+			ImGui::PushStyleColor(ImGuiCol_ChildBg, background);
+			ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetColorU32(ImGuiFullscreen::UIPrimaryDarkColor));
+			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImGui::GetColorU32(ImGuiFullscreen::UIPrimaryColor));
+			ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImGui::GetColorU32(ImGuiFullscreen::UISecondaryColor));
 
-			ImGuiFullscreen::BeginMenuButtons();
-
-			for (u32 bucket_index = 0; bucket_index < s_leaderboard_list->num_buckets; bucket_index++)
+			if (ImGui::BeginChild("leaderboards_content", ImVec2(content_width, 0.0f), ImGuiChildFlags_NavFlattened, 0))
 			{
-				const rc_client_leaderboard_bucket_t& bucket = s_leaderboard_list->buckets[bucket_index];
-				for (u32 i = 0; i < bucket.num_leaderboards; i++)
-					DrawLeaderboardListEntry(bucket.leaderboards[i]);
+				if (has_multiple_subsets && !sidebar_has_focus &&
+					(ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, false) || ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false)))
+				{
+					sidebar_has_focus = true;
+					focus_sidebar = true;
+				}
+
+				if (s_restore_leaderboard_scroll)
+				{
+					ImGui::SetScrollY(s_leaderboard_list_scroll);
+					s_restore_leaderboard_scroll = false;
+				}
+
+				const bool had_pending_focus_request = s_restore_leaderboard_focus;
+
+				ImGuiFullscreen::BeginMenuButtons();
+
+				static const char* lboard_bucket_names[NUM_RC_CLIENT_LEADERBOARD_BUCKETS] = {
+					TRANSLATE_NOOP("Achievements", "Unknown"),
+					TRANSLATE_NOOP("Achievements", "Inactive"),
+					TRANSLATE_NOOP("Achievements", "Active"),
+					TRANSLATE_NOOP("Achievements", "Unsupported"),
+					TRANSLATE_NOOP("Achievements", "All"),
+				};
+				const bool show_bucket_headers = (s_leaderboard_list->num_buckets > 1);
+
+				for (u32 bucket_index = 0; bucket_index < s_leaderboard_list->num_buckets; bucket_index++)
+				{
+					const rc_client_leaderboard_bucket_t& bucket = s_leaderboard_list->buckets[bucket_index];
+					if (s_open_subset && bucket.subset_id != 0 && bucket.subset_id != s_open_subset->id)
+						continue;
+					if (show_bucket_headers)
+					{
+						pxAssert(bucket.bucket_type < NUM_RC_CLIENT_LEADERBOARD_BUCKETS);
+						const char* type_name = Host::TranslateToCString("Achievements", lboard_bucket_names[bucket.bucket_type]);
+
+						TinyString bucket_label;
+						if (bucket.subset_id != 0 && !s_open_subset && s_subset_list)
+						{
+							auto subset_iter = std::find_if(s_subset_list->subsets, s_subset_list->subsets + s_subset_list->num_subsets,
+								[&](const rc_client_subset_t* s) { return s->id == bucket.subset_id; });
+							if (subset_iter != s_subset_list->subsets + s_subset_list->num_subsets)
+								bucket_label.format("{} - {}", (*subset_iter)->title, type_name);
+							else
+								bucket_label.assign(type_name);
+						}
+						else
+						{
+							bucket_label.assign(type_name);
+						}
+
+						bool& bucket_collapsed = s_leaderboard_buckets_collapsed[std::make_pair(bucket.subset_id, bucket.bucket_type)];
+						if (ImGuiFullscreen::MenuHeadingButton(
+								bucket_label, bucket_collapsed ? ICON_FA_CHEVRON_DOWN : ICON_FA_CHEVRON_UP))
+							bucket_collapsed = !bucket_collapsed;
+						if (bucket_collapsed)
+							continue;
+					}
+					for (u32 i = 0; i < bucket.num_leaderboards; i++)
+						DrawLeaderboardListEntry(bucket.leaderboards[i]);
+				}
+
+				ImGuiFullscreen::EndMenuButtons();
+
+				if (had_pending_focus_request && s_restore_leaderboard_focus)
+					s_restore_leaderboard_focus = false;
 			}
+			ImGui::EndChild();
 
-			ImGuiFullscreen::EndMenuButtons();
-
-			if (had_pending_focus_request && s_restore_leaderboard_focus)
-				s_restore_leaderboard_focus = false;
+			ImGui::PopStyleColor(4);
+			ImGui::PopStyleVar();
 		}
 		ImGuiFullscreen::EndFullscreenWindow();
 
-		FullscreenUI::SetStandardSelectionFooterText(true);
+		if (has_multiple_subsets)
+			DrawSubsetSidebarFooter(sidebar_has_focus);
+		else
+			FullscreenUI::SetStandardSelectionFooterText(true);
 	}
 	else
 	{
@@ -3523,9 +4216,12 @@ void Achievements::DrawLeaderboardsWindow()
 				}
 
 				// Fetch next chunk if the loading indicator becomes visible (i.e. we scrolled enough).
-				bool visible, hovered;
-				ImGuiFullscreen::MenuButtonFrame(TRANSLATE("Achievements", "Loading..."), false,
-					ImGuiFullscreen::LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, &visible, &hovered, &bb.Min, &bb.Max);
+				bool visible = false, hovered;
+				if (NextLeaderboardEntry(s_leaderboard_entry_lists) != 0)
+				{
+					ImGuiFullscreen::MenuButtonFrame(TRANSLATE("Achievements", "Loading..."), false,
+						ImGuiFullscreen::LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, &visible, &hovered, &bb.Min, &bb.Max);
+				}
 				if (visible)
 				{
 					const float midpoint = bb.Min.y + GetLineHeight(g_large_font) + LayoutScale(4.0f);
@@ -3536,7 +4232,7 @@ void Achievements::DrawLeaderboardsWindow()
 						title_bb.Min, title_bb.Max, TRANSLATE("Achievements", "Loading..."), nullptr, nullptr, ImVec2(0, 0), &title_bb);
 					ImGui::PopFont();
 
-					if (!s_leaderboard_fetch_handle)
+					if (!s_leaderboard_request.IsPending())
 						FetchNextLeaderboardEntries();
 				}
 			}
@@ -3567,6 +4263,8 @@ void Achievements::DrawLeaderboardsWindow()
 
 	if (close_leaderboard_on_exit)
 		CloseLeaderboard();
+
+	ImGui::PopStyleColor();
 }
 
 void Achievements::DrawLeaderboardEntry(const rc_client_leaderboard_entry_t& entry, bool is_self, float rank_column_width,
@@ -3715,8 +4413,8 @@ void Achievements::OpenLeaderboard(const rc_client_leaderboard_t* lboard)
 
 	s_open_leaderboard = lboard;
 	s_is_showing_all_leaderboard_entries = false;
-	s_leaderboard_fetch_handle = rc_client_begin_fetch_leaderboard_entries_around_user(
-		s_client, lboard->id, LEADERBOARD_NEARBY_ENTRIES_TO_FETCH, LeaderboardFetchNearbyCallback, nullptr);
+	rc_client_begin_fetch_leaderboard_entries_around_user(s_client, lboard->id, LEADERBOARD_NEARBY_ENTRIES_TO_FETCH,
+		LeaderboardFetchNearbyCallback, s_leaderboard_request.Begin());
 }
 
 void Achievements::LeaderboardFetchNearbyCallback(
@@ -3724,7 +4422,12 @@ void Achievements::LeaderboardFetchNearbyCallback(
 {
 	const auto lock = GetLock();
 
-	s_leaderboard_fetch_handle = nullptr;
+	if (!s_leaderboard_request.End(callback_userdata))
+	{
+		if (list)
+			rc_client_destroy_leaderboard_entry_list(list);
+		return;
+	}
 
 	if (result != RC_OK)
 	{
@@ -3744,7 +4447,12 @@ void Achievements::LeaderboardFetchAllCallback(
 {
 	const auto lock = GetLock();
 
-	s_leaderboard_fetch_handle = nullptr;
+	if (!s_leaderboard_request.End(callback_userdata))
+	{
+		if (list)
+			rc_client_destroy_leaderboard_entry_list(list);
+		return;
+	}
 
 	if (result != RC_OK)
 	{
@@ -3759,16 +4467,11 @@ void Achievements::LeaderboardFetchAllCallback(
 
 void Achievements::FetchNextLeaderboardEntries()
 {
-	u32 start = 1;
-	for (rc_client_leaderboard_entry_list_t* list : s_leaderboard_entry_lists)
-		start += list->num_entries;
-
+	const u32 start = NextLeaderboardEntry(s_leaderboard_entry_lists);
 	Console.WriteLn("Achievements: Fetching entries %u to %u", start, start + LEADERBOARD_ALL_FETCH_SIZE);
 
-	if (s_leaderboard_fetch_handle)
-		rc_client_abort_async(s_client, s_leaderboard_fetch_handle);
-	s_leaderboard_fetch_handle = rc_client_begin_fetch_leaderboard_entries(
-		s_client, s_open_leaderboard->id, start, LEADERBOARD_ALL_FETCH_SIZE, LeaderboardFetchAllCallback, nullptr);
+	rc_client_begin_fetch_leaderboard_entries(s_client, s_open_leaderboard->id, start, LEADERBOARD_ALL_FETCH_SIZE,
+		LeaderboardFetchAllCallback, s_leaderboard_request.Begin());
 }
 
 void Achievements::CloseLeaderboard()
@@ -3785,22 +4488,17 @@ void Achievements::CloseLeaderboard()
 		s_leaderboard_nearby_entries = nullptr;
 	}
 
-	if (s_leaderboard_fetch_handle)
-	{
-		rc_client_abort_async(s_client, s_leaderboard_fetch_handle);
-		s_leaderboard_fetch_handle = nullptr;
-	}
-
+	s_leaderboard_request.Forget();
 	s_open_leaderboard = nullptr;
 }
 
-std::string Achievements::GetSubsetBadgePath(const rc_client_subset_t* subset)
+std::string Achievements::GetSubsetBadgePath(const rc_client_subset_t* subset, bool download_if_missing)
 {
 	if (!subset || !subset->badge_name[0])
 		return {};
 
 	std::string path = Path::Combine(s_image_directory, fmt::format("subset_{}.png", subset->badge_name));
-	if (!path.empty() && subset->badge_url && !FileSystem::FileExists(path.c_str()))
+	if (download_if_missing && !path.empty() && subset->badge_url && !FileSystem::FileExists(path.c_str()))
 		DownloadImage(subset->badge_url, path);
 
 	return path;
@@ -4027,3 +4725,313 @@ bool Achievements::IsUsingRAIntegration()
 }
 
 #endif // ENABLE_RAINTEGRATION
+
+bool Achievements::GetCurrentUserStats(UserStats* stats)
+{
+	auto lock = GetLock();
+	if (!s_client)
+		return false;
+
+	const rc_client_user_t* user = rc_client_get_user_info(s_client);
+	if (!user)
+		return false;
+
+	stats->username = user->username ? user->username : "";
+	stats->display_name = user->display_name ? user->display_name : "";
+	stats->points = user->score;
+	stats->softcore_points = user->score_softcore;
+	stats->unread_messages = user->num_unread_messages;
+	stats->avatar_path = GetUserBadgePath(user->username ? user->username : "");
+	return true;
+}
+
+bool Achievements::GetCurrentGameStats(GameStats* stats)
+{
+	auto lock = GetLock();
+	if (!s_client)
+		return false;
+
+	const rc_client_game_t* game = rc_client_get_game_info(s_client);
+	if (!game)
+		return false;
+
+	rc_client_user_game_summary_t summary;
+	std::memset(&summary, 0, sizeof(summary));
+	rc_client_get_user_game_summary(s_client, &summary);
+
+	stats->title = game->title ? game->title : "";
+	stats->icon_url = game->badge_url ? game->badge_url : "";
+	stats->icon_path = s_game_icon;
+	stats->rich_presence = s_rich_presence_string;
+	stats->game_id = game->id;
+	stats->unlocked_achievements = summary.num_unlocked_achievements;
+	stats->total_achievements = summary.num_core_achievements;
+	stats->unlocked_points = summary.points_unlocked;
+	stats->total_points = summary.points_core;
+	stats->has_achievements = rc_client_has_achievements(s_client) != 0;
+	stats->has_leaderboards = rc_client_has_leaderboards(s_client) != 0;
+	stats->has_rich_presence = rc_client_has_rich_presence(s_client) != 0;
+	return true;
+}
+
+bool Achievements::GetCurrentAchievementList(std::vector<AchievementInfo>* achievements)
+{
+	auto lock = GetLock();
+	if (!s_client || !achievements)
+		return false;
+
+	achievements->clear();
+	return ForEachAchievement([achievements](const rc_client_achievement_bucket_t& bucket, const rc_client_achievement_t& ach) {
+		AchievementInfo info;
+		info.id = ach.id;
+		info.title = ach.title ? ach.title : "";
+		info.description = ach.description ? ach.description : "";
+		info.badge_path = GetAchievementBadgePath(&ach, ach.state);
+		if (ach.measured_progress[0])
+			info.measured_progress = ach.measured_progress;
+		info.points = ach.points;
+		info.unlock_time = static_cast<u32>(ach.unlock_time);
+		info.state = ach.state;
+		info.category = ach.category;
+		// The lock-state list folds active challenges and almost-there into locked.
+		info.bucket = ach.bucket;
+		info.subset_id = bucket.subset_id;
+		info.type = ach.type;
+		info.unlocked = ach.unlocked;
+		info.measured_percent = ach.measured_percent;
+		info.rarity = ach.rarity;
+		info.rarity_hardcore = ach.rarity_hardcore;
+		achievements->push_back(std::move(info));
+	});
+}
+
+bool Achievements::GetCurrentSubsets(std::vector<SubsetInfo>* subsets)
+{
+	auto lock = GetLock();
+	subsets->clear();
+	if (!s_client || !HasActiveGame())
+		return false;
+
+	rc_client_subset_list_t* list = rc_client_create_subset_list(s_client);
+	if (!list)
+		return false;
+
+	for (u32 i = 0; i < list->num_subsets; i++)
+	{
+		const rc_client_subset_t* subset = list->subsets[i];
+		rc_client_user_game_summary_t summary;
+		rc_client_get_user_subset_summary(s_client, subset->id, &summary);
+
+		SubsetInfo info;
+		info.title = subset->title ? subset->title : "";
+		info.id = subset->id;
+		info.unlocked_achievements = summary.num_unlocked_achievements;
+		info.total_achievements = summary.num_core_achievements;
+		info.unlocked_points = summary.points_unlocked;
+		info.total_points = summary.points_core;
+		subsets->push_back(std::move(info));
+	}
+
+	rc_client_destroy_subset_list(list);
+	return true;
+}
+
+bool Achievements::GetCurrentLeaderboards(std::vector<LeaderboardInfo>* leaderboards)
+{
+	auto lock = GetLock();
+	leaderboards->clear();
+	if (!s_client || !HasActiveGame())
+		return false;
+
+	rc_client_leaderboard_list_t* list = rc_client_create_leaderboard_list(s_client, RC_CLIENT_LEADERBOARD_LIST_GROUPING_NONE);
+	if (!list)
+		return false;
+
+	for (u32 b = 0; b < list->num_buckets; b++)
+	{
+		const rc_client_leaderboard_bucket_t& bucket = list->buckets[b];
+		if (bucket.bucket_type == RC_CLIENT_LEADERBOARD_BUCKET_UNSUPPORTED)
+			continue;
+		for (u32 i = 0; i < bucket.num_leaderboards; i++)
+		{
+			const rc_client_leaderboard_t* lboard = bucket.leaderboards[i];
+			LeaderboardInfo info;
+			info.title = lboard->title ? lboard->title : "";
+			info.description = lboard->description ? lboard->description : "";
+			info.id = lboard->id;
+			info.subset_id = bucket.subset_id;
+			info.lower_is_better = lboard->lower_is_better != 0;
+			leaderboards->push_back(std::move(info));
+		}
+	}
+
+	rc_client_destroy_leaderboard_list(list);
+	return true;
+}
+
+bool Achievements::FetchLeaderboardEntries(u32 leaderboard_id, u32 first, u32 count, std::vector<LeaderboardEntry>* entries,
+	u32* total_entries, Error* error)
+{
+	// Shared with the callback, which can run after this returns: on a timeout, or when rcheevos had no
+	// free handle slot and returned null with the request still in flight. Both sides touch it under the lock.
+	struct Request
+	{
+		std::vector<LeaderboardEntry> entries;
+		u32 total_entries = 0;
+		std::string error;
+		bool done = false;
+		bool ok = false;
+	};
+	const auto request = std::make_shared<Request>();
+
+	const auto callback = [](int result, const char* error_message, rc_client_leaderboard_entry_list_t* list,
+							  rc_client_t* client, void* userdata) {
+		const std::unique_ptr<std::shared_ptr<Request>> owner(static_cast<std::shared_ptr<Request>*>(userdata));
+		Request* req = owner->get();
+		req->done = true;
+		if (result != RC_OK || !list)
+		{
+			req->error = error_message ? error_message : "Leaderboard download failed.";
+			if (list)
+				rc_client_destroy_leaderboard_entry_list(list);
+			return;
+		}
+
+		const rc_client_user_t* user = rc_client_get_user_info(client);
+		req->total_entries = list->total_entries;
+		for (u32 i = 0; i < list->num_entries; i++)
+		{
+			const rc_client_leaderboard_entry_t& e = list->entries[i];
+			LeaderboardEntry entry;
+			entry.user = e.user ? e.user : "";
+			entry.score = e.display;
+			entry.rank = e.rank;
+			entry.submitted = static_cast<s64>(e.submitted);
+			entry.is_self = static_cast<s32>(i) == list->user_index ||
+							(user && user->username && e.user && StringUtil::Strcasecmp(user->username, e.user) == 0);
+			req->entries.push_back(std::move(entry));
+		}
+		rc_client_destroy_leaderboard_entry_list(list);
+		req->ok = true;
+	};
+
+	rc_client_t* client;
+	{
+		auto lock = GetLock();
+		client = s_client;
+		if (!client || !HasActiveGame())
+		{
+			Error::SetString(error, "No game is active.");
+			return false;
+		}
+		// Never aborted: the callback is what frees its copy of the request.
+		auto* owner = new std::shared_ptr<Request>(request);
+		if (first)
+			rc_client_begin_fetch_leaderboard_entries(client, leaderboard_id, first, count, callback, owner);
+		else
+			rc_client_begin_fetch_leaderboard_entries_around_user(client, leaderboard_id, count, callback, owner);
+	}
+
+	// Poll here rather than hold the lock across the request: the game keeps running meanwhile.
+	Common::Timer timer;
+	for (;;)
+	{
+		{
+			auto lock = GetLock();
+			if (request->done)
+			{
+				*entries = std::move(request->entries);
+				*total_entries = request->total_entries;
+				if (!request->ok)
+					Error::SetString(error, request->error);
+				return request->ok;
+			}
+			if (s_client != client)
+			{
+				Error::SetString(error, "RetroAchievements was restarted.");
+				return false;
+			}
+			if (timer.GetTimeSeconds() > 20.0)
+			{
+				Error::SetString(error, "The leaderboard request timed out.");
+				return false;
+			}
+			// Completing a game load here would run its callback off the CPU thread.
+			if (!s_load_game_request)
+				s_http_downloader->PollRequests();
+		}
+		Threading::Sleep(20);
+	}
+}
+
+bool Achievements::FlushPendingRequests(float timeout_seconds)
+{
+	const auto has_unsynced = []() {
+		rc_client_achievement_list_t* list = rc_client_create_achievement_list(
+			s_client, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE_AND_UNOFFICIAL, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_PROGRESS);
+		if (!list)
+			return false;
+		const bool found = std::any_of(list->buckets, list->buckets + list->num_buckets,
+			[](const auto& bucket) { return bucket.bucket_type == RC_CLIENT_ACHIEVEMENT_BUCKET_UNSYNCED; });
+		rc_client_destroy_achievement_list(list);
+		return found;
+	};
+
+	Common::Timer timer;
+	for (;;)
+	{
+		{
+			auto lock = GetLock();
+			// What an earlier client has left is sent on threads of its own.
+			bool done = std::all_of(s_submission_threads.begin(), s_submission_threads.end(), &HasEnded);
+			if (s_client && s_http_downloader)
+			{
+				// Completing a game load here would run its callback off the CPU thread.
+				if (!s_load_game_request)
+				{
+					s_http_downloader->PollRequests();
+					rc_client_idle(s_client);
+				}
+				done = done && !s_http_downloader->HasAnyRequests() && !s_server_disconnected && !has_unsynced();
+			}
+			if (done)
+				return true;
+		}
+		if (timer.GetTimeSeconds() >= timeout_seconds)
+			return false;
+		Threading::Sleep(50);
+	}
+}
+
+bool Achievements::GetOverlayIndicators(OverlayIndicators* indicators)
+{
+	auto lock = GetLock();
+	*indicators = {};
+	if (!HasActiveGame())
+		return false;
+
+	if (EmuConfig.Achievements.Overlays)
+	{
+		for (const AchievementChallengeIndicator& i : s_active_challenge_indicators)
+		{
+			if (i.active)
+				indicators->challenges.push_back({i.achievement->id, i.achievement->title ? i.achievement->title : "", {}, i.badge_path});
+		}
+		if (s_active_progress_indicator.has_value() && s_active_progress_indicator->active)
+		{
+			const rc_client_achievement_t* ach = s_active_progress_indicator->achievement;
+			indicators->progress.push_back({ach->id, ach->title ? ach->title : "", ach->measured_progress,
+				s_active_progress_indicator->badge_path});
+		}
+	}
+
+	if (EmuConfig.Achievements.LBOverlays)
+	{
+		for (const LeaderboardTrackerIndicator& i : s_active_leaderboard_trackers)
+		{
+			if (i.active)
+				indicators->trackers.push_back({i.tracker_id, {}, i.text, {}});
+		}
+	}
+	return true;
+}

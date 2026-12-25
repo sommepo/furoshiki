@@ -6,7 +6,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
-target="$root/ARMSX2/app/src/main/assets/reader/profiles"
+target="$root/reader/profiles"
 shopt -s nullglob
 for file in "$root"/private/*/[A-Z][A-Z][A-Z][A-Z]-[0-9][0-9][0-9][0-9][0-9].charset; do
   name="$(basename "$file")"

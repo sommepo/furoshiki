@@ -115,14 +115,47 @@ extern std::vector<u8> BiosRom;
 extern void ReadOSDConfigParames();
 
 extern bool IsBIOS(const char* filename, u32& version, std::string& description, u32& region, std::string& zone);
-// Same as IsBIOS but takes an already-open POSIX file descriptor (e.g. one
-// passed in from the Android side via SAF / ParcelFileDescriptor). The fd
-// is consumed: ownership transfers to the wrapping FILE* and is closed on
-// return. Pass dup(fd) if the caller still needs the original.
+
+// A BIOS a console game can run on: IsBIOS, but not the BIOS of a Namco arcade board (a COH-H dump), which
+// only arcade games start from (FindArcadeBiosFor). The lists a player picks a console BIOS from use this one.
+extern bool IsConsoleBIOS(const char* filename, u32& version, std::string& description, u32& region, std::string& zone);
+
+// Whether the file is a Namco arcade board's BIOS (a COH-H dump). [board_serial], when given, gets its EXTINFO
+// serial, which names the board it is from.
+extern bool IsArcadeBIOS(const char* filename, std::string* board_serial = nullptr);
+// Android: validate/describe a BIOS opened via a SAF content:// fd (the Java layer
+// hands us an fd, not a path). Takes ownership of fd (closed on return).
 extern bool IsBIOSFromFd(int fd, u32& version, std::string& description, u32& region, std::string& zone);
 extern bool IsBIOSAvailable(const std::string& full_path);
 
-extern bool LoadBIOS();
+// Whether the file is a PlayStation 1 BIOS: the PS1's own 512 KB image, or a PS2-format ROM known to be one
+// (it passes for a PS2 BIOS otherwise). Neither runs PS2 games, and the BIOS lists and the search for a BIOS
+// leave both out. IsPs1BIOSFromFd takes ownership of fd (closed on return).
+extern bool IsPs1BIOS(const char* filename);
+extern bool IsPs1BIOSFromFd(int fd);
+
+// Namco arcade games: the arcade BIOS (a file name in the BIOS folder) that [gameid] starts with. The System 256
+// BIOS is preferred (PCSX2x6's default); another board's is used only for a game that does not run on it. Of two
+// dumps of one board, [picked] (may be empty) wins. Returns empty when no installed BIOS runs the game: [needs]
+// then names the board whose BIOS it needs, and stays empty when there is no arcade BIOS at all.
+extern std::string FindArcadeBiosFor(const std::string& gameid, const std::string& picked, std::string* needs);
+
+enum class BIOSLoadResult
+{
+	Loaded,
+	/// No BIOS is configured, or the configured file is gone, and the BIOS folder has none to use instead.
+	NotFound,
+	/// The file could not be opened or read, or is empty.
+	Unreadable,
+	/// The file is not a PS2 BIOS image, or it is damaged.
+	NotABIOS,
+	/// The file is a PS1 BIOS (IsPs1BIOS). Also the result when no BIOS is configured or usable and the BIOS
+	/// folder holds a PS1 BIOS and no PS2 one; the path is then that file.
+	PS1BIOS,
+};
+
+// [path], when given, gets the file LoadBIOS tried, for a result other than NotFound.
+extern BIOSLoadResult LoadBIOS(std::string* path = nullptr);
 extern void CopyBIOSToMemory();
 
 // Values in [][0] are the names on BIOSes v1.70 and below.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "FileSystem.h"
+#include "HostVFS.h"
 #include "Error.h"
 #include "Path.h"
 #include "Assertions.h"
@@ -640,6 +641,26 @@ std::string_view Path::GetFileName(const std::string_view path)
 	return path.substr(pos);
 }
 
+std::string Path::GetDisplayFileName(const std::string_view path)
+{
+	// A content:// URI ends in its document id, still encoded: the file "primary:PS2/Game (Disc 2).iso"
+	// ends the URI as "primary%3APS2%2FGame%20(Disc%202).iso". The name follows the id's last '/',
+	// or the volume's ':' for a file at the root of the volume.
+	if (path.starts_with("content://"))
+	{
+		const std::string id = URLDecode(GetFileName(path));
+		std::string::size_type pos = id.rfind('/');
+		if (pos == std::string::npos)
+			pos = id.find(':');
+		if (pos == std::string::npos)
+			return id;
+		if (pos + 1 < id.length())
+			return id.substr(pos + 1);
+	}
+
+	return std::string(GetFileName(path));
+}
+
 std::string_view Path::GetFileTitle(const std::string_view path)
 {
 	const std::string_view filename(GetFileName(path));
@@ -892,45 +913,36 @@ std::string Path::URLEncode(std::string_view str)
 
 std::string Path::URLDecode(std::string_view str)
 {
+	const auto hex = [](char c) -> int {
+		if (c >= '0' && c <= '9')
+			return c - '0';
+		if (c >= 'a' && c <= 'f')
+			return c - 'a' + 10;
+		if (c >= 'A' && c <= 'F')
+			return c - 'A' + 10;
+		return -1;
+	};
+
 	std::string ret;
 	ret.reserve(str.length());
 
-	for (size_t i = 0, l = str.size(); i < l; i++)
+	// A '+' stays a '+' (in a path it is not a space), and a '%' without two hex digits after it stays as it is.
+	for (size_t i = 0; i < str.length(); i++)
 	{
-		const char c = str[i];
-		if (c == '+')
+		const int high = (str[i] == '%' && i + 2 < str.length()) ? hex(str[i + 1]) : -1;
+		const int low = (high >= 0) ? hex(str[i + 2]) : -1;
+		if (low >= 0)
 		{
-			ret.push_back(c);
-		}
-		else if (c == '%')
-		{
-			if ((i + 2) >= str.length())
-				break;
-
-			const char clower = str[i + 1];
-			const char cupper = str[i + 2];
-			const unsigned char lower =
-				(clower >= '0' && clower <= '9') ?
-					static_cast<unsigned char>(clower - '0') :
-					((clower >= 'a' && clower <= 'f') ?
-							static_cast<unsigned char>(clower - 'a') :
-							((clower >= 'A' && clower <= 'F') ? static_cast<unsigned char>(clower - 'A') : 0));
-			const unsigned char upper =
-				(cupper >= '0' && cupper <= '9') ?
-					static_cast<unsigned char>(cupper - '0') :
-					((cupper >= 'a' && cupper <= 'f') ?
-							static_cast<unsigned char>(cupper - 'a') :
-							((cupper >= 'A' && cupper <= 'F') ? static_cast<unsigned char>(cupper - 'A') : 0));
-			const char dch = static_cast<char>(lower | (upper << 4));
-			ret.push_back(dch);
+			ret.push_back(static_cast<char>((high << 4) | low));
+			i += 2;
 		}
 		else
 		{
-			ret.push_back(c);
+			ret.push_back(str[i]);
 		}
 	}
 
-	return std::string(str);
+	return ret;
 }
 
 std::string Path::CreateFileURL(std::string_view path)
@@ -999,14 +1011,48 @@ std::FILE* FileSystem::OpenCFile(const char* filename, const char* mode, Error* 
 
 	return fp;
 #else
-	std::FILE* fp;
-#if defined(__ANDROID__)
-	std::string _filename(filename);
-	if (_filename.rfind("content://", 0) == 0)
-		fp = fdopen(FileSystem::OpenFDFileContent(_filename.c_str()), "rb");
-	else
-#endif
+	// The host's file system first, when there is one: on Android a content://
+	// path has no OS-level equivalent for fopen() to take, and a libretro core
+	// has no Activity to reach the JNI path below through either.
+	if (HostVFS::IsInstalled())
+	{
+		if (std::FILE* vfp = HostVFS::OpenAsCFile(filename, mode))
+			return vfp;
+	}
+
+	#if defined(__ANDROID__)
+	if (std::strncmp(filename, "content://", 10) == 0)
+	{
+		const int fd = OpenFDFileContent(filename);
+		if (fd < 0)
+		{
+			Error::SetString(error, "Unable to open Android content URI.");
+			return nullptr;
+		}
+
+		std::FILE* fp = fdopen(fd, mode);
+		if (!fp)
+		{
+			Error::SetErrno(error, errno);
+			close(fd);
+		}
+		return fp;
+	}
+	#endif
+
+	std::FILE* fp = std::fopen(filename, mode);
+	#if defined(__ANDROID__)
+	// libc fopen(O_CREAT) is denied on the FUSE-emulated external storage Android
+	// hands out for a user-chosen data folder — the same split that forces
+	// CreateDirectoryViaJava for mkdir(). Pre-create the empty file via the Java
+	// File API and retry: opening the now-existing file for a truncating write
+	// ("w"/"wb") IS permitted on FUSE (which is why writing EXISTING folder-card
+	// saves already works), so the FIRST save to a folder card on a custom data
+	// folder can now create its _pcsx2_index / save-data files instead of failing.
+	// Write/create modes only — never "r"/"r+b" (those must fail on a missing file).
+	if (!fp && (errno == EACCES || errno == EPERM) && mode[0] != 'r' && CreateFileViaJava(filename))
 		fp = std::fopen(filename, mode);
+	#endif
 	if (!fp)
 		Error::SetErrno(error, errno);
 	return fp;
@@ -1018,14 +1064,7 @@ std::FILE* FileSystem::OpenCFileTryIgnoreCase(const char* filename, const char* 
 #if defined(_WIN32) || defined(__APPLE__)
 	return OpenCFile(filename, mode, error);
 #else
-	std::FILE* fp;
-#if defined(__ANDROID__)
-	std::string _filename(filename);
-	if (_filename.rfind("content://", 0) == 0)
-		fp = fdopen(FileSystem::OpenFDFileContent(_filename.c_str()), "rb");
-	else
-#endif
-		fp = std::fopen(filename, mode);
+	std::FILE* fp = std::fopen(filename, mode);
 	const auto cur_errno = errno;
 
 	if (!fp)
@@ -1050,6 +1089,60 @@ std::FILE* FileSystem::OpenCFileTryIgnoreCase(const char* filename, const char* 
 #endif
 }
 
+// For a path under root that does not exist, swaps each part below root for the entry on disk with the same
+// name in another letter case. Parts that match nothing stay as asked, so a new file still goes in the folder
+// that is there. Unchanged on Windows, and when the path exists or is not under root.
+std::string FileSystem::ResolvePathIgnoringCase(const std::string_view root, const std::string_view path)
+{
+	std::string result(path);
+#ifndef _WIN32
+	struct stat st;
+	if (root.empty() || !path.starts_with(root) || (path.size() > root.size() && path[root.size()] != '/') ||
+		stat(result.c_str(), &st) == 0)
+		return result;
+
+	result.assign(root);
+	std::string_view rest = path.substr(root.size());
+	bool matching = true;
+	while (!rest.empty())
+	{
+		const size_t start = rest.find_first_not_of('/');
+		if (start == std::string_view::npos)
+			break;
+		rest.remove_prefix(start);
+		const size_t end = rest.find('/');
+		const std::string_view name = rest.substr(0, end);
+		rest.remove_prefix(end == std::string_view::npos ? rest.size() : end);
+
+		const size_t parent_length = result.size();
+		result.push_back('/');
+		result.append(name);
+		if (!matching || stat(result.c_str(), &st) == 0)
+			continue;
+
+		// The smallest of several case-only matches wins, so directory order cannot change the pick.
+		// shortcut: lists the folder on every miss, about 1 ms per 5000 entries; cache the listings if a
+		// mod with big folders in the wrong case loads slowly.
+		std::string found;
+		if (DIR* dir = opendir(result.substr(0, parent_length).c_str()))
+		{
+			while (const dirent* entry = readdir(dir))
+			{
+				if (StringUtil::compareNoCase(entry->d_name, name) && (found.empty() || found.compare(entry->d_name) > 0))
+					found = entry->d_name;
+			}
+			closedir(dir);
+		}
+
+		if (found.empty())
+			matching = false;
+		else
+			result.replace(parent_length + 1, std::string::npos, found);
+	}
+#endif
+	return result;
+}
+
 
 int FileSystem::OpenFDFile(const char* filename, int flags, int mode, Error* error)
 {
@@ -1060,13 +1153,16 @@ int FileSystem::OpenFDFile(const char* filename, int flags, int mode, Error* err
 
 	return -1;
 #else
-#if defined(__ANDROID__)
-	// content:// URIs from Android's Storage Access Framework can't be
-	// open()'d directly — defer to the JNI ContentResolver bridge that
-	// returns an fd from a ParcelFileDescriptor.
-	if (std::string_view(filename).substr(0, 10) == "content://")
-		return FileSystem::OpenFDFileContent(filename);
-#endif
+	#if defined(__ANDROID__)
+	if (std::strncmp(filename, "content://", 10) == 0 && (flags & O_ACCMODE) == O_RDONLY)
+	{
+		const int fd = OpenFDFileContent(filename);
+		if (fd < 0)
+			Error::SetString(error, "Unable to open Android content URI.");
+		return fd;
+	}
+	#endif
+
 	const int fd = open(filename, flags, mode);
 	if (fd < 0)
 		Error::SetErrno(error, errno);
@@ -1117,18 +1213,39 @@ std::FILE* FileSystem::OpenSharedCFile(const char* filename, const char* mode, F
 	Error::SetErrno(error, errno);
 	return nullptr;
 #else
-	std::FILE* fp;
-#if defined(__ANDROID__)
-	// content:// URIs from Android's Storage Access Framework need to
-	// route through the JNI ContentResolver bridge — std::fopen can't
-	// open them. The share_mode flags are POSIX-irrelevant; the SAF
-	// fd is always read-only ("r" passed to ContentResolver).
-	std::string_view sv(filename);
-	if (sv.substr(0, 10) == "content://")
-		fp = fdopen(FileSystem::OpenFDFileContent(filename), "rb");
-	else
-#endif
-		fp = std::fopen(filename, mode);
+	// The host's file system first, exactly as in OpenCFile(). The disc readers
+	// open the image through this variant, so without it a path that only the
+	// frontend can resolve fails at "Opening CDVD" while the same game on local
+	// storage boots. The share mode is not lost by going through the host: the
+	// POSIX path below has never honoured it either.
+	if (HostVFS::IsInstalled())
+	{
+		if (std::FILE* vfp = HostVFS::OpenAsCFile(filename, mode))
+			return vfp;
+	}
+
+	#if defined(__ANDROID__)
+	// content:// URIs (Storage Access Framework) must route through the JNI
+	// ContentResolver bridge — std::fopen can't open them. ChdFileReader opens
+	// the disc through this shared variant, so without this bridge every .chd on
+	// external/SD storage failed VM init ("Failed to open CDVD ... errno 2") and
+	// bounced back to the library, while .iso (which uses OpenCFile) worked.
+	// Mirrors the identical bridge in OpenCFile / OpenFDFile / FileExists.
+	if (std::strncmp(filename, "content://", 10) == 0)
+	{
+		const int fd = OpenFDFileContent(filename);
+		if (fd < 0)
+		{
+			Error::SetString(error, "Unable to open Android content URI.");
+			return nullptr;
+		}
+		std::FILE* fp = fdopen(fd, mode);
+		if (!fp)
+			Error::SetErrno(error, errno);
+		return fp;
+	}
+	#endif
+	std::FILE* fp = std::fopen(filename, mode);
 	if (!fp)
 		Error::SetErrno(error, errno);
 	return fp;
@@ -1264,39 +1381,6 @@ bool FileSystem::WriteStringToFile(const char* filename, const std::string_view 
 	return true;
 }
 
-size_t FileSystem::ReadFileWithProgress(std::FILE* fp, void* dst, size_t length,
-	ProgressCallback* progress, Error* error, size_t chunk_size)
-{
-	progress->SetProgressRange(100);
-
-	return FileSystem::ReadFileWithPartialProgress(fp, dst, length, progress, 0, 100, error, chunk_size);
-}
-
-size_t FileSystem::ReadFileWithPartialProgress(std::FILE* fp, void* dst, size_t length,
-	ProgressCallback* progress, int startPercent, int endPercent, Error* error, size_t chunk_size)
-{
-	const int deltaPercent = endPercent - startPercent;
-
-	size_t done = 0;
-	while (done < length)
-	{
-		if (progress->IsCancelled())
-			break;
-
-		const size_t read_size = std::min(length - done, chunk_size);
-		if (std::fread(static_cast<u8*>(dst) + done, read_size, 1, fp) != 1)
-		{
-			Error::SetErrno(error, "fread() failed: ", errno);
-			break;
-		}
-
-		progress->SetProgressValue(startPercent + (done * deltaPercent) / length);
-		done += read_size;
-	}
-
-	return done;
-}
-
 #ifdef _WIN32
 static std::span<const u8> MapBinaryFileForRead(HANDLE handle)
 {
@@ -1349,7 +1433,15 @@ std::span<const u8> FileSystem::MapBinaryFileForRead(std::FILE* fp)
 #ifdef _WIN32
 	return ::MapBinaryFileForRead(reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(fp))));
 #else
-	return ::MapBinaryFileForRead(fileno(fp));
+	// A host-opened stream has no descriptor to map, and mmap() must not be
+	// handed the -1 that comes back - the path-taking version above guards the
+	// same way. There is nothing to fall back to here: the caller reads the
+	// file instead when this returns empty.
+	const int fd = fileno(fp);
+	if (fd < 0)
+		return {};
+
+	return ::MapBinaryFileForRead(fd);
 #endif
 }
 
@@ -2152,6 +2244,158 @@ bool FileSystem::DeleteSymbolicLink(const char* path, Error* error)
 // No 32-bit file offsets breaking stuff please.
 static_assert(sizeof(off_t) == sizeof(s64));
 
+// The same walk as RecursiveFindFiles below, but through the host's directory
+// interface. It is a separate function rather than a branch inside that one
+// because the host has no stat() per entry worth calling - the iterator says
+// whether an entry is a directory, and nothing else - so sizes and timestamps
+// come back zero, and the symlink-loop guard has nothing to resolve against.
+static u32 RecursiveFindFilesVFS(const char* OriginPath, const char* ParentPath, const char* Path, const char* Pattern,
+	u32 Flags, FileSystem::FindResultsArray* pResults, ProgressCallback* cancel)
+{
+	if (cancel && cancel->IsCancelled())
+		return 0;
+
+	std::string tempStr;
+	if (Path)
+	{
+		if (ParentPath)
+			tempStr = fmt::format("{}/{}/{}", OriginPath, ParentPath, Path);
+		else
+			tempStr = fmt::format("{}/{}", OriginPath, Path);
+	}
+	else
+	{
+		tempStr = fmt::format("{}", OriginPath);
+	}
+
+	const HostVFS::Ops* ops = HostVFS::GetOps();
+	void* dir = ops->opendir(tempStr.c_str(), (Flags & FILESYSTEM_FIND_HIDDEN_FILES) != 0);
+	if (!dir)
+		return 0;
+
+	bool hasWildCards = false;
+	bool wildCardMatchAll = false;
+	u32 nFiles = 0;
+	if (std::strpbrk(Pattern, "*?"))
+	{
+		hasWildCards = true;
+		wildCardMatchAll = (std::strcmp(Pattern, "*") == 0);
+	}
+
+	while (ops->readdir(dir))
+	{
+		const char* name = ops->dirent_get_name(dir);
+		if (!name || name[0] == '\0')
+			continue;
+
+		if (name[0] == '.')
+		{
+			if (name[1] == '\0' || (name[1] == '.' && name[2] == '\0'))
+				continue;
+
+			if (!(Flags & FILESYSTEM_FIND_HIDDEN_FILES))
+				continue;
+		}
+
+		std::string full_path;
+		if (ParentPath)
+			full_path = fmt::format("{}/{}/{}/{}", OriginPath, ParentPath, Path, name);
+		else if (Path)
+			full_path = fmt::format("{}/{}/{}", OriginPath, Path, name);
+		else
+			full_path = fmt::format("{}/{}", OriginPath, name);
+
+		FILESYSTEM_FIND_DATA outData;
+		outData.Attributes = 0;
+		outData.Size = 0;
+		outData.CreationTime = 0;
+		outData.ModificationTime = 0;
+
+		const bool is_directory = ops->dirent_is_dir(dir);
+		if (is_directory)
+		{
+			if (Flags & FILESYSTEM_FIND_RECURSIVE)
+			{
+				if (ParentPath)
+				{
+					const std::string recursive_dir = fmt::format("{}/{}", ParentPath, Path);
+					nFiles += RecursiveFindFilesVFS(OriginPath, recursive_dir.c_str(), name, Pattern, Flags, pResults, cancel);
+				}
+				else
+				{
+					nFiles += RecursiveFindFilesVFS(OriginPath, Path, name, Pattern, Flags, pResults, cancel);
+				}
+			}
+
+			if (!(Flags & FILESYSTEM_FIND_FOLDERS))
+				continue;
+
+			outData.Attributes |= FILESYSTEM_FILE_ATTRIBUTE_DIRECTORY;
+		}
+		else
+		{
+			if (!(Flags & FILESYSTEM_FIND_FILES))
+				continue;
+
+			// Existence and kind already came from the iterator, so size and
+			// timestamps are all that is left. One OS stat() answers both
+			// wherever the OS can see the path - which is everything but the
+			// content:// and network URIs the host is here for - and is the
+			// only way to get a timestamp at all, the host interface having
+			// none.
+			struct stat sysStatData;
+			if (stat(full_path.c_str(), &sysStatData) == 0)
+			{
+				outData.Size = static_cast<u64>(sysStatData.st_size);
+				outData.CreationTime = sysStatData.st_ctime;
+				outData.ModificationTime = sysStatData.st_mtime;
+			}
+			else
+			{
+				// Host-only. Its 32-bit size is taken as it comes rather than
+				// paying an open and close per entry for an exact one: nothing
+				// that reads a size out of a directory walk can meet a file
+				// that big. A caller that can asks StatFile() directly, which
+				// does pay for the exact answer.
+				s64 approx_size = 0;
+				if (HostVFS::StatPath(full_path.c_str(), nullptr, &approx_size) && approx_size > 0)
+					outData.Size = static_cast<u64>(approx_size);
+			}
+		}
+
+		if (hasWildCards)
+		{
+			if (!wildCardMatchAll && !StringUtil::WildcardMatch(name, Pattern))
+				continue;
+		}
+		else
+		{
+			if (std::strcmp(name, Pattern) != 0)
+				continue;
+		}
+
+		if (!(Flags & FILESYSTEM_FIND_RELATIVE_PATHS))
+		{
+			outData.FileName = std::move(full_path);
+		}
+		else
+		{
+			if (ParentPath)
+				outData.FileName = fmt::format("{}/{}/{}", ParentPath, Path, name);
+			else if (Path)
+				outData.FileName = fmt::format("{}/{}", Path, name);
+			else
+				outData.FileName = name;
+		}
+
+		nFiles++;
+		pResults->push_back(std::move(outData));
+	}
+
+	ops->closedir(dir);
+	return nFiles;
+}
+
 static u32 RecursiveFindFiles(const char* OriginPath, const char* ParentPath, const char* Path, const char* Pattern,
 	u32 Flags, FileSystem::FindResultsArray* pResults, std::vector<std::string>& visited, ProgressCallback* cancel)
 {
@@ -2297,18 +2541,30 @@ bool FileSystem::FindFiles(const char* path, const char* pattern, u32 flags, Fin
 	if (!(flags & FILESYSTEM_FIND_KEEP_ARRAY))
 		results->clear();
 
-	// add self if recursive, we don't want to visit it twice
-	std::vector<std::string> visited;
-	if (flags & FILESYSTEM_FIND_RECURSIVE)
+	// The host's directory iterator, when it has one: a content:// tree cannot
+	// be walked with opendir(). Frontends that offer files but not directories
+	// leave opendir null, and those fall through to the OS below.
+	if (HostVFS::IsInstalled() && HostVFS::GetOps()->opendir && HostVFS::GetOps()->readdir &&
+		HostVFS::GetOps()->dirent_get_name && HostVFS::GetOps()->dirent_is_dir && HostVFS::GetOps()->closedir)
 	{
-		std::string real_path = Path::RealPath(path);
-		if (!real_path.empty())
-			visited.push_back(std::move(real_path));
+		if (RecursiveFindFilesVFS(path, nullptr, nullptr, pattern, flags, results, cancel) == 0)
+			return false;
 	}
+	else
+	{
+		// add self if recursive, we don't want to visit it twice
+		std::vector<std::string> visited;
+		if (flags & FILESYSTEM_FIND_RECURSIVE)
+		{
+			std::string real_path = Path::RealPath(path);
+			if (!real_path.empty())
+				visited.push_back(std::move(real_path));
+		}
 
-	// enter the recursive function
-	if (RecursiveFindFiles(path, nullptr, nullptr, pattern, flags, results, visited, cancel) == 0)
-		return false;
+		// enter the recursive function
+		if (RecursiveFindFiles(path, nullptr, nullptr, pattern, flags, results, visited, cancel) == 0)
+			return false;
+	}
 
 	if (flags & FILESYSTEM_FIND_SORT_BY_NAME)
 	{
@@ -2329,19 +2585,6 @@ bool FileSystem::FindFiles(const char* path, const char* pattern, u32 flags, Fin
 
 bool FileSystem::StatFile(const char* path, struct stat* st)
 {
-#if defined(__ANDROID__)
-	// content:// URIs from SAF can't be stat'd by path — open via the
-	// JNI bridge and fstat the fd.
-	if (std::string_view(path).substr(0, 10) == "content://")
-	{
-		const int fd = FileSystem::OpenFDFileContent(path);
-		if (fd < 0)
-			return false;
-		const bool ok = (fstat(fd, st) == 0);
-		close(fd);
-		return ok;
-	}
-#endif
 	return stat(path, st) == 0;
 }
 
@@ -2349,7 +2592,19 @@ bool FileSystem::StatFile(std::FILE* fp, struct stat* st)
 {
 	const int fd = fileno(fp);
 	if (fd < 0)
-		return false;
+	{
+		// A host-opened stream has no descriptor. Only the size is knowable
+		// through the host's interface, so that is all that gets filled in -
+		// enough for the callers that ask this to size a buffer.
+		s64 size = 0;
+		if (!HostVFS::SizeOfCFile(fp, &size))
+			return false;
+
+		std::memset(st, 0, sizeof(*st));
+		st->st_mode = S_IFREG;
+		st->st_size = static_cast<off_t>(size);
+		return true;
+	}
 
 	return fstat(fd, st) == 0;
 }
@@ -2360,25 +2615,39 @@ bool FileSystem::StatFile(const char* path, FILESYSTEM_STAT_DATA* sd)
 	if (path[0] == '\0')
 		return false;
 
+	// The host decides whether the path exists, because it is the only one that
+	// can see a content:// or network URI. Everything else about it comes from
+	// the OS wherever the OS can see it: one stat() answers the exact size and
+	// both timestamps, where the host's interface has no timestamps at all and
+	// needs an open/close round trip for a 64-bit size.
+	if (HostVFS::IsInstalled())
+	{
+		bool is_directory = false;
+		if (HostVFS::StatPath(path, &is_directory))
+		{
+			sd->Attributes = is_directory ? FILESYSTEM_FILE_ATTRIBUTE_DIRECTORY : 0;
+
+			struct stat sysStatData;
+			if (stat(path, &sysStatData) == 0)
+			{
+				sd->CreationTime = sysStatData.st_ctime;
+				sd->ModificationTime = sysStatData.st_mtime;
+				sd->Size = is_directory ? 0 : static_cast<s64>(sysStatData.st_size);
+				return true;
+			}
+
+			// Host-only path. No timestamps exist for it anywhere, so callers
+			// that compare them (cache invalidation) see "unchanged", which is
+			// the harmless direction.
+			sd->CreationTime = 0;
+			sd->ModificationTime = 0;
+			sd->Size = is_directory ? 0 : std::max<s64>(HostVFS::ExactSizeOfPath(path), 0);
+			return true;
+		}
+	}
+
 	// stat file
 	struct stat sysStatData;
-#if defined(__ANDROID__)
-	// content:// URIs from SAF can't be stat'd by path — open via the
-	// JNI bridge and fstat the fd. This is what unblocks
-	// GetPathFileSize / GetFileTimestamp / IsBIOSAvailable etc. for
-	// SAF-supplied paths.
-	if (std::string_view(path).substr(0, 10) == "content://")
-	{
-		const int fd = FileSystem::OpenFDFileContent(path);
-		if (fd < 0)
-			return false;
-		const bool ok = (fstat(fd, &sysStatData) == 0);
-		close(fd);
-		if (!ok)
-			return false;
-	}
-	else
-#endif
 	if (stat(path, &sysStatData) < 0)
 		return false;
 
@@ -2403,7 +2672,20 @@ bool FileSystem::StatFile(std::FILE* fp, FILESYSTEM_STAT_DATA* sd)
 {
 	const int fd = fileno(fp);
 	if (fd < 0)
-		return false;
+	{
+		// As above: no descriptor behind a host stream, and the host answers
+		// for the size. ELF loading from a host path is the caller that made
+		// this show up - it opens through OpenCFile and stats the result.
+		s64 size = 0;
+		if (!HostVFS::SizeOfCFile(fp, &size))
+			return false;
+
+		sd->CreationTime = 0;
+		sd->ModificationTime = 0;
+		sd->Attributes = 0;
+		sd->Size = size;
+		return true;
+	}
 
 	// stat file
 	struct stat sysStatData;
@@ -2433,17 +2715,22 @@ bool FileSystem::FileExists(const char* path)
 	if (path[0] == '\0')
 		return false;
 
-#if defined(__ANDROID__)
-	// content:// URIs can't be stat'd — probe by opening the fd
-	if (std::string_view(path).substr(0, 10) == "content://")
+	if (HostVFS::IsInstalled())
 	{
-		int fd = FileSystem::OpenFDFileContent(path);
-		if (fd >= 0)
-		{
-			close(fd);
-			return true;
-		}
-		return false;
+		bool is_directory = false;
+		if (HostVFS::StatPath(path, &is_directory, nullptr))
+			return !is_directory;
+	}
+
+#if defined(__ANDROID__)
+	if (std::strncmp(path, "content://", 10) == 0)
+	{
+		const int fd = OpenFDFileContent(path);
+		if (fd < 0)
+			return false;
+
+		close(fd);
+		return true;
 	}
 #endif
 
@@ -2463,6 +2750,13 @@ bool FileSystem::DirectoryExists(const char* path)
 	// has a path
 	if (path[0] == '\0')
 		return false;
+
+	if (HostVFS::IsInstalled())
+	{
+		bool is_directory = false;
+		if (HostVFS::StatPath(path, &is_directory, nullptr))
+			return is_directory;
+	}
 
 	// stat file
 	struct stat sysStatData;
@@ -2499,12 +2793,66 @@ bool FileSystem::DirectoryIsEmpty(const char* path)
 	return true;
 }
 
+// The host's mkdir, which reports "already exists" as -2 and success as 0.
+static bool HostMkdir(const char* path)
+{
+	const int res = HostVFS::GetOps()->mkdir(path);
+	return (res == 0 || res == -2);
+}
+
+// CreateDirectoryPath through the host. Its own function rather than a branch
+// inside the OS one because the two cannot share the error handling: the host
+// sets no errno, so everything the OS path does after a failed mkdir() - the
+// EEXIST check, the ENOENT recursion, the Android permission retry - would be
+// reading whatever the last unrelated library call happened to leave behind.
+// The recursive case is also the one that matters (a fresh data folder), and
+// it has to walk the segments through the host as well: calling the OS for
+// them cannot work on a content:// URI.
+static bool CreateDirectoryPathVFS(const char* path, size_t pathLength, bool recursive, Error* error)
+{
+	// might work as-is, if there are no missing segments above it
+	if (HostMkdir(path))
+		return true;
+
+	if (!recursive)
+	{
+		Error::SetStringView(error, "Host mkdir() failed.");
+		return false;
+	}
+
+	std::string tempPath;
+	tempPath.reserve(pathLength);
+
+	for (size_t i = 0; i < pathLength; i++)
+	{
+		if (i > 0 && path[i] == '/' && !HostMkdir(tempPath.c_str()))
+		{
+			Error::SetStringView(error, "Host mkdir() failed.");
+			return false;
+		}
+
+		tempPath.push_back(path[i]);
+	}
+
+	// and the last segment, when the path does not end in a separator
+	if (path[pathLength - 1] != '/' && !HostMkdir(path))
+	{
+		Error::SetStringView(error, "Host mkdir() failed.");
+		return false;
+	}
+
+	return true;
+}
+
 bool FileSystem::CreateDirectoryPath(const char* path, bool recursive, Error* error)
 {
 	// has a path
 	const size_t pathLength = std::strlen(path);
 	if (pathLength == 0)
 		return false;
+
+	if (HostVFS::IsInstalled() && HostVFS::GetOps()->mkdir)
+		return CreateDirectoryPathVFS(path, pathLength, recursive, error);
 
 	// try just flat-out, might work if there's no other segments that have to be made
 	if (mkdir(path, 0777) == 0)
@@ -2519,6 +2867,21 @@ bool FileSystem::CreateDirectoryPath(const char* path, bool recursive, Error* er
 		if (stat(path, &sysStatData) == 0 && S_ISDIR(sysStatData.st_mode))
 			return true;
 	}
+
+#ifdef __ANDROID__
+	// libc mkdir() is DENIED on the FUSE-backed emulated storage Android hands out for a
+	// user-chosen data folder, while the Java File.mkdirs() path on the same directory
+	// succeeds — the syscall and the SAF/MediaProvider layer disagree about permission.
+	// Folder memory cards are the visible casualty: every save-data creation goes through
+	// here, so "Format failed" / crash-on-first-save reproduced ONLY with a custom data
+	// folder and never with internal app storage. The bridge below already existed and was
+	// implemented in the JNI, but nothing called it after the monorepo migration.
+	if (lastError == EPERM || lastError == EACCES)
+	{
+		if (CreateDirectoryViaJava(path))
+			return true;
+	}
+#endif
 
 	if (!recursive)
 	{
@@ -2543,6 +2906,14 @@ bool FileSystem::CreateDirectoryPath(const char* path, bool recursive, Error* er
 					lastError = errno;
 					if (lastError != EEXIST) // fine, continue to next path segment
 					{
+#ifdef __ANDROID__
+						// Same FUSE mkdir denial as above, per path segment.
+						if ((lastError == EPERM || lastError == EACCES) &&
+							CreateDirectoryViaJava(tempPath.c_str()))
+						{
+							continue;
+						}
+#endif
 						Error::SetErrno(error, "mkdir() failed: ", lastError);
 						return false;
 					}
@@ -2585,11 +2956,27 @@ bool FileSystem::DeleteFilePath(const char* path, Error* error)
 		return false;
 	}
 
-	struct stat sysStatData;
-	if (stat(path, &sysStatData) != 0 || S_ISDIR(sysStatData.st_mode))
+	// Skipped when the host owns the path: its stat() is the one that knows
+	// whether a content:// URI exists, and the check below would reject one.
+	if (!HostVFS::IsInstalled())
 	{
-		Error::SetStringView(error, "File does not exist.");
-		return false;
+		struct stat sysStatData;
+		if (stat(path, &sysStatData) != 0 || S_ISDIR(sysStatData.st_mode))
+		{
+			Error::SetStringView(error, "File does not exist.");
+			return false;
+		}
+	}
+
+	if (HostVFS::IsInstalled() && HostVFS::GetOps()->remove)
+	{
+		if (HostVFS::GetOps()->remove(path) != 0)
+		{
+			Error::SetStringView(error, "Host remove() failed.");
+			return false;
+		}
+
+		return true;
 	}
 
 	if (unlink(path) != 0)
@@ -2607,6 +2994,18 @@ bool FileSystem::RenamePath(const char* old_path, const char* new_path, Error* e
 	{
 		Error::SetStringView(error, "Path is empty.");
 		return false;
+	}
+
+	if (HostVFS::IsInstalled() && HostVFS::GetOps()->rename)
+	{
+		if (HostVFS::GetOps()->rename(old_path, new_path) != 0)
+		{
+			Error::SetStringView(error, "Host rename() failed.");
+			Console.Error("host rename('%s', '%s') failed", old_path, new_path);
+			return false;
+		}
+
+		return true;
 	}
 
 	if (rename(old_path, new_path) != 0)

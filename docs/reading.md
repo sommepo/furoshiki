@@ -52,9 +52,9 @@ On Windows and Linux (and with a controller on Android), you can also read witho
 
 | Button | Action |
 | --- | --- |
-| D-pad Left / Right | Previous / next word (hold to repeat). Particles and very common words are skipped (**Settings › Controls › Lookup mode › D-pad frequency limit**, 250 by default, 0 for off). When every word in that direction is that common, D-pad moves to the next word anyway. |
+| D-pad Left / Right | Previous / next word (hold to repeat). Skips particles and very common words (**Settings › Controls › Lookup mode › D-pad skips words more common than**; 250 by default, 0 turns it off). If every word in that direction would be skipped, it still moves one word. |
 | D-pad Up / Down | Line above / below (swapped in vertical text), to its nearest word above the D-pad limit when it has one |
-| `LB` / `RB` | Previous / next new word: not in Anki (or below your **Lookup review limit**) and not among the most common words (**Settings › Controls › Lookup mode › Lookup frequency limit**, 1,000 by default) |
+| `LB` / `RB` | Previous / next new word: not in Anki (or with fewer reviews than set in **Skip words reviewed at least**) and not among the most common (**Settings › Controls › Lookup mode › Skip words more common than**; 1,000 by default) |
 | Right stick Left / Right | Shorten / lengthen word selection by one character |
 | Right stick Up / Down | Scroll popup |
 | `LT` / `RT` | Previous / next popup tab (*Words*, *Grammar*, *Kanji*, *Names*) |
@@ -71,4 +71,4 @@ When you switch to the *Kanji* tab with `RT` and focus the popup with `R3`, D-pa
 
 `Start` and the left stick always stay mapped to the game. When a game shows a choice, all buttons pass through to the game until the next dialogue line. Moving or clicking the mouse exits Lookup mode right away. This works in scripted console games as well as OCR-read console games (though OCR can't auto-detect choices).
 
-Customize the activation trigger in **Settings › Controls › Lookup mode › Lookup mode trigger** (`Select`, `L3`, `R3`, combos like `Select + A`, `L3 + R3`, or `LB + RB`, or *Always during dialogue*). You can also toggle **Lookup mode mark** and **Lookup mode hints** there.
+Change how Lookup mode opens under **Settings › Controls › Lookup mode › Trigger** (`Select`, `L3`, `R3`, combos such as `Select + A`, `L3 + R3`, and `LB + RB`, or *Always during dialogue*). You can also toggle **Mark** and **Hints** there.

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- At a row that opens a list of values or a small box. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="14dp" android:height="8dp" android:viewportWidth="14" android:viewportHeight="8">
+    <path android:pathData="M0.6,1.2 L7,6 L13.4,1.2" android:strokeColor="?attr/colorOnSurfaceVariant" android:strokeWidth="1.6" />
+</vector>

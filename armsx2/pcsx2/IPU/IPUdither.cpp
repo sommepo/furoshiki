@@ -10,9 +10,7 @@
 
 MULTI_ISA_UNSHARED_START
 
-void ipu_dither_reference(const macroblock_rgb32 &rgb32, macroblock_rgb16 &rgb16, int dte);
-
-#if defined(_M_X86) || defined(ARCH_X86)
+#if defined(_M_X86)
 void ipu_dither_sse2(const macroblock_rgb32 &rgb32, macroblock_rgb16 &rgb16, int dte);
 #endif
 
@@ -22,7 +20,7 @@ void ipu_dither_neon(const macroblock_rgb32 &rgb32, macroblock_rgb16 &rgb16, int
 
 __ri void ipu_dither(const macroblock_rgb32 &rgb32, macroblock_rgb16 &rgb16, int dte)
 {
-#if defined(_M_X86) || defined(ARCH_X86)
+#if defined(_M_X86)
     ipu_dither_sse2(rgb32, rgb16, dte);
 #elif defined(ARCH_ARM64)
     ipu_dither_neon(rgb32, rgb16, dte);
@@ -31,7 +29,10 @@ __ri void ipu_dither(const macroblock_rgb32 &rgb32, macroblock_rgb16 &rgb16, int
 #endif
 }
 
-__ri void ipu_dither_reference(const macroblock_rgb32 &rgb32, macroblock_rgb16 &rgb16, int dte)
+// Deliberately not inlineable: this is the semantic oracle the vector paths are
+// written against, so the tests need a symbol to call. (__ri collapses to
+// __forceinline in Release, which would leave nothing to link to.)
+void ipu_dither_reference(const macroblock_rgb32 &rgb32, macroblock_rgb16 &rgb16, int dte)
 {
     if (dte) {
         // I'm guessing values are rounded down when clamping.
@@ -129,71 +130,65 @@ __ri void ipu_dither_sse2(const macroblock_rgb32 &rgb32, macroblock_rgb16 &rgb16
 
 #if defined(ARCH_ARM64)
 
-// Dither coefficient table (matches ipu_dither_reference):
-//   Row 0: -4, 0, -3, 1     Row 1:  2,-2, 3,-1
-//   Row 2: -3, 1, -4, 0     Row 3:  3,-1, 2,-2
-// Split into saturating-add (positive part) and saturating-sub (negative part),
-// repeated twice for the 8-pixel column group [0..7] = [0..3, 0..3].
-alignas(8) static const uint8_t s_dith_add[4][8] = {
-    {0, 0, 0, 1,  0, 0, 0, 1},  // row mod 4 == 0
-    {2, 0, 3, 0,  2, 0, 3, 0},  // row mod 4 == 1
-    {0, 1, 0, 0,  0, 1, 0, 0},  // row mod 4 == 2
-    {3, 0, 2, 0,  3, 0, 2, 0},  // row mod 4 == 3
+// dither_coefficient[] above with the sign folded into the choice of operation:
+// a positive cell goes in the add table, a negative one goes in the sub table at
+// its magnitude, and the other table holds zero for that lane. Saturating byte
+// arithmetic then gives the reference's clamp to [0, 255] for free.
+//
+// One row of the source matrix covers four pixel columns and the pattern repeats
+// every four, so each entry is that row's four cells laid out four times — lane
+// k is the cell for pixel k, which is what a deinterleaved row wants.
+alignas(16) static const u8 dither_add_matrix[4][16] = {
+    {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1},
+    {2, 0, 3, 0, 2, 0, 3, 0, 2, 0, 3, 0, 2, 0, 3, 0},
+    {0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0},
+    {3, 0, 2, 0, 3, 0, 2, 0, 3, 0, 2, 0, 3, 0, 2, 0},
 };
-alignas(8) static const uint8_t s_dith_sub[4][8] = {
-    {4, 0, 3, 0,  4, 0, 3, 0},  // row mod 4 == 0
-    {0, 2, 0, 1,  0, 2, 0, 1},  // row mod 4 == 1
-    {3, 0, 4, 0,  3, 0, 4, 0},  // row mod 4 == 2
-    {0, 1, 0, 2,  0, 1, 0, 2},  // row mod 4 == 3
+alignas(16) static const u8 dither_sub_matrix[4][16] = {
+    {4, 0, 3, 0, 4, 0, 3, 0, 4, 0, 3, 0, 4, 0, 3, 0},
+    {0, 2, 0, 1, 0, 2, 0, 1, 0, 2, 0, 1, 0, 2, 0, 1},
+    {3, 0, 4, 0, 3, 0, 4, 0, 3, 0, 4, 0, 3, 0, 4, 0},
+    {0, 1, 0, 2, 0, 1, 0, 2, 0, 1, 0, 2, 0, 1, 0, 2},
 };
-
-// Pack separate u8 R/G/B/A lanes into rgb16_t (r:5, g:5, b:5, a:1) words.
-// Input: r/g/b already shifted >> 3; a_bit is 0 or 1.
-static __fi uint16x8_t pack_rgb16(uint8x8_t r, uint8x8_t g, uint8x8_t b, uint8x8_t a_bit)
-{
-    uint16x8_t r16 = vmovl_u8(r);
-    uint16x8_t g16 = vshlq_n_u16(vmovl_u8(g), 5);
-    uint16x8_t b16 = vshlq_n_u16(vmovl_u8(b), 10);
-    uint16x8_t a16 = vshlq_n_u16(vmovl_u8(a_bit), 15);
-    return vorrq_u16(vorrq_u16(r16, g16), vorrq_u16(b16, a16));
-}
 
 __ri void ipu_dither_neon(const macroblock_rgb32 &rgb32, macroblock_rgb16 &rgb16, int dte)
 {
-    const uint8x8_t alpha_ref = vdup_n_u8(0x40);
+    const uint8x16_t alpha_test = vdupq_n_u8(0x40);
 
-    for (int i = 0; i < 16; ++i)
-    {
-        for (int n = 0; n < 2; ++n)
-        {
-            // Load 8 RGBA pixels deinterleaved: val[0]=R, val[1]=G, val[2]=B, val[3]=A
-            uint8x8x4_t rgba = vld4_u8(reinterpret_cast<const uint8_t*>(&rgb32.c[i][n * 8]));
+    for (int i = 0; i < 16; ++i) {
+        // NEON deinterleaves on the load, so a whole 16-pixel row arrives already
+        // split one register per channel. The SSE path needs six unpacks to reach
+        // the same place because x86 has no equivalent load.
+        uint8x16x4_t px = vld4q_u8(&rgb32.c[i][0].r);
 
-            if (dte)
-            {
-                // Apply dither to R, G, B (same coefficient for all channels).
-                // Saturating add/sub clamps to [0,255] naturally.
-                uint8x8_t dadd = vld1_u8(s_dith_add[i & 3]);
-                uint8x8_t dsub = vld1_u8(s_dith_sub[i & 3]);
-                rgba.val[0] = vqadd_u8(vqsub_u8(rgba.val[0], dsub), dadd);
-                rgba.val[1] = vqadd_u8(vqsub_u8(rgba.val[1], dsub), dadd);
-                rgba.val[2] = vqadd_u8(vqsub_u8(rgba.val[2], dsub), dadd);
-            }
+        if (dte) {
+            const uint8x16_t add = vld1q_u8(dither_add_matrix[i & 3]);
+            const uint8x16_t sub = vld1q_u8(dither_sub_matrix[i & 3]);
 
-            // Shift channels to 5-bit precision
-            uint8x8_t r = vshr_n_u8(rgba.val[0], 3);
-            uint8x8_t g = vshr_n_u8(rgba.val[1], 3);
-            uint8x8_t b = vshr_n_u8(rgba.val[2], 3);
-
-            // Alpha bit: 1 where A == 0x40, else 0
-            uint8x8_t a_bit = vshr_n_u8(vceq_u8(rgba.val[3], alpha_ref), 7);
-
-            uint16x8_t out = pack_rgb16(r, g, b, a_bit);
-            vst1q_u16(reinterpret_cast<uint16_t*>(&rgb16.c[i][n * 8]), out);
+            px.val[0] = vqsubq_u8(vqaddq_u8(px.val[0], add), sub);
+            px.val[1] = vqsubq_u8(vqaddq_u8(px.val[1], add), sub);
+            px.val[2] = vqsubq_u8(vqaddq_u8(px.val[2], add), sub);
         }
+
+        const uint8x16_t r = vshrq_n_u8(px.val[0], 3);
+        const uint8x16_t g = vshrq_n_u8(px.val[1], 3);
+        const uint8x16_t b = vshrq_n_u8(px.val[2], 3);
+        const uint8x16_t a = vceqq_u8(px.val[3], alpha_test);
+
+        // r:5 g:5 b:5 a:1, least significant field first. The alpha compare widens
+        // to 0x00FF, and 0x00FF << 15 truncates to exactly the 0x8000 top bit.
+        const uint16x8_t lo = vorrq_u16(
+            vorrq_u16(vmovl_u8(vget_low_u8(r)), vshlq_n_u16(vmovl_u8(vget_low_u8(g)), 5)),
+            vorrq_u16(vshlq_n_u16(vmovl_u8(vget_low_u8(b)), 10), vshlq_n_u16(vmovl_u8(vget_low_u8(a)), 15)));
+        const uint16x8_t hi = vorrq_u16(
+            vorrq_u16(vmovl_high_u8(r), vshlq_n_u16(vmovl_high_u8(g), 5)),
+            vorrq_u16(vshlq_n_u16(vmovl_high_u8(b), 10), vshlq_n_u16(vmovl_high_u8(a), 15)));
+
+        vst1q_u16(reinterpret_cast<u16 *>(&rgb16.c[i][0]), lo);
+        vst1q_u16(reinterpret_cast<u16 *>(&rgb16.c[i][8]), hi);
     }
 }
 
-#endif // ARCH_ARM64
+#endif
 
 MULTI_ISA_UNSHARED_END

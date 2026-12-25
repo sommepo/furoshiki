@@ -12,13 +12,13 @@ import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import io.github.sommepo.furoshiki.reader.replaceText
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import kotlin.concurrent.thread
+import io.github.sommepo.furoshiki.reader.ui.SheetBuilder
 
 /**
  * Request a translation and grammar breakdown from the paired explanation service.
@@ -91,7 +91,7 @@ object Explain {
             setPadding(pad, pad / 2, pad, pad / 2)
             setTextIsSelectable(true)
         }
-        val dialog = AlertDialog.Builder(themed)
+        val dialog = SheetBuilder(themed)
             .setTitle(line.trim())
             .setView(ScrollView(themed).apply { addView(body) })
             .setPositiveButton(R.string.game_menu_resume, null)
@@ -130,7 +130,7 @@ object Explain {
             }
         }
         dialog.show()
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { ask(again = true) }
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)?.setOnClickListener { ask(again = true) }
         ask(again = false)
     }
 }

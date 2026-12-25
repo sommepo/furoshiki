@@ -28,9 +28,10 @@ PLATFORMS = ("windows-x64", "linux-x64", "android-arm64", "android-x64")
 
 
 # The consoles whose cores play a PC game engine's games (play_settings.h's IsPcEngine).
-PC_ENGINES = {"system4", "bgi", "lucifen", "kirikiri", "nscripter"}
-# Cores of the dev line alone: Eden's (the Switch), the Rance X fork's System 4 core, KiriKiri's and NScripter's.
-NEVER_PUBLIC = {"eden", "xsystem4_rancex", "kirikiri", "nscripter"}
+PC_ENGINES = {"system4", "bgi", "lucifen", "kirikiri", "nscripter", "catsystem2"}
+# Cores of the dev line alone: Eden's (the Switch), the System 4 cores of Rance X and Dohna Dohna, KiriKiri's,
+# NScripter's and CatSystem2's.
+NEVER_PUBLIC = {"eden", "xsystem4_rancex", "xsystem4_dohna", "kirikiri", "nscripter", "catsystem2"}
 
 
 # Where each console's game scripts are listed: the scripts repository, as the program reads it
@@ -39,7 +40,7 @@ NEVER_PUBLIC = {"eden", "xsystem4_rancex", "kirikiri", "nscripter"}
 SCRIPT_LISTS = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/%s/index.json"
 SCRIPT_FOLDERS = {"psp": "psp", "dc": "dreamcast", "ps2": "ps2", "ps1": "ps1", "3ds": "3ds", "nds": "nds",
                   "psvita": "vita", "system4": "system4", "bgi": "bgi", "lucifen": "lucifen",
-                  "kirikiri": "kirikiri", "nscripter": "nscripter"}
+                  "kirikiri": "kirikiri", "nscripter": "nscripter", "catsystem2": "catsystem2"}
 
 
 def script_list(console: str, given: str) -> str:

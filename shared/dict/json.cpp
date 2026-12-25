@@ -9,9 +9,95 @@
 #include <cstring>
 #include <limits>
 
+#include <bit>
+#include <cstdint>
+#if defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+#elif defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#elif defined(__ARM_NEON) && defined(__aarch64__)
+#include <arm_neon.h>
+#endif
+
 namespace Dict::Json {
 
 namespace {
+
+/// 64 bytes at a time: which of them are quotes, backslashes, and brackets that open or close.
+struct Block {
+    std::uint64_t quotes = 0;
+    std::uint64_t slashes = 0;
+    std::uint64_t opens = 0;
+    std::uint64_t closes = 0;
+};
+
+// '[' and '{' differ in one bit, 0x20, as ']' and '}' do.
+#if defined(__wasm_simd128__)
+Block Look(const char* p) {
+    Block out;
+    for (int i = 0; i < 4; ++i) {
+        const v128_t bytes = wasm_v128_load(p + i * 16);
+        const v128_t folded = wasm_v128_or(bytes, wasm_i8x16_splat(0x20));
+        const auto mask = [i](v128_t found) { return static_cast<std::uint64_t>(wasm_i8x16_bitmask(found)) << (i * 16); };
+        out.quotes |= mask(wasm_i8x16_eq(bytes, wasm_i8x16_splat('"')));
+        out.slashes |= mask(wasm_i8x16_eq(bytes, wasm_i8x16_splat('\\')));
+        out.opens |= mask(wasm_i8x16_eq(folded, wasm_i8x16_splat('{')));
+        out.closes |= mask(wasm_i8x16_eq(folded, wasm_i8x16_splat('}')));
+    }
+    return out;
+}
+#elif defined(__SSE2__) || defined(_M_X64)
+Block Look(const char* p) {
+    Block out;
+    for (int i = 0; i < 4; ++i) {
+        const __m128i bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + i * 16));
+        const __m128i folded = _mm_or_si128(bytes, _mm_set1_epi8(0x20));
+        const auto mask = [i](__m128i found) {
+            return static_cast<std::uint64_t>(static_cast<std::uint32_t>(_mm_movemask_epi8(found))) << (i * 16);
+        };
+        out.quotes |= mask(_mm_cmpeq_epi8(bytes, _mm_set1_epi8('"')));
+        out.slashes |= mask(_mm_cmpeq_epi8(bytes, _mm_set1_epi8('\\')));
+        out.opens |= mask(_mm_cmpeq_epi8(folded, _mm_set1_epi8('{')));
+        out.closes |= mask(_mm_cmpeq_epi8(folded, _mm_set1_epi8('}')));
+    }
+    return out;
+}
+#elif defined(__ARM_NEON) && defined(__aarch64__)
+Block Look(const char* p) {
+    const uint8x16x4_t bytes = vld1q_u8_x4(reinterpret_cast<const std::uint8_t*>(p));
+    static constexpr std::uint8_t Bits[16] = {1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
+    const uint8x16_t bits = vld1q_u8(Bits);
+    const auto mask = [&](std::uint8_t wanted, std::uint8_t fold) {
+        uint8x16_t found[4];
+        for (int i = 0; i < 4; ++i) {
+            found[i] = vandq_u8(vceqq_u8(vorrq_u8(bytes.val[i], vdupq_n_u8(fold)), vdupq_n_u8(wanted)), bits);
+        }
+        const uint8x16_t sum = vpaddq_u8(vpaddq_u8(found[0], found[1]), vpaddq_u8(found[2], found[3]));
+        return vgetq_lane_u64(vreinterpretq_u64_u8(vpaddq_u8(sum, sum)), 0);
+    };
+    return Block{mask('"', 0), mask('\\', 0), mask('{', 0x20), mask('}', 0x20)};
+}
+#else
+Block Look(const char* p) {
+    Block out;
+    for (int i = 0; i < 64; ++i) {
+        const char c = p[i];
+        out.quotes |= static_cast<std::uint64_t>(c == '"') << i;
+        out.slashes |= static_cast<std::uint64_t>(c == '\\') << i;
+        out.opens |= static_cast<std::uint64_t>(c == '[' || c == '{') << i;
+        out.closes |= static_cast<std::uint64_t>(c == ']' || c == '}') << i;
+    }
+    return out;
+}
+#endif
+
+/// Every bit from an odd quote up to the next one: the inside of the strings.
+std::uint64_t Inside(std::uint64_t quotes) {
+    for (int shift = 1; shift < 64; shift *= 2) {
+        quotes ^= quotes << shift;
+    }
+    return quotes;
+}
 
 void PutUtf8(std::string& out, char32_t code) {
     if (code < 0x80) {
@@ -61,6 +147,60 @@ const char* StringEnd(const char* p, const char* end) {
         } else if (*p == '"') {
             return p + 1;
         }
+    }
+    throw Malformed{};
+}
+
+/// Where the array or object that starts at `p` ends. Most of a dictionary's bytes are inside its
+/// definitions, which are arrays of many short strings: whole blocks are counted, not walked.
+const char* NestedEnd(const char* p, const char* end) {
+    std::int64_t depth = 0;
+    std::uint64_t in_string = 0; // all ones when the block before ended inside a string
+    std::uint64_t escaped = 0;   // 1 when it ended with a backslash that escapes this block's first byte
+    char last[64];
+    while (p < end) {
+        const char* from = p;
+        if (end - p < 64) {
+            std::memset(last, ' ', sizeof last);
+            std::memcpy(last, p, static_cast<std::size_t>(end - p));
+            from = last;
+        }
+        Block block = Look(from);
+        if (block.slashes == 0) {
+            block.quotes &= ~escaped;
+            escaped = 0;
+        } else {
+            // A backslash that is not escaped itself escapes the next byte.
+            std::uint64_t skip = escaped;
+            escaped = 0;
+            for (std::uint64_t left = block.slashes & ~skip; left != 0;) {
+                const int at = std::countr_zero(left);
+                if (at == 63) {
+                    escaped = 1;
+                    break;
+                }
+                skip |= 2ull << at;
+                left &= ~(3ull << at);
+            }
+            block.quotes &= ~skip;
+        }
+        const std::uint64_t inside = Inside(block.quotes) ^ in_string;
+        in_string = static_cast<std::uint64_t>(static_cast<std::int64_t>(inside) >> 63);
+        const std::uint64_t opens = block.opens & ~inside;
+        const std::uint64_t closes = block.closes & ~inside;
+        const int closing = std::popcount(closes);
+        if (depth > closing) {
+            depth += std::popcount(opens) - closing;
+        } else {
+            for (std::uint64_t both = opens | closes; both != 0; both &= both - 1) {
+                const std::uint64_t bit = both & (~both + 1);
+                depth += (opens & bit) != 0 ? 1 : -1;
+                if (depth == 0) {
+                    return p + std::countr_zero(bit) + 1;
+                }
+            }
+        }
+        p += 64;
     }
     throw Malformed{};
 }
@@ -155,20 +295,7 @@ const char* ValueEnd(const char* p, const char* end) {
         return StringEnd(p, end);
     }
     if (*p == '[' || *p == '{') {
-        int depth = 0;
-        for (; p < end; ++p) {
-            const char c = *p;
-            if (c == '"') {
-                p = StringEnd(p, end) - 1;
-            } else if (c == '[' || c == '{') {
-                ++depth;
-            } else if (c == ']' || c == '}') {
-                if (--depth == 0) {
-                    return p + 1;
-                }
-            }
-        }
-        throw Malformed{};
+        return NestedEnd(p, end);
     }
     const char* start = p;
     while (p < end && *p != ',' && *p != ']' && *p != '}' && *p != ' ' && *p != '\n' && *p != '\r' &&

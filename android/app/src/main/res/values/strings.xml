@@ -186,7 +186,7 @@
     <string name="ocr_search_games">Search games</string>
     <string name="ocr_refresh">Refresh</string>
     <string name="ocr_other_games">Other</string>
-    <string name="ocr_no_games">No games use OCR yet. Unscripted games automatically use OCR when launched; adjust text areas from the Game menu.</string>
+    <string name="ocr_no_games">Games without a script appear here after you play them. Set text areas in the Game menu.</string>
     <string name="ocr_no_match">No matching games</string>
     <string name="ocr_section_on">%1$d of %2$d on</string>
     <string name="ocr_lower_third">Lower third</string>
@@ -246,4 +246,18 @@
     <string name="ocr_service_message">OCR service address</string>
     <string name="ocr_service_message_named">OCR service address. Leave empty for %1$s</string>
     <string name="ocr_service_token">Token</string>
+    <string name="head_wifi">Wi-Fi</string>
+    <string name="head_online">Online</string>
+    <string name="head_no_network">No network</string>
+    <string name="head_charging">charging</string>
+    <string name="place_library">Library</string>
+    <string name="place_statistics">Statistics</string>
+    <string name="place_settings">Settings</string>
+
+    <!-- android-empty -->
+    <string name="ocr_empty">No games use OCR yet</string>
+    <string name="saves_states_empty">No save states yet</string>
+    <string name="saves_states_empty_said">Save states you make in a game appear here.</string>
+    <string name="saves_saves_empty">No game saves yet</string>
+    <string name="saves_saves_empty_said">Games you save appear here.</string>
 </resources>

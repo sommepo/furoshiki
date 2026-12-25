@@ -24,6 +24,7 @@ BIOS
 
 #include "DEV9/DEV9.h"
 #include "IopHw.h"
+#include "IopThread/IopBridge.h"
 #include "GS/Renderers/Common/GSFunctionMap.h"
 #include "GS.h"
 #include "Host.h"
@@ -36,10 +37,22 @@ BIOS
 #include "ps2/BiosTools.h"
 
 #include "common/AlignedMalloc.h"
+#include "common/ARCADE.h"
 #include "common/Error.h"
+
+#include <cstdio>
+#include <cstdlib>
+#ifdef __linux__
+#include <sys/mman.h>
+#endif
 
 #ifdef ENABLECACHE
 #include "Cache.h"
+#endif
+
+#ifdef __APPLE__
+#include "common/Darwin/DarwinMisc.h"
+#include <TargetConditionals.h>
 #endif
 
 namespace Ps2MemSize
@@ -58,6 +71,7 @@ namespace SysMemory
 	static void* s_data_memory_file_handle;
 	static u8* s_code_memory;
 	static std::unique_ptr<SharedMemoryMappingArea> s_memory_mapping_area;
+	static std::unique_ptr<SharedMemoryMappingArea> s_code_mapping_area;
 } // namespace SysMemory
 
 static void memAllocate();
@@ -95,7 +109,24 @@ bool SysMemory::AllocateMemoryMap()
 		return false;
 	}
 
-	if (!(s_memory_mapping_area = SharedMemoryMappingArea::Create(HostMemoryMap::MainSize + HostMemoryMap::CodeSize, true)))
+	// Constant-VA placement for the on-disk VU program cache: on arm64 the data +
+	// code reservations sit at the same VAs every run. Cached code does not need
+	// that (its data-arena addresses are fixups), but a fixed arena keeps a cached
+	// ADRP within ±4GB of the code slab. 4GB clears the
+	// ASLR brk window (non-PIE image at 0x400000 + brk randomization < 2GB) and
+	// sits far below the mmap_base / PIE-load regions, so the slot-0 candidate
+	// succeeds deterministically; Create() walks 256MB-stride fallback slots and
+	// finally kernel placement (program-cache misses, never corruption). Other
+	// arches pass 0 and take kernel-chosen placement. The code area is hinted
+	// directly after the data area, reproducing a contiguous arena when both land.
+#if defined(__aarch64__) || defined(_M_ARM64)
+	constexpr uptr kArenaBase = 0x100000000ull; // 4GB
+#else
+	constexpr uptr kArenaBase = 0;
+#endif
+
+	Console.WriteLn("@@MAC_MEMMAP@@ data_area_begin size=%zu", static_cast<size_t>(HostMemoryMap::MainSize));
+	if (!(s_memory_mapping_area = SharedMemoryMappingArea::Create(HostMemoryMap::MainSize, false, kArenaBase)))
 	{
 		Host::ReportErrorAsync("Error", "Failed to map main memory.");
 		ReleaseMemoryMap();
@@ -109,16 +140,114 @@ bool SysMemory::AllocateMemoryMap()
 		return false;
 	}
 
-	if ((s_code_memory = s_memory_mapping_area->Map(nullptr, 0, s_memory_mapping_area->OffsetPointer(HostMemoryMap::MainSize), HostMemoryMap::CodeSize, PageAccess_Any())) == nullptr)
+	Console.WriteLn("@@MAC_MEMMAP@@ code_area_begin size=%zu", static_cast<size_t>(HostMemoryMap::CodeSize));
+#if defined(__APPLE__) && TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+	// [iOS] Code is allocated separately via DarwinMisc dual-mapping (W^X RW/RX aliases),
+	// not through SharedMemoryMappingArea. iOS rejects PROT_NONE MAP_JIT and MAP_FIXED+MAP_JIT,
+	// so the generic SharedMemoryMappingArea code path is unusable here.
+	//
+	// In forced-interpreter mode (JIT unavailable/expired), skip executable code
+	// allocation entirely. The interpreter does not generate native code, and
+	// intCpu::Reserve() never touches s_code_memory.
+	if (!DarwinMisc::iPSX2_FORCE_EE_INTERP)
 	{
-		Host::ReportErrorAsync("Error", "Failed to allocate code memory.");
-		ReleaseMemoryMap();
-		return false;
+		s_code_memory = static_cast<u8*>(DarwinMisc::MmapCodeDualMap(HostMemoryMap::CodeSize));
+		if (!s_code_memory)
+		{
+			DarwinMisc::iPSX2_FORCE_EE_INTERP = 1;
+			Console.Warning("iOS executable code-memory allocation failed; continuing with interpreter providers");
+			std::fprintf(stderr, "@@JIT_FALLBACK@@ reason=ios_code_alloc_failed backend=interpreter\n");
+			std::fflush(stderr);
+		}
+		else if (DarwinMisc::VerifyCodeExecutes(s_code_memory, HostMemoryMap::CodeSize) == 0)
+		{
+			// Mapped but not executable: the recompiler would fault on its first block.
+			DarwinMisc::MunmapCodeDualMap(s_code_memory, HostMemoryMap::CodeSize);
+			s_code_memory = nullptr;
+			DarwinMisc::iPSX2_FORCE_EE_INTERP = 1;
+			Console.Warning("iOS code memory does not execute; continuing with interpreter providers");
+			std::fprintf(stderr, "@@JIT_FALLBACK@@ reason=exec_selftest_failed backend=interpreter\n");
+			std::fflush(stderr);
+		}
+		else
+		{
+			Console.WriteLn("@@P43_OFFSET@@ g_code_rw_offset=%ld rw_base=%p size=%zu",
+				(long)DarwinMisc::g_code_rw_offset, reinterpret_cast<void*>(DarwinMisc::g_code_rw_base),
+				static_cast<size_t>(DarwinMisc::g_code_rw_size));
+		}
 	}
+	else
+	{
+		Console.WriteLn("[iOS] Skipping code-memory allocation \u2014 interpreter-only mode (iPSX2_FORCE_EE_INTERP=1)");
+		s_code_memory = nullptr;
+	}
+#else
+#ifdef __APPLE__
+	// [jit-transplant] CI-only test hook: ARMSX2_FORCE_DUAL_MAP=1 routes macOS
+	// through the iOS dual-map allocator (vm_remap RW alias, g_code_rw_offset
+	// != 0) so the recompiler test suite exercises every RW-alias write path
+	// without an iOS device. Production macOS takes the SharedMemoryMappingArea
+	// MAP_JIT path below, unchanged.
+	const bool skip_code_memory = DarwinMisc::iPSX2_FORCE_EE_INTERP;
+	const char* const force_dual_map = std::getenv("ARMSX2_FORCE_DUAL_MAP");
+	if (skip_code_memory)
+	{
+		Console.WriteLn("[Apple] Skipping code-memory allocation — interpreter-only mode");
+		s_code_memory = nullptr;
+	}
+	else if (force_dual_map && std::atoi(force_dual_map) == 1)
+	{
+		if ((s_code_memory = static_cast<u8*>(DarwinMisc::MmapCodeDualMap(HostMemoryMap::CodeSize))) == nullptr)
+		{
+			Host::ReportErrorAsync("Error", "Failed to allocate forced dual-map code memory.");
+			ReleaseMemoryMap();
+			return false;
+		}
+	}
+	else
+#endif
+	{
+		if (!(s_code_mapping_area = SharedMemoryMappingArea::Create(HostMemoryMap::CodeSize, true, kArenaBase ? kArenaBase + HostMemoryMap::MainSize : 0)))
+		{
+			Host::ReportErrorAsync("Error", "Failed to map code memory.");
+			ReleaseMemoryMap();
+			return false;
+		}
+
+		if ((s_code_memory = s_code_mapping_area->Map(nullptr, 0, s_code_mapping_area->BasePointer(), HostMemoryMap::CodeSize, PageAccess_Any())) == nullptr)
+		{
+			Host::ReportErrorAsync("Error", "Failed to allocate code memory.");
+			ReleaseMemoryMap();
+			return false;
+		}
+	}
+#endif
+
+#ifdef __linux__
+	// FX-15 (design credit FEX-Emu): back the hot JIT code caches with
+	// transparent hugepages to cut iTLB pressure. madvise is what the
+	// Rocknix default THP mode ("madvise") honors, and the code half is a
+	// private anonymous mapping, which is what THP backs. Scoped to the
+	// EE+IOP and mVU0+mVU1 rec caches — each pair contiguous in the map —
+	// leaving the VIF/SW-renderer tail alone. A/B off-arm: launch under
+	// prctl(PR_SET_THP_DISABLE) (see tools/perf/fx15_thp_ab.sh) — it
+	// survives execve, so no in-tree gate is needed.
+	static_assert(HostMemoryMap::IOPrecOffset == HostMemoryMap::EErecOffset + HostMemoryMap::EErecSize);
+	static_assert(HostMemoryMap::mVU1recOffset == HostMemoryMap::mVU0recOffset + HostMemoryMap::mVU0recSize);
+	madvise(s_code_memory + HostMemoryMap::EErecOffset,
+		HostMemoryMap::EErecSize + HostMemoryMap::IOPrecSize, MADV_HUGEPAGE);
+	madvise(s_code_memory + HostMemoryMap::mVU0recOffset,
+		HostMemoryMap::mVU0recSize + HostMemoryMap::mVU1recSize, MADV_HUGEPAGE);
+#endif
 
 	HostMemoryMap::EEmem = (uptr)(s_data_memory + HostMemoryMap::EEmemOffset);
 	HostMemoryMap::IOPmem = (uptr)(s_data_memory + HostMemoryMap::IOPmemOffset);
 	HostMemoryMap::VUmem = (uptr)(s_data_memory + HostMemoryMap::VUmemOffset);
+
+#ifdef __APPLE__
+	DarwinMisc::SetJitRange(s_code_memory, HostMemoryMap::CodeSize);
+	Console.WriteLn("@@P43_OFFSET@@ g_code_rw_offset=%ld", (long)DarwinMisc::g_code_rw_offset);
+#endif
 
 	DumpMemoryMap();
 	return true;
@@ -136,15 +265,23 @@ void SysMemory::DumpMemoryMap()
 	DUMP_REGION("VTLB Virtual Map", s_data_memory, HostMemoryMap::VTLBVirtualMapOffset, HostMemoryMap::VTLBVirtualMapSize);
 	DUMP_REGION("VTLB Address Map", s_data_memory, HostMemoryMap::VTLBAddressMapOffset, HostMemoryMap::VTLBAddressMapSize);
 
-	DUMP_REGION("R5900 Recompiler Cache", s_code_memory, HostMemoryMap::EErecOffset, HostMemoryMap::EErecSize);
-	DUMP_REGION("R3000A Recompiler Cache", s_code_memory, HostMemoryMap::IOPrecOffset, HostMemoryMap::IOPrecSize);
-	DUMP_REGION("Micro VU0 Recompiler Cache", s_code_memory, HostMemoryMap::mVU0recOffset, HostMemoryMap::mVU0recSize);
-	DUMP_REGION("Micro VU0 Recompiler Cache", s_code_memory, HostMemoryMap::mVU1recOffset, HostMemoryMap::mVU1recSize);
-	DUMP_REGION("VIF0 Unpack Recompiler Cache", s_code_memory, HostMemoryMap::VIF0recOffset, HostMemoryMap::VIF0recSize);
-	DUMP_REGION("VIF1 Unpack Recompiler Cache", s_code_memory, HostMemoryMap::VIF1recOffset, HostMemoryMap::VIF1recSize);
-	DUMP_REGION("VIF Unpack Recompiler Cache", s_code_memory, HostMemoryMap::VIFUnpackRecOffset, HostMemoryMap::VIFUnpackRecSize);
-	DUMP_REGION("GS Software Renderer", s_code_memory, HostMemoryMap::SWrecOffset, HostMemoryMap::SWrecSize);
-
+	if (HasCodeMemory())
+	{
+		DUMP_REGION("R5900 Recompiler Cache", s_code_memory, HostMemoryMap::EErecOffset, HostMemoryMap::EErecSize);
+		DUMP_REGION("R3000A Recompiler Cache", s_code_memory, HostMemoryMap::IOPrecOffset, HostMemoryMap::IOPrecSize);
+		DUMP_REGION("Micro VU0 Recompiler Cache", s_code_memory, HostMemoryMap::mVU0recOffset, HostMemoryMap::mVU0recSize);
+		DUMP_REGION("Micro VU1 Recompiler Cache", s_code_memory, HostMemoryMap::mVU1recOffset, HostMemoryMap::mVU1recSize);
+		DUMP_REGION("VIF0 Unpack Recompiler Cache", s_code_memory, HostMemoryMap::VIF0recOffset, HostMemoryMap::VIF0recSize);
+		DUMP_REGION("VIF1 Unpack Recompiler Cache", s_code_memory, HostMemoryMap::VIF1recOffset, HostMemoryMap::VIF1recSize);
+#if defined(_M_X86)
+		DUMP_REGION("VIF Unpack Recompiler Cache", s_code_memory, HostMemoryMap::VIFUnpackRecOffset, HostMemoryMap::VIFUnpackRecSize);
+#endif
+		DUMP_REGION("GS Software Renderer", s_code_memory, HostMemoryMap::SWrecOffset, HostMemoryMap::SWrecSize);
+	}
+	else
+	{
+		DevCon.WriteLn(Color_Gray, "  Executable code caches unavailable (interpreter-only mode)");
+	}
 
 #undef DUMP_REGION
 }
@@ -153,13 +290,28 @@ void SysMemory::ReleaseMemoryMap()
 {
 	if (s_code_memory)
 	{
-		s_memory_mapping_area->Unmap(s_code_memory, HostMemoryMap::CodeSize, false);
+#if defined(__APPLE__) && TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+		DarwinMisc::MunmapCodeDualMap(s_code_memory, HostMemoryMap::CodeSize);
+#else
+		if (s_code_mapping_area)
+			s_code_mapping_area->Unmap(s_code_memory, HostMemoryMap::CodeSize, false);
+#ifdef __APPLE__
+		else
+			// macOS ARMSX2_FORCE_DUAL_MAP test hook allocated via MmapCodeDualMap.
+			DarwinMisc::MunmapCodeDualMap(s_code_memory, HostMemoryMap::CodeSize);
+#endif
+#endif
 		s_code_memory = nullptr;
 	}
+	s_code_mapping_area.reset();
+#ifdef __APPLE__
+	DarwinMisc::SetJitRange(nullptr, 0);
+#endif
 
 	if (s_data_memory)
 	{
-		s_memory_mapping_area->Unmap(s_data_memory, HostMemoryMap::MainSize, true);
+		if (s_memory_mapping_area)
+			s_memory_mapping_area->Unmap(s_data_memory, HostMemoryMap::MainSize, true);
 		s_data_memory = nullptr;
 	}
 
@@ -172,11 +324,19 @@ void SysMemory::ReleaseMemoryMap()
 	}
 }
 
+void SysMemory::ReserveMemory()
+{
+	// Claim the host memory map (and the arm64 constant-VA arena) up front, so
+	// the fixed-base placement isn't lost to an intervening heap/mmap. Idempotent.
+	if (!s_data_memory_file_handle)
+		AllocateMemoryMap();
+}
+
 bool SysMemory::Allocate()
 {
 	DevCon.WriteLn(Color_StrongBlue, "Allocating host memory for virtual systems...");
 
-	if (!AllocateMemoryMap())
+	if (!s_data_memory_file_handle && !AllocateMemoryMap())
 		return false;
 
 	memAllocate();
@@ -184,7 +344,15 @@ bool SysMemory::Allocate()
 	vuMemAllocate();
 
 	if (!vtlb_Core_Alloc())
+	{
+		// Clean up already-allocated memory so the destructor doesn't assert
+		// ("No mappings left") on a failed boot path.
+		vuMemRelease();
+		iopMemRelease();
+		memRelease();
+		ReleaseMemoryMap();
 		return false;
+	}
 
 	return true;
 }
@@ -214,6 +382,16 @@ void SysMemory::Release()
 	ReleaseMemoryMap();
 }
 
+bool SysMemory::IsAllocated()
+{
+	return s_data_memory != nullptr;
+}
+
+bool SysMemory::HasCodeMemory()
+{
+	return s_code_memory != nullptr;
+}
+
 u8* SysMemory::GetDataPtr(size_t offset)
 {
 	pxAssert(offset <= HostMemoryMap::MainSize);
@@ -223,12 +401,20 @@ u8* SysMemory::GetDataPtr(size_t offset)
 u8* SysMemory::GetCodePtr(size_t offset)
 {
 	pxAssert(offset <= HostMemoryMap::CodeSize);
-	return s_code_memory + offset;
+	return s_code_memory ? (s_code_memory + offset) : nullptr;
 }
 
 void* SysMemory::GetDataFileHandle()
 {
 	return s_data_memory_file_handle;
+}
+
+void SysMemory::ZeroData(void* ptr, size_t size)
+{
+	const size_t offset = static_cast<u8*>(ptr) - s_data_memory;
+	pxAssert(offset + size <= HostMemoryMap::MainSize);
+	if (!HostSys::DiscardSharedMemory(s_data_memory_file_handle, offset, size))
+		std::memset(ptr, 0, size);
 }
 
 bool memGetExtraMemMode()
@@ -238,6 +424,9 @@ bool memGetExtraMemMode()
 
 void memSetExtraMemMode(bool mode)
 {
+	// Both EE recompilers size their LUT, recRAM, recRAMCopy and the manual_page/manual_counter
+	// arrays to Ps2MemSize::ExposedRam and rebuild them when it changes, so the 128MB map runs
+	// on either of them as on the interpreter.
 	s_extra_memory = mode;
 
 	// update the amount of RAM exposed to the VM
@@ -411,9 +600,22 @@ void memMapPhy()
 	// High memory, uninstalled on the configuration we emulate
 	vtlb_MapHandler(null_handler, Ps2MemSize::ExposedRam, 0x10000000 - Ps2MemSize::ExposedRam);
 
+	// Physical RAM mirrors used by BIOS InitRDRAM for RDRAM device configuration.
+	// On real PS2 hardware:
+	//   0x20000000-0x21FFFFFF = uncached mirror of main RAM
+	//   0x30000000-0x31FFFFFF = uncached & accelerated mirror of main RAM
+	// These mirrors must be present in the physical map; without them, BIOS writes
+	// to RDRAM device registers hit UnmappedPhyHandler (bus error).
+	// Requires VTLB_PMAP_SZ >= 1GB to cover these addresses.
+	vtlb_MapBlock(eeMem->Main, 0x20000000, Ps2MemSize::ExposedRam);
+	vtlb_MapBlock(eeMem->Main, 0x30000000, Ps2MemSize::ExposedRam);
+
 	// Various ROMs (all read-only)
 	vtlb_MapBlock(eeMem->ROM,	0x1fc00000, Ps2MemSize::Rom);
-	vtlb_MapBlock(eeMem->ROM1,	0x1e000000, Ps2MemSize::Rom1);
+	// An arcade COH-H board has no ROM1 at 0x1e000000: its rom1: is declared by rom0:ACDEV on the
+	// IOP side, so nothing is mapped here.
+	if (!Arcade::IsActive())
+		vtlb_MapBlock(eeMem->ROM1,	0x1e000000, Ps2MemSize::Rom1);
 	vtlb_MapBlock(eeMem->ROM2,	0x1e400000, Ps2MemSize::Rom2);
 
 	// IOP memory
@@ -510,28 +712,48 @@ static void TAKES_R128 nullWrite128(u32 mem, r128 value)
 	MEM_LOG("Write uninstalled memory at address %08x", mem);
 }
 
+// paddr is post-translation, so cpuTlbMiss lands a physical address in
+// BadVAddr, Context and EntryHi. Recompilers do not raise; see vtlb_Miss.
+static void _ext_memUnknown(u32 paddr, bool write)
+{
+	if (Cpu == &intCpu)
+	{
+		if (write)
+			cpuTlbMissW(paddr, cpuRegs.branch);
+		else
+			cpuTlbMissR(paddr, cpuRegs.branch);
+		return;
+	}
+
+	// MEM_LOG at the call sites is devbuild-only.
+	static int spamStop = 0;
+	if (spamStop++ < 50 || IsDevBuild)
+		Console.Error("Unknown memory %s at 0x%08x, pc=0x%08x",
+			write ? "write" : "read", paddr, cpuRegs.pc);
+}
+
 template<int p>
 static mem8_t _ext_memRead8 (u32 mem)
 {
 	switch (p)
 	{
 		case 3: // psh4
-			return psxHw4Read8(mem);
+			return IopBridge::Hw4Read8(mem);
 		case 6: // gsm
 			return gsRead8(mem);
 		case 7: // dev9
 		{
-			mem8_t retval = DEV9read8(mem & ~0xa4000000);
+			mem8_t retval = IopBridge::Dev9Read8(mem & ~0xa4000000);
 			Console.WriteLn("DEV9 read8 %8.8lx: %2.2lx", mem & ~0xa4000000, retval);
 			return retval;
 		}
 		case 9:
-			return iopMemRead8(mem & ~0x1c000000);
+			return IopBridge::MemRead8(mem & ~0x1c000000);
 		default: break;
 	}
 
 	MEM_LOG("Unknown Memory Read8   from address %8.8x", mem);
-	cpuTlbMissR(mem, cpuRegs.branch);
+	_ext_memUnknown(mem, false);
 	return 0;
 }
 
@@ -551,20 +773,20 @@ static mem16_t _ext_memRead16(u32 mem)
 
 		case 7: // dev9
 		{
-			mem16_t retval = DEV9read16(mem & ~0xa4000000);
+			mem16_t retval = IopBridge::Dev9Read16(mem & ~0xa4000000);
 			Console.WriteLn("DEV9 read16 %8.8lx: %4.4lx", mem & ~0xa4000000, retval);
 			return retval;
 		}
 
 		case 8: // spu2
-			return SPU2read(mem);
+			return IopBridge::Spu2Read(mem);
 		case 9:
-			return iopMemRead16(mem & ~0x1c000000);
+			return IopBridge::MemRead16(mem & ~0x1c000000);
 
 		default: break;
 	}
 	MEM_LOG("Unknown Memory read16  from address %8.8x", mem);
-	cpuTlbMissR(mem, cpuRegs.branch);
+	_ext_memUnknown(mem, false);
 	return 0;
 }
 
@@ -577,17 +799,17 @@ static mem32_t _ext_memRead32(u32 mem)
 			return gsRead32(mem);
 		case 7: // dev9
 		{
-			mem32_t retval = DEV9read32(mem & ~0xa4000000);
+			mem32_t retval = IopBridge::Dev9Read32(mem & ~0xa4000000);
 			Console.WriteLn("DEV9 read32 %8.8lx: %8.8lx", mem & ~0xa4000000, retval);
 			return retval;
 		}
 		case 9:
-			return iopMemRead32(mem & ~0x1c000000);
+			return IopBridge::MemRead32(mem & ~0x1c000000);
 		default: break;
 	}
 
 	MEM_LOG("Unknown Memory read32  from address %8.8x (Status=%8.8x)", mem, cpuRegs.CP0.n.Status.val);
-	cpuTlbMissR(mem, cpuRegs.branch);
+	_ext_memUnknown(mem, false);
 	return 0;
 }
 
@@ -601,15 +823,15 @@ static u64 _ext_memRead64(u32 mem)
 		case 9:
 		{
 			u64 ret = 0;
-			ret |= ((u64)(iopMemRead32((mem + 0) & ~0x1c000000)) << 0);
-			ret |= ((u64)(iopMemRead32((mem + 4) & ~0x1c000000)) << 32);
+			ret |= ((u64)(IopBridge::MemRead32((mem + 0) & ~0x1c000000)) << 0);
+			ret |= ((u64)(IopBridge::MemRead32((mem + 4) & ~0x1c000000)) << 32);
 			return ret;
 		}
 		default: break;
 	}
 
 	MEM_LOG("Unknown Memory read64  from address %8.8x", mem);
-	cpuTlbMissR(mem, cpuRegs.branch);
+	_ext_memUnknown(mem, false);
 	return 0;
 }
 
@@ -625,17 +847,17 @@ static RETURNS_R128 _ext_memRead128(u32 mem)
 		case 9:
 		{
 			u128 ret = {};
-			ret._u32[0] = iopMemRead32((mem + 0) & ~0x1c000000);
-			ret._u32[1] = iopMemRead32((mem + 4) & ~0x1c000000);
-			ret._u32[2] = iopMemRead32((mem + 8) & ~0x1c000000);
-			ret._u32[3] = iopMemRead32((mem + 12) & ~0x1c000000);
+			ret._u32[0] = IopBridge::MemRead32((mem + 0) & ~0x1c000000);
+			ret._u32[1] = IopBridge::MemRead32((mem + 4) & ~0x1c000000);
+			ret._u32[2] = IopBridge::MemRead32((mem + 8) & ~0x1c000000);
+			ret._u32[3] = IopBridge::MemRead32((mem + 12) & ~0x1c000000);
 			return r128_from_u128(ret);
 		}
 		default: break;
 	}
 
 	MEM_LOG("Unknown Memory read128 from address %8.8x", mem);
-	cpuTlbMissR(mem, cpuRegs.branch);
+	_ext_memUnknown(mem, false);
 	return r128_zero();
 }
 
@@ -644,21 +866,21 @@ static void _ext_memWrite8 (u32 mem, mem8_t  value)
 {
 	switch (p) {
 		case 3: // psh4
-			psxHw4Write8(mem, value); return;
+			IopBridge::Hw4Write8(mem, value); return;
 		case 6: // gsm
 			gsWrite8(mem, value); return;
 		case 7: // dev9
-			DEV9write8(mem & ~0xa4000000, value);
+			IopBridge::Dev9Write8(mem & ~0xa4000000, value);
 			Console.WriteLn("DEV9 write8 %8.8lx: %2.2lx", mem & ~0xa4000000, value);
 			return;
 		case 9:
-			iopMemWrite8(mem & ~0x1c000000, value);
+			IopBridge::MemWrite8(mem & ~0x1c000000, value);
 			return;
 		default: break;
 	}
 
 	MEM_LOG("Unknown Memory write8   to  address %x with data %2.2x", mem, value);
-	cpuTlbMissW(mem, cpuRegs.branch);
+	_ext_memUnknown(mem, true);
 }
 
 template<int p>
@@ -672,18 +894,18 @@ static void _ext_memWrite16(u32 mem, mem16_t value)
 		case 6: // gsm
 			gsWrite16(mem, value); return;
 		case 7: // dev9
-			DEV9write16(mem & ~0xa4000000, value);
+			IopBridge::Dev9Write16(mem & ~0xa4000000, value);
 			Console.WriteLn("DEV9 write16 %8.8lx: %4.4lx", mem & ~0xa4000000, value);
 			return;
 		case 8: // spu2
-			SPU2write(mem, value); return;
+			IopBridge::Spu2Write(mem, value); return;
 		case 9:
-			iopMemWrite16(mem & ~0x1c000000, value);
+			IopBridge::MemWrite16(mem & ~0x1c000000, value);
 			return;
 		default: break;
 	}
 	MEM_LOG("Unknown Memory write16  to  address %x with data %4.4x", mem, value);
-	cpuTlbMissW(mem, cpuRegs.branch);
+	_ext_memUnknown(mem, true);
 }
 
 template<int p>
@@ -693,16 +915,16 @@ static void _ext_memWrite32(u32 mem, mem32_t value)
 		case 6: // gsm
 			gsWrite32(mem, value); return;
 		case 7: // dev9
-			DEV9write32(mem & ~0xa4000000, value);
+			IopBridge::Dev9Write32(mem & ~0xa4000000, value);
 			Console.WriteLn("DEV9 write32 %8.8lx: %8.8lx", mem & ~0xa4000000, value);
 			return;
 		case 9:
-			iopMemWrite32(mem & ~0x1c000000, value);
+			IopBridge::MemWrite32(mem & ~0x1c000000, value);
 			return;
 		default: break;
 	}
 	MEM_LOG("Unknown Memory write32  to  address %x with data %8.8x", mem, value);
-	cpuTlbMissW(mem, cpuRegs.branch);
+	_ext_memUnknown(mem, true);
 }
 
 template<int p>
@@ -711,8 +933,8 @@ static void _ext_memWrite64(u32 mem, mem64_t value)
 	switch (p)
 	{
 		case 9:
-			iopMemWrite32((mem + 0) & ~0x1c000000, (value >>  0) & 0xffffffff);
-			iopMemWrite32((mem + 4) & ~0x1c000000, (value >> 32) & 0xffffffff);
+			IopBridge::MemWrite32((mem + 0) & ~0x1c000000, (value >>  0) & 0xffffffff);
+			IopBridge::MemWrite32((mem + 4) & ~0x1c000000, (value >> 32) & 0xffffffff);
 			return;
 		default:
 			break;
@@ -726,7 +948,7 @@ static void _ext_memWrite64(u32 mem, mem64_t value)
 	}*/
 
 	MEM_LOG("Unknown Memory write64  to  address %x with data %8.8x_%8.8x", mem, (u32)(value>>32), (u32)value);
-	cpuTlbMissW(mem, cpuRegs.branch);
+	_ext_memUnknown(mem, true);
 }
 
 template<int p>
@@ -737,10 +959,10 @@ static void TAKES_R128 _ext_memWrite128(u32 mem, r128 value)
 		case 9:
 		{
 			u128 val = r128_to_u128(value);
-			iopMemWrite32((mem + 0) & ~0x1c000000, val._u32[0] & 0xffffffff);
-			iopMemWrite32((mem + 4) & ~0x1c000000, val._u32[1] & 0xffffffff);
-			iopMemWrite32((mem + 8) & ~0x1c000000, val._u32[2] & 0xffffffff);
-			iopMemWrite32((mem + 12) & ~0x1c000000, val._u32[3] & 0xffffffff);
+			IopBridge::MemWrite32((mem + 0) & ~0x1c000000, val._u32[0] & 0xffffffff);
+			IopBridge::MemWrite32((mem + 4) & ~0x1c000000, val._u32[1] & 0xffffffff);
+			IopBridge::MemWrite32((mem + 8) & ~0x1c000000, val._u32[2] & 0xffffffff);
+			IopBridge::MemWrite32((mem + 12) & ~0x1c000000, val._u32[3] & 0xffffffff);
 
 			return;
 		}
@@ -759,7 +981,7 @@ static void TAKES_R128 _ext_memWrite128(u32 mem, r128 value)
 
 	alignas(16) const u128 uvalue = r128_to_u128(value);
 	MEM_LOG("Unknown Memory write128 to  address %x with data %8.8x_%8.8x_%8.8x_%8.8x", mem, uvalue._u32[3], uvalue._u32[2], uvalue._u32[1], uvalue._u32[0]);
-	cpuTlbMissW(mem, cpuRegs.branch);
+	_ext_memUnknown(mem, true);
 }
 
 #define vtlb_RegisterHandlerTempl1(nam,t) vtlb_RegisterHandler(nam##Read8<t>,nam##Read16<t>,nam##Read32<t>,nam##Read64<t>,nam##Read128<t>, \
@@ -1065,23 +1287,23 @@ void memReset()
 	using namespace IopMemory;
 
 	tlb_fallback_2 = vtlb_RegisterHandler(
-		iopHwRead8_generic, iopHwRead16_generic, iopHwRead32_generic, _ext_memRead64<2>, _ext_memRead128<2>,
-		iopHwWrite8_generic, iopHwWrite16_generic, iopHwWrite32_generic, _ext_memWrite64<2>, _ext_memWrite128<2>
+		IopBridge::HwHandler<iopHwRead8_generic>(), IopBridge::HwHandler<iopHwRead16_generic>(), IopBridge::HwHandler<iopHwRead32_generic>(), _ext_memRead64<2>, _ext_memRead128<2>,
+		IopBridge::HwHandler<iopHwWrite8_generic>(), IopBridge::HwHandler<iopHwWrite16_generic>(), IopBridge::HwHandler<iopHwWrite32_generic>(), _ext_memWrite64<2>, _ext_memWrite128<2>
 	);
 
 	iopHw_by_page_01 = vtlb_RegisterHandler(
-		iopHwRead8_Page1, iopHwRead16_Page1, iopHwRead32_Page1, _ext_memRead64<2>, _ext_memRead128<2>,
-		iopHwWrite8_Page1, iopHwWrite16_Page1, iopHwWrite32_Page1, _ext_memWrite64<2>, _ext_memWrite128<2>
+		IopBridge::HwHandler<iopHwRead8_Page1>(), IopBridge::HwHandler<iopHwRead16_Page1>(), IopBridge::HwHandler<iopHwRead32_Page1>(), _ext_memRead64<2>, _ext_memRead128<2>,
+		IopBridge::HwHandler<iopHwWrite8_Page1>(), IopBridge::HwHandler<iopHwWrite16_Page1>(), IopBridge::HwHandler<iopHwWrite32_Page1>(), _ext_memWrite64<2>, _ext_memWrite128<2>
 	);
 
 	iopHw_by_page_03 = vtlb_RegisterHandler(
-		iopHwRead8_Page3, iopHwRead16_Page3, iopHwRead32_Page3, _ext_memRead64<2>, _ext_memRead128<2>,
-		iopHwWrite8_Page3, iopHwWrite16_Page3, iopHwWrite32_Page3, _ext_memWrite64<2>, _ext_memWrite128<2>
+		IopBridge::HwHandler<iopHwRead8_Page3>(), IopBridge::HwHandler<iopHwRead16_Page3>(), IopBridge::HwHandler<iopHwRead32_Page3>(), _ext_memRead64<2>, _ext_memRead128<2>,
+		IopBridge::HwHandler<iopHwWrite8_Page3>(), IopBridge::HwHandler<iopHwWrite16_Page3>(), IopBridge::HwHandler<iopHwWrite32_Page3>(), _ext_memWrite64<2>, _ext_memWrite128<2>
 	);
 
 	iopHw_by_page_08 = vtlb_RegisterHandler(
-		iopHwRead8_Page8, iopHwRead16_Page8, iopHwRead32_Page8, _ext_memRead64<2>, _ext_memRead128<2>,
-		iopHwWrite8_Page8, iopHwWrite16_Page8, iopHwWrite32_Page8, _ext_memWrite64<2>, _ext_memWrite128<2>
+		IopBridge::HwHandler<iopHwRead8_Page8>(), IopBridge::HwHandler<iopHwRead16_Page8>(), IopBridge::HwHandler<iopHwRead32_Page8>(), _ext_memRead64<2>, _ext_memRead128<2>,
+		IopBridge::HwHandler<iopHwWrite8_Page8>(), IopBridge::HwHandler<iopHwWrite16_Page8>(), IopBridge::HwHandler<iopHwWrite32_Page8>(), _ext_memWrite64<2>, _ext_memWrite128<2>
 	);
 
 	// psHw Optimized Mappings
@@ -1155,7 +1377,7 @@ void memReset()
 	s_dve_regs[0x7e] = 0x1C; // Status register. 0x1C seems to be the value it's expecting for everything being OK.
 
 	// BIOS is included in eeMem, so it needs to be copied after zeroing.
-	std::memset(eeMem, 0, sizeof(*eeMem));
+	SysMemory::ZeroData(eeMem, sizeof(*eeMem));
 	CopyBIOSToMemory();
 }
 
@@ -1177,8 +1399,8 @@ bool SaveStateBase::memFreeze(Error* error)
 
 	if (extra_memory != s_extra_memory)
 	{
-		Error::SetStringFmt(error, "Memory size mismatch, save state requires {}, but VM currently has {}.",
-			extra_memory ? "128MB" : "32MB", s_extra_memory ? "128MB" : "32MB");
+		Error::SetStringFmt(error, "Memory size mismatch, this state was saved with Extended RAM {} (RAM size {}).",
+			extra_memory ? "on" : "off", extra_memory ? "128MB" : "32MB");
 		return false;
 	}
 
@@ -1215,7 +1437,7 @@ u64 EEMemoryInterface::Read64(u32 address, bool* valid)
 
 u128 EEMemoryInterface::Read128(u32 address, bool* valid)
 {
-	u128 value;
+	alignas(16) u128 value;
 	memRead128(address, value);
 	if (valid)
 		*valid = true;
@@ -1251,18 +1473,19 @@ bool EEMemoryInterface::Write64(u32 address, u64 value)
 	return true;
 
 }
-bool EEMemoryInterface::Write128(u32 address, u128 value)
+bool EEMemoryInterface::Write128(u32 address, u128 input)
 {
+	alignas(16) u128 value = input;
 	memWrite128(address, value);
 	return true;
 }
 
-bool EEMemoryInterface::WriteBytes(u32 address, void* src, u32 size)
+bool EEMemoryInterface::WriteBytes(u32 address, const void* src, u32 size)
 {
 	return vtlb_memSafeWriteBytes(address, src, size);
 }
 
-bool EEMemoryInterface::CompareBytes(u32 address, void* src, u32 size)
+bool EEMemoryInterface::CompareBytes(u32 address, const void* src, u32 size)
 {
 	return vtlb_memSafeCmpBytes(address, src, size) == 0;
 }

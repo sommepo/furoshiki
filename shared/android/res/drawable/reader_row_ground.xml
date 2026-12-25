@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The highlight of the row in hand (pressed, or focused with a controller): tinted, with an accent bar at its left. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true" android:drawable="@drawable/reader_row_on" />
+    <item android:state_focused="true" android:drawable="@drawable/reader_row_on" />
+    <item android:state_activated="true" android:drawable="@drawable/reader_row_on" />
+    <item android:drawable="@android:color/transparent" />
+</selector>

@@ -2,16 +2,16 @@
 
 [Back to README](../README.md) · [General setup](setup.md)
 
-Furoshiki ships a dedicated Steam Deck build (`Furoshiki-0.8.0-steamdeck.tar.gz`) tested on SteamOS 3. It runs from a portable folder in your home directory or SD card with no root password, no Flatpak/AppImage overhead, and no changes to SteamOS.
+Furoshiki ships a dedicated Steam Deck build (`Furoshiki-0.8.1-steamdeck.tar.gz`) tested on SteamOS 3. It runs from a portable folder in your home directory or SD card with no root password, no Flatpak/AppImage overhead, and no changes to SteamOS.
 
 ## 1. Download and install
 
 1. Switch to **Desktop Mode** (`Steam` button › *Power* › *Switch to Desktop*).
-2. Download [Furoshiki-0.8.0-steamdeck.tar.gz](../../../releases/download/v0.8.0/Furoshiki-0.8.0-steamdeck.tar.gz).
+2. Download [Furoshiki-0.8.1-steamdeck.tar.gz](../../../releases/download/v0.8.1/Furoshiki-0.8.1-steamdeck.tar.gz).
 3. Extract it into your home folder (for example `~/Applications` via Dolphin's *Extract here*, or in Konsole):
    ```bash
    mkdir -p ~/Applications
-   tar -xzf ~/Downloads/Furoshiki-0.8.0-steamdeck.tar.gz -C ~/Applications
+   tar -xzf ~/Downloads/Furoshiki-0.8.1-steamdeck.tar.gz -C ~/Applications
    ```
 4. With **Steam running**, run `~/Applications/Furoshiki/install.sh` (right-click › *Run in Konsole*, or run it from Konsole).
    - `install.sh` adds Furoshiki to your desktop application menu and registers it in Steam's **Non-Steam** library with custom cover/banner artwork.
@@ -28,7 +28,7 @@ Desktop Mode is easiest for your very first setup because folder and file picker
 1. Launch Furoshiki and follow the 4-step Setup wizard (or open **Settings** anytime):
    - **Game folders:** Add your game folders from internal storage or your microSD card (mounted at `/run/media/<user>/<label>` or `/run/media/mmcblk0p1`).
    - **Cores:** Download the cores your games need (the package comes without any), or get them later under **Settings › Cores**. This step needs an internet connection.
-   - **Dictionaries:** Download the recommended dictionaries ([Jitendex](https://jitendex.org) and KANJIDIC, free, about 40 MB) in-app or import your own Yomitan `.zip` dictionaries.
+   - **Dictionaries:** Download the recommended dictionaries (JMdict, KANJIDIC, and Jiten word frequency; free, about 24 MB) in the app, or import your own Yomitan `.zip` files.
    - **Game scripts:** Open **Settings › Game scripts** to download scripts and VNDB character name dictionaries for your titles.
 2. Place required console BIOS/firmware files under `~/.local/share/Furoshiki/program/consoles/<console>/system`:
 

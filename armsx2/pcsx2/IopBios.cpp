@@ -2,13 +2,19 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DebugTools/PineCheckpoint.h"
+#include "DebugTools/PineInspect.h"
+#include "DebugTools/PineModules.h"
 #include "DebugTools/SymbolGuardian.h"
 #include "IopBios.h"
 #include "IopMem.h"
 #include "R3000A.h"
 #include "R5900.h"
 #include "ps2/BiosTools.h"
+#include "Config.h"
 #include "VMManager.h"
+#include "DEV9/ACJV.h"
+#include "common/ARCADE.h"
 
 #include <ctype.h>
 #include <fmt/format.h>
@@ -22,6 +28,7 @@
 #include <fmt/format.h>
 #include <sys/stat.h>
 #include <algorithm>
+#include <unordered_set>
 
 #include <fcntl.h>
 
@@ -83,8 +90,33 @@ static std::string hostRoot;
 
 void Hle_SetHostRoot(const char* bootFilename)
 {
-	hostRoot = Path::ToNativePath(Path::GetDirectory(bootFilename));
-	Console.WriteLn("HLE Host: Set 'host:' root path to: %s\n", hostRoot.c_str());
+	std::string path = Path::RealPath(bootFilename);
+	hostRoot = Path::ToNativePath(Path::GetDirectory(path));
+
+#if defined(__ANDROID__)
+	// A SAF content:// URI has no parent directory to derive a host: root from, and RealPath
+	// does not know the scheme: it sees a string that does not begin with '/', decides it is
+	// RELATIVE, and combines it with the working directory. What comes out exists nowhere, so
+	// host_path() below denies every read as "outside of ELF directory" and a game that loads
+	// through host: sits on its loading screen forever. That is the Biohazard Outbreak
+	// quick-load ELF on Android: the ELF itself boots (host_path has an explicit escape hatch
+	// for the override), and then every file it goes on to ask for is refused.
+	//
+	// Give host: its own real folder instead of deriving one. EmuFolders::DataRoot is a plain
+	// filesystem path on Android — set from Java at startup, not SAF — so the descendant checks
+	// work unchanged, and the user gets one known place to put the files such a game expects.
+	//
+	// Also covers a real path whose directory is simply gone, which fails the same way.
+	if (std::strncmp(bootFilename, "content://", 10) == 0 ||
+		hostRoot.empty() || !FileSystem::DirectoryExists(hostRoot.c_str()))
+	{
+		hostRoot = Path::Combine(EmuFolders::DataRoot, "hostfs");
+		FileSystem::EnsureDirectoryExists(hostRoot.c_str(), true);
+		Console.WriteLn("HLE Host: boot path has no usable directory; using the hostfs folder.");
+	}
+#endif
+
+	Console.WriteLn("HLE Host: Set 'host:' root path to: %s", hostRoot.c_str());
 }
 
 void Hle_ClearHostRoot()
@@ -245,15 +277,16 @@ namespace R3000A
 			if (err >= 0)
 				return err;
 
-			switch (err)
+			// The calls return -1 and leave the reason in errno.
+			switch (errno)
 			{
-				case -ENOENT:
+				case ENOENT:
 					return -IOP_ENOENT;
-				case -EACCES:
+				case EACCES:
 					return -IOP_EACCES;
-				case -EISDIR:
+				case EISDIR:
 					return -IOP_EISDIR;
-				case -EIO:
+				case EIO:
 				default:
 					return -IOP_EIO;
 			}
@@ -293,7 +326,14 @@ namespace R3000A
 
 			const int hostfd = FileSystem::OpenFDFile(file_path.c_str(), native_flags, native_mode);
 			if (hostfd < 0)
-				return translate_error(hostfd);
+			{
+				const int ret = translate_error(hostfd);
+				// A game that waits for a file it cannot find just hangs, so say which one, once.
+				static std::unordered_set<std::string> s_reported_missing;
+				if (ret == -IOP_ENOENT && !file_path.empty() && s_reported_missing.insert(file_path).second)
+					Console.Warning(fmt::format("HostFS: '{}' not found, asked for as '{}'.", file_path, full_path));
+				return ret;
+			}
 
 			*file = new HostFile(hostfd);
 			if (!*file)
@@ -540,6 +580,27 @@ namespace R3000A
 
 		std::string host_path(const std::string_view path, bool allow_open_host_root)
 		{
+			// The explicitly-launched ELF override can be an Android content:// URI
+			// (SAF) which Path::Canonicalize/Combine below mangle — they collapse the
+			// "//" and mishandle the scheme — so the override escape hatch further
+			// down misses and the standalone .elf is denied, booting to a black
+			// screen. Let the trusted override through verbatim before any path
+			// normalization; the downstream file open is content-URI aware.
+			if (!path.empty() && path == VMManager::Internal::GetELFOverride())
+				return std::string(path);
+
+#if defined(__ANDROID__)
+			// Fast boot asks for the override by its file name alone, host:<name>, since the host:
+			// root is meant to be its folder (eeloadHook). A content:// URI has no folder, so
+			// Hle_SetHostRoot points host: at the hostfs folder instead and the name is not found
+			// there. That name is the override, so open the override.
+			{
+				const std::string& elf_override = VMManager::Internal::GetELFOverride();
+				if (!path.empty() && elf_override.starts_with("content://") && path == Path::GetFileName(elf_override))
+					return elf_override;
+			}
+#endif
+
 			// We are NOT allowing to use the root of the host unit.
 			// For now it just supports relative folders from the location of the elf
 			std::string native_path(Path::Canonicalize(path));
@@ -579,6 +640,11 @@ namespace R3000A
 					new_path.clear();
 				}
 			}
+
+			// iOS and Linux storage tell ASSETS and assets apart; Android, Windows and macOS do not, and mods
+			// are made there, so a game can ask for a case that only matches on those (issue 1171).
+			if (!new_path.empty())
+				new_path = FileSystem::ResolvePathIgnoringCase(hostRoot, new_path);
 
 			return new_path;
 		}
@@ -854,7 +920,7 @@ namespace R3000A
 				v0 = file->read(buf.get(), count);
 
 				[[likely]]
-				if (v0 >= 0 && iopMemSafeWriteBytes(data, buf.get(), v0))
+				if (static_cast<s32>(v0) >= 0 && iopMemSafeWriteBytes(data, buf.get(), v0))
 				{
 					psxCpu->Clear(data, (v0 + 3) / 4);
 				}
@@ -1067,52 +1133,29 @@ namespace R3000A
 	namespace loadcore
 	{
 
-		u32 GetModList(u32 a0reg)
-		{
-			/* Loadcore puts a pointer to a static array at 0x3f0 */
-			u32 bootmodes_ptr = iopMemRead32(0x3f0);
-			/* Search for the main loadcore struct from there */
-			u32 lcstring = irxFindLoadcore(bootmodes_ptr);
-			u32 lc_struct = 0;
-
-			if (lcstring == 0)
-			{
-				lc_struct = bootmodes_ptr - 0x20;
-			}
-			else
-			{
-				lc_struct = lcstring + 0x18;
-			}
-
-			return lc_struct + 0x10;
-		}
-
 		// Gets the thread list ptr from thbase
 		u32 GetThreadList(u32 a0reg, u32 version)
 		{
 			// Function 3 returns the main thread manager struct
+			if (!PineDebug::TranslateRam(BREAKPOINT_IOP, a0reg, 0x24))
+				return 0;
 			u32 function = iopMemRead32(a0reg + 0x20);
+			if (!function || function % 4 || !PineDebug::TranslateRam(BREAKPOINT_IOP, function, 8))
+				return 0;
 
 			// read the lui
 			u32 thstruct = (iopMemRead32(function) & 0xFFFF) << 16;
 			thstruct |= iopMemRead32(function + 4) & 0xFFFF;
 
-			u32 list = thstruct + 0x42c;
-
-			if (version > 0x101)
-				list = thstruct + 0x430;
-
-			return list;
+			const u32 list = thstruct + (version > 0x101 ? 0x430 : 0x42c);
+			return list >= thstruct && PineDebug::TranslateRam(BREAKPOINT_IOP, list, 4) ? list : 0;
 		}
 
-		void LoadFuncs(u32 a0reg)
+		void LoadFuncs(const PineDebug::Modules::Library& library)
 		{
-			if (!EmuConfig.DebuggerAnalysis.GenerateSymbolsForIRXExports)
-				return;
-
-			const std::string modname = iopMemReadString(a0reg + 12, 8);
-			s32 version_major = iopMemRead8(a0reg + 9);
-			s32 version_minor = iopMemRead8(a0reg + 8);
+			const auto& modname = library.name;
+			const s32 version_major = library.major;
+			const s32 version_minor = library.minor;
 			DevCon.WriteLn(Color_Gray, "RegisterLibraryEntries: %8.8s version %x.%02x", modname.data(), version_major, version_minor);
 
 			R3000SymbolGuardian.ReadWrite([&](ccc::SymbolDatabase& database) {
@@ -1153,10 +1196,8 @@ namespace R3000A
 				(*module_symbol)->version_major = version_major;
 				(*module_symbol)->version_minor = version_minor;
 
-				u32 func = a0reg + 20;
-				u32 funcptr = iopMemRead32(func);
 				u32 index = 0;
-				while (funcptr != 0)
+				for (u32 funcptr : library.functions)
 				{
 					const char* unqualified_name = irxImportFuncname(modname, index);
 
@@ -1171,17 +1212,15 @@ namespace R3000A
 						return;
 
 					index++;
-					func += 4;
-					funcptr = iopMemRead32(func);
 				}
 			});
 		}
 
-		void ReleaseFuncs(u32 a0reg)
+		void ReleaseFuncs(const PineDebug::Modules::Library& library)
 		{
-			const std::string modname = iopMemReadString(a0reg + 12, 8);
-			s32 version_major = iopMemRead8(a0reg + 9);
-			s32 version_minor = iopMemRead8(a0reg + 8);
+			const auto& modname = library.name;
+			const s32 version_major = library.major;
+			const s32 version_minor = library.minor;
 
 			DevCon.WriteLn(Color_Gray, "ReleaseLibraryEntries: %8.8s version %x.%02x", modname.c_str(), version_major, version_minor);
 
@@ -1209,25 +1248,78 @@ namespace R3000A
 
 		int RegisterLibraryEntries_HLE()
 		{
-			LoadFuncs(a0);
+			const bool symbols = EmuConfig.DebuggerAnalysis.GenerateSymbolsForIRXExports;
+			const auto header = PineDebug::Modules::ReadLibrary(a0, false);
+			const u32 observe = PineDebug::Modules::Observer();
+			if (symbols || observe)
+			{
+				const auto library = PineDebug::Modules::ReadLibrary(a0, true);
+#ifdef ENABLE_PINE_DEBUGGER
+				if (observe)
+					PineDebug::Modules::Observe(observe, a0, library, false);
+#endif
+				if (symbols && library)
+					LoadFuncs(*library);
+			}
 
-			const std::string modname = iopMemReadString(a0 + 12);
-			if (modname == "thbase")
+			if (header && header->name == "thbase")
 			{
 				const u32 version = iopMemRead32(a0 + 8);
 				CurrentBiosInformation.iopThreadListAddr = GetThreadList(a0, version);
 			}
 
-			CurrentBiosInformation.iopModListAddr = GetModList(a0);
+			CurrentBiosInformation.iopModListAddr = PineDebug::Modules::FindList();
 			return 0;
 		}
 
 		int ReleaseLibraryEntries_HLE()
 		{
-			ReleaseFuncs(a0);
+			const auto header = PineDebug::Modules::ReadLibrary(a0, false);
+#ifdef ENABLE_PINE_DEBUGGER
+			if (const u32 observe = PineDebug::Modules::Observer())
+				PineDebug::Modules::Observe(observe, a0, header, true);
+#endif
+			if (header)
+				ReleaseFuncs(*header);
 			return 0;
 		}
 	} // namespace loadcore
+
+	// Namco System 246/256 (PCSX2x6): the DAEMON module's sec_checker thread (priority 126) races mcman
+	// for mcman_io_sema during card detection, so dongle file opens (mc0:ACCORE...) fail with fd=-6. On a
+	// real board the race doesn't show, the IOP scheduling being coarser. Arcade sessions only, and only
+	// while ACJV's "suppress DAEMON security thread" is on (the default); a console never gets here with
+	// anything to suppress, and a flag an arcade session left behind is dropped at its next call.
+	namespace thbase
+	{
+		static bool s_suppress_next_start = false;
+
+		int CreateThread_HLE()
+		{
+			if (!Arcade::IsActive() || !ACJV::IsSuppressDaemonEnabled())
+				return 0;
+			const u32 priority = iopMemRead32(a0 + 16);
+			if (priority >= 126)
+			{
+				Console.WriteLn("IOP: SUPPRESSING thread (pri=%d >= 126)", priority);
+				s_suppress_next_start = true;
+			}
+			return 0;
+		}
+
+		int StartThread_HLE()
+		{
+			if (!Arcade::IsActive() || !s_suppress_next_start)
+			{
+				s_suppress_next_start = false;
+				return 0;
+			}
+			s_suppress_next_start = false;
+			v0 = 0;
+			pc = ra;
+			return 1;
+		}
+	} // namespace thbase
 
 	namespace intrman
 	{
@@ -1273,24 +1365,6 @@ namespace R3000A
 			DevCon.WriteLn(Color_Gray, "sifcmd sceSifRegisterRpc: rpc_id %x", a1);
 		}
 	} // namespace sifcmd
-
-	u32 irxFindLoadcore(u32 entrypc)
-	{
-		u32 i;
-
-		i = entrypc;
-		while (entrypc - i < 0x50)
-		{
-			// find loadcore string
-			if (iopMemRead32(i) == 0x49497350 && iopMemRead32(i + 4) == 0x64616F6C)
-			{
-				return i;
-			}
-			i -= 4;
-		}
-
-		return 0;
-	}
 
 	u32 irxImportTableAddr(u32 entrypc)
 	{
@@ -1353,6 +1427,15 @@ namespace R3000A
 		MODULE(sysmem)
 			EXPORT_H( 14, Kprintf)
 		END_MODULE
+		// Arcade sessions only: the recompilers bake a found handler into the IOP code, so a console
+		// game never gets these calls compiled in at all.
+		if (Arcade::IsActive())
+		{
+			MODULE(thbase)
+				EXPORT_H(  4, CreateThread)
+				EXPORT_H(  6, StartThread)
+			END_MODULE
+		}
 
 		// Special case with ioman and iomanX
 		// They are mostly compatible excluding stat structures
@@ -1446,6 +1529,14 @@ bool SaveStateBase::handleFreeze()
 {
 	if (!FreezeTag("hostHandles"))
 		return false;
+
+	if (IsLoading() && !PineDebug::Checkpoint::Input().empty())
+	{
+		// Never reopen host files from a checkpoint, even if settings changed during thaw.
+		size_t handles = 0;
+		Freeze(handles);
+		return IsOkay() && !EmuConfig.HostFs && handles == 0 && GetCurrentPos() == m_memory.size();
+	}
 
 	if (EmuConfig.HostFs && IsLoading())
 		R3000A::ioman::reset();

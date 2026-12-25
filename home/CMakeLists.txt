@@ -58,6 +58,8 @@ add_library(home_core STATIC src/library.cpp src/library.h
 	# Portable dictionary configuration import/export (Dictionaries page SETUP action).
 	src/dictionary_setup.cpp src/dictionary_setup.h
 	src/ws_client.cpp src/ws_client.h
+	# The search on the settings pages.
+	src/setting_search.cpp src/setting_search.h
 	# Desktop window OCR: window enumeration, capture, and client for the configured Furochibi OCR service.
 	src/window_list.cpp src/window_list.h
 	src/x11_windows.cpp src/x11_windows.h
@@ -116,6 +118,8 @@ if(WIN32)
 endif()
 target_compile_definitions(home_core PUBLIC FUROSHIKI_VERSION="${FUROSHIKI_VERSION}")
 # App icon geometry and colours (icon/icon.json; tools/icon.py generates derived assets).
+# The other words a setting is found by, shared with the Android app.
+qt_add_resources(home_core "search_words" PREFIX "/settings" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/settings" FILES ../shared/settings/search_words.json)
 qt_add_resources(home_core "icon" PREFIX "/icon" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icon" FILES icon/icon.json)
 # Core setting groups shared with the Android app (cores/setting_groups.json) and the
 # Agent host shim (hooks/agent_host.js) prepended to bundled hook scripts.
@@ -130,7 +134,7 @@ endif()
 add_executable(reader-home src/window_sizing.cpp src/window_sizing.h src/main.cpp src/home_window.cpp src/home_window.h
 	src/box_art_box.cpp src/box_art_box.h src/dictionary_panel.cpp src/dictionary_panel.h src/scripts_panel.cpp src/scripts_panel.h
 	src/cores_panel.cpp src/cores_panel.h src/core_shelf.h src/saves_panel.cpp src/saves_panel.h src/ocr_panel.cpp src/ocr_panel.h
-	src/look_paint.cpp src/look_paint.h src/paint_util.h src/page_theme.h
+	src/ask_card.cpp src/ask_card.h src/look_paint.cpp src/look_paint.h src/paint_util.h src/page_theme.h
 	src/steam_pad.cpp src/steam_pad.h)
 target_link_libraries(reader-home PRIVATE home_core Qt6::Widgets)
 # Settings › Saves reads the consoles' folders through the shared index (saves_panel.cpp).
@@ -449,8 +453,9 @@ if(HOME_CORES)
 		set(HOME_BUNDLED_PROFILES station/reader/profiles flycast/reader/profiles ppsspp/assets/reader/profiles
 			azahar/src/android/app/src/main/assets/reader/profiles pcsx2/reader/profiles
 			eden/src/android/app/src/main/assets/reader/profiles vita3k/reader/profiles
-			xsystem4-upstream/reader/profiles xsystem4/reader/profiles openbgi/reader/profiles lucifen/reader/profiles
-			kirikiri/reader/profiles nscripter/reader/profiles)
+			xsystem4-upstream/reader/profiles xsystem4/reader/profiles xsystem4-dohna/reader/profiles
+			openbgi/reader/profiles lucifen/reader/profiles
+			kirikiri/reader/profiles nscripter/reader/profiles catsystem2/reader/profiles)
 	endif()
 	# The tables are ignored by Git, so a worktree has the scripts without them: there, the main
 	# checkout's are taken for the scripts that have none beside them.
@@ -517,7 +522,7 @@ if(HOME_CORES)
 	endif()
 
 	target_sources(reader-home PRIVATE src/main_window.cpp src/main_window.h src/anki_box.cpp src/anki_box.h src/dictionary_shelf.cpp src/dictionary_shelf.h src/script_shelf.cpp src/script_shelf.h src/core_shelf.cpp src/crt_layers.cpp src/crt_layers.h
-		src/settings_window.cpp src/settings_window.h src/settings_pages.cpp
+		src/settings_cards.cpp src/settings_cards.h
 		src/side_page.cpp src/side_page.h src/popup_editor.cpp src/popup_editor.h
 		src/crt_page.cpp src/crt_page.h src/crt_painter.cpp src/crt_painter.h src/crt_menus.cpp src/crt_menus.h
 		src/hdr_display.cpp src/hdr_display.h
@@ -535,7 +540,8 @@ if(HOME_CORES)
 	# Feedback submission dialog and paired playthrough guide viewer; dev-only and omitted
 	# from published builds.
 	if(NOT HOME_PUBLIC)
-		target_sources(reader-home PRIVATE src/feedback_dialog.cpp src/feedback_dialog.h src/guide_window.cpp src/guide_window.h)
+		target_sources(reader-home PRIVATE src/settings_window.cpp src/settings_window.h src/settings_pages.cpp # save sync's window
+			src/feedback_dialog.cpp src/feedback_dialog.h src/guide_window.cpp src/guide_window.h)
 	endif()
 
 	add_executable(reader-home-cores-tests tests/cores_test.cpp
@@ -554,6 +560,14 @@ if(HOME_CORES)
 	# Verify that every core setting belongs to a defined UI setting group.
 	target_compile_definitions(reader-home-cores-tests PRIVATE HOME_SETTING_GROUPS="${CMAKE_CURRENT_SOURCE_DIR}/../cores/setting_groups.json")
 	add_dependencies(reader-home-cores-tests reader_core_test)
+	# The settings panels that change or delete a reader's data, on files of the test's own.
+	add_executable(reader-home-panels-tests tests/panels_test.cpp src/ask_card.cpp src/ask_card.h
+		src/dictionary_panel.cpp src/dictionary_panel.h src/dictionary_shelf.cpp src/dictionary_shelf.h
+		src/saves_panel.cpp src/saves_panel.h)
+	target_link_libraries(reader-home-panels-tests PRIVATE home_reader QuaZip::QuaZip)
+	if(TARGET zlibstatic)
+		target_include_directories(reader-home-panels-tests PRIVATE "${HOME_CORE_ZLIB_SOURCE}" "${HOME_CORE_ZLIB_BINARY}")
+	endif()
 	# The shared ID reader against each core's identify on real games (not run by the tests).
 	add_executable(identify-compare tests/identify_compare.cpp)
 	target_link_libraries(identify-compare PRIVATE home_cores)
