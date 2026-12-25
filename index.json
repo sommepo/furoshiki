@@ -1,26 +1,26 @@
 {
  "format": 1,
- "generated": "2026-12-24T11:01:14Z",
+ "generated": "2026-12-25T04:49:00Z",
  "cores": [
   {
    "id": "armsx2",
    "releases": [
     {
-     "revision": 4,
+     "revision": 5,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-armsx2-r4/armsx2-r4-android-arm64.zip",
-       "size": 10489036,
-       "unpacked_size": 27090520,
-       "sha256": "ed6fbe63fc7d51901b87a2218d7e55f88394f631f259d441c2a9dd88977b404a"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-armsx2-r5/armsx2-r5-android-arm64.zip",
+       "size": 10493232,
+       "unpacked_size": 27090856,
+       "sha256": "465ea71be94ebefb32708c513cc47777b881457723f1575584e945a0ef8cc907"
       }
      },
      "upstream_version": "2.8.2",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "f1f19f05c5db7627b0a3ca1ad5232640efde122c",
-     "source_tag": "cores-armsx2-r4",
-     "notes": "CLANNAD: text no longer disappears after you load a save state. Save states made before this update still have this problem.\n\nNeeds Furoshiki 0.7.0 or later."
+     "source_commit": "66463dbc915ccd7ffb47a303ff3a5de5bd4c8f9f",
+     "source_tag": "cores-armsx2-r5",
+     "notes": "PlayStation 2 games now stay on your device's fast processor cores. Before, Android could move them to a slow one, which could make the sound stutter, for example during Persona 3's opening movie.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "ps2",
