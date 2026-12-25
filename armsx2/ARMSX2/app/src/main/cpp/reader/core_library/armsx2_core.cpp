@@ -27,6 +27,8 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <future>
 #include <map>
@@ -88,6 +90,8 @@
 
 // Down here: X11's names clash with everything.
 #include <android/native_window.h>
+#include <sched.h>
+#include <unistd.h>
 
 namespace {
 
@@ -502,6 +506,114 @@ void RunQueued() {
     }
 }
 
+#ifdef __ANDROID__
+/// The faster cores of a phone that has fast and slow ones, as the kernel ranks them; empty where all
+/// are alike or the ranks cannot be read.
+std::vector<int> FastCores() {
+    const auto ranks = [](const char* file) {
+        std::vector<long> found;
+        const long count = std::min<long>(sysconf(_SC_NPROCESSORS_CONF), CPU_SETSIZE);
+        for (long core = 0; core < count; ++core) {
+            std::ifstream in{fmt::format("/sys/devices/system/cpu/cpu{}/{}", core, file)};
+            long rank = 0;
+            if (!(in >> rank) || rank <= 0) {
+                return std::vector<long>{};
+            }
+            found.push_back(rank);
+        }
+        return found;
+    };
+    std::vector<long> found = ranks("cpu_capacity");
+    if (found.empty()) {
+        found = ranks("cpufreq/cpuinfo_max_freq");
+    }
+    std::vector<int> fast;
+    if (!found.empty()) {
+        const long slowest = *std::min_element(found.begin(), found.end());
+        for (size_t core = 0; core < found.size(); ++core) {
+            if (found[core] > slowest) {
+                fast.push_back(static_cast<int>(core));
+            }
+        }
+    }
+    // One core is too few for the emulated CPU and the drawing together.
+    return fast.size() >= 2 ? fast : std::vector<int>{};
+}
+
+/// Keeps the emulated CPU, the drawing (GS) and the VU's thread on the fast cores while a game runs:
+/// on a slow one films lose speed and sound. Android gives every thread all cores again when the app
+/// comes back to the front, so it looks once a second. A thread that one of the three started has its
+/// cores too, and is let go to any core.
+class FastThreads {
+public:
+    /// On the emulated CPU's own thread.
+    FastThreads() : fast(FastCores()), cpu(gettid()) {
+        if (fast.empty()) {
+            return;
+        }
+        std::string names;
+        for (const int core : fast) {
+            names += fmt::format(" {}", core);
+        }
+        Say(READER_CORE_LOG_INFO, "PCSX2: its main threads on the fast cores" + names);
+        thread = std::thread([this] { Run(); });
+    }
+    ~FastThreads() {
+        {
+            std::scoped_lock lock{mutex};
+            done = true;
+        }
+        wake.notify_all();
+        if (thread.joinable()) {
+            thread.join();
+        }
+    }
+
+private:
+    void Run() {
+        cpu_set_t quick, all;
+        CPU_ZERO(&quick);
+        CPU_ZERO(&all);
+        for (const int core : fast) {
+            CPU_SET(core, &quick);
+        }
+        for (long core = 0; core < sysconf(_SC_NPROCESSORS_CONF); ++core) {
+            CPU_SET(core, &all);
+        }
+        // Started by the emulated CPU's thread, it has that one's name.
+        pthread_setname_np(pthread_self(), "FastThreads");
+        sched_setaffinity(0, sizeof(all), &all);
+        std::unique_lock lock{mutex};
+        while (!done) {
+            std::error_code error;
+            for (const auto& entry : std::filesystem::directory_iterator("/proc/self/task", error)) {
+                const pid_t id = static_cast<pid_t>(std::atoi(entry.path().filename().c_str()));
+                std::string name;
+                std::getline(std::ifstream{entry.path() / "comm"}, name);
+                cpu_set_t now;
+                if (id <= 0 || sched_getaffinity(id, sizeof(now), &now) != 0) {
+                    continue;
+                }
+                const bool main = id == cpu || name == "GS" || name == "MTVU";
+                if (main && !CPU_EQUAL(&now, &quick)) {
+                    sched_setaffinity(id, sizeof(quick), &quick);
+                } else if (!main && CPU_EQUAL(&now, &quick)) {
+                    sched_setaffinity(id, sizeof(all), &all);
+                }
+            }
+            wake.wait_for(lock, std::chrono::seconds(1), [this] { return done; });
+        }
+    }
+
+    const std::vector<int> fast;
+    const pid_t cpu;
+    std::thread thread;
+    std::mutex mutex;
+    std::condition_variable wake;
+    bool done = false;
+};
+#endif
+
 reader_core_window CurrentWindow() {
     std::scoped_lock lock{g_window_mutex};
     return g_window;
@@ -664,6 +776,9 @@ void CpuThread(std::string path) {
         return;
     }
     VMManager::ApplySettings();
+#ifdef __ANDROID__
+    const FastThreads fast_threads;
+#endif
     Boot(path);
     // Until the game is gone (Stopping, which a stop asks for, is no valid VM to PCSX2 any
     // more, but it is still to be shut down).
