@@ -8,7 +8,7 @@
 <p align="center"><b>Play Japanese console and PC games with built-in dictionary popups and Anki cards, on Windows, Linux, Steam Deck, and Android.</b><br>
 Point, tap, or use a controller to look up words on screen and send cards with screenshots and audio straight to Anki.</p>
 
-<p align="center"><img src="home/publish/media/subarashiki-hibi-lookup.gif" width="760" alt="Dictionary popup over 風呂敷 in Subarashiki Hibi on desktop"></p>
+<p align="center"><img src="home/publish/media/devices.gif" width="760" alt=""></p>
 
 ## Download (0.8.1)
 
