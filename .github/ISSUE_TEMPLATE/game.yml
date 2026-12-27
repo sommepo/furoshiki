@@ -5,8 +5,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        Game scripts live in [furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts). To ask for a game that
-        has no script yet, open an issue there, or add it yourself with a coding agent (see its README).
+        This form is for games that already have a script. If your game has no script yet,
+        [ask or vote for it](https://github.com/sommepo/furoshiki-scripts/issues/new/choose), or
+        see [furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts) to add it yourself
+        with a coding agent.
   - type: input
     id: game
     attributes:
@@ -40,4 +42,4 @@ body:
     id: extra
     attributes:
       label: Pictures, and the log
-      description: A picture of the screen with the line on it helps most. The log: Settings > About > Share log.
+      description: "A picture of the screen with the line on it helps most. The log: Settings > About > Share log."
