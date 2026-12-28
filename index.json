@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-25T22:28:05Z",
+ "generated": "2026-12-28T23:24:35Z",
  "cores": [
   {
    "id": "armsx2",
@@ -444,6 +444,54 @@
     "exe"
    ],
    "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/lucifen/index.json",
+   "licence": "GPL-3.0",
+   "source_url": "https://github.com/sommepo/furoshiki",
+   "unique_file_types": [],
+   "runs_on": "Windows, Linux, Steam Deck, Android",
+   "saves_note": ""
+  },
+  {
+   "id": "nscripter",
+   "releases": [
+    {
+     "revision": 1,
+     "platforms": {
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-nscripter-r1/nscripter-r1-android-arm64.zip",
+       "size": 4802597,
+       "unpacked_size": 8552572,
+       "sha256": "6e91419150f7987b4da2942251fee2bf55cc768cb9522824483ec09a1532f85f"
+      },
+      "linux-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-nscripter-r1/nscripter-r1-linux-x64.zip",
+       "size": 5498562,
+       "unpacked_size": 9987512,
+       "sha256": "a8f435c9cf999bb0093bc4fc9e12a46e2c16f5db39cb79ed7126e7031e68c1ad"
+      },
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-nscripter-r1/nscripter-r1-windows-x64.zip",
+       "size": 5506373,
+       "unpacked_size": 10083222,
+       "sha256": "d475b22d7aeb7baf5801117381a8369cb193c219b337cdb2cc5418224ecaffdf"
+      }
+     },
+     "upstream_version": "0.1.0",
+     "api_version": 1,
+     "min_program": "0.8.2",
+     "source_commit": "845059ca14dbdba8db7a0b953a53ee169f0ba01d",
+     "source_tag": "cores-nscripter-r1",
+     "notes": "This new core plays NScripter visual novels on Windows, Linux and Android. Add the folder with the game's .exe and its script file to your games folder.\n\nScripts are available for Tsukihime (月姫), Kagetsu Tohya (歌月十夜), Kanwa Tsukihime (閑話月姫), Narcissu (ナルキッソス), Narcissu -Side 2nd- and the 2019 trial of Umineko (うみねこのなく頃に). The full Umineko has not been tried.\n\nThere are no save states, so save from the game's own menu. Open it by right-clicking, or by tapping the trackpad with two fingers on Android. Tsukihime and Kagetsu Tohya have no music unless the CD's audio tracks are saved in the game's folder.\n\nNeeds Furoshiki 0.8.2 or later."
+    }
+   ],
+   "console": "nscripter",
+   "kind": "pc engine",
+   "name": "NScripter",
+   "system": "NScripter",
+   "short_name": "NScripter",
+   "file_types": [
+    "exe"
+   ],
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/nscripter/index.json",
    "licence": "GPL-3.0",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
