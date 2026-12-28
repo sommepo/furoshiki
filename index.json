@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-28T23:27:55Z",
+ "generated": "2026-12-28T23:30:56Z",
  "cores": [
   {
    "id": "armsx2",
@@ -579,33 +579,33 @@
    "id": "xsystem4",
    "releases": [
     {
-     "revision": 3,
+     "revision": 4,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r3/xsystem4-r3-android-arm64.zip",
-       "size": 18418686,
-       "unpacked_size": 35787138,
-       "sha256": "d439edf7fce221611bad413fe353a0c5fbdad45a6f755bb7374668f0ca409b69"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r4/xsystem4-r4-android-arm64.zip",
+       "size": 18427012,
+       "unpacked_size": 35818601,
+       "sha256": "5755dc6e3c60b2e15305db42dbfe3cdc92344e0ae0d7d1f1632f2f5ff4dc5cf4"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r3/xsystem4-r3-linux-x64.zip",
-       "size": 19427565,
-       "unpacked_size": 38939988,
-       "sha256": "8b8c637c4c91388f4bc98ce3db0c1de0dc225bb8a68d24b32f1d5f7746576656"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r4/xsystem4-r4-linux-x64.zip",
+       "size": 19439961,
+       "unpacked_size": 38975563,
+       "sha256": "13c52043abe1fe7337da63b0f918f9b4bf02387d2c9ca8f2355ef679695cc5ba"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r3/xsystem4-r3-windows-x64.zip",
-       "size": 20796310,
-       "unpacked_size": 41274805,
-       "sha256": "421f9ccf4d91077eea3a47bbfc35fba766234d85f05ed2ea7db3283d15444a8e"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r4/xsystem4-r4-windows-x64.zip",
+       "size": 20811812,
+       "unpacked_size": 41308300,
+       "sha256": "8bdd62c34d4879e7a5572ebaa1e1e523bbedeb64ab1ddb342f4ac802a73b3b6a"
       }
      },
      "upstream_version": "xsystem4",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "f1f19f05c5db7627b0a3ca1ad5232640efde122c",
-     "source_tag": "cores-xsystem4-r3",
-     "notes": "The CRT filter screen types from Furoshiki 0.7.1 now work with this core too.\n\nNeeds Furoshiki 0.7.0 or later."
+     "source_commit": "845059ca14dbdba8db7a0b953a53ee169f0ba01d",
+     "source_tag": "cores-xsystem4-r4",
+     "notes": "Rance 01 now opens saves made in the Windows game, with the picture, message window and backlog.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "system4",
