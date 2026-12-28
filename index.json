@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-28T23:24:35Z",
+ "generated": "2026-12-28T23:26:38Z",
  "cores": [
   {
    "id": "armsx2",
@@ -158,6 +158,35 @@
    "id": "melonds",
    "releases": [
     {
+     "revision": 4,
+     "platforms": {
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-melonds-r4/melonds-r4-android-arm64.zip",
+       "size": 852474,
+       "unpacked_size": 2718850,
+       "sha256": "e908d7cb34bb22df44ec528711d1702497a0df6171524323ffde33f692191f97"
+      },
+      "linux-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-melonds-r4/melonds-r4-linux-x64.zip",
+       "size": 1231140,
+       "unpacked_size": 3308238,
+       "sha256": "069a00676975a39c278e7574a3a094781cb0538e17bc027d3640f0d08a57031d"
+      },
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-melonds-r4/melonds-r4-windows-x64.zip",
+       "size": 1732776,
+       "unpacked_size": 6631484,
+       "sha256": "802e8a701b4f8200100566466c53bb8f26b7fc1649eaafe57aa984b318e544f0"
+      }
+     },
+     "upstream_version": "0.9.3",
+     "api_version": 1,
+     "min_program": "0.8.2",
+     "source_commit": "845059ca14dbdba8db7a0b953a53ee169f0ba01d",
+     "source_tag": "cores-melonds-r4",
+     "notes": "Nintendo DS games now play on Windows and Linux too. Nothing changes on Android, which already had this core.\n\nNeeds Furoshiki 0.8.2 or later."
+    },
+    {
      "revision": 3,
      "platforms": {
       "android-arm64": {
@@ -187,7 +216,7 @@
    "licence": "GPL-3.0",
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
-   "runs_on": "Android",
+   "runs_on": "Windows, Linux, Steam Deck, Android",
    "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
   },
   {
