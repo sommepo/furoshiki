@@ -1,5 +1,4 @@
 #include "common_host_interface.h"
-#include "reader/ui/ps_home.h" // Reader fork: the loading screen's emblem
 #include "common/assert.h"
 #include "common/audio_stream.h"
 #include "common/byte_stream.h"
@@ -3063,10 +3062,8 @@ void CommonHostInterface::DisplayLoadingScreen(const char* message, int progress
                      ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing |
                      ImGuiWindowFlags_NoBackground))
   {
-    // Reader fork: the reader's disc where DuckStation's duck was (reader/ui/ps_home).
-    ReaderHome::DrawEmblem(ImGui::GetWindowDrawList(), ImVec2(ImGui::GetWindowPos().x + logo_width * 0.5f,
-                                                                ImGui::GetWindowPos().y + logo_height * 0.5f),
-                           logo_width * 0.42f);
+    if (m_logo_texture)
+      ImGui::Image(m_logo_texture->GetHandle(), ImVec2(logo_width, logo_height));
   }
   ImGui::End();
 

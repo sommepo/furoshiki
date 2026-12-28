@@ -1,0 +1,655 @@
+{
+ "source": {
+  "vndb": "v231",
+  "fetched": "2026-12-28"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c931",
+   "kind": "person",
+   "name": "大十字 九郎",
+   "family": "大十字",
+   "given": "九郎",
+   "reading": "だいじゅうじ くろう",
+   "family_reading": "だいじゅうじ",
+   "given_reading": "くろう",
+   "romaji": "Daijuuji Kurou",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c932",
+   "kind": "person",
+   "name": "アル・アジフ",
+   "reading": "アル・アジフ",
+   "romaji": "Al Azif",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c933",
+   "kind": "person",
+   "name": "ライカ・クルセイド",
+   "reading": "ライカ・クルセイド",
+   "romaji": "Leica Crusade",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c934",
+   "kind": "person",
+   "name": "覇道 瑠璃",
+   "family": "覇道",
+   "given": "瑠璃",
+   "reading": "はどう るり",
+   "family_reading": "はどう",
+   "given_reading": "るり",
+   "romaji": "Hadou Ruri",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c935",
+   "kind": "person",
+   "name": "ナイア",
+   "reading": "ナイア",
+   "romaji": "Nya",
+   "aliases": [
+    {
+     "text": "ゲームキーパー",
+     "reading": "ゲームキーパー"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c936",
+   "kind": "person",
+   "name": "マスターテリオン",
+   "reading": "マスターテリオン",
+   "romaji": "Master Therion",
+   "aliases": [
+    {
+     "text": "七頭十角の獣",
+     "reading": "マスターテリオン"
+    },
+    {
+     "text": "大いなる獣",
+     "reading": "マスターテリオン"
+    },
+    {
+     "text": "大導師",
+     "reading": "グランドマスター"
+    },
+    {
+     "text": "聖書の獣",
+     "reading": "マスターテリオン"
+    },
+    {
+     "text": "金色の獣"
+    },
+    {
+     "text": "金色の魔人",
+     "reading": "きんいろのまじん"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:金色の獣"
+   ],
+   "hand": {
+    "aliases": [
+     "七頭十角の獣",
+     "大いなる獣",
+     "大導師",
+     "聖書の獣"
+    ]
+   }
+  },
+  {
+   "id": "c1008",
+   "kind": "person",
+   "name": "ドクター・ウェスト",
+   "reading": "ドクター・ウェスト",
+   "romaji": "Doctor West",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c11282",
+   "kind": "person",
+   "name": "エルザ",
+   "reading": "エルザ",
+   "romaji": "Elsa",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c11285",
+   "kind": "person",
+   "name": "アウグストゥス",
+   "reading": "アウグストゥス",
+   "romaji": "Augustus",
+   "aliases": [
+    {
+     "text": "地球皇帝",
+     "reading": "ちきゅうこうてい"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "地球皇帝"
+    ]
+   }
+  },
+  {
+   "id": "c11286",
+   "kind": "person",
+   "name": "ウィンフィールド",
+   "reading": "ウィンフィールド",
+   "romaji": "Winfield",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c11295",
+   "kind": "person",
+   "name": "メタトロン",
+   "reading": "メタトロン",
+   "romaji": "Metatron",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c11296",
+   "kind": "person",
+   "name": "サンダルフォン",
+   "reading": "サンダルフォン",
+   "romaji": "Sandalphon",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12697",
+   "kind": "person",
+   "name": "ネロ",
+   "reading": "ネロ",
+   "romaji": "Nero",
+   "aliases": [
+    {
+     "text": "エンネア",
+     "reading": "エンネア"
+    },
+    {
+     "text": "ラプソードス",
+     "reading": "ラプソードス"
+    },
+    {
+     "text": "神話の歌い手",
+     "reading": "しんわのうたいて"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "神話の歌い手"
+    ]
+   }
+  },
+  {
+   "id": "c12706",
+   "kind": "person",
+   "name": "ティトゥス",
+   "reading": "ティトゥス",
+   "romaji": "Titus",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12707",
+   "kind": "person",
+   "name": "ティベリウス",
+   "reading": "ティベリウス",
+   "romaji": "Tiberius",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12708",
+   "kind": "person",
+   "name": "カリグラ",
+   "reading": "カリグラ",
+   "romaji": "Caligula",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12709",
+   "kind": "person",
+   "name": "クラウディウス",
+   "reading": "クラウディウス",
+   "romaji": "Claudius",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c12710",
+   "kind": "person",
+   "name": "ウェスパシアヌス",
+   "reading": "ウェスパシアヌス",
+   "romaji": "Vespasianus",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c937",
+   "kind": "person",
+   "name": "エセルドレーダ",
+   "reading": "エセルドレーダ",
+   "romaji": "Etheldreda",
+   "aliases": [
+    {
+     "text": "エセル",
+     "reading": "エセル"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c96255",
+   "kind": "person",
+   "name": "大十字 九郎",
+   "family": "大十字",
+   "given": "九郎",
+   "reading": "だいじゅうじ くろう",
+   "family_reading": "だいじゅうじ",
+   "given_reading": "くろう",
+   "romaji": "Daijuuji Kurou",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c96256",
+   "kind": "person",
+   "name": "アル・アジフ",
+   "reading": "アル・アジフ",
+   "romaji": "Al Azif",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c96268",
+   "kind": "person",
+   "name": "ナイ神父",
+   "romaji": "Reverend Nye",
+   "aliases": [
+    {
+     "text": "ナイアルラトホテップ",
+     "reading": "ナイアルラトホテップ"
+    },
+    {
+     "text": "這い寄る混沌",
+     "reading": "はいよるこんとん"
+    },
+    {
+     "text": "混沌",
+     "reading": "こんとん"
+    },
+    {
+     "text": "ゲームキーパー",
+     "reading": "ゲームキーパー"
+    }
+   ],
+   "role": "side",
+   "sex": null,
+   "spoiler": 2,
+   "needs_check": [],
+   "reading": "ナイしんぷ",
+   "hand": {
+    "fields": [
+     "reading"
+    ],
+    "aliases": [
+     "這い寄る混沌"
+    ]
+   }
+  },
+  {
+   "id": "c11287",
+   "kind": "person",
+   "name": "ジョージ",
+   "reading": "ジョージ",
+   "romaji": "George",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c11288",
+   "kind": "person",
+   "name": "アリスン",
+   "reading": "アリスン",
+   "romaji": "Alison",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c11289",
+   "kind": "person",
+   "name": "コリン",
+   "reading": "コリン",
+   "romaji": "Colin",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c11290",
+   "kind": "person",
+   "name": "ソーニャ",
+   "reading": "ソーニャ",
+   "romaji": "Sonia",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c11291",
+   "kind": "person",
+   "name": "チアキ",
+   "reading": "チアキ",
+   "romaji": "Chiaki",
+   "aliases": [
+    {
+     "text": "凡人眼鏡",
+     "reading": "ぼんじんめがね"
+    }
+   ],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "凡人眼鏡"
+    ]
+   }
+  },
+  {
+   "id": "c11292",
+   "kind": "person",
+   "name": "マコト",
+   "reading": "マコト",
+   "romaji": "Makoto",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c11293",
+   "kind": "person",
+   "name": "ストーン警部補",
+   "romaji": "Lieutenant Stone",
+   "aliases": [
+    {
+     "text": "ストーン",
+     "reading": "ストーン"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "reading": "ストーンけいぶほ",
+   "hand": {
+    "fields": [
+     "reading"
+    ],
+    "aliases": [
+     "ストーン"
+    ]
+   }
+  },
+  {
+   "id": "c11294",
+   "kind": "person",
+   "name": "ネス警部",
+   "romaji": "Inspector Ness",
+   "aliases": [
+    {
+     "text": "ネス",
+     "reading": "ネス"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "reading": "ネスけいぶ",
+   "hand": {
+    "fields": [
+     "reading"
+    ],
+    "aliases": [
+     "ネス"
+    ]
+   }
+  },
+  {
+   "id": "person:ryuuga",
+   "kind": "person",
+   "name": "リューガ",
+   "reading": "リューガ",
+   "romaji": "Ryuuga",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:hadou-kouzou",
+   "kind": "person",
+   "name": "覇道 鋼造",
+   "family": "覇道",
+   "given": "鋼造",
+   "family_reading": "はどう",
+   "given_reading": "こうぞう",
+   "reading": "はどう こうぞう",
+   "romaji": "Hadou Kouzou",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:dunsany",
+   "kind": "person",
+   "name": "ダンセイニ",
+   "reading": "ダンセイニ",
+   "romaji": "Dunsany",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:inada",
+   "kind": "person",
+   "name": "稲田",
+   "reading": "いなだ",
+   "romaji": "Inada",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:wilbur-whateley",
+   "kind": "person",
+   "name": "ウィルバー・ウェイトリイ",
+   "reading": "ウィルバー・ウェイトリイ",
+   "romaji": "Wilbur Whateley",
+   "aliases": [
+    {
+     "text": "ウィルバー",
+     "reading": "ウィルバー"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:armitage",
+   "kind": "person",
+   "name": "アーミティッジ",
+   "reading": "アーミティッジ",
+   "romaji": "Armitage",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:rlyeh-text",
+   "kind": "person",
+   "name": "ルルイエ異本",
+   "reading": "ルルイエいほん",
+   "romaji": "R'lyeh Text",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:cthugha",
+   "kind": "person",
+   "name": "クトゥグア",
+   "reading": "クトゥグア",
+   "romaji": "Cthugha",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ithaqua",
+   "kind": "person",
+   "name": "イタクァ",
+   "reading": "イタクァ",
+   "romaji": "Ithaqua",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:atlach-nacha",
+   "kind": "person",
+   "name": "アトラック＝ナチャ",
+   "reading": "アトラック・ナチャ",
+   "romaji": "Atlach-Nacha",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:arkham",
+   "kind": "place",
+   "name": "アーカムシティ",
+   "reading": "アーカムシティ",
+   "romaji": "Arkham City",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

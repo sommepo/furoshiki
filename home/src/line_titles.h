@@ -25,6 +25,7 @@
 #include <QRectF>
 #include <QString>
 #include <QStringList>
+#include "line_clean.h"
 
 namespace Home::Lines {
 
@@ -54,8 +55,16 @@ struct Title {
     QString process;     ///< The program's file name: "game.exe"
     QStringList codes;   ///< Hook codes put in besides the engine's own
     QStringList threads; ///< The threads that are its dialogue
+    Cleaning clean;      ///< What is taken out of the hook's lines ("clean" in the file)
     bool hook_auto{true}; ///< Read by itself when its program is seen running
     QString path;        ///< The program's whole path where known (its box art is found by it)
+    // A title that can be read both ways keeps what each needs, and `by` says which is in use.
+    /// Read by OCR: how a text hook for it stands. Empty: none was looked for. "try": they are
+    /// tried while OCR reads. "found": `engine` and `threads` read it, and the user was not asked
+    /// yet. "kept": the same, and the user stays with OCR. "none": every one was tried.
+    /// "stopped": the user stopped the search.
+    QString hooks;
+    QStringList tried;   ///< The hook engines that did not read it, by key
     QString console;     ///< The console it is a game of, as the library names them; empty: by its program
 };
 
@@ -173,6 +182,12 @@ QString AddWindow(Sources& sources, const QString& title, const QString& window,
                   const QList<Box>& more = {});
 /// The same for a title read by a hook: `hook` has its engine, script, process, codes and threads.
 QString AddHook(Sources& sources, const QString& title, const Title& hook, const QString& record_key);
+/// Whether a title has what it needs to be read `by` "ocr" (a window and an area) or "hook" (an
+/// engine, a program and what the engine reads with).
+[[nodiscard]] bool CanRead(const Title& title, const QString& by);
+/// The title is read `by` "ocr" or "hook" from now on; its ID stays, and with it its statistics.
+/// False when CanRead says no, or there is no such title.
+bool ReadBy(Sources& sources, const QString& id, const QString& by);
 /// Returns auto-hook titles matching `process` when exactly one title is configured for it
 /// (if multiple titles share an emulator process, selection is left manual).
 [[nodiscard]] QList<Title> HookedIn(const Sources& sources, const QString& process);

@@ -202,6 +202,20 @@ public:
     /// rows of RGBA bytes, or nothing. False when the core takes none.
     using GrabDone = std::function<void(const uint8_t* rgba, uint32_t width, uint32_t height, uint32_t stride)>;
     bool Grab(uint32_t what, GrabDone done);
+    /// A command only the core can carry out (reader_core_api.development): its result, with the
+    /// answer or the reason in `reply`. -1 also for a core without such commands.
+    int32_t Development(const std::string& command, std::string& reply);
+
+    /// The first controller's sticks (-32768 to 32767) and triggers (0 to 255) as the development
+    /// channel holds them, over what the controller says. Nothing: the controller's own.
+    struct HeldAxes {
+        std::optional<std::pair<int16_t, int16_t>> left, right;
+        std::optional<uint8_t> triggers[2];
+    };
+    void HoldAxes(const HeldAxes& axes) {
+        std::scoped_lock lock{mutex};
+        held_axes = axes;
+    }
 
     /// Runs a game (a file, or an installed title's ID). False with `error` when it did not start.
     bool LoadGame(const std::string& game, std::string& error);
@@ -275,6 +289,7 @@ private:
     ProfileSource profiles;
     mutable std::mutex mutex; ///< Guards what follows (the core's thread and the program's)
     PadSource pads;
+    HeldAxes held_axes;
     std::function<void(const std::string&)> saved;
     std::function<void(const std::string&, const std::string&)> game_loaded;
     std::function<void()> game_stopped;

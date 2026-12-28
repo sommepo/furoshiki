@@ -31,6 +31,8 @@ key Enter
 wait 300
 key Enter
 wait 4200
+companion-press layer
+wait 300
 screen $home/2-strip.png
 strip-say
 strip-lookup 0
@@ -47,6 +49,7 @@ wait 400
 grab $home/5-log.png
 key Escape
 key Up
+window-maximize
 lines-add clipboard 写した文
 wait 300
 key Right
@@ -61,8 +64,18 @@ wait 700
 clipboard 二行目も写した。
 wait 900
 screen $home/6-clipboard.png
-lines-stop
+companion-press library
 wait 700
+key Delete
+wait 300
+grab $home/7-remove.png
+key Down
+key Enter
+wait 700
+grab $home/8-removed.png
+clipboard 消した後の文です。
+wait 900
+window-say
 quit
 X
 python3 -I "$here/lines_server.py" "$port" > "$home/server.log" 2>&1 &
@@ -81,10 +94,16 @@ db = sqlite3.connect(home / "data/program/reader/reader.db")
 rows = db.execute("SELECT game, text, chars FROM lines ORDER BY id").fetchall()
 sources = json.loads((home / "data/program/sources.json").read_text(encoding="utf-8"))
 ids = {t["by"]: t["id"] for t in sources["titles"]}
+problems = []
+# The clipboard's title was removed while it was read: nothing after that is its line.
+if "clipboard" in ids:
+    problems.append("the removed title is still in sources.json")
+others = {game for game, _, _ in rows if game not in ids.values()}
+if len(others) == 1:
+    ids["clipboard"] = others.pop()
 got = {by: [(text, counted) for game, text, counted in rows if game == ids[by]] for by in ids}
 want_ws = ["山道は細く、曲がりくねっている。", "助手席の奈美は、まだ眠っていた。", "雨が降り始めた。ワイパーを動かす。"]
 want_clip = ["写した一行目の文です。", "二行目も写した。"]
-problems = []
 if [text for text, _ in got.get("websocket", [])] != want_ws:
     problems.append(f"websocket lines: {got.get('websocket')}")
 if [text for text, _ in got.get("clipboard", [])] != want_clip:
@@ -101,6 +120,8 @@ print(f"lines by WebSocket: {len(got.get('websocket', []))}, from the clipboard:
 for line in log.splitlines():
     if "strip:" in line:
         print(line.strip())
+if "window: shown, maximized" not in log:
+    problems.append("the maximized window did not come back maximized")
 if (home / "data/dictionaries").exists() and "popup open" not in log:
     problems.append("the lookup's popup did not open")
 for problem in problems:

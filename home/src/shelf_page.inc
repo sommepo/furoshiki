@@ -188,6 +188,7 @@ struct TitleRecord {
     QString japanese;                ///< Its own title ("title"), as the game is called in Japan
     QString summary;                 ///< A short description for the game page (titles/summaries, dev line only)
     QString summary_ja;              ///< The same in Japanese, Wikipedia's lead (titles/summaries-ja)
+    bool jiten_shared{}; ///< Further decks belong to it: a collection
 };
 
 TitleRecord RecordOf(const QString& id) {
@@ -209,6 +210,7 @@ TitleRecord RecordOf(const QString& id) {
                                                                              : record.value(QStringLiteral("vndb")).toString(),
                               {}};
             found.figures = Home::Jiten::Of(record);
+            found.jiten_shared = !record.value(QStringLiteral("jiten_also")).toArray().isEmpty();
             found.japanese = record.value(QStringLiteral("title")).toString();
 #ifndef HOME_PUBLIC
             found.summary = JsonFile::Read(folder.filePath(QStringLiteral("summaries/%1.json").arg(found.key))).value(QStringLiteral("text")).toString();
@@ -289,7 +291,7 @@ QList<CastMember> CastOf(const QString& key, int most, int* more) {
 /// display another platform's artwork.
 QString ArtPlatform(const QString& game_id) {
     const std::string console = ::Library::ConsoleOfId(game_id.toStdString());
-    static const std::pair<const char*, const char*> other[] = {{"psvita", "psv"}, {"3ds", "n3d"}, {"switch", "swi"}, {"dc", "drc"}};
+    static const std::pair<const char*, const char*> other[] = {{"psvita", "psv"}, {"3ds", "n3d"}, {"switch", "swi"}, {"dc", "drc"}, {"saturn", "sat"}, {"pc98", "p98"}};
     for (const auto& [key, name] : other) {
         if (console == key) {
             return QString::fromLatin1(name);
@@ -369,16 +371,21 @@ double Advance(const QFont& font, const QString& text) {
     return QFontMetricsF(font).horizontalAdvance(text);
 }
 
-/// Active text with a humming Strong Halo glow around its edges.
+/// How strong the glow of what is selected is. It says where the selection is, so it stands still.
+constexpr double HaloLevel = 0.82, BeamLevel = 0.78;
+
+/// The selected text, with a glow round its edges.
 double PutHalo(QPainter& p, const QFont& font, double x, double baseline, const QString& text, const QColor& ink,
-               const QColor& glow, double phase, bool light_ground, int align = 0) {
+               const QColor& glow, double /*phase*/, bool light_ground, int align = 0) {
     const double width = Advance(font, text);
     const double left = align == 1 ? x - width : align == 2 ? x - width / 2 : x;
-    const double hum = 0.82 + 0.18 * std::sin(phase * 2.6);
+    if (!InClip(p, LineArea(font, left, baseline, width))) {
+        return width;
+    }
     p.setFont(font);
     static constexpr double Ring[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7, 0.7}, {-0.7, 0.7}, {0.7, -0.7}, {-0.7, -0.7}};
-    const double outer_a = (light_ground ? 0.08 : 0.14) * hum;
-    const double inner_a = (light_ground ? 0.14 : 0.26) * hum;
+    const double outer_a = (light_ground ? 0.08 : 0.14) * HaloLevel;
+    const double inner_a = (light_ground ? 0.14 : 0.26) * HaloLevel;
     p.setPen(Faded(glow, outer_a));
     for (const auto& off : Ring) {
         p.drawText(QPointF(left + off[0] * 4.2, baseline + off[1] * 4.2), text);
@@ -393,13 +400,12 @@ double PutHalo(QPainter& p, const QFont& font, double x, double baseline, const 
 }
 
 /// A dot with PutHalo's two rings of glow round it.
-void HaloDot(QPainter& p, const QPointF& at, double radius, const QColor& colour, double phase, bool light_ground) {
-    const double hum = 0.82 + 0.18 * std::sin(phase * 2.6);
+void HaloDot(QPainter& p, const QPointF& at, double radius, const QColor& colour, double /*phase*/, bool light_ground) {
     p.save();
     p.setPen(Qt::NoPen);
-    p.setBrush(Faded(colour, (light_ground ? 0.08 : 0.14) * hum));
+    p.setBrush(Faded(colour, (light_ground ? 0.08 : 0.14) * HaloLevel));
     p.drawEllipse(at, radius + 4.2, radius + 4.2);
-    p.setBrush(Faded(colour, (light_ground ? 0.14 : 0.26) * hum));
+    p.setBrush(Faded(colour, (light_ground ? 0.14 : 0.26) * HaloLevel));
     p.drawEllipse(at, radius + 1.9, radius + 1.9);
     p.setBrush(colour);
     p.drawEllipse(at, radius, radius);
@@ -407,31 +413,29 @@ void HaloDot(QPainter& p, const QPointF& at, double radius, const QColor& colour
 }
 
 /// A level hairline with the same glow.
-void HaloRule(QPainter& p, double left, double right, double y, const QColor& colour, double phase, bool light_ground) {
-    const double hum = 0.82 + 0.18 * std::sin(phase * 2.6);
+void HaloRule(QPainter& p, double left, double right, double y, const QColor& colour, double /*phase*/, bool light_ground) {
     p.save();
     p.setPen(Qt::NoPen);
-    p.setBrush(Faded(colour, (light_ground ? 0.08 : 0.14) * hum));
+    p.setBrush(Faded(colour, (light_ground ? 0.08 : 0.14) * HaloLevel));
     p.drawRoundedRect(QRectF(left - 4.2, y - 4.2, right - left + 8.4, 9.4), 4.7, 4.7);
-    p.setBrush(Faded(colour, (light_ground ? 0.14 : 0.26) * hum));
+    p.setBrush(Faded(colour, (light_ground ? 0.14 : 0.26) * HaloLevel));
     p.drawRoundedRect(QRectF(left - 1.9, y - 1.9, right - left + 3.8, 4.8), 2.4, 2.4);
     p.restore();
     p.fillRect(QRectF(left, y, right - left, 1), colour);
 }
 
-/// Nocturne's horizontal luminous electric beam slicing through the active selection.
-void PaintBeam(QPainter& p, double left, double right, double cy, const QColor& ink, const QColor& glow, double phase) {
-    const double hum = 0.78 + 0.22 * std::sin(phase * 2.6);
+/// Nocturne's level line of light through the selected row. It stands still, as PutHalo does.
+void PaintBeam(QPainter& p, double left, double right, double cy, const QColor& ink, const QColor& glow, double /*phase*/) {
     QLinearGradient core(left, cy, right, cy);
     core.setColorAt(0.0, Faded(glow, 0.0));
-    core.setColorAt(0.10, Faded(glow, 0.55 * hum));
-    core.setColorAt(0.36, Faded(ink, 0.94 * hum));
-    core.setColorAt(0.72, Faded(glow, 0.80 * hum));
+    core.setColorAt(0.10, Faded(glow, 0.55 * BeamLevel));
+    core.setColorAt(0.36, Faded(ink, 0.94 * BeamLevel));
+    core.setColorAt(0.72, Faded(glow, 0.80 * BeamLevel));
     core.setColorAt(1.0, Faded(glow, 0.0));
     QLinearGradient halo(left, cy, right, cy);
     halo.setColorAt(0.0, Faded(glow, 0.0));
-    halo.setColorAt(0.18, Faded(glow, 0.22 * hum));
-    halo.setColorAt(0.68, Faded(glow, 0.16 * hum));
+    halo.setColorAt(0.18, Faded(glow, 0.22 * BeamLevel));
+    halo.setColorAt(0.68, Faded(glow, 0.16 * BeamLevel));
     halo.setColorAt(1.0, Faded(glow, 0.0));
     p.fillRect(QRectF(left, cy - 6.0, right - left, 12.0), halo);
     p.fillRect(QRectF(left, cy - 0.85, right - left, 1.7), core);
@@ -670,27 +674,16 @@ struct SpineStyle {
 };
 
 const SpineStyle* SpineStyleOf(const QString& platform) {
-    static const QHash<QString, SpineStyle> styles = {
-        // Iteration A (Authentic Studio Cases): matched across desktop and Android.
-        {QStringLiteral("swi"), {0.066, QColor(0xc8, 0x1e, 0x32), Qt::white, QColor(0xa8, 0x14, 0x26), Qt::white, 0.13, "SWI", QColor(255, 255, 255, 50), QColor(0, 0, 0, 0), QColor(255, 255, 255, 204), false}},
-        {QStringLiteral("ps2"), {0.075, QColor(0xec, 0xef, 0xf4), QColor(0x0f, 0x17, 0x2a), QColor(0x0f, 0x17, 0x2a), QColor(0xf8, 0xfa, 0xfc), 0.16, "PS2", QColor(0x25, 0x63, 0xeb), QColor(0x1e, 0x29, 0x3b), QColor(0x93, 0xc5, 0xfd), true}},
-        {QStringLiteral("ps1"), {0.055, QColor(0x1c, 0x1d, 0x22), QColor(0xf4, 0xf4, 0xf5), QColor(0x0b, 0x0b, 0x0e), QColor(0xe4, 0xe4, 0xe7), 0.16, "PS1", QColor(0x9c, 0xa3, 0xaf), QColor(0x1c, 0x1d, 0x22), QColor(0xa1, 0xa1, 0xaa), true}},
-        {QStringLiteral("psp"), {0.082, QColor(0xe8, 0xe5, 0xdc), QColor(0x17, 0x17, 0x17), QColor(0x14, 0x14, 0x18), QColor(0xf3, 0xf4, 0xf6), 0.13, "PSP", QColor(0xd4, 0xa0, 0x17), QColor(0x1e, 0x3a, 0x5f), QColor(0xe2, 0xe8, 0xf0), true}},
-        {QStringLiteral("psv"), {0.080, QColor(0x1d, 0x4e, 0xd8), Qt::white, QColor(0x17, 0x25, 0x54), QColor(0x93, 0xc5, 0xfd), 0.13, "VITA", QColor(0x38, 0xbd, 0xf8), QColor(0x17, 0x25, 0x54), QColor(0x93, 0xc5, 0xfd), true}},
-        {QStringLiteral("drc"), {0.062, QColor(0xeb, 0xe7, 0xde), QColor(0x1f, 0x29, 0x37), QColor(0xea, 0x58, 0x0c), Qt::white, 0.15, "DC", QColor(0, 0, 0, 0), QColor(0xeb, 0xe7, 0xde), QColor(0x6b, 0x72, 0x80), true}},
-        {QStringLiteral("n3d"), {0.070, QColor(0xe2, 0xe6, 0xee), QColor(0x1e, 0x29, 0x3b), QColor(0xf1, 0xf5, 0xf9), QColor(0x0f, 0x17, 0x2a), 0.12, "3DS", QColor(0xdc, 0x26, 0x26), QColor(0xe2, 0xe6, 0xee), QColor(0x47, 0x55, 0x69), true}},
-        {QStringLiteral("nds"), {0.085, QColor(0xe2, 0xe6, 0xee), QColor(0x1e, 0x29, 0x3b), QColor(0xcb, 0xd5, 0xe1), QColor(0x0f, 0x17, 0x2a), 0.13, "DS", QColor(0x64, 0x74, 0x8b), QColor(0xe2, 0xe6, 0xee), QColor(0x47, 0x55, 0x69), true}},
-        {QStringLiteral("pc"),  {0.100, QColor(0x1e, 0x29, 0x48), QColor(0xec, 0xe5, 0xd3), QColor(0x10, 0x1a, 0x3a), QColor(0xec, 0xe5, 0xd3), 0.10, "PC", QColor(0xd9, 0x47, 0x2b), QColor(0, 0, 0, 0), QColor(0x8a, 0x93, 0xb5), false}},
-        {QStringLiteral("ps3"), {0.075, QColor(0x14, 0x14, 0x16), Qt::white, QColor(0x05, 0x05, 0x06), Qt::white, 0.12, "PS3", QColor(0xd9, 0x47, 0x2b), QColor(0, 0, 0, 0), Qt::white, false}},
-        {QStringLiteral("wii"), {0.075, QColor(0xf1, 0xf4, 0xf6), QColor(0x2b, 0x36, 0x40), QColor(0xe4, 0xe9, 0xed), QColor(0x5c, 0x6b, 0x78), 0.13, "WII", QColor(0x34, 0xbe, 0xd8), QColor(0, 0, 0, 0), QColor(0x5c, 0x6b, 0x78), false}},
-        {QStringLiteral("gc"), {0.075, QColor(0x1b, 0x1a, 0x22), QColor(0xf4, 0xf4, 0xf5), QColor(0x5a, 0x4b, 0x9a), QColor(0xff, 0xff, 0xff), 0.15, "GC", QColor(0, 0, 0, 0), QColor(0, 0, 0, 0), QColor(0xa1, 0xa1, 0xaa), false}},
-        {QStringLiteral("xbox"), {0.075, QColor(0x3f, 0x7a, 0x2a), QColor(0xff, 0xff, 0xff), QColor(0x2c, 0x5a, 0x1c), QColor(0xff, 0xff, 0xff), 0.13, "XBOX", QColor(0xa8, 0xd8, 0x6e), QColor(0, 0, 0, 0), QColor(0xd8, 0xf0, 0xc0), false}},
-        {QStringLiteral("gba"), {0.085, QColor(0x2b, 0x2f, 0x6e), QColor(0xff, 0xff, 0xff), QColor(0x1b, 0x1e, 0x4c), QColor(0xd7, 0xdb, 0xff), 0.14, "GBA", QColor(0x8f, 0x96, 0xe8), QColor(0, 0, 0, 0), QColor(0xb6, 0xbb, 0xf0), false}},
-        {QStringLiteral("md"), {0.100, QColor(0x17, 0x17, 0x1b), QColor(0xf4, 0xf4, 0xf5), QColor(0x0a, 0x0a, 0x0c), QColor(0xf4, 0xf4, 0xf5), 0.14, "MD", QColor(0xc8, 0x1e, 0x32), QColor(0, 0, 0, 0), QColor(0xa1, 0xa1, 0xaa), false}},
-        {QStringLiteral("nes"), {0.100, QColor(0xa8, 0x34, 0x3c), QColor(0xff, 0xf5, 0xe6), QColor(0x7c, 0x22, 0x2a), QColor(0xff, 0xf5, 0xe6), 0.13, "FC", QColor(0xe0, 0xc2, 0x7a), QColor(0, 0, 0, 0), QColor(0xf0, 0xd6, 0xc8), false}},
-        {QStringLiteral("pce"), {0.060, QColor(0xec, 0xe6, 0xd8), QColor(0x2a, 0x26, 0x22), QColor(0xd9, 0x47, 0x2b), QColor(0xff, 0xff, 0xff), 0.14, "PCE", QColor(0, 0, 0, 0), QColor(0, 0, 0, 0), QColor(0x6b, 0x64, 0x5a), false}},
-        {QStringLiteral("app"), {0.080, QColor(0x26, 0x2b, 0x36), QColor(0xec, 0xed, 0xf2), QColor(0x18, 0x1c, 0x25), QColor(0xec, 0xed, 0xf2), 0.10, "APP", QColor(0, 0, 0, 0), QColor(0, 0, 0, 0), QColor(0x8a, 0x93, 0xb5), false}},
-    };
+    static const QHash<QString, SpineStyle> styles = [] {
+        QHash<QString, SpineStyle> all;
+        for (const ::Library::SpineStyle& one : ::Library::SpineStyles) {
+            const auto colour = [](std::uint32_t argb) { return QColor::fromRgba(argb); };
+            all.insert(QString::fromUtf8(one.platform.data(), static_cast<qsizetype>(one.platform.size())),
+                       {one.shape, colour(one.body), colour(one.ink), colour(one.band), colour(one.band_ink), one.band_share, one.name,
+                        colour(one.rule), colour(one.foot), colour(one.foot_ink), one.serial});
+        }
+        return all;
+    }();
     const auto found = styles.constFind(platform);
     return found == styles.constEnd() ? nullptr : &*found;
 }
@@ -891,6 +884,8 @@ QString PlatformOfSystem(const QString& system) {
                                                {QStringLiteral("PlayStation Portable"), QStringLiteral("psp")},
                                                {QStringLiteral("PlayStation Vita"), QStringLiteral("psv")},
                                                {QStringLiteral("Dreamcast"), QStringLiteral("drc")},
+                                               {QStringLiteral("Sega Saturn"), QStringLiteral("sat")},
+                                               {QStringLiteral("NEC PC-98"), QStringLiteral("p98")},
                                                {QStringLiteral("Nintendo Wii"), QStringLiteral("wii")},
                                                {QStringLiteral("Nintendo GameCube"), QStringLiteral("gc")},
                                                {QStringLiteral("Xbox"), QStringLiteral("xbox")},
@@ -1081,22 +1076,19 @@ void HomeWindow::ShelfLoad() {
         shelf_themes.append(theme.second);
     }
     QSettings settings;
-    // Default to the shelf view; F3 or setting look/shape to "save" switches back to the legacy
-    // save menu in dev builds.
-#ifdef HOME_PUBLIC
-    shelf_on = true; // a published build has the shelf alone
-#else
-    shelf_on = settings.value(QStringLiteral("look/shape")).toString() != QStringLiteral("save");
-#endif
     // The setting was once a switch for the dots alone ("shelf/dots"), taken over where it is there.
-    SetBackground(settings.value(QStringLiteral("shelf/background"),
-                                 settings.value(QStringLiteral("shelf/dots"), true).toBool() ? QStringLiteral("dots") : QStringLiteral("off")).toString(),
-                  false);
+    // A copy set up before new ones began without a background keeps the dots it has.
+    const bool dots = settings.value(QStringLiteral("shelf/dots"), settings.contains(QStringLiteral("welcome/shown"))).toBool();
+    SetBackground(settings.value(QStringLiteral("shelf/background"), dots ? QStringLiteral("dots") : QStringLiteral("off")).toString(), false);
+    if (!settings.contains(QStringLiteral("shelf/background"))) {
+        settings.setValue(QStringLiteral("shelf/background"), background);
+    }
     show_stats_tab = settings.value(QStringLiteral("shelf/show_stats"), true).toBool();
     overlay_blur = settings.value(QStringLiteral("shelf/overlay_blur"), true).toBool();
     shelf_layout = std::clamp(settings.value(QStringLiteral("shelf/layout"), 3).toInt(), 0, 5);
     SetJapaneseTitles(settings.value(QStringLiteral("library/titles")).toString() == QStringLiteral("japanese"));
     all_games = settings.value(QStringLiteral("library/all_games"), true).toBool();
+    missing_on = settings.value(QStringLiteral("library/missing_games"), false).toBool();
     find_folders = settings.value(QStringLiteral("library/find_folders"), true).toBool();
     dots_mode = static_cast<int>((QDateTime::currentMSecsSinceEpoch() ^ reinterpret_cast<quintptr>(this)) % 3);
     if (dots_mode < 0) {
@@ -1104,9 +1096,7 @@ void HomeWindow::ShelfLoad() {
     }
     SetShelfTheme(settings.value(QStringLiteral("shelf/theme"), QStringLiteral("kon")).toString(), false);
     SortLoad();
-    if (shelf_on) {
-        TrackerAsk();
-    }
+    TrackerAsk();
 }
 
 QString HomeWindow::BackgroundShown() const {
@@ -1254,22 +1244,112 @@ AskCard::Colours HomeWindow::AskColours(QWidget* over) {
     return colours;
 }
 
-void HomeWindow::SetShelf(bool on, bool keep) {
-    shelf_on = on;
-    shelf_at = shelf_choice;
-    if (on && tracker_asked == 0) {
-        TrackerAsk();
-    }
-    if (keep) {
-        QSettings().setValue(QStringLiteral("look/shape"), on ? QStringLiteral("shelf") : QStringLiteral("save"));
-    }
-    setCursor(Qt::ArrowCursor);
-    Changed();
-}
-
 bool HomeWindow::ShelfShows(const Game& game) const {
     // Settings › Library › Show games: all, or only those a game script, a hook or OCR reads.
     return all_games || !ReadingMode() || HowRead(game) != ReadBy::None;
+}
+
+bool HomeWindow::IsMissing(const Game& game) {
+    return game.path.startsWith(QStringLiteral("missing://"));
+}
+
+double HomeWindow::BoxAlpha(const Game& game, double lift) {
+    return IsMissing(game) ? 0.34 + 0.18 * std::clamp(lift, 0.0, 1.0) : 1.0;
+}
+
+QString HomeWindow::KeyWord(const Game& game, qint64 read) {
+    return IsMissing(game) ? QStringLiteral("GAME FOLDERS") : PlayWord(read);
+}
+
+const QList<Game>& HomeWindow::MissingGames() const {
+    if (missing_games) {
+        return *missing_games;
+    }
+    missing_games.emplace();
+    if (!missing_on || !ReadingMode() || scripts == nullptr) {
+        return *missing_games;
+    }
+    // What each console's games are listed under, for those this computer has a core for.
+    const QString own = QStringLiteral("reader-home-");
+    QHash<QString, QString> systems;
+    if (cores != nullptr) {
+        for (const CoreRow& row : cores->Cores()) {
+            if (row.installed || row.listed) {
+                systems.insert(row.console, IsPcEngine(row.console) ? PcEngineSystem(row.console) : row.system);
+            }
+        }
+    }
+    for (const PlayConsole& console : consoles) {
+        if (!systems.contains(console.key)) {
+            systems.insert(console.key, IsPcEngine(console.key) ? PcEngineSystem(console.key) : ConsoleFull(console.key, console.name));
+        }
+    }
+    for (const App& app : library.apps) {
+        const QString key = app.app.mid(own.size());
+        if (app.app.startsWith(own) && !app.games.isEmpty() && systems.contains(key)) {
+            systems.insert(key, app.games.first().system);
+        }
+    }
+    const auto place = [](const QString& key) {
+        // A PC game read from its window ("lines") is the game an engine's core would play.
+        return IsPcEngine(key) || key == QStringLiteral("lines") ? std::string("pc") : key.toStdString();
+    };
+    std::vector<::Library::HeldGame> held;
+    const auto hold = [&](const QString& id, const QString& key) {
+        held.push_back({key.isEmpty() ? ::Library::ConsoleOfId(id.toStdString()) : place(key), id.toStdString(), RecordOf(id).key.toStdString()});
+    };
+    for (const Game& game : library.games) {
+        hold(game.id, game.app.startsWith(own) ? game.app.mid(own.size()) : QString());
+    }
+    for (const RemovedGame& game : Removed(SharedFolder())) {
+        hold(game.id, {});
+    }
+    QList<ScriptLibraryGame> listed;
+    std::vector<::Library::PublishedGame> published;
+    for (const ScriptLibraryGame& game : scripts->Published()) {
+        if (systems.contains(game.console)) {
+            listed.append(game);
+            published.push_back({place(game.console), game.id.toStdString(), game.title.toStdString(), RecordOf(game.id).key.toStdString()});
+        }
+    }
+    for (const std::size_t i : ::Library::MissingGames(published, held)) {
+        const ScriptLibraryGame& one = listed[static_cast<qsizetype>(i)];
+        Game game;
+        game.app = own + one.console;
+        game.system = systems.value(one.console);
+        game.id = one.id;
+        game.title = DiscRowTitle(one.title);
+        game.path = QStringLiteral("missing://%1/%2").arg(one.console, one.id);
+        missing_games->append(game);
+    }
+    return *missing_games;
+}
+
+void HomeWindow::ForgetMissing() {
+    missing_games.reset();
+    if (missing_on) {
+        shelf_stale = true;
+    }
+}
+
+QList<Game> HomeWindow::ShelfGames(const QString& system) const {
+    QList<Game> games;
+    for (const Game& game : GamesOf(system)) {
+        if (ShelfShows(game)) {
+            games.append(game);
+        }
+    }
+    for (const Game& game : MissingGames()) {
+        if (game.system == system) {
+            games.append(game);
+        }
+    }
+    return games;
+}
+
+int HomeWindow::ShelfOwned() {
+    const QList<ShelfTitle>& titles = ShelfTitles();
+    return static_cast<int>(std::count_if(titles.begin(), titles.end(), [](const ShelfTitle& title) { return !IsMissing(title.game); }));
 }
 
 QStringList HomeWindow::ShelfSections() const {
@@ -1282,6 +1362,11 @@ QStringList HomeWindow::ShelfSections() const {
         const QList<Game> games = GamesOf(system);
         if (std::any_of(games.begin(), games.end(), [this](const Game& game) { return ShelfShows(game); })) {
             sections.append(system);
+        }
+    }
+    for (const Game& game : MissingGames()) {
+        if (!sections.contains(game.system)) {
+            sections.append(game.system);
         }
     }
     if (frame_lists.on) {
@@ -1304,17 +1389,15 @@ const QList<HomeWindow::ShelfTitle>& HomeWindow::ShelfTitles() {
         if (shelf_section != 0 && shelf_section != i + 1) {
             continue;
         }
-        for (const Game& game : GamesOf(systems[i])) {
-            if (ShelfShows(game)) {
-                shelf_titles.append({game, systems[i]});
-                if (!ReadingMode()) {
-                    // What was played here in place of what was read.
-                    Game& shown = shelf_titles.last().game;
-                    const qint64 last = LastPlayed(game.path);
-                    shown.chars = 0;
-                    shown.active_ms = PlayTime(game.path);
-                    shown.last_day = last > 0 ? QDateTime::fromMSecsSinceEpoch(last).date().toString(Qt::ISODate) : QString();
-                }
+        for (const Game& game : ShelfGames(systems[i])) {
+            shelf_titles.append({game, systems[i]});
+            if (!ReadingMode()) {
+                // What was played here in place of what was read.
+                Game& shown = shelf_titles.last().game;
+                const qint64 last = LastPlayed(game.path);
+                shown.chars = 0;
+                shown.active_ms = PlayTime(game.path);
+                shown.last_day = last > 0 ? QDateTime::fromMSecsSinceEpoch(last).date().toString(Qt::ISODate) : QString();
             }
         }
     }
@@ -1354,6 +1437,9 @@ const QList<HomeWindow::ShelfTitle>& HomeWindow::ShelfTitles() {
         return (a < b) != down ? -1 : 1;
     };
     std::stable_sort(shelf_titles.begin(), shelf_titles.end(), [&](const ShelfTitle& x, const ShelfTitle& y) {
+        if (IsMissing(x.game) != IsMissing(y.game)) {
+            return IsMissing(y.game); // the library's own first, in any order
+        }
         const Facts& a = facts[x.game.path + QLatin1Char('\n') + x.game.id];
         const Facts& b = facts[y.game.path + QLatin1Char('\n') + y.game.id];
         for (const ShelfSortKey& by : order) {
@@ -1402,13 +1488,11 @@ void HomeWindow::SearchGames(const QString& typed) {
     };
     QList<Entry> all;
     for (const QString& system : ShelfSections()) {
-        for (const Game& game : GamesOf(system)) {
-            if (ShelfShows(game)) {
-                const TitleRecord record = RecordOf(game.id);
-                const QString shown = ShelfTitleOf(game.id, game.title);
-                all.append({game.path, shown + QStringLiteral("  ·  ") + SystemLabel(library, system),
-                            GameWords(QStringList{shown, game.title, record.english, record.japanese}.join(QLatin1Char('\n')))});
-            }
+        for (const Game& game : ShelfGames(system)) {
+            const TitleRecord record = RecordOf(game.id);
+            const QString shown = ShelfTitleOf(game.id, game.title);
+            all.append({game.path, shown + QStringLiteral("  ·  ") + SystemLabel(library, system) + (IsMissing(game) ? QStringLiteral("  ·  Not in library") : QString()),
+                        GameWords(QStringList{shown, game.title, record.english, record.japanese}.join(QLatin1Char('\n')))});
         }
     }
     const auto found = std::make_shared<QStringList>();
@@ -1439,7 +1523,7 @@ void HomeWindow::GoToGame(const QString& path) {
     if (shelf_section != 0) {
         // On its console's shelf, unless every game is on the one shown.
         for (int i = 0; i < sections.size(); ++i) {
-            const QList<Game> games = GamesOf(sections[i]);
+            const QList<Game> games = ShelfGames(sections[i]);
             if (std::any_of(games.begin(), games.end(), [&](const Game& game) { return game.path == path; })) {
                 SetShelfSection(i + 1);
                 break;
@@ -2403,6 +2487,11 @@ void HomeWindow::RemoveMissing(const QString& id, const QString& path) {
     Changed();
 }
 
+qint64 HomeWindow::JitenDeckOf(const QString& game) {
+    const TitleRecord record = RecordOf(game);
+    return record.jiten_shared ? 0 : record.jiten;
+}
+
 void HomeWindow::AskRemoveTitle() {
     const QList<ShelfTitle>& titles = ShelfTitles();
     if (shelf_choice >= titles.size()) {
@@ -2410,12 +2499,16 @@ void HomeWindow::AskRemoveTitle() {
         return;
     }
     const Game game = titles[shelf_choice].game;
+    if (IsMissing(game)) {
+        sounds.Play(Sound::Refuse); // nothing of it is in the library
+        return;
+    }
     const QString name = ShelfTitleOf(game.id, game.title);
     if (game.app != Lines::AppKey) {
         // A game found in a game folder: left off the shelf, its files where they are. Adding the
         // game or its folder again brings it back.
         OpenChoices(
-            QStringLiteral("Remove %1 from library?").arg(name), {QStringLiteral("Cancel"), QStringLiteral("Remove")}, 0,
+            QStringLiteral("Remove %1 from library?").arg(name), {QStringLiteral("Cancel"), QStringLiteral("Remove")}, -1,
             [this, game, name](int index) {
                 if (index != 1) {
                     return;
@@ -2434,27 +2527,21 @@ void HomeWindow::AskRemoveTitle() {
             {}, {}, QStringLiteral("Game files won't be deleted."));
         return;
     }
-    OpenChoices(QStringLiteral("Remove %1 from library?").arg(name), {QStringLiteral("Cancel"), QStringLiteral("Remove")}, 0,
+    OpenChoices(QStringLiteral("Remove %1 from library?").arg(name), {QStringLiteral("Cancel"), QStringLiteral("Remove")}, -1,
                 [this, game, name](int index) {
                     if (index != 1) {
                         return;
                     }
                     const QString folder = SharedFolder();
                     Lines::Sources sources = Lines::Load(folder);
-                    QString process;
-                    for (const Lines::Title& title : sources.titles) {
-                        if (title.id == game.id) {
-                            process = title.process;
-                        }
-                    }
                     if (!Lines::Remove(sources, game.id) || !Lines::Save(folder, sources)) {
                         sounds.Play(Sound::Refuse);
                         Say(QStringLiteral("Couldn't remove %1. Check that Furoshiki's data folder can be written").arg(name));
                         return;
                     }
                     qInfo("library: %s removed", qUtf8Printable(game.id));
-                    if (hook_stop && !process.isEmpty()) {
-                        hook_stop(process, game.id);
+                    if (title_removed) {
+                        title_removed(game.id);
                     }
                     if (lines_changed) {
                         lines_changed();
@@ -2473,6 +2560,9 @@ double HomeWindow::PaintGameKeys(QPainter& p, double x, double y, double right, 
     // Under a game page's play key, as Furoshiki for Android's game card has them: the backlog
     // (when lines were read here), the game's own settings on its core's options (a core's game)
     // and the way off the shelf (Delete does the same). Returns the bottom of the row.
+    if (IsMissing(game)) {
+        return y - 12; // no save, settings or place in the library to act on
+    }
     const ShelfLook& l = *shelf_look;
     const QFont face = ShelfFont(l.display, 11, 0.16);
     const double tall = 36;
@@ -2486,6 +2576,12 @@ double HomeWindow::PaintGameKeys(QPainter& p, double x, double y, double right, 
     }
     if (!ConsoleKeyOfGame(game.id).isEmpty()) {
         keys.append({QStringLiteral("GAME SETTINGS"), 34});
+    }
+    if (ReadingMode() && jiten_status && JitenList::HasKey() && JitenDeckOf(game.id) > 0) {
+        keys.append({QStringLiteral("JITEN"), 43});
+    }
+    if (opened && hooks_to_try.contains(game.id)) {
+        keys.append({QStringLiteral("TRY TEXT HOOKS"), 46});
     }
     // A resume state the play key does not offer (the game was quit without saving since, or
     // its saves changed): the way to it all the same.
@@ -2544,7 +2640,7 @@ void HomeWindow::FindArt() {
         return;
     }
     const Game& game = titles[shelf_choice].game;
-    OpenBoxArt(game.id, ShelfName(game.title), game.system, game.path, game);
+    OpenBoxArt(game.id, ShelfName(game.title), game.system, IsMissing(game) ? QString() : game.path, game);
 }
 
 BoxArtBox::Game HomeWindow::BoxArtGameOf(const QString& id, const QString& title, const QString& system, const QString& path, const Game& shelved) {
@@ -2758,7 +2854,7 @@ void HomeWindow::ShelfHover(const QPointF& at, bool lights) {
             index = hit.index;
         }
     }
-    const Qt::CursorShape shape = kind >= 0 && idle ? Qt::PointingHandCursor : Qt::ArrowCursor;
+    const Qt::CursorShape shape = kind < 0 || !idle ? Qt::ArrowCursor : Qt::PointingHandCursor;
     if (cursor().shape() != shape) {
         setCursor(shape);
     }
@@ -2769,6 +2865,7 @@ void HomeWindow::ShelfHover(const QPointF& at, bool lights) {
         shelf_hover_kind = kind;
         shelf_hover_index = index;
         HistoryHover(kind, index);
+        WallHover(kind, index);
         if (shelf_layout == 3 && !shelf_stage && !shelf_pages && !shelf_stats && !wizard_on && kind == 1 && index >= 0) {
             NeoSelectShelf(index, false);
         }
@@ -2786,8 +2883,12 @@ void HomeWindow::ShelfPlay() {
         }
         return;
     }
-    // Started as the save menu starts it: its console's page, its row, and that page's key.
+    // Started through its console's item and its row there, which Accept takes.
     const ShelfTitle title = titles[shelf_choice];
+    if (IsMissing(title.game)) {
+        OpenGameFolders();
+        return;
+    }
     const QList<Item> items = Items();
     for (int i = 0; i < items.size(); ++i) {
         if (items[i].kind != Item::System || items[i].system != title.system) {
@@ -2864,7 +2965,7 @@ void HomeWindow::SetPages(bool on) {
         // On the page it was on, if that is a settings section; else the first of the settings.
         const QList<Item> items = Items();
         const int cur = std::clamp(axis_choice, 0, static_cast<int>(items.size()) - 1);
-        if (!pages_visited || items[cur].kind == Item::System || items[cur].kind == Item::Statistics) {
+        if (!pages_visited || items[cur].kind == Item::System) {
             pages_visited = true;
             axis_choice = static_cast<int>(items.size()) - 1;
             for (int i = 0; i < items.size(); ++i) {
@@ -2906,9 +3007,6 @@ void HomeWindow::SetStats(bool on) {
 }
 
 void HomeWindow::OpenPages(std::function<void()> back) {
-    if (!shelf_on) {
-        SetShelf(true, false);
-    }
     // Out of whatever else the shelf showed (a title's stage, its Log, the wizard).
     wizard_on = false;
     pages_back = std::move(back);
@@ -3322,11 +3420,11 @@ bool HomeWindow::ShelfKey(int key) {
             switch (key) {
             case Qt::Key_Up:
             case Qt::Key_Down: {
-                // Move along the Settings left rail (skipping System and Statistics).
+                // Move along the Settings left rail (skipping System).
                 const QList<Item> all = Items();
                 QList<int> secs;
                 for (int i = 0; i < all.size(); ++i) {
-                    if (all[i].kind != Item::System && all[i].kind != Item::Statistics && !HiddenItem(all[i])) {
+                    if (all[i].kind != Item::System && !HiddenItem(all[i])) {
                         secs.append(i);
                     }
                 }
@@ -3417,7 +3515,7 @@ bool HomeWindow::ShelfKey(int key) {
             return true; // every theme at once (choice_picker.h)
         }
         if (look_row && !(renaming && key != Qt::Key_Left && key != Qt::Key_Right) && (key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Return || key == Qt::Key_Enter)) {
-            // Look: this page's own themes, not the save menu's.
+            // Look: the next theme, or the one before.
             const int count = std::max<int>(1, shelf_themes.size());
             const int at = static_cast<int>(shelf_themes.indexOf(shelf_look->key));
             SetShelfTheme(shelf_themes.value((at + (key == Qt::Key_Left ? count - 1 : 1)) % count), true);
@@ -3426,7 +3524,7 @@ bool HomeWindow::ShelfKey(int key) {
         }
         if (renaming && (key == Qt::Key_Return || key == Qt::Key_Enter) && page_row < page_rows.size() &&
             !(page.kind == Item::Settings && page.system == QStringLiteral("Developer"))) {
-            Rename(page.kind == Item::Settings || page.kind == Item::Dictionaries || page.kind == Item::Scripts || page.kind == Item::Cores || page.kind == Item::Saves || page.kind == Item::Ocr ? page.system : page.kind == Item::Consoles ? QStringLiteral("Consoles") : QStringLiteral("Statistics"),
+            Rename(page.kind == Item::Settings || page.kind == Item::Dictionaries || page.kind == Item::Scripts || page.kind == Item::Cores || page.kind == Item::Saves || page.kind == Item::Ocr ? page.system : QStringLiteral("Consoles"),
                    page_rows[page_row].title);
             return true;
         }
@@ -3434,7 +3532,7 @@ bool HomeWindow::ShelfKey(int key) {
             // Along the visible Settings pages, round from the last to the first and back.
             QList<int> pages;
             for (int i = 0; i < now.size(); ++i) {
-                if (now[i].kind != Item::System && now[i].kind != Item::Statistics && !HiddenItem(now[i])) {
+                if (now[i].kind != Item::System && !HiddenItem(now[i])) {
                     pages.append(i);
                 }
             }
@@ -3454,7 +3552,7 @@ bool HomeWindow::ShelfKey(int key) {
             return true;
         }
         if (key != Qt::Key_F4) {
-            // The rows are the save menu's own, and so is what a key does to them; only where
+            // What a key does to a row is the window's own (Key); only where
             // it would go along to a console's games it comes round to the pages again.
             shelf_passing = true;
             Key(key);
@@ -3682,7 +3780,7 @@ bool HomeWindow::ShelfKey(int key) {
         return true;
     }
     default:
-        return false; // F2, F5, F11, Escape: the window's own, as on the save menu
+        return false; // F2, F5, F11, Escape: the window's own (Key)
     }
 }
 
@@ -3819,6 +3917,8 @@ bool HomeWindow::ShelfClick(const QPointF& at, bool held) {
                 SetStage(false);
             } else if (hit.kind == 3) {
                 ShelfPlay();
+            } else if (hit.kind == 46) {
+                TryHooksOf(ShelfTitles().value(hit.index).game.id);
             } else if (hit.kind == 30) {
                 FindArt();
             } else if (hit.kind == 31) {
@@ -3856,6 +3956,14 @@ bool HomeWindow::ShelfClick(const QPointF& at, bool held) {
                     if (!saves_panel->PlayResume(titles[hit.index].game.path)) {
                         Say(QStringLiteral("Couldn't find the resume state"));
                     }
+                }
+            } else if (hit.kind == 43) {
+                const QList<ShelfTitle>& titles = ShelfTitles();
+                if (hit.index >= 0 && hit.index < titles.size() && jiten_status) {
+                    shelf_choice = hit.index;
+                    sounds.Play(Sound::Select);
+                    const Game& game = titles[hit.index].game;
+                    jiten_status(JitenDeckOf(game.id), ShelfTitleOf(game.id, game.title));
                 }
             } else if (hit.kind == 35) {
                 // The game page's REMOVE: the same question as Delete.
@@ -3923,7 +4031,19 @@ void HomeWindow::ShelfStep() {
     }
     // The background moves only in the window in use: behind another program (a game read by OCR,
     // a browser) it would redraw the whole page for nothing.
-    if (dots_on && !ReaderUi::ReducedMotion() && !playing_game && running.isEmpty() && isVisible() && !isMinimized() && isActiveWindow()) {
+    const bool in_use = !playing_game && running.isEmpty() && isVisible() && !isMinimized() && isActiveWindow();
+    // A part of the page, given on the sheet, drawn again.
+    const auto update_part = [this](const QRectF& part) {
+        const double fit = std::min(width() / SheetW, height() / SheetH);
+        update(QRectF((width() - SheetW * fit) / 2 + part.x() * fit, (height() - SheetH * fit) / 2 + part.y() * fit, part.width() * fit, part.height() * fit).toAlignedRect());
+    };
+    // The case in front sways slowly, by less than a pixel in a twentieth of a second at 1080p:
+    // that is how often it is drawn again, and only it.
+    if (in_use && NeoSwaying() && clock.elapsed() - neo_sway_last_ms >= 46) {
+        neo_sway_last_ms = clock.elapsed();
+        update_part(neo_sway_area);
+    }
+    if (dots_on && !ReaderUi::ReducedMotion() && in_use) {
         const qint64 now_ms = clock.elapsed();
         if (now_ms - dots_last_ms >= 32) { // ~30 fps cap to keep PC CPU usage negligible
             dots_last_ms = now_ms;
@@ -3971,7 +4091,7 @@ void HomeWindow::SetStage(bool on) {
     }
 }
 
-void HomeWindow::PaintShelf() {
+void HomeWindow::PaintShelf(const QRect& part) {
     const ShelfLook& l = *shelf_look;
     ShelfTitles();
     frame_lists.on = true;
@@ -4009,6 +4129,9 @@ void HomeWindow::PaintShelf() {
     glide(lift_t, 1, 0.075);
     glide(floor_at, shelf_section, 0.06);
     StepFlow(dt);
+    if (!still) {
+        neo_breathe += std::min(since, 0.1) * 1.85; // by the clock, however seldom the case is drawn
+    }
     NeoStep(dt);
     // What comes and goes softly under the pointer; what was not drawn last time goes.
     shelf_busy = false;
@@ -4043,6 +4166,9 @@ void HomeWindow::PaintShelf() {
     }
 
     QPainter p(this);
+    if (part != rect()) {
+        p.setClipRect(part); // told to the painter too, so that what is outside is not prepared
+    }
     const double fit = std::min(width() / SheetW, height() / SheetH);
     // An open game page's own backdrop covers the whole window: nothing is drawn under it.
     const bool covered = IsNeoLayout() && shelf_stage && neo_stage_p >= 1.0 && !neo_stage_bg.isNull() && pages_at <= 0 && stats_at <= 0 &&
@@ -4059,6 +4185,7 @@ void HomeWindow::PaintShelf() {
     }
     shelf_minute = QTime::currentTime().toString(QStringLiteral("HH:mm"));
     shelf_hits.clear();
+    neo_sway_area = QRectF();
     // The shelf goes up and out as the stage comes up into its place; top-level tabs
     // (Library, Statistics, Settings) slide horizontally left and right.
     // The wizard that adds a title comes over whichever of them it was opened from.
@@ -4243,7 +4370,7 @@ void HomeWindow::PaintShelf() {
         const int active_tab = shelf_pages ? 2 : shelf_stats ? 1 : 0;
         QString right_note;
         if (active_tab == 0) {
-            const int count = static_cast<int>(ShelfTitles().size());
+            const int count = ShelfOwned();
             right_note = QStringLiteral("%1 %2 · ").arg(count).arg(count == 1 ? QStringLiteral("GAME") : QStringLiteral("GAMES"));
         } else if (active_tab == 2 && renaming) {
             right_note = QStringLiteral("RENAMING · CLICK A ROW OR PRESS ENTER · ");
@@ -5395,8 +5522,7 @@ void HomeWindow::PaintPages(QPainter& p) {
     const QFont tiny = ShelfFont(l.mono, 9.5, 0.14);
     const QFont value = ShelfFont(l.mono, 12.5, 0.05);
     // What the page's rows are called under: a settings page's own name, else its label.
-    const QString page_name = item.kind == Item::Settings || item.kind == Item::Dictionaries || item.kind == Item::Scripts || item.kind == Item::Cores || item.kind == Item::Saves || item.kind == Item::Ocr ? item.system
-                              : item.kind == Item::Consoles ? QStringLiteral("Consoles") : QStringLiteral("Statistics");
+    const QString page_name = item.kind == Item::Settings || item.kind == Item::Dictionaries || item.kind == Item::Scripts || item.kind == Item::Cores || item.kind == Item::Saves || item.kind == Item::Ocr ? item.system : QStringLiteral("Consoles");
     const auto page_label = [&](const Item& one) { return Labelled(QStringLiteral("Page"), one.label).toUpper(); };
 
     p.save();
@@ -5406,7 +5532,7 @@ void HomeWindow::PaintPages(QPainter& p) {
     const bool light_ground = l.ground.lightness() > 140;
     int sections = 0;
     for (const Item& one : items) {
-        sections += (one.kind == Item::System || one.kind == Item::Statistics || HiddenItem(one)) ? 0 : 1;
+        sections += (one.kind == Item::System || HiddenItem(one)) ? 0 : 1;
     }
     const bool searching = !find_text.isNull();
     PaintSearchField(p);
@@ -5414,7 +5540,7 @@ void HomeWindow::PaintPages(QPainter& p) {
     const QFont section_face = ShelfFont(l.display, pitch < 50 ? 24 : 27, 0.02);
     double y = ShelfTop + 60;
     for (int i = 0; i < items.size(); ++i) {
-        if (items[i].kind == Item::System || items[i].kind == Item::Statistics || HiddenItem(items[i])) {
+        if (items[i].kind == Item::System || HiddenItem(items[i])) {
             continue;
         }
         const double lit = Ease(5, i, ShelfHovered(5, i));
@@ -5438,36 +5564,6 @@ void HomeWindow::PaintPages(QPainter& p) {
     // The Popup page's rows leave the right half to the popup itself, a little less with large text.
     const double left = 440, right = popup_page && !searching ? 830 + 150 * (MenuText::Sizes[MenuText::chosen] - 1) : ShelfRight, row_height = 34;
     const QFont name = ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 15.5);
-    if (item.kind == Item::Statistics) {
-        // The last 26 weeks, a square a day, a week a column, today at the bottom right: the
-        // more read, the more ink; a day that met the goal in the accent. Under the figures.
-        const QDate today = QDate::currentDate();
-        QHash<QString, qint64> read;
-        qint64 most = 1;
-        for (const Day& day : library.days) {
-            read.insert(day.day, day.chars);
-        }
-        const int weeks = 26;
-        const QDate first_day = today.addDays(-(today.dayOfWeek() - 1) - 7 * (weeks - 1));
-        for (QDate d = first_day; d <= today; d = d.addDays(1)) {
-            most = std::max(most, read.value(d.toString(Qt::ISODate)));
-        }
-        const double cell = 9, gap = 2, top = ShelfBottom - 7 * (cell + gap) + gap;
-        const int goal = DailyGoal();
-        for (QDate d = first_day; d <= today; d = d.addDays(1)) {
-            const int column = static_cast<int>(first_day.daysTo(d) / 7);
-            const qint64 chars = read.value(d.toString(Qt::ISODate));
-            const QRectF box(right - (weeks - column) * (cell + gap) + gap, top + (d.dayOfWeek() - 1) * (cell + gap), cell, cell);
-            if (chars <= 0) {
-                p.fillRect(box, Faded(l.rule, 0.55));
-            } else if (goal > 0 && chars >= goal) {
-                p.fillRect(box, l.accent);
-            } else {
-                p.fillRect(box, Faded(l.ink, 0.25 + 0.75 * std::sqrt(static_cast<double>(chars) / most)));
-            }
-        }
-        Put(p, tiny, right - weeks * (cell + gap) - 14, ShelfBottom - 2, QStringLiteral("26 WEEKS"), l.muted, 1);
-    }
 
     if (searching) {
         PaintFound(p, left, right);
@@ -5619,7 +5715,7 @@ void HomeWindow::PaintPages(QPainter& p) {
         row_places.insert(i, area);
         // The value, with room at its right for the sign of what the row is. A switch is its
         // own value; what else is said of it stays.
-        QString said = item.kind == Item::Settings && row.setting >= 0 && IsSetting(row.setting, "Look") ? l.name : row.value;
+        QString said = row.value;
         if (row.sign == Sign::Switch) {
             static const QRegularExpression state(QStringLiteral("^(ON|OFF)( · |$)"), QRegularExpression::CaseInsensitiveOption);
             said.remove(state);
@@ -5753,6 +5849,26 @@ void HomeWindow::PaintPages(QPainter& p) {
     PutKeys(p, tiny, ShelfRight, 674, row_keys);
 }
 
+/// Text hooks are tried with the game the next time OCR reads it, from the first again.
+void HomeWindow::TryHooksOf(const QString& id) {
+    Lines::Sources sources = Lines::Load(SharedFolder());
+    for (Lines::Title& title : sources.titles) {
+        if (title.id == id) {
+            title.hooks = QStringLiteral("try");
+            title.tried.clear();
+        }
+    }
+    if (!Lines::Save(SharedFolder(), sources)) {
+        sounds.Play(Sound::Refuse);
+        Say(QStringLiteral("Couldn't save the change. Check that Furoshiki's data folder can be written"));
+        return;
+    }
+    sounds.Play(Sound::Select);
+    hooks_to_try.remove(id);
+    Say(QStringLiteral("Text hooks will be tried the next time you read this game"));
+    update();
+}
+
 void HomeWindow::PaintStage(QPainter& p) {
     const ShelfLook& l = *shelf_look;
     const QList<ShelfTitle>& titles = ShelfTitles();
@@ -5788,7 +5904,10 @@ void HomeWindow::PaintStage(QPainter& p) {
         const double tall = ShelfBottom - ShelfTop, most = 500;
         const QSizeF size = tall * shape <= most ? QSizeF(tall * shape, tall) : QSizeF(most, most / shape);
         plate = QRectF(ShelfRight - size.width(), ShelfTop, size.width(), size.height());
+        p.save();
+        p.setOpacity(p.opacity() * BoxAlpha(game, 1));
         p.drawPixmap(plate, cover, QRectF(0, 0, cover.width(), cover.height()));
+        p.restore();
     }
     p.setPen(QPen(l.rule, 1));
     p.setBrush(Qt::NoBrush);
@@ -5825,14 +5944,14 @@ void HomeWindow::PaintStage(QPainter& p) {
     const TrackerTitle* tracked = TrackerOf(game.id);
     const qint64 read = tracked != nullptr ? tracked->read : game.chars;
     const QString day = tracked != nullptr ? std::max(tracked->last, game.last_day) : game.last_day;
-    Put(p, ShelfFont(l.display, 13, 0.16), key.center().x(), key.center().y() + 4.8, PlayWord(read),
+    Put(p, ShelfFont(l.display, 13, 0.16), key.center().x(), key.center().y() + 4.8, KeyWord(game, read),
         l.ground, 2);
     shelf_hits.append({key, 3, 0});
     const double keys_bottom = PaintGameKeys(p, ShelfLeft, key.bottom() + 12, ShelfLeft + column, shelf_choice, game, true);
     // Beside it, the last day read, and where it starts when it was quit with its place kept.
     const qint64 resume = ResumeSaved(game);
     Put(p, small, key.right() + 22, resume > 0 ? key.top() + 17 : key.center().y() + 4,
-        day.isEmpty() ? (ReadingMode() ? QStringLiteral("NOT STARTED") : QStringLiteral("NOT PLAYED")) : LastWord() + DayText(day, true), l.muted);
+        IsMissing(game) ? ReadSaid(game) : day.isEmpty() ? (ReadingMode() ? QStringLiteral("NOT STARTED") : QStringLiteral("NOT PLAYED")) : LastWord() + DayText(day, true), l.muted);
     if (resume > 0) {
         PutResumeLine(p, small, key.right() + 22, key.bottom() - 6, resume, l.ink, l.muted, column - (key.right() + 22 - ShelfLeft));
     }
@@ -5858,7 +5977,7 @@ void HomeWindow::PaintStage(QPainter& p) {
         facts.append({QStringLiteral("TEXT FROM"),
                   !way.isEmpty() ? Lines::ReadByOf(game.path)
                                  // A game no script reads is read from the emulator's own picture.
-                                 : QStringLiteral("%1 · %2").arg(ReadSaid(game), SystemShown(game, title.system).toUpper())});
+                                 : QStringLiteral("%1 · %2").arg(IsMissing(game) ? QStringLiteral("FUROSHIKI SCRIPT") : ReadSaid(game), SystemShown(game, title.system).toUpper())});
     }
     QString from; // whose figures the rows under it are
     // Jiten's figures of the title, from its record; the tracker adds what this reader knows of it.
@@ -5968,13 +6087,18 @@ void HomeWindow::PaintStage(QPainter& p) {
         return;
     }
     Put(p, small, ShelfLeft, 674, SystemShown(title.game, title.system).toUpper(), l.ink);
-    QList<QPair<QString, int>> stage_keys{{QStringLiteral("ENTER ") + PlayWord(read), Qt::Key_Return},
+    QList<QPair<QString, int>> stage_keys{{QStringLiteral("ENTER ") + KeyWord(game, read), Qt::Key_Return},
                                           {QStringLiteral("←"), Qt::Key_Left}, {QStringLiteral("→ NEXT GAME"), Qt::Key_Right},
-                                          {QStringLiteral("↑ LIBRARY"), Qt::Key_Up}, {QStringLiteral("↓ BACKLOG"), Qt::Key_Down}};
+                                          {QStringLiteral("↑ LIBRARY"), Qt::Key_Up}};
+    if (!IsMissing(game)) {
+        stage_keys.append({QStringLiteral("↓ BACKLOG"), Qt::Key_Down});
+    }
     if (art_missing) {
         stage_keys.append({QStringLiteral("F BOX ART"), Qt::Key_F});
     }
-    stage_keys.append({QStringLiteral("DEL REMOVE"), Qt::Key_Delete});
+    if (!IsMissing(game)) {
+        stage_keys.append({QStringLiteral("DEL REMOVE"), Qt::Key_Delete});
+    }
     stage_keys.append({QStringLiteral("F2 SETTINGS"), Qt::Key_F2});
     PutKeys(p, tiny, ShelfRight, 674, stage_keys);
 }
@@ -6087,6 +6211,11 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
         const ShelfTitle& title = titles[i];
         const Game& game = title.game;
         shelf_hits.append({box.adjusted(0, 0, 0, 10 * lift), 1, i});
+        // A missing game's spine lets the page through; open, only its cover does.
+        p.save();
+        const auto unveil = qScopeGuard([&p] { p.restore(); });
+        const double veil = BoxAlpha(game, lift);
+        p.setOpacity(p.opacity() * (veil + (1 - veil) * open));
         p.fillRect(box, l.raised);
         const QString console = SystemLabel(library, title.system).toUpper();
         // No game script reads it and OCR does not either: marked, closed and open.
@@ -6224,14 +6353,17 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
                 const QSizeF shown(cover.width() * scale, cover.height() * scale);
                 p.fillRect(plate, l.ground);
                 const QRectF shown_rect(plate.left() + (plate.width() - shown.width()) / 2, plate.top() + (plate.height() - shown.height()) / 2, shown.width(), shown.height());
+                p.save();
+                p.setOpacity(p.opacity() * BoxAlpha(game, 1));
                 p.drawPixmap(shown_rect, cover, QRectF(0, 0, cover.width(), cover.height()));
+                p.restore();
                 PaintCornerTicks(p, shown_rect, l.accent, 7.0);
             }
             p.fillRect(QRectF(plate.right(), box.top(), 1, height), l.rule);
             const double tx = plate.right() + 28, tw = box.left() + plates[i] + SpineOpen * (1 - PlateShare) - 28 - tx;
             // What reads it: a core and its console, or lines and how they come.
             const QString way = Lines::WayOf(game.path);
-            double at = tx + Put(p, small, tx, box.top() + 36, way.isEmpty() ? SystemShown(game, title.system).toUpper() + (ocr_games.contains(game.id) ? QStringLiteral(" · OCR") : QString()) : SystemShown(game, title.system).toUpper() + QStringLiteral(" · ") + Lines::ReadByOf(game.path), SmallAccent(ColoursOf(l)));
+            double at = tx + Put(p, small, tx, box.top() + 36, way.isEmpty() ? SystemShown(game, title.system).toUpper() + (IsMissing(game) ? QStringLiteral(" · ") + ReadSaid(game) : ocr_games.contains(game.id) ? QStringLiteral(" · OCR") : QString()) : SystemShown(game, title.system).toUpper() + QStringLiteral(" · ") + Lines::ReadByOf(game.path), SmallAccent(ColoursOf(l)));
             at += Put(p, small, at, box.top() + 36, QStringLiteral(" · "), l.muted);
             const double read_end = PutReadBy(p, small, at + 2, box.top() + 36, how, ReadColour(how), l.muted, how == ReadBy::None, tx + tw - at - 2);
             if (resumes && read_end + 16 < tx + tw) {
@@ -6311,6 +6443,7 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
                                 ? std::clamp(static_cast<int>(std::lround(100.0 * read / tracked->total)), 0, 100)
                                 : -1;
             const double tele_top = box.top() + 242;
+            if (!IsMissing(game)) { // its figures, which a missing game has none of
             p.fillRect(QRectF(tx, tele_top, tw, 1), l.rule);
             p.fillRect(QRectF(tx, tele_top + 52, tw, 1), l.rule);
             const double c1 = tx, c2 = tx + tw * 0.50, c3 = tx + tw;
@@ -6365,6 +6498,8 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
 
             }
 
+            }
+
             // Actions: CONTINUE (accent) + BACKLOG (ghost, when lines exist).
             const bool has_log = reading.line_count > 0;
             const double btn_w = has_log ? (tw - 10) * 0.56 : tw;
@@ -6374,7 +6509,7 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
                 shelf_hits.append({key, 3, 0});
             }
             const QFont key_face = ShelfFont(l.display, 11, 0.16);
-            Put(p, key_face, key.center().x(), key.center().y() + 4.0, PlayWord(read), KeyInk(l.accent, l.ground), 2);
+            Put(p, key_face, key.center().x(), key.center().y() + 4.0, KeyWord(game, read), KeyInk(l.accent, l.ground), 2);
             if (has_log) {
                 const QRectF bkey(key.right() + 10, box.bottom() - 54, tw - btn_w - 10, 38);
                 p.setPen(QPen(ShelfHovered(24, 0) ? l.ink : l.rule, 1));
@@ -6594,7 +6729,8 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
 
         const QString cur_short = short_name(shelf_section);
         const QString cur_full = shelf_section == 0 ? QStringLiteral("ALL CONSOLES") : sections.value(shelf_section - 1).toUpper();
-        const QString cur_sub = QStringLiteral("%1 · %2 %3").arg(cur_full).arg(count).arg(count == 1 ? QStringLiteral("GAME") : QStringLiteral("GAMES"));
+        const int owned = ShelfOwned();
+        const QString cur_sub = QStringLiteral("%1 · %2 %3").arg(cur_full).arg(owned).arg(owned == 1 ? QStringLiteral("GAME") : QStringLiteral("GAMES"));
         p.save();
         p.setOpacity(p.opacity() * hero_in);
         p.translate((1 - enter) * flow_dir * 28, 0);
@@ -6624,10 +6760,11 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
     const double tilt = std::clamp(-flow_pos.speed * 2.6, -14.0, 14.0);
     for (int idx = static_cast<int>(std::floor(pos)); idx <= static_cast<int>(std::floor(pos)) + 1; ++idx) {
         const double d = idx - pos;
-        const double alpha = std::clamp(1 - std::fabs(d) * 1.3, 0.0, 1.0) * hero_in;
+        double alpha = std::clamp(1 - std::fabs(d) * 1.3, 0.0, 1.0) * hero_in;
         if (idx < 0 || idx >= count || alpha <= 0.01) {
             continue;
         }
+        alpha *= BoxAlpha(titles[idx].game, 1);
         const ShelfTitle& title = titles[idx];
         const QPixmap cover = TitleCover(title.game);
         const QRectF plate(-72, -88, 144, 176);
@@ -6706,7 +6843,7 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
                 PutResumeMark(p, tiny, read_end + 10, 229, l.ink);
             }
         }
-        const QString meta = !ReadingMode() ? PlayedText(spent, day) : QStringLiteral("%1 CH%2 · %3 · LAST %4")
+        const QString meta = IsMissing(game) ? QString() : !ReadingMode() ? PlayedText(spent, day) : QStringLiteral("%1 CH%2 · %3 · LAST %4")
                                  .arg(CountText(read), pct >= 0 ? QStringLiteral(" (%1%)").arg(pct) : QString(), PlayClock(spent),
                                       day.isEmpty() ? QStringLiteral("—") : DayText(day, true).toUpper());
         Put(p, mono, ix, 247, Paint::Fit(meta, mono, iw), l.ink);
@@ -6715,7 +6852,7 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
                                       : (read > 0 ? std::clamp(static_cast<int>(std::min<qint64>(read / 10000 + 1, dots_n)), 1, dots_n) : 0);
         p.save();
         p.setPen(Qt::NoPen);
-        for (int d = 0; d < (ReadingMode() ? dots_n : 0); ++d) {
+        for (int d = 0; d < (ReadingMode() && !IsMissing(game) ? dots_n : 0); ++d) {
             p.setBrush(d < lit_dots ? (d >= std::max(0, lit_dots - 4) ? l.accent : l.ink) : Faded(l.muted, 0.26));
             p.drawEllipse(QPointF(ix + 3 + d * 11.0, 269), 2.8, 2.8);
         }
@@ -6729,7 +6866,7 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
         const QRectF ckey(ShelfRight - 210, 178, 210, 40);
         p.fillRect(ckey, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
         shelf_hits.append({ckey, 3, 0});
-        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, PlayWord(read), KeyInk(l.accent, l.ground), 2);
+        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, KeyWord(game, read), KeyInk(l.accent, l.ground), 2);
         if (reading.line_count > 0) {
             const QRectF bkey(ShelfRight - 210, 228, 210, 38);
             p.setPen(QPen(ShelfHovered(24, 0) ? l.ink : l.rule, 1));
@@ -6809,6 +6946,8 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
             QColor tint;
             const QPixmap laid = CaseSpine(g, case_h * device, &tint);
             double len = 300;
+            p.save();
+            p.setOpacity(p.opacity() * BoxAlpha(g, closeness));
             if (!laid.isNull()) {
                 len = sh * laid.width() / laid.height();
                 const double cap = 560;
@@ -6841,6 +6980,7 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
                 const SpineStyle* st = SpineStyleOf(t.system);
                 p.fillRect(QRectF(pill.left(), pill.top(), 3.5, pill.height()), st != nullptr ? st->body : l.accent);
             }
+            p.restore();
             const double lx = x0 + len + 14;
             const double room = ShelfRight - 370 - lx;
             if (room > 50) {
@@ -6856,8 +6996,8 @@ void HomeWindow::PaintLibraryCaseStage(QPainter& p) {
             const qint64 ch = tr != nullptr ? tr->read : g.chars;
             const qint64 ms = tr != nullptr && tr->hours > 0 ? static_cast<qint64>(tr->hours * 3.6e6) : g.active_ms;
             const QString dy = tr != nullptr ? std::max(tr->last, g.last_day) : g.last_day;
-            Put(p, mono, ShelfRight - 170, ry + 25, ch > 0 ? CountText(ch) + QStringLiteral(" CH") : ReadingMode() ? QStringLiteral("—") : QString(), on ? l.ink : l.muted, 1);
-            Put(p, mono, ShelfRight - 6, ry + 25, dy.isEmpty() ? PlayClock(ms) : QStringLiteral("%1 · %2").arg(DayText(dy, true).toUpper(), PlayClock(ms)), l.muted, 1);
+            Put(p, mono, ShelfRight - 170, ry + 25, ch > 0 ? CountText(ch) + QStringLiteral(" CH") : ReadingMode() && !IsMissing(g) ? QStringLiteral("—") : QString(), on ? l.ink : l.muted, 1);
+            Put(p, mono, ShelfRight - 6, ry + 25, IsMissing(g) ? ReadSaid(g) : dy.isEmpty() ? PlayClock(ms) : QStringLiteral("%1 · %2").arg(DayText(dy, true).toUpper(), PlayClock(ms)), l.muted, 1);
         } else {
             // The case that adds a game: an empty one, drawn in outline.
             const QRectF ghost(x0, yc - sh / 2, 260, sh);
@@ -6951,6 +7091,8 @@ void HomeWindow::PaintLibraryCoverFlow(QPainter& p) {
             QSizeF size(244, 350);
             QPixmap shown, below;
             if (idx < count) {
+                // The case behind the cover is drawn at this opacity too, and the two add up.
+                alpha *= BoxAlpha(titles[idx].game, chosen ? 0.3 : 0);
                 const QPixmap cover = TitleCover(titles[idx].game);
                 if (!cover.isNull()) {
                     const double aspect = static_cast<double>(cover.width()) / cover.height();
@@ -7097,7 +7239,8 @@ void HomeWindow::PaintLibraryCoverFlow(QPainter& p) {
         key += QStringLiteral("h%1:%2,").arg(lift.key()).arg(lift.value());
     }
     for (const int idx : order) {
-        key += QString::number(idx < count ? TitleCover(titles[idx].game).cacheKey() : 0) + QLatin1Char(',');
+        key += QString::number(idx < count ? TitleCover(titles[idx].game).cacheKey() : 0) +
+               (idx < count && IsMissing(titles[idx].game) ? QLatin1Char('m') : QLatin1Char(','));
     }
     if (resting) {
         if (flow_layer.isNull() || key != flow_layer_key) {
@@ -7159,13 +7302,13 @@ void HomeWindow::PaintLibraryCoverFlow(QPainter& p) {
                                       : (read > 0 ? std::clamp(static_cast<int>(std::min<qint64>(read / 10000 + 1, dots_n)), 1, dots_n) : 0);
         p.save();
         p.setPen(Qt::NoPen);
-        for (int d = 0; d < (ReadingMode() ? dots_n : 0); ++d) {
+        for (int d = 0; d < (ReadingMode() && !IsMissing(g) ? dots_n : 0); ++d) {
             p.setBrush(d < lit_dots ? (d >= std::max(0, lit_dots - 3) ? l.accent : l.ink) : Faded(l.muted, 0.26));
             p.drawEllipse(QPointF(ShelfLeft + 3 + d * 10.5, 578), 2.7, 2.7);
         }
         p.restore();
         Put(p, mono, ShelfLeft + (ReadingMode() ? dots_n * 10.5 + 16 : 0), 582,
-            !ReadingMode() ? PlayedText(spent, g.last_day)
+            IsMissing(g) ? QString() : !ReadingMode() ? PlayedText(spent, g.last_day)
                            : QStringLiteral("%1 CH%2 · %3").arg(CountText(read), pct >= 0 ? QStringLiteral(" · %1%").arg(pct) : QString(), PlayClock(spent)), l.muted);
 
         const TitleReading& reading = ReadingOf(g.id);
@@ -7173,7 +7316,7 @@ void HomeWindow::PaintLibraryCoverFlow(QPainter& p) {
         const QRectF ckey(ShelfLeft + area_w - (has_log ? 316 : 186), 532, 180, 42);
         p.fillRect(ckey, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
         shelf_hits.append({ckey, 3, 0});
-        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, PlayWord(read), KeyInk(l.accent, l.ground), 2);
+        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, KeyWord(g, read), KeyInk(l.accent, l.ground), 2);
         if (has_log) {
             const QRectF bkey(ckey.right() + 10, 532, 126, 42);
             p.setPen(QPen(ShelfHovered(24, 0) ? l.ink : l.rule, 1));

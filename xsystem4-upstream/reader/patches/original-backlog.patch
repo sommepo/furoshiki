@@ -1,0 +1,28 @@
+The backlog of a save made by the Windows program is readable. The Windows program's ADVLogList writes
+a text with one int for each byte, and upstream one int for each character, so upstream reads
+half of every two-byte character as nothing. Both forms are read; what is written stays upstream's. A
+backlog that upstream has read wrongly and saved again is put right too.
+Differs from upstream: nunuhara/xsystem4 89d4269abf. Kept here, not sent upstream;
+test the game again at each update (../../AGENTS.md).
+Game: Rance 01 Hikari o Motomete (AliceSoft, 2013; RANCE01).
+
+--- a/src/hll/iarray.c
++++ b/src/hll/iarray.c
+@@ -255,7 +255,16 @@
+ 	int c;
+ 	struct string *s = make_string("", 0);
+ 	while ((c = iarray_read(r))) {
+-		string_push_back(&s, c);
++		// The Windows program gives every byte an int of its own, with its sign.
++		// 0xff after a first byte is such a sign, in text that was read as this
++		// engine's own form and saved again: it is no character's second byte.
++		int second = c >> 8 & 0xff;
++		if (c > 0xff && second != 0xff) {
++			string_push_back(&s, c);
++		} else {
++			char byte = c;
++			string_append_cstr(&s, &byte, 1);
++		}
+ 	}
+ 	return s;
+ }

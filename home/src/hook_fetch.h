@@ -18,6 +18,7 @@
 // Fetched with the system's curl and tar (Windows 10 and later have both), so that no TLS of
 // the program's own is needed.
 
+#include <memory>
 #include <QObject>
 #include <QProcess>
 #include <QString>
@@ -57,10 +58,19 @@ struct Kit {
     QString from;  ///< Its address
     QString size;  ///< "1.5 MB"
     QString whose; ///< Licence and author
+    QString plain; ///< What the pages call it: "LunaHook"
+    QString does;  ///< What it is for: "Gets text from PC games"
 };
 [[nodiscard]] Kit KitOf(const QString& key);
 /// Whether this system can fetch it by itself (frida-inject on Windows comes with the package).
 [[nodiscard]] bool CanFetch(const QString& key);
+
+/// The kits the user can see and remove, those that were downloaded.
+[[nodiscard]] QStringList Downloaded(const QString& shared);
+/// Where a downloaded kit is.
+[[nodiscard]] QString KitFolder(const QString& key, const QString& shared);
+/// Takes a downloaded kit away. False with `error` where a file is in use.
+bool RemoveKit(const QString& key, const QString& shared, QString& error);
 
 class Fetch : public QObject {
     Q_OBJECT
@@ -73,9 +83,15 @@ public:
     [[nodiscard]] bool Busy() const {
         return !steps.isEmpty() || process.state() != QProcess::NotRunning;
     }
+    /// Bytes of the kit downloaded so far, for a progress bar.
+    [[nodiscard]] qint64 Bytes() const;
     [[nodiscard]] const QString& Key() const {
         return key;
     }
+    /// Leaves a download to go on by itself when its page is closed, and takes it up again. None
+    /// where nothing was left, or where it has ended meanwhile.
+    static void Leave(std::unique_ptr<Fetch> running);
+    [[nodiscard]] static std::unique_ptr<Fetch> TakeUp();
     /// Human-readable status text describing current progress or the final result.
     [[nodiscard]] const QString& Said() const {
         return said;

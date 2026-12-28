@@ -38,7 +38,7 @@ struct Game {
 [[nodiscard]] std::string ConsoleOfExtension(const std::string& extension);
 
 /// The PC engine whose game this program is, as its core's key ("bgi", "lucifen", "kirikiri", "nscripter",
-/// "catsystem2"); empty for any other program, an engine's settings program or uninstaller among them. The core gives the ID.
+/// "catsystem2", "siglus"); empty for any other program, an engine's settings program or uninstaller among them. The core gives the ID.
 [[nodiscard]] std::string EngineOfProgram(const std::string& path);
 
 } // namespace Identify

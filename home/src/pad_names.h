@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <QList>
 #include <QString>
+#include "controllers/game_marks.h"
 
 /**
  * What the buttons of the controller in the hand are called, by its kind: the one place the
@@ -83,6 +84,10 @@ struct ConsoleFaces {
 /// A console's name (its key: "ps2", "switch", "3ds") for the face button at a place ("south"),
 /// as the program hands it over; empty for another console, place or key.
 [[nodiscard]] QString ConsoleFaceName(const QString& console, const QString& place);
+
+/// The names over a game of `console` where games show the console's marks (controllers/game_marks.h):
+/// each button's as the console has it, else the controller's own. `moved` is the button map's.
+[[nodiscard]] Names OverGame(const Names& own, const QString& console, const Controllers::Moved& moved);
 
 /// The names of the controller in use now, for code that has no window to ask (reader_rows.cpp).
 /// The program sets it when the controller in use changes.

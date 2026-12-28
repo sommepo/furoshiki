@@ -89,6 +89,7 @@ private:
     qint64 last_id{-1};
     QList<QRectF> boxes;
     bool on_screen{}, placed{};
+    bool apart{}; ///< The line read last came from areas read only on request
     bool left{}; ///< The line stood on the screen until its boxes began to change
     int count{};
 };

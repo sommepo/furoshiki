@@ -20,6 +20,8 @@ libs="${XSYSTEM4_ANDROID_PREFIX:-$HOME/.local/share/xsystem4-reader/android}/$ab
 sdk="${ANDROID_HOME:-$HOME/.local/share/azahar-reader/android-sdk}"
 ndk="$sdk/ndk/${READER_NDK:-28.2.13676358}"
 build="${READER_CORE_ANDROID_BUILD:-$root/build-core-android}/$abi"
+# The main core is built from a copy with reader/patches/ applied; the others give their own source.
+[ -n "${XSYSTEM4_ROOT:-}" ] || root="$("$here/patched-tree.sh" "$build")"
 jobs="${READER_JOBS:-4}"
 [ -f "$libs/.done-ffi" ] || { echo "no Android libraries: run $here/setup-android.sh $abi" >&2; exit 1; }
 case "$abi" in

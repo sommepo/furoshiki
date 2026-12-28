@@ -293,6 +293,20 @@ std::vector<GameSave> ListSaves(std::string_view console, const fs::path& saves)
         for (const fs::path& folder : Children(saves / "Lucifen", true)) {
             Add(by_game, NameOf(folder), "Save folder", folder);
         }
+    } else if (console == "catsystem2") {
+        for (const fs::path& folder : Children(saves / "CatSystem2", true)) {
+            if (NameOf(folder).starts_with("CS2_")) { // the engine's fonts are beside the games' folders
+                Add(by_game, NameOf(folder), "Save folder", folder);
+            }
+        }
+    } else if (console == "siglus") {
+        for (const fs::path& folder : Children(saves / "Siglus", true)) {
+            Add(by_game, NameOf(folder), "Save folder", folder);
+        }
+    } else if (console == "nscripter") {
+        for (const fs::path& folder : Children(saves / "NScripter", true)) {
+            Add(by_game, NameOf(folder), "Save folder", folder);
+        }
     } else if (console == "bgi") {
         fs::path games = saves;
         std::error_code error;

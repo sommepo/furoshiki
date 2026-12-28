@@ -7,12 +7,16 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+#include <QSettings>
 #include <QTimer>
 #include "steam_pad.h"
 
 #if defined(_WIN32)
 #include <windows.h>
 #include <tlhelp32.h>
+#include <dbt.h>
+#include <QAbstractNativeEventFilter>
+#include <QCoreApplication>
 #include "reader/qt/hid_look.h"
 #elif defined(__linux__) && !defined(__ANDROID__)
 #include <cerrno>
@@ -172,6 +176,9 @@ struct SteamPad::Private {
     std::atomic<bool> game_mode{false};
     std::atomic<int> controllers{0};
     std::atomic<bool> steam_runs{false};
+#if defined(_WIN32)
+    static constexpr QLatin1String SeenKey{"controllers/steam_controller_found"};
+#endif
     std::atomic<int> pulses_sent{0}, pulses_failed{0};
 
     std::mutex tuning_mutex;
@@ -197,6 +204,38 @@ struct SteamPad::Private {
     };
     std::map<std::wstring, std::unique_ptr<Listener>> listeners; ///< by device path
     std::unique_ptr<ReaderUi::HidLook> look;
+    SteamLooks looks;
+    bool known{QSettings().value(SeenKey, false).toBool()}; ///< Found at this start or an earlier one
+
+    /// Windows says to every window that the computer's devices have changed.
+    class Arrivals final : public QAbstractNativeEventFilter {
+    public:
+        explicit Arrivals(Private* pad_) : pad{pad_} {
+            QCoreApplication::instance()->installNativeEventFilter(this);
+        }
+        ~Arrivals() override {
+            if (QCoreApplication* app = QCoreApplication::instance(); app != nullptr) {
+                app->removeNativeEventFilter(this);
+            }
+        }
+        bool nativeEventFilter(const QByteArray& type, void* message, qintptr*) override {
+            const MSG* msg = static_cast<const MSG*>(message);
+            if (type == "windows_generic_MSG" && msg->message == WM_DEVICECHANGE &&
+                (msg->wParam == DBT_DEVNODES_CHANGED || msg->wParam == DBT_DEVICEARRIVAL)) {
+                pad->looks.Connected();
+                // One device says it several times, and every window hears it: one look for all.
+                if (pad->active) {
+                    pad->soon.start();
+                }
+            }
+            return false;
+        }
+
+    private:
+        Private* pad;
+    };
+    QTimer soon; ///< a look a moment after a device came or the window did
+    std::unique_ptr<Arrivals> arrivals;
 
     static bool SteamRuns() {
         const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -216,8 +255,8 @@ struct SteamPad::Private {
         return found;
     }
 
-    /// Every three seconds: the controllers that came and went. Nothing while Steam runs (it
-    /// plays the controller itself) or while Furoshiki is not the window in use.
+    /// The controllers that came and went, as often as SteamLooks says. Nothing while Steam runs
+    /// (it plays the controller itself) or while Furoshiki is not the window in use.
     void Scan() {
         for (auto it = listeners.begin(); it != listeners.end();) {
             if (it->second->gone.load()) {
@@ -229,7 +268,15 @@ struct SteamPad::Private {
         }
         if (!active) {
             Stop();
+            scan.stop(); // SetActive starts it again
             return;
+        }
+        if (!looks.Take()) {
+            scan.stop();
+            return;
+        }
+        if (!scan.isActive()) {
+            scan.start();
         }
         std::set<std::wstring> have;
         for (const auto& [path, listener] : listeners) {
@@ -249,6 +296,13 @@ struct SteamPad::Private {
         steam_runs.store(!allowed);
         if (!allowed) {
             Stop();
+        }
+        looks.Took(!found.empty(), allowed, known);
+        if (!found.empty() && !known) {
+            known = true;
+            QSettings().setValue(SeenKey, true);
+            qInfo("Steam Controller: found");
+            emit owner->FoundChanged();
         }
         for (const ReaderUi::HidLook::Found& each : found) {
             if (!active) {
@@ -512,6 +566,7 @@ struct SteamPad::Private {
             return;
         }
         deck_sink.fd = fd;
+        emit owner->FoundChanged();
         qInfo("Steam Deck trackpad: the right pad moves the pointer");
     }
 
@@ -672,9 +727,16 @@ struct SteamPad::Private {
 SteamPad::SteamPad(QObject* parent) : QObject(parent), d{std::make_unique<Private>(this)} {
     d->scan.setInterval(3000);
     connect(&d->scan, &QTimer::timeout, this, [this] { d->Scan(); });
-    d->scan.start();
-#if defined(__linux__) && !defined(__ANDROID__)
-    QTimer::singleShot(0, this, [this] { d->Scan(); }); // the Deck's pads at once, not in 3 s
+#if defined(_WIN32)
+    d->soon.setSingleShot(true);
+    d->soon.setInterval(200);
+    connect(&d->soon, &QTimer::timeout, this, [this] { d->Scan(); });
+    d->arrivals = std::make_unique<Private::Arrivals>(d.get());
+#elif defined(__linux__) && !defined(__ANDROID__)
+    if (Private::DeckWanted()) {
+        d->scan.start();
+        QTimer::singleShot(0, this, [this] { d->Scan(); }); // the Deck's pads at once, not in 3 s
+    }
 #endif
 }
 
@@ -699,7 +761,8 @@ void SteamPad::SetActive(bool active) {
     if (!active) {
         d->Stop();
     } else {
-        QTimer::singleShot(200, this, [this] { d->Scan(); });
+        d->looks.InFront();
+        d->soon.start();
     }
 #endif
 }
@@ -717,6 +780,17 @@ bool SteamPad::Connected() const {
     return !d->steam_runs.load() && d->controllers.load() > 0;
 #else
     return false;
+#endif
+}
+
+bool SteamPad::Found() const {
+    static const bool stand_in = !qEnvironmentVariableIsEmpty("READER_HOME_FAKE_STEAM_PADS");
+#if defined(_WIN32)
+    return stand_in || d->known;
+#elif defined(__linux__) && !defined(__ANDROID__)
+    return stand_in || d->deck_sink.fd >= 0;
+#else
+    return stand_in;
 #endif
 }
 

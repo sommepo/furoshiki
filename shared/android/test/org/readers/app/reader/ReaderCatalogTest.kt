@@ -46,6 +46,20 @@ class ReaderCatalogTest {
     }
 
     @Test
+    fun anEngineScriptReadsEveryGameOfItsConsole() {
+        val whole = ownProfile("engine-made-up", "-- reader: console madeup\n-- reader: engine made-up\n-- reader: modules MADEUP\n")
+        val some = ownProfile("engine-made-up-some", "-- reader: console other\n-- reader: engine made-up-some\n-- reader: modules ONE TWO\n")
+        try {
+            val read = ReaderCatalog.consolesRead(context)
+            assertTrue("madeup" in read)
+            assertFalse("other" in read)
+        } finally {
+            whole.delete()
+            some.delete()
+        }
+    }
+
+    @Test
     fun aProfileSaysWhatItIsInItsFirstLines() {
         val info = ReaderCatalog.describe(
             unknown,

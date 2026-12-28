@@ -240,6 +240,19 @@ private:
 
 } // namespace
 
+int WordStart(const std::vector<Token>& tokens, std::u16string_view text, int offset) {
+    if (offset <= 0 || static_cast<std::size_t>(offset) >= text.size() || text[static_cast<std::size_t>(offset)] < u'\u3041' ||
+        text[static_cast<std::size_t>(offset)] > u'\u30FF') {
+        return offset;
+    }
+    for (const Token& token : tokens) {
+        if (token.known && offset > token.first && offset < token.first + token.length) {
+            return token.first;
+        }
+    }
+    return offset;
+}
+
 int ShorterEnd(const std::vector<Token>& tokens, int offset, int length) {
     const int end = offset + length;
     const auto after = std::partition_point(tokens.begin(), tokens.end(),
@@ -385,6 +398,34 @@ std::vector<SplitSpan> SplitWords(std::u16string_view text, const std::vector<Sp
     }
     std::reverse(words.begin(), words.end());
     return words;
+}
+
+int MovedStart(std::u16string_view text, const std::vector<bool>& readable, int first, int last, int by, int longest) {
+    const int size = static_cast<int>(text.size());
+    if (first < 0 || last < first || last >= size || readable.size() < text.size()) {
+        return first;
+    }
+    const auto unit = [&](int at) { return text[static_cast<std::size_t>(at)]; };
+    const auto high = [&](int at) { return unit(at) >= 0xD800 && unit(at) < 0xDC00; };
+    const auto low = [&](int at) { return unit(at) >= 0xDC00 && unit(at) < 0xE000; };
+    if (by < 0) {
+        int to = first - 1;
+        while (to >= 0 && (unit(to) == u'\n' || unit(to) == u'\r')) {
+            --to;
+        }
+        if (to > 0 && low(to) && high(to - 1)) {
+            --to;
+        }
+        return to >= 0 && readable[static_cast<std::size_t>(to)] && last - to + 1 <= longest ? to : first;
+    }
+    if (by > 0) {
+        int to = first;
+        do {
+            to += high(to) && to + 1 < size && low(to + 1) ? 2 : 1;
+        } while (to <= last && !readable[static_cast<std::size_t>(to)]);
+        return to <= last ? to : first;
+    }
+    return first;
 }
 
 } // namespace ReaderLookup

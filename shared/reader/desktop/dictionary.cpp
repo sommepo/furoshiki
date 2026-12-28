@@ -27,6 +27,7 @@ class Library {};
 #include "reader/desktop/japanese_text.h"
 #include "reader/desktop/scan_text.h"
 #include "reader/desktop/text_line.h"
+#include "reader/lookup/frequency.h"
 #include "reader/lookup/spellings.h"
 #include "reader/lookup/word_split.h"
 
@@ -971,13 +972,6 @@ QJsonValue ParseValue(const QString& json) {
     return document.array().at(0);
 }
 
-QString FormatNumber(double value) {
-    if (value == std::floor(value) && std::isfinite(value)) {
-        return QString::number(static_cast<qint64>(value));
-    }
-    return QString::number(value, 'g', 15);
-}
-
 /// A frequency row, read once for all the readings of its spelling.
 struct FrequencyRow {
     /// The reading it is for, in hiragana; empty: every reading.
@@ -991,43 +985,13 @@ QList<FrequencyRow> FrequencyRows(const QList<TermMeta>& meta) {
         if (m.mode != QStringLiteral("freq")) {
             continue;
         }
-        QJsonValue value = ParseValue(m.data);
-        QString for_reading;
-        if (value.isObject() && value.toObject().contains(QStringLiteral("frequency"))) {
-            // {reading, frequency}: only for the matching reading.
-            const QJsonObject object = value.toObject();
-            for_reading = JapaneseText::KatakanaToHiragana(object.value(QStringLiteral("reading")).toString());
-            value = object.value(QStringLiteral("frequency"));
-        }
-        std::optional<double> number;
-        QString display;
-        if (value.isObject()) {
-            const QJsonObject object = value.toObject();
-            if (object.value(QStringLiteral("value")).isDouble()) {
-                number = object.value(QStringLiteral("value")).toDouble();
-            }
-            display = object.value(QStringLiteral("displayValue")).toString();
-            if (display.isEmpty() && number) {
-                display = FormatNumber(*number);
-            }
-        } else if (value.isDouble()) {
-            number = value.toDouble();
-            display = FormatNumber(*number);
-        } else if (value.isString()) {
-            display = value.toString();
-            bool ok = false;
-            const double parsed = display.toDouble(&ok);
-            if (ok) {
-                number = parsed;
-            }
-        } else {
+        const auto entry = ReaderLookup::ReadFrequency(m.data.toStdString());
+        if (!entry) {
             continue;
         }
-        if (display.isEmpty()) {
-            continue;
-        }
-        out.append(FrequencyRow{for_reading, Frequency{m.dictionary, display, number,
-                                                       m.frequency_mode != QStringLiteral("occurrence-based")}});
+        out.append(FrequencyRow{JapaneseText::KatakanaToHiragana(QString::fromStdString(entry->reading)),
+                                Frequency{m.dictionary, QString::fromStdString(entry->display), entry->number,
+                                          m.frequency_mode != QStringLiteral("occurrence-based")}});
     }
     return out;
 }
@@ -1477,6 +1441,14 @@ std::vector<ReaderLookup::Token> TokensOf(const QString& text) {
 }
 
 } // namespace
+
+int DictionaryLookup::WordStart(const TextLine& line, int offset) {
+    QString text = line.text;
+    if (line.IsChoice()) {
+        text.replace(u'\n', u' ');
+    }
+    return ReaderLookup::WordStart(TokensOf(text), View(text), offset);
+}
 
 QList<LookupResult> DictionaryLookup::LookupInLine(const TextLine& line, int offset, const ScanText::Replaced& scanned,
                                                    int longest, int max_results, const QString& game) {

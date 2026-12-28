@@ -105,6 +105,9 @@ PROFILE_FOLDERS = {
     "kirikiri/reader/profiles": "kirikiri",
     "nscripter/reader/profiles": "nscripter",
     "catsystem2/reader/profiles": "catsystem2",
+    "siglus/reader/profiles": "siglus",
+    "ymir/reader/profiles": "saturn",
+    "np2kai/reader/profiles": "pc98",
 }
 KINDS = ("person", "place", "thing")
 ROLES = ("main", "primary", "side", "appears")
@@ -825,6 +828,9 @@ def spine_platform(game_id: str) -> str | None:
         return "ps2"
     if re.match(r"(SLPS-?[0189]|SLPM-?8|SCPS-?(10|18|45|91))", i):
         return "ps1"
+    # The Saturn's: T-1234G, T-1234H, GS-9001, MK-81800.
+    if re.match(r"(T-?\d+[GH]|GS-?\d|MK-?81\d{3})", i):
+        return "sat"
     # The Dreamcast's: T-…, HDR-…, MK-…, and Sega's own seven figures (610-7179 as 6107179).
     if re.match(r"(T-?\d|HDR-|MK-)", i) or re.fullmatch(r"\d{7}", i):
         return "drc"
@@ -835,7 +841,7 @@ def spine_platform(game_id: str) -> str | None:
 
 
 SCREENSCRAPER = ROOT / "home" / "private" / "screenscraper.json"
-SCREENSCRAPER_SYSTEMS = {"psp": 61, "ps1": 57, "ps2": 58, "psv": 62, "drc": 23, "n3d": 17, "swi": 225, "nds": 15}
+SCREENSCRAPER_SYSTEMS = {"psp": 61, "ps1": 57, "ps2": 58, "psv": 62, "drc": 23, "n3d": 17, "swi": 225, "nds": 15, "sat": 22, "p98": 208}
 # The regions of a box, the Japanese one first: the games are read in Japanese.
 REGION_ORDER = {"jp": 0, "wor": 1, "ss": 2, "us": 3, "eu": 4, "uk": 5, "fr": 6, "de": 7}
 
@@ -1076,7 +1082,7 @@ def fetch_spine(key: str, rec: dict, platform: str) -> str:
 # and No-Intro name the games: "Otogirisou - Sosei Hen (Japan)").
 LIBRETRO_SYSTEMS = {"ps1": "Sony_-_PlayStation", "ps2": "Sony_-_PlayStation_2", "psp": "Sony_-_PlayStation_Portable",
                     "psv": "Sony_-_PlayStation_Vita", "drc": "Sega_-_Dreamcast", "n3d": "Nintendo_-_Nintendo_3DS",
-                    "nds": "Nintendo_-_Nintendo_DS"}
+                    "nds": "Nintendo_-_Nintendo_DS", "sat": "Sega_-_Saturn", "p98": "NEC_-_PC-98"}
 _LIBRETRO: dict[str, list[str]] = {}
 
 

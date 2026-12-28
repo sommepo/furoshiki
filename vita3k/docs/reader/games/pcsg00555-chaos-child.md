@@ -16,7 +16,7 @@
 ## What is not read
 
 - Text inside films: the space opera's opening crawl (`cc_mov005a.mp4`), the two lines of `DISEFF_001A.mp4` (「──そして。」, 「僕は、このくそったれなゲームをクリアした。」), the chapter titles (`cc_ttl*.mp4`), the openings and the credits.
-- The words POSITIVE and NEGATIVE of a delusion trigger, which are English pictures at the sides of the screen. L and R pick them. The story's lines go on meanwhile and are read.
+- The words POSITIVE and NEGATIVE of a delusion trigger, which are English pictures at the sides of the screen (see Controls). The story's lines go on meanwhile and are read.
 - Notes already placed on the map, and the photographs, labels and articles beside them.
 - The "NEW TIPS" notice, the titles in the list of TIPS, the message history and the menus.
 - Lines that the skip runs through.
@@ -31,11 +31,16 @@ Dots over a word are taken as emphasis and are not sent as furigana.
 | `×` | Hides the window; in a menu, goes back |
 | `△` | Message history |
 | `□` | Automatic mode |
-| `R` | Skip |
+| `L` | Skips while held |
+| `R` | Starts and stops the skip |
 | `START` | System menu |
 | `SELECT` | TIPS |
 | D-pad | Moves between the notes of a question |
 | Right stick | Scrolls a TIPS entry |
+| Right stick, left or right | Picks a delusion at a trigger: left for POSITIVE, right for NEGATIVE |
+
+Seen in play. An earlier test with a virtual controller only got a delusion by turning the stick in
+circles, which does nothing in play. The skip stops by itself at a trigger.
 
 ## Memory map (`5681A30D`)
 

@@ -160,6 +160,9 @@ class AnkiConnectStub {
     var decks = listOf("Default", "日本語::Mining")
     var models = mapOf("Basic" to listOf("Front", "Back"), "Lapis" to listOf("Expression", "Sentence", "Picture"))
 
+    /** Each card type's templates, as modelTemplates answers. */
+    var cardTypes = JSONObject()
+
     /** The notes found for a search, by the search string as the client sent it. */
     @Volatile
     var find: (query: String) -> List<Long> = { emptyList() }
@@ -180,6 +183,10 @@ class AnkiConnectStub {
     @Volatile
     var largestPage = Int.MAX_VALUE
     private var tooLarge = false
+
+    /** So many more pages of notes are answered; after them the line drops with no answer. */
+    @Volatile
+    var pagesLeft = Int.MAX_VALUE
 
     /** Requests of one kind received so far. */
     fun received(action: String): List<JSONObject> =
@@ -228,6 +235,7 @@ class AnkiConnectStub {
         val request = JSONObject(String(body, Charsets.UTF_8))
         synchronized(requests) { requests.add(request) }
         if (delayMs > 0) Thread.sleep(delayMs)
+        if (request.getString("action") == "notesInfo" && pagesLeft-- <= 0) return
 
         val reply = JSONObject()
         val action = request.getString("action")
@@ -259,6 +267,8 @@ class AnkiConnectStub {
                 "deckNames" -> JSONArray(decks)
                 "modelNames" -> JSONArray(models.keys.toList())
                 "modelFieldNames" -> JSONArray(models[params!!.getString("modelName")].orEmpty())
+                "modelTemplates" -> cardTypes
+                "modelStyling" -> JSONObject().put("css", ".card { color: teal; }")
                 "storeMediaFile" -> params!!.getString("filename")
                 "addNote" -> 1496198395707L
                 "findNotes" -> JSONArray(find(params!!.getString("query")))

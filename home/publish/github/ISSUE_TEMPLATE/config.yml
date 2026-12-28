@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Ask for a new game, or share a script
-    url: https://github.com/sommepo/furoshiki-scripts
-    about: Game scripts are added in the furoshiki-scripts repository, often with a coding agent.
+  - name: Ask for a game that has no script
+    url: https://github.com/sommepo/furoshiki-scripts/issues/new/choose
+    about: Check if someone already asked for it and vote with 👍, or open a new request. Votes help decide which games are added next.
+  - name: Add a game yourself
+    url: https://github.com/sommepo/furoshiki-scripts#adding-a-game
+    about: Game scripts are kept in furoshiki-scripts. You can add one yourself, using a coding agent or by hand.

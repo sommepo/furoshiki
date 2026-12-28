@@ -101,19 +101,19 @@ function padOf(console) {
     const pro = data.pads.pro;
     return {
       name: 'Any controller',
-      draw: pro.draw.map(item => item.k === 'key' ? {...item, label: ANDROID_NAMES[item.id] || item.label} : item),
+      model: 'pro',
+      keys: pro.keys.map(key => ({...key, label: ANDROID_NAMES[key.id] || key.label})),
     };
   }
-  let pad = data.pads[data.consoles[console]] || data.pads.pro;
-  if (pad.same_as) pad = {...data.pads[pad.same_as], name: pad.name};
-  return pad;
+  const id = data.pads[data.consoles[console]] ? data.consoles[console] : 'pro', model = data.pads[id].same_as || id;
+  return {...data.pads[model], name: data.pads[id].name, model};
 }
 
 /** A button's name as the console has it ("△", "ZL"), else Android's. */
 function buttonName(code, pad) {
   const input = inputOf(code);
   if (!input) return '#' + code;
-  const button = pad.draw.find(one => one.k === 'key' && one.id === input.id);
+  const button = pad.keys.find(one => one.id === input.id);
   return (button && button.label) || ANDROID_NAMES[input.id] || input.label || input.id;
 }
 
@@ -140,14 +140,14 @@ function actions() {
 
 /** The console's buttons a tab lists: those its controller has, each once. */
 function gameButtons(pad) {
-  const has = new Set(pad.draw.filter(one => one.k === 'key').map(one => one.id));
+  const has = new Set(pad.keys.map(one => one.id));
   return PAD_ORDER.filter(id => has.has(id));
 }
 
 /** A console's button as the console names it ("△", "L1", "Select"). */
 function gameButtonName(id, pad) {
   if (PAD_WORDS[id]) return PAD_WORDS[id];
-  const label = pad.draw.find(one => one.k === 'key' && one.id === id)?.label || ANDROID_NAMES[id] || id;
+  const label = pad.keys.find(one => one.id === id)?.label || ANDROID_NAMES[id] || id;
   return /^[A-Z]{3,}$/.test(label) ? label[0] + label.slice(1).toLowerCase() : label;
 }
 
@@ -234,66 +234,31 @@ function goToTab(index) {
 
 // ---- Drawing ----
 
-const SVG = 'http://www.w3.org/2000/svg';
+let picture = null;          // the pad drawn (pads.js), made when the screen is first opened
+const pressed = new Set();   // the buttons lit while they are held
 
-function shape(spec, cls) {
-  let element;
-  if (spec.d) {
-    element = document.createElementNS(SVG, 'path');
-    element.setAttribute('d', spec.d);
-  } else {
-    element = document.createElementNS(SVG, 'circle');
-    element.setAttribute('cx', spec.cx);
-    element.setAttribute('cy', spec.cy);
-    element.setAttribute('r', spec.r);
-  }
-  element.setAttribute('class', cls);
-  return element;
+/** Any controller's picture by itself in `box`, its buttons called `names` (by place), one of them `lit` (the setup). */
+function padDrawing(box, names, lit) {
+  Pads.view(box, id => ({chosen: id === lit}), key => names[key.id] || key.label).show(padOf(''));
 }
 
-/** The pad as it is drawn (shared/controllers/draw.py): its items in the order they are painted. */
 function drawPad(pad, chosen) {
-  const svg = $('map-svg');
-  svg.textContent = '';
-  const bound = new Set(Object.values(map.shown).map(one => one.button).filter(code => code >= 0).map(code => inputOf(code)?.id));
-  for (const spec of pad.draw) {
-    if (spec.k !== 'key') {
-      svg.append(shape(spec, 'pad-' + spec.k + (spec.strong ? ' strong' : '') + (spec.fill ? ' sunk' : '')));
-      continue;
-    }
-    const group = document.createElementNS(SVG, 'g');
-    group.dataset.input = spec.id;
-    const asked = map.wizard && spec.id === chosen;
-    const given = map.wizard && spec.id in map.wizard.got;
-    group.setAttribute('class', 'pad-button' + (bound.has(spec.id) ? ' bound' : '') + (spec.id === chosen ? ' chosen' : '') +
-      (asked ? ' asked' : '') + (given ? ' given' : ''));
-    group.append(shape(spec, 'pad-key' + (spec.edge === false ? ' edgeless' : '')));
-    if (spec.glyph) {
-      const glyph = document.createElementNS(SVG, 'path');
-      glyph.setAttribute('d', spec.glyph);
-      glyph.setAttribute('class', 'pad-glyph');
-      group.append(glyph);
-    } else if (!spec.quiet && spec.label) {
-      const text = document.createElementNS(SVG, 'text');
-      text.setAttribute('x', spec.lx);
-      text.setAttribute('y', spec.ly);
-      text.setAttribute('class', 'pad-label');
-      text.setAttribute('font-size', spec.ls);
-      text.textContent = spec.label;
-      group.append(text);
-    }
-    group.onclick = () => {
-      // A finger on a button of the drawing: the row of its shortcut, else the console's button itself.
-      const found = mapData().inputs.find(one => one.id === spec.id);
-      const code = found ? codeOf(found) : undefined;
-      const rows = mapRows();
-      const shortcut = rows.findIndex(row => row.action && map.shown[row.action.id]?.button === code);
-      const at = shortcut >= 0 ? shortcut : rows.findIndex(row => row.pad === spec.id);
-      if (at >= 0) chooseRow(at);
-    };
-    svg.append(group);
-  }
+  picture ||= Pads.view($('map-pad'), id => ({chosen: id === map.chosen, asked: !!map.wizard, given: !!map.wizard && id in map.wizard.got, lit: pressed.has(id)}));
+  map.chosen = chosen;
+  picture.show(pad);
 }
+
+/** A finger on a button of the picture: the row of its shortcut, else the console's button itself. */
+$('map-pad').onclick = event => {
+  const id = !map.wizard && picture?.keyAt(event.clientX, event.clientY);
+  if (!id) return;
+  const found = mapData().inputs.find(one => one.id === id);
+  const code = found ? codeOf(found) : undefined;
+  const rows = mapRows();
+  const shortcut = rows.findIndex(row => row.action && map.shown[row.action.id]?.button === code);
+  const at = shortcut >= 0 ? shortcut : rows.findIndex(row => row.pad === id);
+  if (at >= 0) chooseRow(at);
+};
 
 function drawMap() {
   const console = consoleKey();
@@ -715,12 +680,14 @@ function light(code, down) {
   const input = inputOf(code)?.id;
   if (!input) return;
   for (const id of PAD_ORDER.filter(one => padShown(one).source === input)) {
-    const group = document.querySelector(`#map-svg [data-input="${id}"]`);
-    if (!group) continue;
     clearTimeout(light[id]);
-    if (down) group.classList.add('lit');
-    else light[id] = setTimeout(() => group.classList.remove('lit'), 140);
+    if (down) pressed.add(id);
+    else light[id] = setTimeout(() => { pressed.delete(id); drawAgain(); }, 140);
   }
+  drawAgain();
+}
+function drawAgain() {
+  if (map.open) picture?.show(padOf(consoleKey()));
 }
 
 /** The controller's keys as the choice list over the map takes them (front.js, pickKey). */

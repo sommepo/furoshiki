@@ -1,0 +1,60 @@
+open 1280x960
+[page 2] glyphs 0 pieces 0 rubies 0 cursor 0
+
+  lines: は<400,401 52x52>じめから|つづきから
+[page 3 shown waiting] glyphs 8 pieces 1 rubies 0 cursor -1
+最<64,65 52x52>初の文章です。
+  piece to 8
+[page 3 shown waiting] glyphs 52 pieces 3 rubies 0 cursor -1
+最<64,65 52x52>初の文章です。二つ目の文は、とても長いので、窓の右の端で次の行に折り返します。||赤い字と間のある行。
+  piece to 8
+  piece to 40
+  piece to 52
+[page 3 waiting] glyphs 52 pieces 3 rubies 0 cursor -1
+最<64,65 52x52>初の文章です。二つ目の文は、とても長いので、窓の右の端で次の行に折り返します。||赤い字と間のある行。
+  piece to 8
+  piece to 40
+  piece to 52
+  lines: セ<601,416 26x26>ーブ|ロード|文章を見る|画面消去|終了
+[page 3 shown waiting] glyphs 52 pieces 3 rubies 0 cursor -1
+最<64,65 52x52>初の文章です。二つ目の文は、とても長いので、窓の右の端で次の行に折り返します。||赤い字と間のある行。
+  piece to 8
+  piece to 40
+  piece to 52
+[page 4 shown choice] glyphs 18 pieces 0 rubies 0 cursor -1
+次<64,65 52x52>のページです。どちらにしますか？|
+  lines: 右<64,125 52x52>の道を行く|左の道を行く
+[page 4 shown choice] glyphs 18 pieces 0 rubies 0 cursor 0
+次<64,65 52x52>のページです。どちらにしますか？|
+  lines: 右<64,125 52x52>の道を行く|左の道を行く
+[page 5 shown waiting] glyphs 8 pieces 1 rubies 0 cursor -1
+右<64,65 52x52>へ行きました。
+  piece to 8
+[page 5 waiting backlog] glyphs 8 pieces 1 rubies 0 cursor -1
+右<64,65 52x52>へ行きました。
+  piece to 8
+  backlog: 次<64,65 52x52>のページです。どちらにしますか？
+[page 5 shown waiting] glyphs 8 pieces 1 rubies 0 cursor -1
+右<64,65 52x52>へ行きました。
+  piece to 8
+  backlog: 次<64,65 52x52>のページです。どちらにしますか？
+[page 6 shown waiting] glyphs 8 pieces 1 rubies 0 cursor -1
+最<64,65 52x52>初の文章です。
+  piece to 8
+  backlog: 次<64,65 52x52>のページです。どちらにしますか？
+[page 7 shown choice] glyphs 18 pieces 0 rubies 0 cursor 1
+次<64,65 52x52>のページです。どちらにしますか？|
+  backlog: 次<64,65 52x52>のページです。どちらにしますか？
+  lines: 右<64,125 52x52>の道を行く|左の道を行く
+[page 8 shown waiting] glyphs 8 pieces 1 rubies 0 cursor -1
+左<64,65 52x52>へ行きました。
+  piece to 8
+  backlog: 次<64,65 52x52>のページです。どちらにしますか？
+[page 9 shown waiting] glyphs 4 pieces 1 rubies 0 cursor -1
+終<64,65 52x52>わり。
+  piece to 4
+  backlog: 次<64,65 52x52>のページです。どちらにしますか？
+[page 11] glyphs 0 pieces 0 rubies 0 cursor -1
+
+  backlog: 次<64,65 52x52>のページです。どちらにしますか？
+  lines: は<400,401 52x52>じめから|つづきから

@@ -13,7 +13,7 @@ import org.junit.Test
 class PcFaceClickTest {
     @Test
     fun takesFaceButtonsOnlyForPcEngines() {
-        for (console in listOf("system4", "bgi", "lucifen", "kirikiri", "nscripter", "catsystem2")) {
+        for (console in listOf("system4", "bgi", "lucifen", "kirikiri", "nscripter", "catsystem2", "siglus")) {
             assertTrue(PcFaceClick.takes(console, KeyEvent.KEYCODE_BUTTON_A))
             assertTrue(PcFaceClick.takes(console, KeyEvent.KEYCODE_BUTTON_B))
             assertTrue(PcFaceClick.takes(console, KeyEvent.KEYCODE_BUTTON_X))
@@ -22,7 +22,7 @@ class PcFaceClickTest {
             assertFalse(PcFaceClick.takes(console, KeyEvent.KEYCODE_BUTTON_L1))
             assertFalse(PcFaceClick.takes(console, KeyEvent.KEYCODE_BUTTON_START))
         }
-        for (console in listOf("ps1", "ps2", "psp", "dc", "3ds", "nds", "psvita", "switch")) {
+        for (console in listOf("ps1", "ps2", "psp", "dc", "3ds", "nds", "psvita", "switch", "saturn", "pc98")) {
             assertFalse(PcFaceClick.takes(console, KeyEvent.KEYCODE_BUTTON_A))
             assertFalse(PcFaceClick.takes(console, KeyEvent.KEYCODE_BUTTON_B))
             assertFalse(PcFaceClick.takes(console, KeyEvent.KEYCODE_BUTTON_X))

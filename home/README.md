@@ -1,6 +1,11 @@
-# Furoshiki
+# Furoshiki for Windows and Linux
 
-One front for the reader apps (Eden Reader, Azahar Reader, PPSSPP Reader, PCSX2 Reader,
-Flycast Reader, Station Reader, and any app that writes its file: `src/library.h`): the games each of them can read, side by side; their reading statistics
-added up; and the way into each one's own menu. It starts the right app for a game and
-comes back when that app ends. `AGENTS.md` has how it works and how it was checked.
+This folder holds the desktop app, written in C++ with Qt. It has the game library, loads
+emulators and game engines as cores, and runs the reader that looks up words and makes Anki cards.
+
+- `tools/setup.sh` downloads what you need to build on Linux.
+- `tools/build-desktop.sh` builds the desktop app.
+- `tools/test.sh` runs the tests for the shared reader code.
+
+Code shared with the Android app is in `../shared`. The interface between the app and a core is in
+`../cores/reader_core.h`.

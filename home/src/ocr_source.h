@@ -97,11 +97,14 @@ public:
 
 signals:
     void StatusChanged();
+    /// The dialogue's line was read. `again`: the line before, which was still being written.
+    void Took(const QString& text, bool again);
     /// The line handed over last came onto the screen or left it, or the window moved.
     void ScreenChanged();
 
 private:
     void Tick();
+    void Pictured(const QImage& picture);
     /// Finds the window again: the same one, else by its saved title, else after its title changed.
     void Look();
     void Watch();
@@ -113,6 +116,7 @@ private:
     QList<QRectF> watched;
     Windows::Entry window;
     bool running{};
+    int reading{}; ///< Which start or change of the title a picture was asked for
     bool window_there{};
     bool window_certain{};
     QElapsedTimer looked; ///< Since the open windows were last searched for a renamed one

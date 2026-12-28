@@ -418,14 +418,7 @@ class ReaderSheet(
         dialog.show()
         // Asked again once shown: a dialog's first layout is the theme's own width.
         window.setLayout(width(), WRAP)
-        // Over a screen without the system's bars the panel leaves them away too.
-        val bars = android.view.WindowInsets.Type.systemBars()
-        if (host.window?.decorView?.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.statusBars()) == false) {
-            runCatching {
-                window.insetsController?.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                window.insetsController?.hide(bars)
-            }
-        }
+        window.withoutBarsAs(host)
         val first = editor ?: current
         first?.requestFocus()
         if (editor == null) first?.post { first.requestRectangleOnScreen(android.graphics.Rect(0, -first.height, first.width, first.height * 2)) }
@@ -471,5 +464,14 @@ class ReaderSheet(
             sheet.button(yes, strong = true) { take(field.text.toString()) }
             return sheet
         }
+    }
+}
+
+/** Over a screen without the system's bars, a dialog's window (once shown) leaves them away too. */
+internal fun android.view.Window.withoutBarsAs(host: android.app.Activity) {
+    if (host.window?.decorView?.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.statusBars()) != false) return
+    runCatching {
+        insetsController?.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        insetsController?.hide(android.view.WindowInsets.Type.systemBars())
     }
 }

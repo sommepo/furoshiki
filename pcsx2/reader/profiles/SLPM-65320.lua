@@ -121,15 +121,15 @@ local function drop_all()
     parts = {}
 end
 
--- Command menus (見る・調べる, 移動する, 話す, and their submenus) for touch play.
--- The menu routine's stack frame stays at fixed addresses: entry count (MENU_COUNT), highlighted
--- index (MENU_CURSOR, 0-based), pointers to scene script strings (MENU_LIST, each prefixed with a
--- full-width space), and nesting level (MENU_LEVEL: 0 for top-level, 1 for submenu). Because the
--- frame persists after closing, a menu is treated as active only when MENU_END matches the entry
--- count and every entry starts with a full-width space. Menus are emitted on the "menu" channel
--- so taps can select entries without logging to statistics or the backlog. Coordinates were
--- measured from screenshots: level 1 is offset down-right from level 0, and level 2+ is
--- extrapolated from that offset.
+-- Command menus (見る・調べる, 移動する, 話す and their submenus) for touch play.
+-- The menu routine uses a fixed stack frame containing the entry count (MENU_COUNT),
+-- active index (MENU_CURSOR, 0-based), entry string pointers (MENU_LIST, each prefixed
+-- with a full-width space), and nesting level (MENU_LEVEL: 0 for top-level, 1 for submenu).
+-- Because the stack frame persists after closing, a menu is considered active only while
+-- MENU_END matches the count and every entry is a valid space-prefixed string. Menus are
+-- emitted on the "menu" channel so taps can select entries without recording statistics or
+-- backlog entries. Coordinates are measured from screenshots, with the submenu offset below
+-- and right of the top menu (extrapolated for any third level).
 local MENU_COUNT, MENU_END, MENU_CURSOR = 0x01ffe900, 0x01ffe910, 0x01ffe920
 local MENU_LIST, MENU_LEVEL = 0x01ffebf0, 0x01ffea70
 local MENU_X, MENU_Y, MENU_DX, MENU_DY = 53.8, 93.5, 60.4, 66.5

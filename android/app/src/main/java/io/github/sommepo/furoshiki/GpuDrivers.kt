@@ -16,22 +16,26 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * The Vulkan drivers a user installs for the PlayStation 2 core (ARMSX2): packages in adrenotools'
- * format, a zip with a driver's library and its `meta.json`. They come from the GitHub releases of
- * the projects in [SOURCES], which are those of ARMSX2's own app, or from a file.
+ * The Vulkan drivers a user installs for the PlayStation 2 (ARMSX2) and the Vita (Vita3K): packages
+ * in adrenotools' format, a zip with a driver's library and its `meta.json`. They come from the
+ * GitHub releases of the projects in [SOURCES], which are those of ARMSX2's own app, or from a file.
  *
- * Each is unpacked into `files/gpu_drivers/<id>/`: Android loads no library from shared storage.
- * Which one is used is a play setting ([SETTING]), for the console or for one game. The core opens
- * it only with its Vulkan renderer, and the system's driver where it does not open.
+ * Each is unpacked into `files/gpu_drivers/<id>/`: Android loads no library from shared storage. The
+ * consoles share the installed ones. Which one is used is a play setting ([setting]), for a console
+ * or for one game. The core opens it only with its Vulkan renderer (the Vita has no other), and the
+ * system's driver where it does not open.
  */
 object GpuDrivers {
-    const val CONSOLE = "ps2"
+    const val PS2 = "ps2"
+    const val VITA = "psvita"
+    val CONSOLES = setOf(PS2, VITA)
+
     /** Play setting: an installed driver's id or [SYSTEM]; as a core setting, the library's path. */
-    const val SETTING = "ps2.gpu_driver"
+    fun setting(console: String) = "$console.gpu_driver"
     /** Play setting: "1" adds [UBWC_HINT] to the driver's environment. */
-    const val SETTING_HINT = "ps2.turnip_ubwc_hint"
+    fun settingHint(console: String) = "$console.turnip_ubwc_hint"
     /** Play setting: the user's own variables for a Mesa driver, `NAME=value` separated by spaces. */
-    const val SETTING_VARIABLES = "ps2.driver_variables"
+    fun settingVariables(console: String) = "$console.driver_variables"
     const val SYSTEM = "system"
 
     private const val META = "meta.json"
@@ -139,14 +143,21 @@ object GpuDrivers {
     private val TURNIP_8XX = setOf(810, 825, 829, 830, 840, 845, 850)
 
     /** The sources for [gpu], the recommended one first. None for a GPU of no known family. */
-    fun sourcesFor(gpu: Gpu): List<Source> {
+    fun sourcesFor(gpu: Gpu, console: String): List<Source> {
+        if (!opens(gpu, console)) return emptyList()
         val fitting = SOURCES.filter { it.family == gpu.family && (it !== MALISX2 || gpu.model in MALISX2_MODELS) }
-        val first = recommended(gpu) ?: return fitting
+        val first = recommended(gpu, console) ?: return fitting
         return listOf(first) + (fitting - first)
     }
 
-    /** ARMSX2's recommendation for [gpu], or null where the system's driver is the one to use. */
-    fun recommended(gpu: Gpu): Source? = when (gpu.family) {
+    /** Whether [console]'s core offers drivers on [gpu]: Vita3K has none for a Mali. */
+    fun opens(gpu: Gpu, console: String): Boolean = console != VITA || gpu.family != Family.MALI
+
+    /** The emulator's own recommendation for [gpu], or null where the system's driver is the one to use. */
+    fun recommended(gpu: Gpu, console: String): Source? =
+        if (console == VITA) KIMCHI.takeIf { gpu.family == Family.ADRENO } else recommendedByArmsx2(gpu)
+
+    private fun recommendedByArmsx2(gpu: Gpu): Source? = when (gpu.family) {
         Family.MALI -> MALISX2.takeIf { gpu.model in MALISX2_MODELS }
         Family.ADRENO -> when {
             gpu.model in 600..799 || gpu.model in TURNIP_8XX -> ARMSX2_TURNIP
@@ -325,23 +336,25 @@ object GpuDrivers {
         return null
     }
 
-    fun using(context: Context, game: String): Installed? {
+    fun using(context: Context, console: String, game: String): Installed? {
         val kept = Places.playSettings(context)
-        return using(if (game.isEmpty()) "" else kept.raw(SETTING, CONSOLE, game), kept.raw(SETTING, CONSOLE), installed(context))
+        val key = setting(console)
+        return using(if (game.isEmpty()) "" else kept.raw(key, console, game), kept.raw(key, console), installed(context))
     }
 
-    /** Whether the installed core opens drivers: it has the hooks for it in its own folder. */
-    fun supported(context: Context): Boolean = Places.CORES[CONSOLE]?.let { core ->
-        File(File(Places.corePath(context, core)).parentFile, "libhook_impl.so").isFile
-    } ?: false
+    /** Whether [console]'s installed core opens drivers here: it has the hooks for it in its own folder. */
+    fun supported(context: Context, console: String): Boolean {
+        val core = Places.CORES[console]?.takeIf { console in CONSOLES } ?: return false
+        return File(File(Places.corePath(context, core)).parentFile, "libhook_impl.so").isFile && opens(Gpu(gpuName()), console)
+    }
 
     /** Hands a starting game's driver to the core; its variables go into this process, which plays only that game. */
-    fun start(context: Context, game: String) {
-        val driver = using(context, game)
-        GameNative.applySetting(SETTING, driver?.library?.path.orEmpty())
+    fun start(context: Context, console: String, game: String) {
+        val driver = using(context, console, game)
+        GameNative.applySetting(setting(console), driver?.library?.path.orEmpty())
         if (driver == null) return
         val kept = Places.playSettings(context)
-        for ((name, value) in variables(kept.raw(SETTING_VARIABLES, CONSOLE), kept.raw(SETTING_HINT, CONSOLE) == "1")) {
+        for ((name, value) in variables(kept.raw(settingVariables(console), console), kept.raw(settingHint(console), console) == "1")) {
             runCatching { android.system.Os.setenv(name, value, true) }
         }
     }
@@ -367,22 +380,22 @@ object GpuDrivers {
         return out
     }
 
-    /** What the settings page shows for the console, or for one game. */
-    fun about(context: Context, game: String): JSONObject {
+    /** What the settings page shows for [console], or for one game of it. */
+    fun about(context: Context, console: String, game: String): JSONObject {
         val gpu = Gpu(gpuName())
         val kept = Places.playSettings(context)
-        val renderer = Places.coreSettings(context, CONSOLE).firstOrNull { it.key == "picture.renderer" }?.let { kept.value(it, CONSOLE, game).value }
+        val renderer = Places.coreSettings(context, console).firstOrNull { it.key == "picture.renderer" }?.let { kept.value(it, console, game).value }
         val all = installed(context)
         return JSONObject()
             .put("gpu", gpu.name)
-            .put("vulkan", renderer == "vulkan")
-            .put("chosen", kept.raw(SETTING, CONSOLE, game))
-            .put("using", using(context, game)?.id ?: SYSTEM)
-            .put("shared", using(context, "")?.name.orEmpty())
+            .put("vulkan", renderer == null || renderer == "vulkan")
+            .put("chosen", kept.raw(setting(console), console, game))
+            .put("using", using(context, console, game)?.id ?: SYSTEM)
+            .put("shared", using(context, console, "")?.name.orEmpty())
             .put("installed", JSONArray(all.map { JSONObject().put("id", it.id).put("name", it.name) }))
-            .put("recommended", recommended(gpu)?.id.orEmpty())
-            .put("sources", JSONArray(sourcesFor(gpu).map { JSONObject().put("id", it.id).put("name", it.name) }))
-            .put("hint", kept.raw(SETTING_HINT, CONSOLE) == "1")
-            .put("variables", kept.raw(SETTING_VARIABLES, CONSOLE))
+            .put("recommended", recommended(gpu, console)?.id.orEmpty())
+            .put("sources", JSONArray(sourcesFor(gpu, console).map { JSONObject().put("id", it.id).put("name", it.name) }))
+            .put("hint", kept.raw(settingHint(console), console) == "1")
+            .put("variables", kept.raw(settingVariables(console), console))
     }
 }

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <QFontMetricsF>
 #include <QKeyEvent>
+#include <QLinearGradient>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -19,6 +20,7 @@ namespace {
 
 constexpr double SheetW = 1280, SheetH = 720;
 constexpr double Left = 40, Right = 1240;
+constexpr double TabsTop = 84, TabsHeight = 32, TabGap = 30, TabsEnd = 56;
 constexpr double ListLeft = 690, ListTop = 132, RowH = 29, ListBottom = 626;
 constexpr qint64 OpenTime = 180, CloseTime = 120, LearnWait = 6000, GlowTime = 450, WizardWait = 10000;
 
@@ -38,6 +40,7 @@ ControllerScreen::ControllerScreen(QWidget* over, Look look_, ControllerMap::Sto
     actions = ControllerMap::Load().actions;
     Build();
     setGeometry(over->rect());
+    over->installEventFilter(this);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     frames.setInterval(16);
@@ -66,6 +69,13 @@ ControllerScreen::ControllerScreen(QWidget* over, Look look_, ControllerMap::Sto
     show();
     raise();
     setFocus(Qt::PopupFocusReason);
+}
+
+bool ControllerScreen::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == parentWidget() && event->type() == QEvent::Resize) {
+        setGeometry(parentWidget()->rect());
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 double ControllerScreen::Scale() const {
@@ -101,10 +111,9 @@ int ControllerScreen::Rows() const {
     return static_cast<int>(lines.size());
 }
 
-const ControllerMap::Pad& ControllerScreen::ShownPad() const {
-    // Every tab renders the currently connected physical controller with its native face-button
-    // labels in consistent physical positions (Steam Controller when connected via the bridge,
-    // otherwise the generic gamepad layout).
+const ControllerMap::Pad& ControllerScreen::HandPad() const {
+    // The Steam Controller when connected via the bridge, otherwise the generic gamepad layout
+    // with the connected controller's own face-button labels.
     const ControllerMap::Data& data = ControllerMap::Load();
     if (hand_steam) {
         return ControllerMap::PadOf({});
@@ -113,13 +122,17 @@ const ControllerMap::Pad& ControllerScreen::ShownPad() const {
     return generic != data.pads.constEnd() ? *generic : ControllerMap::PadOf({});
 }
 
-const ControllerMap::Pad& ControllerScreen::ConsolePad() const {
-    // The console's own buttons and their names (Cross, ZL), where the tab is a console's.
+bool ControllerScreen::HasConsolePad() const {
     const QString console = ConsoleKey();
-    if (!console.isEmpty() && ControllerMap::Load().pad_of.contains(console)) {
-        return ControllerMap::PadOf(console);
-    }
-    return ShownPad();
+    return !console.isEmpty() && ControllerMap::Load().pad_of.contains(console);
+}
+
+const ControllerMap::Pad& ControllerScreen::ConsolePad() const {
+    return HasConsolePad() ? ControllerMap::PadOf(ConsoleKey()) : HandPad();
+}
+
+QString ControllerScreen::SpotOf(const QString& id) const {
+    return HasConsolePad() ? ControllerMap::SpotOf(ConsolePad(), id, PadNames::ConsoleFaceName(ConsoleKey(), id)) : id;
 }
 
 QString ControllerScreen::LabelIn(const ControllerMap::Pad& pad, const QString& id) const {
@@ -163,7 +176,7 @@ QString ControllerScreen::HandName(const QString& input) const {
     if (const QString own = PadNames::Label(hand_names, input); !own.isEmpty()) {
         return own;
     }
-    return ControllerMap::NameOf(ShownPad(), input);
+    return ControllerMap::NameOf(HandPad(), input);
 }
 
 QString ControllerScreen::GameName(const QString& id) const {
@@ -197,6 +210,7 @@ void ControllerScreen::StartWizard() {
     wizard_at = 0;
     wizard_got.clear();
     wizard_held.clear();
+    lit.clear(); // the press that started it: its release is the wizard's
     wizard_note.clear();
     wizard_since = clock.elapsed();
     notice.clear();
@@ -776,6 +790,8 @@ void ControllerScreen::mousePressEvent(QMouseEvent* event) {
     } else if (found->kind == 9) {
         ShowRow(found->index);
         Key(Qt::Key_Backspace);
+    } else if (found->kind == 10) {
+        strip_to += found->index * (Right - Left) * 0.6;
     } else if (found->kind == 7) {
         OpenCombos(found->index);
     }
@@ -783,27 +799,112 @@ void ControllerScreen::mousePressEvent(QMouseEvent* event) {
 }
 
 void ControllerScreen::wheelEvent(QWheelEvent* event) {
+    const QPointF at = ToSheet(event->position());
+    if (at.y() >= TabsTop && at.y() <= TabsTop + TabsHeight && combos_for < 0) {
+        const QPoint by = event->angleDelta();
+        strip_to -= std::abs(by.x()) > std::abs(by.y()) ? by.x() : by.y();
+        update();
+        return;
+    }
     const int visible = static_cast<int>((ListBottom - ListTop) / RowH);
     top = std::clamp(top - event->angleDelta().y() / 120.0, 0.0, std::max(0.0, static_cast<double>(Rows() - visible)));
     top = std::round(top);
     update();
 }
 
-void ControllerScreen::PaintPad(QPainter& p, const QRectF& area) {
-    const ControllerMap::Pad& pad = ShownPad();
-    const double k = std::min(area.width() / 400.0, area.height() / 260.0);
-    const QPointF origin(area.center().x() - 200 * k, area.center().y() - 130 * k);
+void ControllerScreen::PaintTabs(QPainter& p, bool asking) {
+    const QFont face = look.font(2, 12, 0.14);
+    const QFontMetricsF metrics(face);
+    QList<double> widths;
+    double whole = -TabGap, middle = 0;
+    for (int i = 0; i < consoles.size(); ++i) {
+        widths.append(metrics.horizontalAdvance(consoles[i].name.toUpper()));
+        if (i == tab) {
+            middle = whole + TabGap + widths[i] / 2;
+        }
+        whole += TabGap + widths[i];
+    }
+    const double shown = Right - Left, most = std::max(0.0, whole - shown);
     const qint64 now = clock.elapsed();
-    QSet<QString> chosen;
-    // The drawing is the controller in the hand: a console's button is lit where it is on that
-    // controller (its source), a shortcut on the buttons it is on.
+    const bool first = strip_tab < 0;
+    if (strip_tab != tab) {
+        strip_tab = tab;
+        strip_to = middle - shown / 2;
+    }
+    strip_to = std::clamp(strip_to, 0.0, most);
+    const double passed = static_cast<double>(now - strip_at) / 1000;
+    strip = first || ReaderUi::ReducedMotion() ? strip_to : strip + (strip_to - strip) * (1 - std::exp(-passed * 14));
+    strip = std::clamp(strip, 0.0, most);
+    strip_at = now;
+
+    const QRectF line(Left, TabsTop, shown, TabsHeight);
+    p.save();
+    p.setClipRect(line);
+    p.setFont(face);
+    double x = Left - strip;
+    for (int i = 0; i < consoles.size(); ++i) {
+        const bool on = i == tab;
+        p.setPen(on ? look.ink : asking ? Faded(look.muted, 0.35) : look.muted);
+        p.drawText(QPointF(x, 102), consoles[i].name.toUpper());
+        if (on) {
+            p.fillRect(QRectF(x, 110, widths[i], 2), look.ink);
+        }
+        if (const QRectF area = QRectF(x - 6, TabsTop, widths[i] + 12, TabsHeight).intersected(line); !asking && !area.isEmpty()) {
+            hits.append({area, 0, i});
+        }
+        x += widths[i] + TabGap;
+    }
+    // An end with more consoles past it fades out under an arrow.
+    for (const int side : {-1, 1}) {
+        const double more = side < 0 ? strip : most - strip;
+        if (more < 1) {
+            continue;
+        }
+        const double seen = std::min(1.0, more / 24), edge = side < 0 ? Left : Right;
+        const QRectF end(side < 0 ? Left : Right - TabsEnd, TabsTop, TabsEnd, TabsHeight);
+        QLinearGradient fade(QPointF(edge, 0), QPointF(edge - side * TabsEnd, 0));
+        fade.setColorAt(0, Faded(look.ground, seen));
+        fade.setColorAt(0.45, Faded(look.ground, seen));
+        fade.setColorAt(1, Faded(look.ground, 0));
+        p.fillRect(end, fade);
+        if (!asking) {
+            const QRectF arrow(side < 0 ? Left : Right - 24, TabsTop, 24, TabsHeight);
+            p.setPen(QPen(Faded(look.ink, seen), 1.5));
+            const QPointF tip(side < 0 ? Left + 2 : Right - 2, 97.5);
+            p.drawPolyline(QPolygonF{tip + QPointF(-side * 5, -5), tip, tip + QPointF(-side * 5, 5)});
+            hits.append({arrow, 10, side});
+        }
+    }
+    p.restore();
+}
+
+void ControllerScreen::PaintPad(QPainter& p, const QRectF& area) {
+    const ControllerMap::Pad& pad = ConsolePad();
+    const bool own_pad = HasConsolePad();
+    const qint64 now = clock.elapsed();
+    // On a console's controller, the button of the controller in the hand that presses each of the
+    // drawn ones: a press and a shortcut show on the button that the game would get.
+    QHash<QString, QString> pressed_by;
+    if (own_pad) {
+        for (const QString& id : ControllerMap::GameButtons(pad)) {
+            pressed_by.insert(SpotOf(id), wizard_steps.isEmpty() ? ControllerMap::GameSource(store, id, ConsoleKey()) : wizard_got.value(id));
+        }
+    }
+    const auto input_of = [&](const QString& id) { return own_pad ? pressed_by.value(id) : id; };
+    QSet<QString> asked; // drawn buttons
+    QSet<QString> chosen; // buttons of the controller in the hand
     QSet<QString> given;
     if (!wizard_steps.isEmpty()) {
+        asked.insert(SpotOf(wizard_steps[wizard_at]));
         for (auto it = wizard_got.cbegin(); it != wizard_got.cend(); ++it) {
-            given.insert(it.value());
+            given.insert(own_pad ? SpotOf(it.key()) : it.value());
         }
     } else if (lines.value(row).kind == Line::Game) {
-        chosen.insert(ControllerMap::GameSource(store, lines[row].id, ConsoleKey()));
+        if (own_pad) {
+            asked.insert(SpotOf(lines[row].id));
+        } else {
+            chosen.insert(ControllerMap::GameSource(store, lines[row].id, ConsoleKey()));
+        }
     } else {
         for (const ControllerMap::Binding& binding : RowBindings(lines.value(row).action, ConsoleKey())) {
             for (const QString& part : binding.input.split(QLatin1Char('+'))) {
@@ -811,73 +912,24 @@ void ControllerScreen::PaintPad(QPainter& p, const QRectF& area) {
             }
         }
     }
-    const auto glow = [&](const QString& drawn) {
-        if (lit.contains(drawn)) {
-            return 1.0;
-        }
-        const qint64 at = lit_at.value(drawn, -GlowTime * 2);
-        return std::clamp(1.0 - static_cast<double>(now - at) / GlowTime, 0.0, 1.0);
+    const auto glow = [&](const QString& id) {
+        return lit.contains(id) ? 1.0 : std::clamp(1.0 - static_cast<double>(now - lit_at.value(id, -GlowTime * 2)) / GlowTime, 0.0, 1.0);
     };
-    p.save();
-    p.translate(origin);
-    p.scale(k, k);
-    const auto pen = [&](const QColor& colour, double width) {
-        QPen made(colour, width / k * std::max(1.0, k / 1.5));
-        made.setJoinStyle(Qt::RoundJoin);
-        made.setCapStyle(Qt::RoundCap);
-        return made;
-    };
-    for (const ControllerMap::Item& item : pad.draw) {
-        switch (item.kind) {
-        case ControllerMap::Item::Body:
-        case ControllerMap::Item::Part:
-            p.setBrush(look.raised);
-            p.setPen(pen(look.ink, item.kind == ControllerMap::Item::Body ? 1.5 : 1.2));
-            p.drawPath(item.path);
-            break;
-        case ControllerMap::Item::Line:
-            p.setBrush(item.sunk ? QBrush(look.ground) : QBrush(Qt::NoBrush));
-            p.setPen(pen(Faded(look.ink, item.strong ? 0.9 : 0.38), item.strong ? 1.15 : 1.0));
-            p.drawPath(item.path);
-            break;
-        case ControllerMap::Item::Key: {
-            const bool on = chosen.contains(item.id);
-            const double lit_now = on ? 0 : glow(item.id);
+    picture.Paint(
+        p, area, pad, look,
+        [&](const QString& id) {
+            PadKeyLook key;
             // The button the wizard asks for breathes; those it has are outlined in the accent.
-            const double breath = on && !wizard_steps.isEmpty() ? 0.55 + 0.45 * std::cos(now / 160.0) : 1.0;
-            const QColor fill = on ? Faded(look.accent, breath) : lit_now > 0 ? Faded(look.ink, 0.2 + 0.6 * lit_now) : look.ground;
-            if (item.edge) {
-                p.setBrush(fill);
-                p.setPen(pen(on || given.contains(item.id) ? look.accent : look.ink, 1.15));
-            } else {
-                p.setBrush(on || lit_now > 0 ? QBrush(fill) : QBrush(Qt::NoBrush));
-                p.setPen(Qt::NoPen);
-            }
-            p.drawPath(item.path);
-            const QColor mark = on || lit_now > 0.5 ? look.ground : look.ink;
-            if (!item.glyph.isEmpty()) {
-                p.setBrush(Qt::NoBrush);
-                p.setPen(pen(mark, 1.1));
-                p.drawPath(item.glyph);
-            } else if (const QString label = LabelIn(pad, item.id); !item.quiet && !label.isEmpty()) {
-                QFont face = look.font(2, 10, 0.02);
-                face.setPixelSize(100); // set by the painter's scale below: whole pixels would jump
-                p.save();
-                p.translate(item.label_at);
-                p.scale(item.label_size / 100.0, item.label_size / 100.0);
-                p.setFont(face);
-                p.setPen(mark);
-                p.drawText(QRectF(-400, -100, 800, 200), Qt::AlignCenter, label);
-                p.restore();
-            }
-            break;
-        }
-        }
-    }
-    p.restore();
+            const QString input = input_of(id);
+            key.chosen = !asked.contains(id) && !chosen.contains(input) ? 0 : wizard_steps.isEmpty() ? 1 : 0.55 + 0.45 * std::cos(now / 160.0);
+            key.outlined = given.contains(id);
+            key.lit = key.chosen > 0 ? 0 : glow(input);
+            return key;
+        },
+        [&](const QString& id) { return LabelIn(pad, id); });
 
-    // Under the drawing, the controller in the hand by its name; with a Steam Controller on the
-    // bridge, its back too: its grips and its "..." button, under any console's pad.
+    // Under the drawing, its name; with a Steam Controller on the bridge, that one's back too: its
+    // grips and its "..." button, under any console's pad and with the name of the one in the hand.
     // Back grips heard from elsewhere (the Steam Deck's four) are drawn too, without the "..." button.
     QList<const ControllerMap::Input*> back;
     if (hand_steam || hand_grips) {
@@ -889,12 +941,19 @@ void ControllerScreen::PaintPad(QPainter& p, const QRectF& area) {
     }
     const double chip_w = 86, gap = 10;
     double x = area.center().x() - (back.size() * chip_w + (back.size() - 1) * gap) / 2;
-    const double y = area.bottom() + 34;
+    const double y = area.bottom() + (own_pad ? 58 : 34);
     p.setFont(look.font(2, 10, 0.12));
     p.setPen(look.muted);
     const QString hand = hand_name.isEmpty() ? QStringLiteral("No controller found") : hand_name;
-    p.drawText(QRectF(area.left(), area.bottom() + 6, area.width(), 20), Qt::AlignHCenter | Qt::AlignVCenter,
-               (hand_steam || hand_grips ? hand + QStringLiteral(" · back buttons") : hand).toUpper());
+    const auto caption = [&](double top_edge, const QString& text) {
+        p.drawText(QRectF(area.left(), top_edge, area.width(), 20), Qt::AlignHCenter | Qt::AlignVCenter, text.toUpper());
+    };
+    if (own_pad) {
+        caption(area.bottom() + 6, pad.name);
+    }
+    if (!own_pad || !back.isEmpty()) {
+        caption(y - 28, back.isEmpty() ? hand : hand + QStringLiteral(" · back buttons"));
+    }
     for (const ControllerMap::Input* input : back) {
         const QRectF chip(x, y, chip_w, 26);
         const bool on = chosen.contains(input->id);
@@ -943,45 +1002,25 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
         p.drawRect(button);
         p.drawText(button, Qt::AlignCenter, setup);
         hits.append({button, 5, 0});
-    }
-
-    // The consoles.
-    const QFont tab_face = look.font(2, 12, 0.14);
-    p.setFont(tab_face);
-    double x = Left;
-    for (int i = 0; i < consoles.size(); ++i) {
-        const QString name = consoles[i].name.toUpper();
-        const double w = QFontMetricsF(tab_face).horizontalAdvance(name);
-        const bool on = i == tab;
-        p.setPen(on ? look.ink : asking ? Faded(look.muted, 0.35) : look.muted);
-        p.drawText(QPointF(x, 102), name);
-        if (on) {
-            p.fillRect(QRectF(x, 110, w, 2), look.ink);
-        }
-        if (!asking) {
-            hits.append({QRectF(x - 6, 84, w + 12, 32), 0, i});
-        }
-        x += w + 30;
-    }
-    if (!console.isEmpty() && !asking) {
-        const bool own = ControllerMap::HasOwn(store, console);
-        const QString same = own ? (Connected() ? hand_names.north.toUpper() + QLatin1Char(' ') : QString()) + QStringLiteral("RESET TO ALL CONSOLES") : QStringLiteral("ALL CONSOLES");
-        const double w = QFontMetricsF(tab_face).horizontalAdvance(same);
-        p.setPen(own ? look.ink : look.muted);
-        p.drawText(QPointF(Right - w, 102), same);
-        if (own) {
-            hits.append({QRectF(Right - w - 6, 84, w + 12, 32), 3, 0});
+        if (!console.isEmpty() && ControllerMap::HasOwn(store, console)) {
+            // The console's own buttons given up for all consoles' again.
+            const QString reset = QStringLiteral("RESET TO ALL CONSOLES");
+            const double reset_w = QFontMetricsF(small).horizontalAdvance(reset);
+            const QRectF area(button.left() - 24 - reset_w, 32, reset_w, 24);
+            p.drawText(area, Qt::AlignCenter, reset);
+            hits.append({area.adjusted(-6, 0, 6, 0), 3, 0});
         }
     }
 
-    // The console's controller.
+    PaintTabs(p, asking);
+
+    // The tab's controller.
     PaintPad(p, QRectF(Left, 140, 600, 380));
 
     // The actions.
     const QFont number_face = look.font(2, 10, 0.1);
     const QFont label_face = look.font(1, 15, 0);
     const QFont chip_face = look.font(2, 11, 0.06);
-    const ControllerMap::Pad& pad = ShownPad();
     if (asking) {
         // One button asked for at a time, with the time left to press it.
         const QString id = wizard_steps[wizard_at];
@@ -1148,7 +1187,7 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
                          : !pad_hints ? QStringLiteral("ESC BACK")
                          : QStringLiteral("%1 CHANGE · %7 COMBO · %2 CLEAR · %3%4 %5 CONSOLE · %6 BACK")
                                .arg(hand_names.south, hand_names.west,
-                                    console.isEmpty() ? QString() : hand_names.north + QStringLiteral(" RESET · "), hand_names.l1,
+                                    console.isEmpty() || !ControllerMap::HasOwn(store, console) ? QString() : hand_names.north + QStringLiteral(" RESET · "), hand_names.l1,
                                     hand_names.r1, hand_names.east, hand_names.select)
                                .toUpper();
     p.drawText(QRectF(Left + 640, 656, Right - Left - 640, 28), Qt::AlignVCenter | Qt::AlignRight, keys);

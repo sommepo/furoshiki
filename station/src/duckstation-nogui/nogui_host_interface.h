@@ -25,11 +25,6 @@ public:
   virtual void Shutdown() override;
   virtual void Run();
 
-#ifdef READER_QT
-  // Reader fork: one frame of the window while a window of the reader's own is open.
-  void DrawOneFrame();
-#endif
-
   void ReportMessage(const char* message) override;
   void ReportError(const char* message) override;
   bool ConfirmMessage(const char* message) override;

@@ -394,6 +394,38 @@ class ReaderScreensTest {
     }
 
     @Test
+    fun ankiSetupPreviewsTheCardAndWritesNothing() {
+        val server = AnkiConnectStub().also { stub = it }
+        server.cardTypes = org.json.JSONObject()
+            .put("Card 1", org.json.JSONObject().put("Front", "{{Expression}}").put("Back", "{{FrontSide}}<hr>{{Sentence}}{{Picture}}<script>x()</script>"))
+            .put("Card 2", org.json.JSONObject().put("Front", "{{Sentence}}").put("Back", "{{Expression}}"))
+        server.models = mapOf("Lapis" to listOf("Expression", "Sentence", "Picture"))
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .putString(ReaderSettings.KEY_ANKI_TRANSPORT, ReaderSettings.ANKI_ANKICONNECT)
+            .putString(ReaderSettings.KEY_ANKICONNECT_URL, server.url)
+            .apply()
+        val activity = Robolectric.buildActivity(AnkiSetupActivity::class.java).setup().get()
+        TestSupport.await("the fields") { text(activity).contains("Sentence") }
+        button(activity, "Preview").performClick()
+        val screen = ShadowDialog.getLatestDialog().window!!.decorView
+        val pages = ArrayList<android.webkit.WebView>()
+        fun look(view: View) {
+            if (view is android.webkit.WebView) pages += view
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) look(view.getChildAt(i))
+        }
+        look(screen)
+        fun shown(index: Int) = org.robolectric.Shadows.shadowOf(pages[index]).lastLoadDataWithBaseURL?.data.orEmpty()
+        TestSupport.await("the card") { shown(1).isNotEmpty() }
+        assertTrue(shown(0), shown(0).contains(">降る</div>"))
+        assertTrue(shown(1), shown(1).contains("降る<hr>明日は雨が<b>降る</b>らしい。<span class=\"furoshiki-picture\"></span>"))
+        assertTrue(shown(1), shown(1).contains(".card { color: teal; }"))
+        assertTrue(TestSupport.allText(screen).contains("Card scripts don't run in the preview"))
+        assertTrue(pages.none { it.settings.javaScriptEnabled || it.settings.allowFileAccess || !it.settings.blockNetworkLoads })
+        for (action in listOf("addNote", "storeMediaFile", "updateNoteFields", "createDeck")) assertEquals(0, server.received(action).size)
+        activity.finish()
+    }
+
+    @Test
     fun ankiSetupConnectsSuggestsFieldsAndSaves() {
         val server = AnkiConnectStub().also { stub = it }
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)

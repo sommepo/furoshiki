@@ -1,0 +1,75 @@
+# Title: buttons that are strings.
+run 60
+move 440 420
+run 3
+text
+click
+# An English page, which the game does not show, then a page in pieces that the window's edge breaks.
+until 300
+text
+click 800 880
+until 300
+click 800 880
+until 300
+text
+# The engine's menu, whose questions are in English, and saving in the first place.
+rclick 800 880
+run 20
+text
+click 615 428
+run 30
+click 603 453
+run 30
+click 590 494
+run 60
+rclick
+run 10
+rclick
+run 30
+text
+# The next page, a choice under its question, answered with the keys.
+click 800 880
+run 60
+text
+hold down 3
+text
+hold confirm 3
+until 300
+text
+# The backlog, a page back.
+hold wheel_up 3
+run 20
+text
+rclick 800 880
+run 30
+text
+# Loading: the page that the save was made on.
+rclick 800 880
+run 20
+click 615 454
+run 30
+click 603 453
+run 30
+click 590 494
+until 200
+run 10
+text
+# On to the end, which begins again, with the other answer.
+click 800 880
+until 300
+click 800 880
+until 300
+click 800 880
+run 60
+hold up 3
+text
+hold confirm 3
+until 300
+text
+click 800 880
+run 20
+until 300
+text
+click 800 880
+run 60
+text

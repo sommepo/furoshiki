@@ -1,0 +1,71 @@
+A save made by the Windows program opens with its picture and its message window. The Windows
+program's GUIEngine keeps the parts in the save as a packed record; upstream reads only its own form,
+warns "unrecognized savedata magic" and leaves the parts as they were, so no message is seen after
+such a save is opened. The record is translated in memory (reader/engine/original_parts.c, whose
+layout is in reader/engine/original_parts.md) before anything on screen is released. A record that is
+not wholly understood is refused, with upstream's warning. No save is written or changed by it.
+Differs from upstream: nunuhara/xsystem4 89d4269abf. Kept here, not sent upstream;
+test the game again at each update (../../AGENTS.md).
+Game: Rance 01 Hikari o Motomete (AliceSoft, 2013; RANCE01).
+
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -76,6 +76,7 @@
+             'parts/scrollbar.c',
+             'parts/text.c',
+             'parts/save.c',
++            '../reader/engine/original_parts.c',
+             'parts/widget.c',
+ 
+             'hll/ACXLoader.c',
+--- a/src/parts/save.c
++++ b/src/parts/save.c
+@@ -24,6 +24,7 @@
+ #include "reign.h"
+ #include "parts_internal.h"
+ #include "../hll/iarray.h"
++#include "../../reader/engine/original_parts.h"
+ 
+ #define CURRENT_SAVE_VERSION 10
+ 
+@@ -1015,8 +1016,40 @@
+ 	return true;
+ }
+ 
++// Translates the parts data of a save written by the Windows program. Returns
++// NULL if the array is of another form or holds something that is not
++// understood. The array itself is not changed.
++static struct page *original_parts_page(struct page *page)
++{
++	int32_t *data = xmalloc(page->nr_vars * sizeof(int32_t));
++	for (int i = 0; i < page->nr_vars; i++)
++		data[i] = page->values[i].i;
++
++	struct page *out = NULL;
++	if (original_parts_match(data, page->nr_vars)) {
++		size_t size;
++		const char *reason;
++		int32_t *xpe = original_parts_to_xpe(data, page->nr_vars, &size, &reason);
++		if (xpe) {
++			struct iarray_writer w = { .size = size, .data = xpe };
++			out = iarray_to_page(&w);
++			free(xpe);
++		} else {
++			WARNING("parts data of the Windows program not read: %s", reason);
++		}
++	}
++	free(data);
++	return out;
++}
++
+ bool PE_Load(struct page **buffer)
+ {
++	struct page *original = *buffer ? original_parts_page(*buffer) : NULL;
++	if (original) {
++		bool loaded = parts_engine_load(&original, &parts_main_scene);
++		free_page(original);
++		return loaded;
++	}
+ 	return parts_engine_load(buffer, &parts_main_scene);
+ }
+ 

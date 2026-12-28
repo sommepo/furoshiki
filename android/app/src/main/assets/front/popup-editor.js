@@ -8,6 +8,59 @@
 
 'use strict';
 
+/** The popup's page in a frame, with what host.popupBase gives; `hears` is told what the page says. */
+function popupFrame(base, hears) {
+  const frame = document.createElement('iframe');
+  const name = 'popupHears' + (popupFrame.made = (popupFrame.made || 0) + 1);
+  window[name] = text => { const said = JSON.parse(text); setTimeout(() => hears(said)); };
+  const before = `<base href="${new URL('../reader/popup/', location.href)}">` +
+    `<script>window.readerAndroid = {post: text => parent.${name}(text)};</` + 'script>';
+  frame.srcdoc = base.page.replace('<head>', '<head>' + before);
+  return frame;
+}
+
+/** The stylesheets of a layer (host.popupState) on that page, those it does not have yet (`sent`). */
+function dressPopup(page, sent, base, state) {
+  for (const [id, css] of [['console', base.console], ['theme', state.theme], ['device', base.device], ['user', state.css]]) {
+    if (sent[id] !== css) { page.setStyle(id, css); sent[id] = css; }
+  }
+}
+
+/**
+ * The popup as a game shows it, in `box`: its sample word in the user's own style, no wider than the
+ * box. Returns the function that marks its buttons (host.padMarksExample's keys).
+ */
+function popupExample(box) {
+  const base = JSON.parse(host.popupBase()), state = JSON.parse(host.popupState('', ''));
+  const normal = state.look.width || 400;
+  const sent = {};
+  let ready = false, keys = {};
+  const draw = () => {
+    if (!ready || !frame.isConnected) return;
+    const page = frame.contentWindow.Reader, wide = Math.min(normal * state.scale / 100, box.clientWidth);
+    frame.style.width = wide + 'px';
+    frame.contentDocument.documentElement.style.background = getComputedStyle($('pick-box')).backgroundColor;
+    dressPopup(page, sent, base, state);
+    page.show({entries: base.sample, corner: base.corner, duplicates: false, markUnknown: base.mark, scale: Math.floor(100 * wide / normal),
+      look: {...state.look, fit: base.fits}, still: !!host.reducedMotion?.(), labels: base.labels, pad: true, keys, styles: base.dictionaries});
+  };
+  const frame = popupFrame(base, said => {
+    if (said.type === 'ready') { ready = true; draw(); }
+    else if (said.type === 'size') {
+      const most = innerHeight * base.height / 100;
+      const tall = base.fits ? Math.min(said.fit ?? said.height, most) : Math.min(said.height, Math.max(said.need || 0, most));
+      frame.style.height = Math.min(Math.ceil(tall), box.clientHeight) + 'px';
+    }
+  });
+  frame.className = 'popup-example';
+  frame.tabIndex = -1;
+  frame.setAttribute('aria-hidden', 'true');
+  box.append(frame);
+  let width = box.clientWidth;
+  new ResizeObserver(() => { if (box.clientWidth !== width) { width = box.clientWidth; draw(); } }).observe(box);
+  return now => { keys = now || {}; draw(); };
+}
+
 (() => {
   const SIZE = {low: 60, high: 200, step: 5}, OPACITY = {low: 30, high: 100, step: 5};
   const WIDTH = 400, GAP = 6; // LookupLayer.kt has the same
@@ -204,12 +257,8 @@
   function makeFrame() {
     ready = false;
     sent = {};
-    frame = document.createElement('iframe');
+    frame = popupFrame(it.base, hear);
     frame.id = 'popup-frame';
-    window.popupEditorHears = text => { const said = JSON.parse(text); setTimeout(() => hear(said)); };
-    const before = `<base href="${new URL('../reader/popup/', location.href)}">` +
-      '<script>window.readerAndroid = {post: text => parent.popupEditorHears(text)};</' + 'script>';
-    frame.srcdoc = it.base.page.replace('<head>', '<head>' + before);
     $('popup-view').insertBefore(frame, $('popup-note'));
   }
 
@@ -267,9 +316,7 @@
       asked = 0;
       const page = reader(), now = it.state;
       if (!page || !it.open) return;
-      for (const [id, css] of [['console', it.base.console], ['theme', now.theme], ['device', it.base.device], ['user', now.css]]) {
-        if (sent[id] !== css) { page.setStyle(id, css); sent[id] = css; }
-      }
+      dressPopup(page, sent, it.base, now);
       const model = {entries: it.entries || it.base.sample, corner: it.base.corner, duplicates: false, markUnknown: it.base.mark, scale: now.scale,
         look: {...now.look, fit: it.base.fits}, still: !!host.reducedMotion?.(), labels: it.base.labels, pad: it.trying, keys: it.base.keys};
       if (!sent.dictionaries) { model.styles = it.base.dictionaries; sent.dictionaries = true; }
@@ -297,6 +344,7 @@
     clearInterval(repeat);
     sticks = [0, 0, 0];
     reader()?.stick(0, 0);
+    reader()?.setInside(it.inside);
     host.tryPopup(on);
     $('popup-editor').classList.toggle('trying', on);
     if (on && it.word < 0 && it.words.length) choose(0);
@@ -334,6 +382,7 @@
   function leaveOrEnter() {
     it.inside = !it.inside;
     reader()?.stick(0, 0);
+    reader()?.setInside(it.inside);
     note();
   }
 

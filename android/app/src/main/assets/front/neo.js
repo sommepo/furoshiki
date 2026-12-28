@@ -375,7 +375,7 @@
 
   function buildConhead() {
     if (!N.conhead || typeof state === 'undefined' || typeof inLibrary !== 'function') return;
-    const shelves = state.pages.map((p, i) => ({tab: p.tab, index: i, count: p.rows.filter(r => r.game).length})).filter(s => inLibrary(state.pages[s.index]));
+    const shelves = state.pages.map((p, i) => ({tab: p.tab, index: i, count: p.rows.filter(r => r.game && !r.game.missing).length})).filter(s => inLibrary(state.pages[s.index]));
     const at = shelves.findIndex(s => s.index === state.page);
     if (at < 0) { N.conhead.innerHTML = ''; return; }
     const prev = shelves[(at - 1 + shelves.length) % shelves.length];
@@ -420,6 +420,7 @@
     const jpSub = rec?.title && rec.title !== row.title ? rec.title : '';
     // Its storage is away: said in place of what was read, as it cannot be started.
     if (game.unavailable) return {pct: -1, readText: UNAVAILABLE, jitenText, jitenColor, jpSub, hoursText: ''};
+    if (game.missing) return {pct: -1, readText: NOT_IN_LIBRARY, jitenText, jitenColor, jpSub, hoursText: ''};
     return {pct, readText, jitenText, jitenColor, jpSub, hoursText};
   }
 
@@ -612,7 +613,7 @@
       const cUrl = coverImgUrl(row);
 
       const slot = document.createElement('div');
-      slot.className = 'neo-slot';
+      slot.className = 'neo-slot' + (row.game.missing ? ' missing' : '');
       slot.style.width = sw + 'px';
       slot.style.height = h + 'px';
       slot.style.bottom = (42 + (fit.rows - 1 - shelf) * (maxH + fit.row)) + 'px';
@@ -743,9 +744,11 @@
       prev.to = 0;
       prev.start = now;
       prev.dur = BACK_MS;
+      prev.slot.classList.remove('held');
     }
     N.active = idx;
     const cur = N.shelfItems[idx];
+    cur.slot.classList.add('held');
     cur.from = cur.pull;
     cur.to = 1;
     cur.start = now;
@@ -814,6 +817,7 @@
     p.jiten.style.color = st.jitenColor || '';
     p.jiten.hidden = !st.jitenText;
     const started = st.readText && st.readText !== 'Not started';
+    p.el.classList.toggle('missing', !!row.game.missing);
     p.stats.textContent = started ? `${st.readText}${st.pct >= 0 ? ' (' + st.pct + '%)' : ''}${st.hoursText ? ' · ' + st.hoursText : ''}` : '';
     p.stats.hidden = !started;
     p.bar.style.width = (st.pct >= 0 ? st.pct : 0) + '%';
@@ -887,7 +891,7 @@
 
       heroCol.innerHTML = `
         <div class="neo-stage-hero-anchor" id="neo-stage-hero-anchor" style="width:${w}px;height:${h}px;">
-          <div class="neo-stage-hero-3d" id="neo-stage-hero-3d">
+          <div class="neo-stage-hero-3d${row.game.missing ? ' missing' : ''}" id="neo-stage-hero-3d">
             <div class="neo-flow-spine" style="width:14px;">${sUrl ? `<img src="${sUrl}" alt="">` : ''}</div>
             <div class="neo-flow-front" style="background:${m.plastic};padding:2px 2px 2px 1px;">
               ${cUrl ? `<img id="neo-sh-img" src="${cUrl}" alt="" style="border-radius:2px 5px 5px 2px;">` : `<div class="neo-cover-fallback"></div>`}
@@ -916,7 +920,7 @@
 
     N.rows.forEach((row, idx) => {
       const rowEl = document.createElement('div');
-      rowEl.className = 'neo-stage-row' + (idx === N.stageIdx ? ' on' : '');
+      rowEl.className = 'neo-stage-row' + (idx === N.stageIdx ? ' on' : '') + (row.game.missing ? ' missing' : '');
 
       const laid = document.createElement('div');
       laid.className = 'neo-laid-spine';
@@ -955,7 +959,7 @@
       meta.className = 'neo-stage-meta';
       const st = statsSummaryOf(row);
       const sys = typeof tabName === 'function' ? tabName(row.game.console, row.game.system) : '';
-      meta.innerHTML = `<div class="neo-stage-meta-title"></div><div class="neo-stage-meta-sub">${escHtml(sys)}${st.pct >= 0 ? ' · ' + st.pct + '%' : ''}${st.hoursText ? ' · ' + escHtml(st.hoursText) : ''}</div>`;
+      meta.innerHTML = `<div class="neo-stage-meta-title"></div><div class="neo-stage-meta-sub">${escHtml(sys)}${row.game.missing ? ' · ' + NOT_IN_LIBRARY : ''}${st.pct >= 0 ? ' · ' + st.pct + '%' : ''}${st.hoursText ? ' · ' + escHtml(st.hoursText) : ''}</div>`;
       meta.querySelector('.neo-stage-meta-title').textContent = row.title;
       meta.querySelector('.neo-stage-meta-sub').prepend(readOf(row, false));
 
@@ -1033,7 +1037,7 @@
       const sUrl = spineImgUrl(row);
 
       const slot = document.createElement('div');
-      slot.className = 'neo-flow-slot';
+      slot.className = 'neo-flow-slot' + (row.game.missing ? ' missing' : '');
       slot.style.width = w + 'px';
       slot.style.height = h + 'px';
       slot.style.marginLeft = (-w / 2) + 'px';
@@ -1159,6 +1163,7 @@
     N.heroStageEl.style.width = w + 'px';
     N.heroStageEl.style.height = h + 'px';
     N.heroStageEl.style.setProperty('--lip', m.plastic);
+    N.heroStageEl.classList.toggle('missing', !!row.game.missing);
     N.heroReflInnerEl.style.height = h + 'px';
     N.heroReflInnerEl.style.top = (-h) + 'px';
 
@@ -1439,6 +1444,8 @@
         const sc = 0.44 + 0.56 * Math.pow(fr, 0.9);
         let al = 0.46 + 0.54 * Math.pow(fr, 0.72);
         if (n > cap && ad > maxA - 0.85) al *= Math.max(0, (maxA + 0.1 - ad) / 0.95);
+        // Not in the library: a translucent box, less so in front.
+        if (c.row.game.missing) al *= 0.34 + 0.18 * fr;
         const isF = ad < 0.35;
         c.slot.style.zIndex = String(Math.round(400 + cT * 250));
         c.slot.style.opacity = al.toFixed(3);
@@ -1576,7 +1583,7 @@
       const cur = page();
       const gameRows = cur.rows.filter(r => r.game);
       const ja = typeof japaneseTitles === 'function' && japaneseTitles() ? '1' : '0';
-      const sig = `${N.layout}|${cur.key}|${isDual() ? '2' : '1'}|${isTall() ? 'T' : 'W'}|${ja}|${gameRows.map(r => `${r.id}:${r.read}:${r.title}:${r.cover || ''}:${r.spine || ''}:${r.go || ''}:${r.game?.chars || 0}:${r.game?.activeMs || 0}:${r.game?.state || 0}:${r.game?.unavailable ? 1 : 0}`).join(',')}`;
+      const sig = `${N.layout}|${cur.key}|${isDual() ? '2' : '1'}|${isTall() ? 'T' : 'W'}|${ja}|${gameRows.map(r => `${r.id}:${r.read}:${r.title}:${r.cover || ''}:${r.spine || ''}:${r.go || ''}:${r.game?.chars || 0}:${r.game?.activeMs || 0}:${r.game?.state || 0}:${r.game?.unavailable ? 1 : 0}${r.game?.missing ? 'm' : ''}`).join(',')}`;
       buildConhead();
       if (sig !== N.rowsSig) {
         const reopenId = N.fsOpen ? N.rows[N.fsIdx]?.id : null;

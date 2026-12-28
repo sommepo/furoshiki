@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "window_list.h"
+#include "aside.h"
 
 #include <algorithm>
 #include <memory>
@@ -12,6 +13,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QHash>
 #include <QImageReader>
 #include <QPixmap>
 #include <QPointer>
@@ -267,6 +269,74 @@ QImage Grab(const Entry& window) {
 }
 
 namespace {
+struct Asked {
+    int id{};
+    QPointer<QObject> owner;
+    std::function<void(const QImage&)> done;
+};
+/// Who waits for the picture of each window that is being pictured.
+QHash<QString, QList<Asked>>& Pictured() {
+    static QHash<QString, QList<Asked>> pictured;
+    return pictured;
+}
+
+QString KeyOf(const Entry& window) {
+    return window.file.isEmpty() ? QString::number(window.handle) : window.file;
+}
+
+/// Whether the picture is had without the other program: Qt takes an X window's from the X
+/// server, on this thread only, and the program's own window is drawn here.
+bool AtOnce(const Entry& window) {
+#ifdef _WIN32
+    return window.file == QStringLiteral("own");
+#else
+    return window.file.isEmpty() || window.file == QStringLiteral("own");
+#endif
+}
+} // namespace
+
+bool Grabbing(const Entry& window) {
+    return Pictured().contains(KeyOf(window));
+}
+
+void GrabAside(const Entry& window, QObject* owner, std::function<void(const QImage&)> done) {
+    if (AtOnce(window)) {
+        done(Grab(window));
+        return;
+    }
+    static int last = 0;
+    const int id = ++last;
+    const QString key = KeyOf(window);
+    const bool taking_it = Pictured().contains(key);
+    Pictured()[key].append({id, owner, std::move(done)});
+    QTimer::singleShot(5000, owner, [key, id] {
+        const auto found = Pictured().find(key);
+        if (found == Pictured().end()) {
+            return;
+        }
+        for (int i = 0; i < found->size(); ++i) {
+            if (found->at(i).id == id) {
+                const Asked asked = found->takeAt(i);
+                qWarning("window: no picture after five seconds; its program does not answer");
+                asked.done({});
+                return;
+            }
+        }
+    });
+    if (taking_it) {
+        return;
+    }
+    Aside(QCoreApplication::instance(), [window] { return Grab(window); }, [key](const QImage& picture) {
+        const QList<Asked> all = Pictured().take(key);
+        for (const Asked& one : all) {
+            if (one.owner) {
+                one.done(picture);
+            }
+        }
+    });
+}
+
+namespace {
 /// Whether a picture is all but black (a window whose drawing X cannot see).
 bool Blank(const QImage& picture) {
     if (picture.isNull()) {
@@ -289,6 +359,10 @@ QList<std::function<void(const QImage&)>> waiting;
 } // namespace
 
 void GrabLater(const Entry& window, QObject* owner, std::function<void(const QImage&)> done) {
+    if (!AtOnce(window)) {
+        GrabAside(window, owner, std::move(done));
+        return;
+    }
     QImage picture = Grab(window);
 #ifdef _WIN32
     done(picture);
@@ -431,6 +505,21 @@ QRect Place(const Entry& window) {
     // An X display's window (a game under Wine or Proton, x11_windows.h).
     const QRect place = X11::Place(static_cast<quint32>(window.handle));
     return place.isEmpty() ? QRect() : InQt(place.topLeft(), place.size());
+#endif
+}
+
+void Raise(const Entry& window) {
+    if (window.handle == 0) {
+        return;
+    }
+#ifdef _WIN32
+    const HWND handle = reinterpret_cast<HWND>(window.handle);
+    if (IsIconic(handle)) {
+        ShowWindowAsync(handle, SW_RESTORE); // does not wait for the game
+    }
+    SetForegroundWindow(handle);
+#else
+    X11::Raise(static_cast<quint32>(window.handle));
 #endif
 }
 

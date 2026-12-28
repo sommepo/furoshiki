@@ -68,11 +68,6 @@
 #endif
 #include "citra_qt/dumping/dumping_dialog.h"
 #include "citra_qt/game_list.h"
-// Reader fork
-#include "reader/qt/install.h"
-#include "reader/qt/reader_overlay.h"
-#include "reader/qt/reader_session.h"
-#include "reader/qt/threeds_home.h"
 #include "citra_qt/hotkeys.h"
 #include "citra_qt/loading_screen.h"
 #include "citra_qt/movie/movie_play_dialog.h"
@@ -574,24 +569,6 @@ void GMainWindow::InitializeWidgets() {
     ui->horizontalLayout->addWidget(game_list_placeholder);
     game_list_placeholder->setVisible(false);
 
-    // Reader fork: the reader layer, with its menu beside the others and save sync as in the
-    // other reader apps; the 3DS's HOME menu lies over the game list unless the list is
-    // preferred.
-    ReaderUi::Install(this, system,
-                      ReaderUi::MainWindowHooks{
-                          .render_window = render_window,
-                          .central = ui->centralwidget,
-                          .game_list = game_list,
-                          .game_list_placeholder = game_list_placeholder,
-                          .is_running = [this] { return emulation_running && emu_thread &&
-                                                        emu_thread->IsRunning() &&
-                                                        !system.frame_limiter.IsFrameAdvancing(); },
-                          .pause = [this] { OnPauseGame(); },
-                          .resume = [this] { OnResumeGame(false); },
-                          .update_theme = [this] { UpdateUITheme(); },
-                      });
-    ui->menubar->insertMenu(ui->menu_Help->menuAction(), ReaderUi::Menu());
-
     loading_screen = new LoadingScreen(this);
     loading_screen->hide();
     ui->horizontalLayout->addWidget(loading_screen);
@@ -1055,8 +1032,6 @@ void GMainWindow::OnAppFocusStateChanged(Qt::ApplicationState state) {
         state != Qt::ApplicationActive) {
         LOG_DEBUG(Frontend, "ApplicationState unusual flag: {} ", state);
     }
-    // Reader fork: reading time runs while the game is in front.
-    ReaderUi::OnApplicationActive(state == Qt::ApplicationActive);
     if (!emulation_running) {
         return;
     }
@@ -1401,16 +1376,8 @@ bool GMainWindow::LoadROM(const QString& filename) {
         system.InsertCartridge(UISettings::values.inserted_cartridge.GetValue());
     }
 
-    // Reader fork: the text engine reports to the app from here on, and the game's text
-    // profile goes in before any of the game's code has run.
-    ReaderUi::ReaderBridge::OnGameLoading();
     const Core::System::ResultStatus result{
         system.Load(*render_window, filename.toStdString(), secondary_window)};
-    if (result == Core::System::ResultStatus::Success) {
-        ReaderUi::ReaderBridge::OnGameStarted();
-    } else {
-        ReaderUi::ReaderBridge::OnGameStopped();
-    }
 
     if (result != Core::System::ResultStatus::Success) {
         QString invalid_format = tr("Invalid application format");
@@ -1652,8 +1619,6 @@ void GMainWindow::BootGame(const QString& filename) {
     loading_screen->show();
 
     emulation_running = true;
-    // Reader fork: the reading session of this game begins.
-    ReaderUi::OnGameBooted(game_title_id, game_title);
     if (ui->action_Fullscreen->isChecked()) {
         ShowFullscreen();
     }
@@ -1707,10 +1672,6 @@ void GMainWindow::ShutdownGame() {
     // Wait for emulation thread to complete and delete it
     emu_thread->wait();
     emu_thread = nullptr;
-
-    // Reader fork: the reading session ends with the game.
-    ReaderUi::OnGameStopped();
-    ReaderUi::ReaderBridge::OnGameStopped();
 
     system.EjectCartridge();
 
@@ -2649,7 +2610,6 @@ void GMainWindow::OnResumeGame(bool first_start) {
 
     emu_thread->SetRunning(true);
     system.frame_limiter.SetFrameAdvancing(false);
-    ReaderUi::OnEmulationRunning(true); // Reader fork
     graphics_api_button->setEnabled(false);
     qRegisterMetaType<Core::System::ResultStatus>("Core::System::ResultStatus");
     qRegisterMetaType<std::string>("std::string");
@@ -2684,7 +2644,6 @@ void GMainWindow::OnRestartGame() {
 
 void GMainWindow::OnPauseGame() {
     system.frame_limiter.SetFrameAdvancing(true);
-    ReaderUi::OnEmulationRunning(false); // Reader fork
     qt_cameras->PauseCameras();
 
     play_time_manager->Stop();
@@ -3774,14 +3733,7 @@ void GMainWindow::HideMouseCursor() {
 }
 
 void GMainWindow::ShowMouseCursor() {
-    // Reader fork: while the reader's layer is over a game, this window's pointer is the
-    // console's (the layer sets it when it comes up; here it would be taken away again).
-    if (QWidget* overlay = ReaderUi::Overlay()) {
-        setCursor(ReaderUi::Style::PointerCursor(ReaderUi::Style::PointerSize(overlay),
-                                                 devicePixelRatioF()));
-    } else {
-        unsetCursor();
-    }
+    unsetCursor();
     render_window->unsetCursor();
     secondary_window->unsetCursor();
     if (emu_thread && UISettings::values.hide_mouse) {
@@ -4240,9 +4192,6 @@ void GMainWindow::UpdateUITheme() {
     }
 
     QIcon::setThemeSearchPaths(theme_paths);
-
-    // Reader fork: the 3DS's colours, unless they were switched off in the Reader menu.
-    ReaderUi::ApplyLook(this);
 }
 
 void GMainWindow::LoadTranslation() {
@@ -4393,11 +4342,10 @@ void GMainWindow::OnSwitchDiskResources(VideoCore::LoadCallbackStage stage, std:
 void GMainWindow::UpdateWindowTitle() {
     const QString full_name = QString::fromUtf8(Common::g_build_fullname);
 
-    // Reader fork: this is not Azahar, and says so.
     if (game_title.isEmpty()) {
-        setWindowTitle(QStringLiteral("Azahar Reader %1").arg(full_name));
+        setWindowTitle(QStringLiteral("Azahar %1").arg(full_name));
     } else {
-        setWindowTitle(QStringLiteral("Azahar Reader %1 | %2").arg(full_name, game_title));
+        setWindowTitle(QStringLiteral("Azahar %1 | %2").arg(full_name, game_title));
         render_window->setWindowTitle(
             QStringLiteral("Azahar %1 | %2 | %3").arg(full_name, game_title, tr("Primary Window")));
         secondary_window->setWindowTitle(QStringLiteral("Azahar %1 | %2 | %3")

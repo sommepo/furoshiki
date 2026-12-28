@@ -9,8 +9,12 @@
 
 #include <QString>
 #include <QStringList>
+#include <QThread>
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <csignal>
+#include <sys/types.h>
 #endif
 
 namespace Home::Restart {
@@ -36,6 +40,9 @@ inline const QString After = QStringLiteral("--after"); ///< Then the process th
             continue;
         }
 #endif
+        if (arg.startsWith(QStringLiteral("furoshiki:"))) {
+            continue; // a scene that was opened already
+        }
         out.append(arg);
     }
     out << After << QString::number(process);
@@ -43,7 +50,7 @@ inline const QString After = QStringLiteral("--after"); ///< Then the process th
 }
 
 /// Waits until the process that `arguments` say this one follows has ended, 10 seconds at most.
-/// Only on Windows: elsewhere a file in use can be replaced and removed.
+/// What it still writes as it ends is then on the disk, and Windows lets go of the cores' files.
 inline void WaitForFormer(const QStringList& arguments) {
 #ifdef _WIN32
     const qsizetype at = arguments.indexOf(After);
@@ -58,7 +65,15 @@ inline void WaitForFormer(const QStringList& arguments) {
         CloseHandle(former);
     }
 #else
-    Q_UNUSED(arguments);
+    const qsizetype at = arguments.indexOf(After);
+    const qint64 process = at >= 0 ? arguments.value(at + 1).toLongLong() : 0;
+    for (int waited = 0; process > 1 && kill(static_cast<pid_t>(process), 0) == 0; waited += 20) {
+        if (waited >= 10000) {
+            qWarning("restart: the former Furoshiki (process %lld) is still there after 10 s", static_cast<long long>(process));
+            return;
+        }
+        QThread::msleep(20);
+    }
 #endif
 }
 

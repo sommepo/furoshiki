@@ -36,6 +36,8 @@ struct CardContext {
     QString word_audio_name;
     /// The game's page (SourceAddress::Of); empty when the game is not known.
     QString game_url;
+    /// The address that opens the game at this line's scene, for {scene}; empty where none was kept.
+    QString scene_url;
     /// The lines read just before this one, oldest first, for {context} and {previous-sentence}.
     QStringList before;
     /// The line in the reader's own language, when one was made (translate.h).
@@ -64,11 +66,8 @@ namespace CardBuilder {
 /// Markers offered in the field mapping screen, with what they produce.
 [[nodiscard]] QList<std::pair<QString, QString>> Markers();
 /**
- * Infers a dictionary's default card category from its title when no override is configured:
- * "bilingual" (JMdict, Jitendex, JA-EN, 和英, English), "monolingual" (JA-JA, 国語, 大辞林,
- * 大辞泉, 広辞苑, 明鏡, 新明解, 辞苑, 実用日本語表現辞典), or empty otherwise. Never returns
- * "exclude", and returns empty for grammar, names, or kanji dictionaries (PopupModel::KindOfTitle).
- * Matches Android's DictionaryCategories.ofTitle.
+ * A dictionary's card category by its title when none is set: "bilingual", "monolingual" or empty
+ * (reader/lookup/dictionary_titles.h).
  */
 [[nodiscard]] QString CategoryOfTitle(const QString& title);
 /// Returns the card category for `title`: the explicit override in `chosen` ("none" maps to empty),
@@ -101,6 +100,11 @@ namespace CardBuilder {
  * position that is none. The same picture on Android (CardBuilder.pitchGraph).
  */
 [[nodiscard]] QString PitchGraph(const QString& reading, int position);
+/// Puts `marker` ("{scene}") in one field: after what the field already has, on a line of its own, and out
+/// of every other field. An empty `field` only takes it out.
+void PlaceMarker(QMap<QString, QString>& templates, const QString& marker, const QString& field);
+/// The first of `fields` whose template has `marker`, or empty.
+[[nodiscard]] QString FieldWith(const QMap<QString, QString>& templates, const QStringList& fields, const QString& marker);
 /// Markers used anywhere in `templates`.
 [[nodiscard]] QSet<QString> MarkersIn(const QStringList& templates);
 [[nodiscard]] bool NeedsScreenshot(const QStringList& templates);
@@ -120,9 +124,10 @@ namespace CardBuilder {
  */
 [[nodiscard]] QStringList Tags(const QStringList& tags, const CardContext& context);
 
-/// Renders field values from `templates` (field name to template string) using `context`.
-[[nodiscard]] QMap<QString, QString> Build(const QMap<QString, QString>& templates,
-                                           const CardContext& context);
+/// Renders field values from `templates` (field name to template string) using `context`. `styles`
+/// has the style of each field that has one (Anki::FieldStyle).
+[[nodiscard]] QMap<QString, QString> Build(const QMap<QString, QString>& templates, const CardContext& context,
+                                           const QMap<QString, QString>& styles = {});
 
 /**
  * `word` with the entries chosen in the popup (their numbers in word.entries) first. The markers of

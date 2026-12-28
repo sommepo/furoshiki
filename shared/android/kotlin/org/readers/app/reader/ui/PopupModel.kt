@@ -5,7 +5,9 @@ package org.readers.app.reader.ui
 
 import org.json.JSONArray
 import org.json.JSONObject
+import org.readers.app.reader.NativeLogic
 import org.readers.app.reader.dict.DictionaryKinds
+import org.readers.app.reader.dict.FrequencyData
 import org.readers.app.reader.dict.GlossaryRenderer
 import org.readers.app.reader.dict.JapaneseText
 import org.readers.app.reader.dict.KanjiEntry
@@ -234,13 +236,8 @@ object PopupModel {
         val shown = JSONArray()
         for (meta in frequencies) {
             if (meta.mode != "freq") continue
-            // A number, a string, or {value, displayValue}.
-            val value = runCatching { JSONArray("[" + meta.data + "]").get(0) }.getOrNull() ?: continue
-            val said = when (value) {
-                is JSONObject -> value.optString("displayValue").ifEmpty { value.optString("value") }
-                else -> value.toString()
-            }
-            if (said.isNotEmpty()) shown.put(JSONObject().put("dictionary", meta.dictionary).put("value", said))
+            val said = FrequencyData.of(meta.data)?.display ?: continue
+            shown.put(JSONObject().put("dictionary", meta.dictionary).put("value", said))
         }
         return kanji.mapIndexed { index, entry ->
             val character = JSONObject()
@@ -432,10 +429,7 @@ object PopupModel {
         val out = LinkedHashSet<String>()
         for (entry in result.entries.filter(::isFormsList)) {
             for (definition in GlossaryRenderer.compact(entry.glossaryJson)) {
-                // JMdict marks a rare, irregular or search-only form with a sign (★, ㊗, ⚠...),
-                // sometimes in brackets: the form is the word without them.
-                definition.glosses.split(FORM_SEPARATOR).map { it.replace(MARKS, "").trim() }
-                    .filter { it.isNotEmpty() }.forEach { out.add(it) }
+                out.addAll(NativeLogic.listedSpellings(definition.glosses))
             }
         }
         return out.toList()
@@ -452,7 +446,4 @@ object PopupModel {
         LookupPopupView.CardState.CHECKING -> "checking"
         LookupPopupView.CardState.AWAY -> "away"
     }
-
-    private val FORM_SEPARATOR = Regex("\\s*[|;、,]\\s*")
-    private val MARKS = Regex("[（(][^）)]*[）)]|[\\u2600-\\u27BF\\u3280-\\u32BF\\u2B50\\uFE0F]|[\\uD83C-\\uD83E][\\uDC00-\\uDFFF]")
 }

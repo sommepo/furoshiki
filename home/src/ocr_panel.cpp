@@ -110,6 +110,8 @@ OcrPanel::OcrPanel(QWidget* parent) : QWidget(parent) {
         FilterGames();
         update();
     });
+    tool_tick.setInterval(100);
+    connect(&tool_tick, &QTimer::timeout, this, [this] { update(); });
 }
 
 OcrPanel::~OcrPanel() {
@@ -215,6 +217,18 @@ void OcrPanel::Reload() {
     screen_ai = read(OcrEngines::ScreenAi);
     one_ocr_installed = OcrEngines::Installed(OcrEngines::OneOcr);
     engine_at = std::clamp(engine_at, 0, std::max(0, static_cast<int>(EnginesShown().size()) - 1));
+    tools.clear();
+    const QStringList there = Hooks::Downloaded(SharedFolder());
+    for (const QString& key : {QStringLiteral("luna"), QStringLiteral("textractor"), QStringLiteral("scripts"), QStringLiteral("frida")}) {
+        const bool have = there.contains(key);
+        if (!have && !Hooks::CanFetch(key)) {
+            continue;
+        }
+        const Hooks::Kit kit = Hooks::KitOf(key);
+        tools.append({key, kit.plain, kit.does + QStringLiteral(". ") + kit.name + QStringLiteral(", by ") + kit.whose + u'.',
+                      have ? QStringLiteral("DOWNLOADED · %1").arg(kit.size) : QStringLiteral("NOT DOWNLOADED"), have});
+    }
+    tool_at = std::clamp(tool_at, 0, std::max(0, static_cast<int>(tools.size()) - 1));
     FilterGames();
     update();
 }
@@ -290,12 +304,16 @@ int OcrPanel::ListRows() const {
     return std::max(1, static_cast<int>((Height() - FootTall() - ListTop) / RowTall));
 }
 
+int OcrPanel::Rows() const {
+    return static_cast<int>(tab == Games ? shown.size() : tab == Engines ? EnginesShown().size() : tools.size());
+}
+
 int OcrPanel::RowAt(double y) const {
     if (y < ListTop) {
         return -1;
     }
     const int row = (tab == Games ? first : 0) + static_cast<int>((y - ListTop) / RowTall);
-    const int count = tab == Games ? static_cast<int>(shown.size()) : static_cast<int>(EnginesShown().size());
+    const int count = Rows();
     return row < count && row < (tab == Games ? first : 0) + ListRows() ? row : -1;
 }
 
@@ -321,7 +339,7 @@ void OcrPanel::SetCurrent(int index) {
 }
 
 void OcrPanel::ChooseTab(int which) {
-    which = std::clamp(which, 0, 1);
+    which = std::clamp(which, 0, 2);
     if (which != tab) {
         tab = which;
         hover_row = -1;
@@ -554,8 +572,7 @@ QString OcrPanel::EngineState(Engine engine) const {
                                   : QStringLiteral("DOWNLOADING");
     }
     auto downloaded = [](const Downloadable& one) {
-        const QString version = one.version.section(QLatin1Char(' '), 0, 0);
-        return version.isEmpty() || version.startsWith(QStringLiteral("Chrome")) ? QStringLiteral("DOWNLOADED") : QStringLiteral("DOWNLOADED · %1").arg(version);
+        return one.size > 0 ? QStringLiteral("DOWNLOADED · %1").arg(Size(one.size)) : QStringLiteral("DOWNLOADED");
     };
     switch (engine) {
     case BuiltIn:
@@ -563,7 +580,7 @@ QString OcrPanel::EngineState(Engine engine) const {
     case Vocr:
         return vocr.installed ? downloaded(vocr) : QStringLiteral("NOT DOWNLOADED");
     case ScreenAi:
-        return screen_ai.installed ? QStringLiteral("DOWNLOADED") : QStringLiteral("NOT DOWNLOADED");
+        return screen_ai.installed ? downloaded(screen_ai) : QStringLiteral("NOT DOWNLOADED");
     case OneOcr:
         if (!OcrEngines::Offered(OcrEngines::OneOcr)) {
             return QStringLiteral("WINDOWS ONLY");
@@ -840,16 +857,43 @@ bool OcrPanel::Key(int key) {
     switch (key) {
     case Qt::Key_Tab:
     case Qt::Key_Backtab:
-        ChooseTab(tab == Games ? Engines : Games);
+        ChooseTab((tab + (key == Qt::Key_Tab ? 1 : 2)) % 3);
         Play(0);
         return true;
     case Qt::Key_1:
     case Qt::Key_2:
+    case Qt::Key_3:
         ChooseTab(key - Qt::Key_1);
         Play(0);
         return true;
     default:
         break;
+    }
+    if (tab == TextHooks) {
+        switch (key) {
+        case Qt::Key_Up:
+        case Qt::Key_Down: {
+            const int to = std::clamp(tool_at + (key == Qt::Key_Up ? -1 : 1), 0, std::max(0, Rows() - 1));
+            if (to != tool_at) {
+                tool_at = to;
+                Play(0);
+                update();
+            }
+            return true;
+        }
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+            ToolActions();
+            return true;
+        case Qt::Key_Delete:
+        case Qt::Key_Backspace:
+            if (tool_at < tools.size()) {
+                AskRemoveTool(tools[tool_at]);
+            }
+            return true;
+        default:
+            return false;
+        }
     }
     if (tab == Engines) {
         const int count = static_cast<int>(EnginesShown().size());
@@ -935,10 +979,17 @@ bool OcrPanel::Key(int key) {
 }
 
 QList<QPair<QString, int>> OcrPanel::KeyHints() const {
-    if (tab == Engines) {
+    if (tab == TextHooks) {
         return {{QStringLiteral("↑"), Qt::Key_Up},
                 {QStringLiteral("↓ ROW"), Qt::Key_Down},
                 {QStringLiteral("TAB GAMES"), Qt::Key_Tab},
+                {QStringLiteral("ENTER ACTIONS"), Qt::Key_Return},
+                {QStringLiteral("ESC SECTIONS"), Qt::Key_Escape}};
+    }
+    if (tab == Engines) {
+        return {{QStringLiteral("↑"), Qt::Key_Up},
+                {QStringLiteral("↓ ROW"), Qt::Key_Down},
+                {QStringLiteral("TAB TEXT HOOKS"), Qt::Key_Tab},
                 {QStringLiteral("ENTER ACTIONS"), Qt::Key_Return},
                 {download ? QStringLiteral("ESC CANCEL") : QStringLiteral("ESC SECTIONS"), Qt::Key_Escape}};
     }
@@ -1055,10 +1106,13 @@ void OcrPanel::paintEvent(QPaintEvent*) {
         };
         segment(QStringLiteral("GAMES %1").arg(games.size()), tab == Games, [this] { ChooseTab(Games); Play(0); });
         segment(QStringLiteral("ENGINES"), tab == Engines, [this] { ChooseTab(Engines); Play(0); });
+        segment(QStringLiteral("TEXT HOOKS"), tab == TextHooks, [this] { ChooseTab(TextHooks); Play(0); });
     }
 
     if (tab == Games) {
         PaintGames(p, button, chip);
+    } else if (tab == TextHooks) {
+        PaintTools(p, button);
     } else {
         PaintEngines(p, button);
     }
@@ -1345,6 +1399,129 @@ void OcrPanel::PaintEngines(QPainter& p, const Button& button) {
     }
 }
 
+QList<OcrPanel::Do> OcrPanel::ToolDoes(const Tool& tool) {
+    if (tool_fetch) {
+        return tool_fetch->Key() == tool.key ? QList<Do>{{QStringLiteral("Cancel"), false, true, [this] {
+                                                               Play(2);
+                                                               tool_tick.stop();
+                                                               QTimer::singleShot(0, this, [this] {
+                                                                   tool_fetch.reset();
+                                                                   Reload();
+                                                               });
+                                                           }}}
+                                             : QList<Do>();
+    }
+    if (tool.there) {
+        return {{QStringLiteral("Remove…"), false, true, [this, tool] { QTimer::singleShot(0, this, [this, tool] { AskRemoveTool(tool); }); }}};
+    }
+    return {{QStringLiteral("Download · %1").arg(Hooks::KitOf(tool.key).size), true, true, [this, key = tool.key] { FetchTool(key); }}};
+}
+
+void OcrPanel::ToolActions() {
+    const QList<Do> does = tool_at < tools.size() ? ToolDoes(tools[tool_at]) : QList<Do>();
+    if (does.isEmpty() || !ask) {
+        Play(3);
+        return;
+    }
+    Play(1);
+    ask(tools[tool_at].name.toUpper(), {does.first().label}, -1, [act = does.first().act](int index) {
+        if (index == 0) {
+            act();
+        }
+    }, {});
+}
+
+void OcrPanel::FetchTool(const QString& key) {
+    tool_fetch = std::make_unique<Hooks::Fetch>();
+    connect(tool_fetch.get(), &Hooks::Fetch::Done, this, [this, key](const QString&, bool ok, const QString& said) {
+        tool_tick.stop();
+        // Out of the signal of the object that goes.
+        QTimer::singleShot(0, this, [this, key, ok, said] {
+            tool_fetch.reset();
+            Reload();
+            if (say) {
+                say(ok ? QStringLiteral("%1 downloaded").arg(Hooks::KitOf(key).plain) : said);
+            }
+        });
+    });
+    if (!tool_fetch->Start(key, SharedFolder())) {
+        tool_fetch.reset();
+        Play(3);
+        return;
+    }
+    Play(1);
+    tool_tick.start();
+    update();
+}
+
+void OcrPanel::AskRemoveTool(const Tool& tool) {
+    if (!tool.there || tool_fetch) {
+        Play(3);
+        return;
+    }
+    Play(1);
+    const Lines::Sources now = Lines::Load(SharedFolder());
+    const bool agent = tool.key == QStringLiteral("scripts") || tool.key == QStringLiteral("frida");
+    const auto count = std::count_if(now.titles.cbegin(), now.titles.cend(), [&](const Lines::Title& title) {
+        return title.by == QStringLiteral("hook") && title.engine == (agent ? QStringLiteral("agent") : tool.key);
+    });
+    AskCard::Question question;
+    question.careful = true;
+    question.title = QStringLiteral("Remove %1?").arg(tool.name);
+    question.body = count == 0   ? QString()
+                    : count == 1 ? QStringLiteral("1 game uses it and can't be read until it is downloaded again.")
+                                 : QStringLiteral("%1 games use it and can't be read until it is downloaded again.").arg(count);
+    question.accept = QStringLiteral("Remove");
+    question.page = this;
+    AskCard::Open(parentWidget(), question, [this, tool](const QString&) {
+        QString error;
+        const bool removed = Hooks::RemoveKit(tool.key, SharedFolder(), error);
+        Reload();
+        if (say) {
+            say(removed ? QStringLiteral("Removed %1").arg(tool.name) : error);
+        }
+    });
+}
+
+void OcrPanel::PaintTools(QPainter& p, const Button& button) {
+    const double right = Width() - Bar, state_left = right - 220;
+    Put(p, style.head, TitleLeft, HeadTop + 13, QStringLiteral("TOOL"), style.muted);
+    Put(p, style.head, state_left, HeadTop + 13, QStringLiteral("STATUS"), style.muted);
+    p.fillRect(QRectF(0, ListTop - 1, right, 1), style.rule);
+    for (int i = 0; i < tools.size(); ++i) {
+        const Tool& tool = tools[i];
+        const double top = ListTop + i * RowTall, base = top + 19;
+        if (i == hover_row) {
+            p.fillRect(QRectF(0, top, right, RowTall - 1), Faded(style.ink, 0.05));
+        }
+        if (i == tool_at) {
+            PaintRowBar(p, top, RowTall - 1, active, style);
+        }
+        Put(p, style.row, TitleLeft, base, tool.name, style.ink);
+        const bool now = tool_fetch && tool_fetch->Key() == tool.key;
+        Put(p, style.mono_small, state_left, base,
+            now ? QStringLiteral("DOWNLOADING · %1 OF %2").arg(tool_fetch->Bytes() / 1000000).arg(Hooks::KitOf(tool.key).size) : tool.state,
+            tool.there || now ? style.ink : style.muted);
+        p.fillRect(QRectF(0, top + RowTall - 1, right, 1), Faded(style.rule, 0.45));
+    }
+    if (tool_at >= tools.size()) {
+        return;
+    }
+    const Tool tool = tools[tool_at];
+    const double detail = Height() - FootTall() + 6, foot = Height() - FootPart + 10;
+    p.fillRect(QRectF(0, detail - 6, right, 1), style.rule);
+    Put(p, style.row, 0, detail + 14, tool.name, style.ink);
+    PutLines(p, style.row, 0, detail + 32, right, tool.line, style.muted);
+    p.fillRect(QRectF(0, foot - 6, right, 1), Faded(style.rule, 0.55));
+    double bx = right;
+    for (const Do& one : ToolDoes(tool)) {
+        bx = button(bx, foot, one.label.toUpper(), one.strong, one.enabled, one.act) - 6;
+    }
+    if (tool.there) {
+        Put(p, style.mono_small, 0, foot + 16, Fit(QDir::toNativeSeparators(Hooks::KitFolder(tool.key, SharedFolder())), style.mono_small, bx - 12), style.muted);
+    }
+}
+
 void OcrPanel::mousePressEvent(QMouseEvent* event) {
     if (search->hasFocus() && parentWidget() != nullptr) {
         parentWidget()->setFocus();
@@ -1369,6 +1546,8 @@ void OcrPanel::mousePressEvent(QMouseEvent* event) {
     }
     if (tab == Games) {
         current = games[shown[index]].id;
+    } else if (tab == TextHooks) {
+        tool_at = index;
     } else {
         engine_at = index;
     }
@@ -1399,6 +1578,8 @@ void OcrPanel::mouseDoubleClickEvent(QMouseEvent* event) {
     if (RowAt(at.y()) >= 0 && at.x() >= TitleLeft) {
         if (tab == Games) {
             GameActions();
+        } else if (tab == TextHooks) {
+            ToolActions();
         } else {
             EngineActions();
         }

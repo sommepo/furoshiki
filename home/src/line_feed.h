@@ -67,8 +67,9 @@ public:
     /// How long a line waits for more of itself.
     static constexpr qint64 SettleMs = 150;
     /// Within this of the line before, a line that carries it on replaces it and a line that is
-    /// its beginning is dropped. Later, both are lines of their own: what is sent is exact, and
-    /// はい after はい、行こう is a line.
+    /// its beginning is dropped. Later, both are lines of their own: はい after はい、行こう is a
+    /// line. So are they at once where the line before was handed over and its text, punctuation
+    /// and brackets too, is not exactly the other's beginning: 「はい、行こう」 after 「はい」.
     static constexpr qint64 CarryMs = 8000;
 
     /// Text arrived at `now` (ms). What must be handed over at once (the line that waited, when

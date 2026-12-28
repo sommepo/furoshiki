@@ -33,7 +33,6 @@ HomeWindow::Sign HomeWindow::SignOf(int index) const {
             {QStringLiteral("Reduce motion"), Sign::Switch},
             {QStringLiteral("Translucent overlays"), Sign::Switch},
             {QStringLiteral("Menu sounds"), Sign::Switch},
-            {QStringLiteral("Moving cursor"), Sign::Switch},
             {QStringLiteral("Full screen"), Sign::Switch},
             {QStringLiteral("Fit window to game"), Sign::Switch},
             {QStringLiteral("Show statistics tab"), Sign::Switch},
@@ -51,8 +50,8 @@ HomeWindow::Sign HomeWindow::SignOf(int index) const {
             {QStringLiteral("Sort by"), Sign::List},
             {QStringLiteral("Game titles"), Sign::List},
             {QStringLiteral("Show games"), Sign::List},
+            {QStringLiteral("Show supported games not in the library"), Sign::Switch},
             {QStringLiteral("Window size"), Sign::List},
-            {QStringLiteral("Fuzz"), Sign::List},
             {QStringLiteral("Daily goal"), Sign::Number},
             {QStringLiteral("Lines address"), Sign::Typed},
             {QStringLiteral("Version"), Sign::None},
@@ -157,6 +156,9 @@ bool HomeWindow::RowChanged(int index) const {
     if (name == QStringLiteral("Show games")) {
         return !all_games;
     }
+    if (name == QStringLiteral("Show supported games not in the library")) {
+        return missing_on;
+    }
     if (name == QStringLiteral("Window size")) {
         return sizing.Remember();
     }
@@ -197,6 +199,8 @@ bool HomeWindow::ResetRow(int index) {
         ShowJapaneseTitles(false);
     } else if (name == QStringLiteral("Show games")) {
         ShowAllGames(true);
+    } else if (name == QStringLiteral("Show supported games not in the library")) {
+        ShowMissingGames(false);
     } else if (name == QStringLiteral("Window size")) {
         sizing.SetRemember(false);
     } else if (name == QStringLiteral("Daily goal")) {
@@ -209,6 +213,10 @@ bool HomeWindow::ResetRow(int index) {
 
 QString HomeWindow::ShelfThemeKey() const {
     return shelf_look ? shelf_look->key : QString();
+}
+
+QString HomeWindow::ShelfThemeName() const {
+    return shelf_look ? shelf_look->name : QString();
 }
 
 void HomeWindow::SetLayout(int layout) {
@@ -231,6 +239,22 @@ void HomeWindow::ShowAllGames(bool all) {
     QSettings().setValue(QStringLiteral("library/all_games"), all_games);
     shelf_section = section.isEmpty() ? 0 : static_cast<int>(ShelfSections().indexOf(section)) + 1;
     shelf_stale = true;
+}
+
+void HomeWindow::ShowMissingGames(bool on) {
+    // The console in hand stays by its name; one with only missing games gives way to all.
+    const QString section = shelf_section > 0 ? ShelfSections().value(shelf_section - 1) : QString();
+    missing_on = on;
+    QSettings().setValue(QStringLiteral("library/missing_games"), on);
+    missing_games.reset();
+    shelf_section = section.isEmpty() ? 0 : static_cast<int>(ShelfSections().indexOf(section)) + 1;
+    shelf_stale = true;
+    if (on) {
+        FetchMissingLists();
+        if (missing_art_timer != nullptr) {
+            missing_art_timer->start(); // their boxes, once the lists are here
+        }
+    }
 }
 
 // ---- Holding an arrow ----
@@ -290,7 +314,7 @@ QList<HomeWindow::FoundSetting> HomeWindow::FoundSettings(const QString& text) {
     };
     // The pages themselves.
     for (int i = 0; i < items.size(); ++i) {
-        if (items[i].kind != Item::System && items[i].kind != Item::Statistics && !HiddenItem(items[i])) {
+        if (items[i].kind != Item::System && !HiddenItem(items[i])) {
             FoundSetting one;
             one.page = i;
             one.name = Labelled(QStringLiteral("Page"), items[i].label);
@@ -300,7 +324,7 @@ QList<HomeWindow::FoundSetting> HomeWindow::FoundSettings(const QString& text) {
     for (int i = 0; i < SettingCount; ++i) {
         const SettingRow& row = SettingRows[i];
         const QString name = QString::fromLatin1(row.name);
-        if (name == QStringLiteral("More") || qstrcmp(row.section, "Save menu") == 0 || RowUnused(row) ||
+        if (name == QStringLiteral("More") || RowUnused(row) ||
             (qstrcmp(row.section, "Saves") == 0 && SaveFolderConsoles().isEmpty()) || (row.host == 4 && !GroupShown(i)) ||
             (deleted_chars <= 0 && name == QStringLiteral("Restore deleted statistics"))) {
             continue;
@@ -375,7 +399,7 @@ void HomeWindow::OpenSearch() {
 
 bool HomeWindow::SearchText(int key, const QString& text) {
     const bool field = find_in_hand && !pages_rows;
-    if (!shelf_on || !shelf_pages || wizard_on || history.open || (find_text.isNull() && !field)) {
+    if (!shelf_pages || wizard_on || history.open || (find_text.isNull() && !field)) {
         return false;
     }
     if (text.isEmpty() || !text.at(0).isPrint() || (find_text.isNull() && (key == Qt::Key_Space || key == Qt::Key_Slash))) {

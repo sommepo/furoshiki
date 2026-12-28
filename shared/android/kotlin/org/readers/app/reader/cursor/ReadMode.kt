@@ -26,6 +26,8 @@ object ReadMode {
         LEFT, RIGHT, UP, DOWN,
         UNKNOWN_PREV, UNKNOWN_NEXT,
         SHORTER, LONGER,
+        START_BEFORE, START_AFTER,
+        ENTRY_PREV, ENTRY_NEXT,
         TAB_PREV, TAB_NEXT,
         MINE_AUDIO, MINE_NO_AUDIO, TOGGLE_MORE,
     }
@@ -137,7 +139,11 @@ object ReadMode {
     /** True while the user stepped into the open lookup popup modal (via R3 / L3). */
     @Volatile
     var inPopup: Boolean = false
-        private set
+        private set(value) {
+            if (field == value) return
+            field = value
+            PopupKeys.insideChanged(value)
+        }
 
     /** Whether reading mode can be armed for the current session. */
     var armed: () -> Boolean = {
@@ -146,6 +152,16 @@ object ReadMode {
 
     /** True while the game is presenting a dialogue choice (hands all buttons back to the game). */
     var choicesUp: () -> Boolean = { ReaderSession.currentChoices != null }
+
+    /**
+     * True while the controller works the words and their popup and not the game: there is text to
+     * read, and no choice is up. Only south, with no popup open, is then the game's.
+     */
+    val hasController: Boolean
+        get() = active && !choicesUp() && hosts.any { it.hasReadableText() }
+
+    /** Whether the left stick comes as d-pad keys instead (the controller map gives it the d-pad's directions). */
+    var leftStickIsKeys: () -> Boolean = { false }
 
     /** Called when Select + Start is pressed while Select is held for tap-toggle. */
     var onMenuChord: () -> Unit = {}
@@ -195,6 +211,9 @@ object ReadMode {
     /** Right stick X debounce (prevents rapid resize repeats from one push). */
     private var resizeDir = 0
 
+    /** The left stick has been let go since its last push, so that the next one counts. */
+    private var leftReady = false
+
     /** Hat d-pad and trigger axis states. */
     private val hatDown = BooleanArray(4)
     private val triggerDown = BooleanArray(2)
@@ -236,6 +255,7 @@ object ReadMode {
         active = true
         inPopup = false
         HoverCursor.cancel()
+        HoverCursor.hide() // a second display's trackpad has its cursor all the time
         PopupKeys.inputFrom(pad = true)
         notifyHosts()
     }
@@ -357,6 +377,13 @@ object ReadMode {
                     return true
                 }
 
+                // The stick click that neither starts reading nor goes into the popup says the word.
+                if (code == KeyEvent.KEYCODE_BUTTON_THUMBL && PopupKeys.isOpen) {
+                    PopupKeys.onKey(code, true)
+                    taken.add(code)
+                    return true
+                }
+
                 val key = mapKey(code) ?: return false
                 PopupKeys.inputFrom(pad = true)
                 dispatchKey(key)
@@ -386,8 +413,8 @@ object ReadMode {
 
     /**
      * Handles hat d-pad, trigger axes (L2/R2), and right stick (resize/scroll) while reading.
-     * Left stick is intentionally left to the game. Returns true if the entire motion event should
-     * be kept from the game (never true when left stick is moved, so the game still gets it).
+     * The left stick moves the match's start, and up and down go to the popup's entry before and
+     * after. Always false: the game's activity takes out what is not the game's ([hasController]).
      */
     fun onMotion(event: MotionEvent, inGame: Boolean): Boolean {
         if (event.source and InputDevice.SOURCE_CLASS_JOYSTICK == 0 || event.action != MotionEvent.ACTION_MOVE) {
@@ -403,6 +430,7 @@ object ReadMode {
             hatDown.fill(false)
             scrollAxis = 0f
             resizeDir = 0
+            leftReady = false
             return false
         }
 
@@ -429,6 +457,22 @@ object ReadMode {
             }
         }
 
+        // The left stick, once a push: the match's start, or the popup's entries.
+        if (!leftStickIsKeys() && hosts.any { it.hasReadableText() }) {
+            val x = event.getAxisValue(MotionEvent.AXIS_X)
+            val y = event.getAxisValue(MotionEvent.AXIS_Y)
+            val far = maxOf(abs(x), abs(y))
+            if (far < RESIZE_RELEASE) {
+                leftReady = true
+            } else if (leftReady && far > RESIZE_THRESHOLD) {
+                leftReady = false
+                dispatchKey(
+                    if (abs(x) >= abs(y)) (if (x < 0) Key.START_BEFORE else Key.START_AFTER)
+                    else if (y < 0) Key.ENTRY_PREV else Key.ENTRY_NEXT
+                )
+            }
+        }
+
         // Right stick X adjusts match length (shorter/longer).
         val rx = event.getAxisValue(MotionEvent.AXIS_Z)
         val newResize = when {
@@ -451,8 +495,7 @@ object ReadMode {
             main.post(scrollTick)
         }
 
-        // Never swallow the whole MotionEvent here because the left stick stays the game's;
-        // GameActivity strips hat/trigger/right-stick axes while ReadMode.active is true.
+        // Never swallow the whole MotionEvent here: GameActivity takes out the axes that are not the game's.
         return false
     }
 

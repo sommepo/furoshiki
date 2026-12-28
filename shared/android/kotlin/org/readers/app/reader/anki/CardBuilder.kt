@@ -277,12 +277,20 @@ object CardBuilder {
         return out
     }
 
-    fun build(templates: Map<String, String>, context: CardContext): Map<String, String> =
-        templates.mapValues { (_, template) ->
-            MARKER.replace(template) { match ->
-                val replacement = value(match.groupValues[1], context)
-                if (replacement != null) escapeAnkiCloze(replacement) else match.value
+    /** [styles]: the style of each field that has one (NativeLogic.styleField). */
+    fun build(templates: Map<String, String>, context: CardContext, styles: Map<String, String> = emptyMap()): Map<String, String> =
+        templates.mapValues { (name, template) ->
+            val style = styles[name].orEmpty()
+            val built = MARKER.replace(template) { match ->
+                val marker = match.groupValues[1]
+                val replacement = value(marker, context)
+                when {
+                    replacement == null -> match.value
+                    marker == "sentence" && style.isNotEmpty() -> NativeLogic.styleWord(escapeAnkiCloze(replacement), style)
+                    else -> escapeAnkiCloze(replacement)
+                }
             }
+            if (style.isEmpty()) built else NativeLogic.styleField(built, style)
         }
 
     /** True when the miner must look for existing notes before adding. */
@@ -436,6 +444,7 @@ object CardBuilder {
             "console" -> JapaneseText.escapeHtml(c.console)
 
             "url" -> JapaneseText.escapeHtml(c.gameUrl)
+            "scene" -> "" // a link to a state on the computer that made the card: the desktop's alone
 
             "frequencies" -> word?.frequencies?.joinToString("<br>") {
                 JapaneseText.escapeHtml("${it.dictionary}: ${it.display}")

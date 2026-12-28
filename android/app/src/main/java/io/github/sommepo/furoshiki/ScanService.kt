@@ -169,6 +169,8 @@ class ScanService : Service() {
         Log.i("Furoshiki", "${read + asked} files, $read read without the core, $asked asked of it")
         installScripts(saidOf.values.mapNotNull { it?.getOrNull(0) }.toSet())
         val titles = ReaderCatalog.games(this).associate { it.titleId to it.title }
+        // An engine script may read every game of the console, whether or not one has a script of its own.
+        val every = key in ReaderCatalog.consolesRead(this)
         for (game in paths) {
             val said = saidOf[game.path] ?: continue
             // Games with a script, under its title; with "all games" (the Settings page's
@@ -176,13 +178,13 @@ class ScanService : Service() {
             val scripted = titles[said[0]]
             // A name from the file or the disc is tidied (its dump's tags, "_ " for ": "); a script's is its own.
             val title = scripted ?: io.github.sommepo.furoshiki.reader.TitleText.clean(
-                said.getOrNull(1)?.takeIf { all && it.isNotBlank() } ?: (if (all) game.nameWithoutExtension else continue)
+                said.getOrNull(1)?.takeIf { (all || every) && it.isNotBlank() } ?: (if (all || every) game.nameWithoutExtension else continue)
             )
             // Two discs of one game have one ID and one script: the file tells them apart.
             val disc = NativeLogic.discNumber(game.name).takeIf { it > 0 && "ディスク" !in title }
                 ?.let { " (Disc $it)" }.orEmpty()
             val entry = JSONObject().put("id", said[0]).put("title", title + disc).put("path", game.path)
-                .put("script", scripted != null)
+                .put("script", scripted != null || every)
                 .put("console", key)
                 .put("system", Places.ENGINES[key] ?: info.getString("system"))
                 .put("short", Places.ENGINES[key] ?: info.getString("short"))

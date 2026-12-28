@@ -258,6 +258,8 @@ enum class Way { Left, Right, Up, Down };
  * character, longer than `longest` units, past the text's end or over a line break.
  */
 [[nodiscard]] Span Resized(const QString& text, Span span, int by, int longest);
+/// `span` begun a character earlier (`by` -1) or later (1), its end where it is (ReaderLookup::MovedStart).
+[[nodiscard]] Span StartMoved(const QString& text, Span span, int by, int longest);
 
 } // namespace WordWalk
 

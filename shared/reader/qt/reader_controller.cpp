@@ -30,6 +30,8 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QScreen>
+#include <QPointer>
+#include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
 #include "reader/qt/host.h"
@@ -37,7 +39,6 @@
 #include "reader/qt/lookup_popup.h"
 #include "reader/desktop/backdrop_blur.h"
 #include "reader/desktop/popup_model.h"
-#include "reader/desktop/recommended_dictionaries.h"
 #include "reader/qt/reader_pad.h"
 #include "reader/qt/reader_steam.h"
 #include "reader/qt/reader_dialogs.h"
@@ -112,18 +113,7 @@ ReaderController::ReaderController(QMainWindow* main_window_, QWidget* render_wi
         return open;
     };
     lookups->pointer_inside_now = [this] { return PointerInsideNow(); };
-    // Once the window is up. Not when the app is driven by the development channel, which
-    // asks for it itself (first-start).
-    if (qEnvironmentVariableIsEmpty("READER_DESKTOP_CONTROL")) {
-        QTimer::singleShot(1500, this, [this] { FirstStart(); });
-    }
-    lookups->open_dictionaries = [this] {
-        if (DictionaryPages()) {
-            DictionaryPages()();
-            return;
-        }
-        RunDialog([](QWidget* parent) { RunDictionariesDialog(parent); });
-    };
+    lookups->open_dictionaries = [] { DictionaryPages()(); };
 
     // The core's text engine is the source every app has; an app's own are added with Use.
     Use(&CoreSource::Instance());
@@ -199,7 +189,37 @@ ReaderController::ReaderController(QMainWindow* main_window_, QWidget* render_wi
         backdrop_timer.stop();
         lookups->Popup()->SetBackdrop(QImage());
         backdrop_at = QRect();
+        // With nothing else to show over the game either, no window stays there.
+        QTimer::singleShot(150, this, [this] {
+            if (!lookups->IsOpen() && !overlay->HasContent()) {
+                lookups->Popup()->PutAway();
+            }
+        });
     });
+    lookups->Popup()->SetKeepsWindow(true);
+    if (qEnvironmentVariableIntValue("READER_OVERLAY_UNMANAGED") == 0) {
+        // The layer is above every window, whatever program is in front: it goes when this one is left.
+        connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            if (state != Qt::ApplicationActive && lookups->Popup()->InLayer()) {
+                lookups->Close();
+                lookups->Popup()->PutAway();
+            }
+        });
+    }
+    if (qEnvironmentVariableIntValue("READER_OVERLAY_UNMANAGED") != 0) {
+        // gamescope shows one window over the game, the uppermost: the popup's layer draws what the
+        // overlay would, so that the word's mark and the hints stay while the popup is up.
+        lookups->Popup()->SetUnderlay([this](QPainter& painter) {
+            if (overlay && overlay->isVisible()) {
+                overlay->Paint(painter);
+            }
+        });
+        connect(overlay, &ReaderOverlay::Painted, this, [this] {
+            if (LookupPopup* popup = lookups->Popup(); popup->isVisible() && popup->InLayer()) {
+                popup->update();
+            }
+        });
+    }
     read_worker.setMaxThreadCount(1);
 
     hover_timer.setSingleShot(true);
@@ -232,11 +252,8 @@ ReaderController::ReaderController(QMainWindow* main_window_, QWidget* render_wi
             if (top == nullptr || !top->isActiveWindow()) {
                 return;
             }
-            for (const QWidget* own : {static_cast<const QWidget*>(lookups->Popup()),
-                                       static_cast<const QWidget*>(lookups->Prompt())}) {
-                if (own != nullptr && own->isVisible() && own->geometry().contains(global)) {
-                    return;
-                }
+            if (PointerOnOwnWindow()) {
+                return;
             }
             const QPoint local = render_window->mapFromGlobal(global);
             if (render_window->rect().contains(local)) {
@@ -247,20 +264,6 @@ ReaderController::ReaderController(QMainWindow* main_window_, QWidget* render_wi
     }
 
     BuildMenu();
-    // The menu is the controller's while it is open, wherever it was opened from.
-    // As a submenu of the program's own menu its showing and hiding need not pair up.
-    connect(menu, &QMenu::aboutToShow, this, [this] {
-        if (!menu_captures) {
-            menu_captures = true;
-            CapturePad(true);
-        }
-    });
-    connect(menu, &QMenu::aboutToHide, this, [this] {
-        if (menu_captures) {
-            menu_captures = false;
-            CapturePad(false);
-        }
-    });
     host.set_pointer_filter(this);
 }
 
@@ -298,9 +301,6 @@ void ReaderController::BuildMenu() {
         RunDialog([](QWidget* parent) { RunStatisticsDialog(parent); });
         UpdateMenu();
         UpdateSessionLine();
-    });
-    add(tr("&Game scripts…"), QStringLiteral("reader_games"), [this] {
-        RunDialog([](QWidget* parent) { RunGameScriptsDialog(parent); });
     });
     menu->addSeparator();
     action_sentence_card = add(tr("Add sentence &card"),
@@ -349,16 +349,6 @@ void ReaderController::BuildMenu() {
     render_window->addAction(action_explain);
 #endif
     menu->addSeparator();
-    add(tr("&Dictionaries…"), QStringLiteral("reader_dictionaries"), [this] {
-        if (DictionaryPages()) {
-            DictionaryPages()(); // the program's own page (Furoshiki's Settings › Dictionaries)
-            return;
-        }
-        RunDialog([](QWidget* parent) { RunDictionariesDialog(parent); });
-    });
-    add(tr("&Anki setup…"), QStringLiteral("reader_anki"), [this] {
-        RunDialog([](QWidget* parent) { RunAnkiSetupDialog(parent); });
-    });
     // A game's own choice comes before the general one in the settings.
     menu_card_audio = menu->addMenu(tr("Card audi&o for this game"));
     auto* audio_group = new QActionGroup(menu_card_audio);
@@ -388,14 +378,6 @@ void ReaderController::BuildMenu() {
     // What the running game's profile offers to do in the game (reader.action).
     menu_game_actions = menu->addMenu(tr("Game ac&tions"));
     menu_game_actions->setObjectName(QStringLiteral("reader_game_actions"));
-    add(tr("Reader s&ettings…"), QStringLiteral("reader_settings"), [this] {
-        if (SettingsPages()) {
-            SettingsPages()();
-            return;
-        }
-        RunDialog([](QWidget* parent) { RunSettingsDialog(parent); });
-        OnSettingsChanged();
-    });
     menu->addSeparator();
     action_pause_stats = menu->addAction(tr("&Pause stats"));
     action_pause_stats->setObjectName(QStringLiteral("reader_pause_stats"));
@@ -514,12 +496,6 @@ void ReaderController::UpdateMenu() {
         text = tr("No game script for this game");
     }
     action_status->setText(text);
-    // Where the host has settings pages of its own (Furoshiki), this is its Quick menu and the
-    // settings are the host's: no second way into them from here.
-    menu->setTitle(SettingsPages() ? tr("&Quick menu") : tr("&Reader"));
-    if (QAction* settings_entry = menu->findChild<QAction*>(QStringLiteral("reader_settings"))) {
-        settings_entry->setVisible(!SettingsPages());
-    }
     // What was read today, in the entry that opens the statistics.
     QString today;
     try {
@@ -629,11 +605,8 @@ void ReaderController::RunAction(const QString& name) {
         return;
     }
     if (name == QStringLiteral("reader_menu")) {
-        // The program's own Quick menu where it has one (Furoshiki's picker), else the reader's.
         if (QAction* quick = main_window->findChild<QAction*>(QStringLiteral("furoshiki_quick_menu"))) {
             quick->trigger();
-        } else {
-            menu->popup(PointerPosition());
         }
     } else if (name == QStringLiteral("reader_close_popup")) {
         lookups->Close();
@@ -732,6 +705,7 @@ void ReaderController::SourceEnded(ReadingSource* from) {
     UpdateSessionLine();
     UpdateMenu();
     overlay->hide();
+    lookups->Popup()->PutAway();
 }
 
 void ReaderController::OnEmulationRunning(bool running_) {
@@ -766,120 +740,6 @@ void ReaderController::OnSettingsChanged() {
     UpdateMenu();
 }
 
-void ReaderController::FirstStart() {
-    if (running) {
-        return; // started straight into a game: at the next start
-    }
-    if (QApplication::activeModalWidget() != nullptr) {
-        // A question of the emulator's own first start is up (keys, firmware): after it.
-        QTimer::singleShot(2000, this, [this] { FirstStart(); });
-        return;
-    }
-
-    auto& session = ReaderSession::Instance();
-    auto& settings = session.Settings();
-    // Asks once; true when the user wants the window.
-    const auto wants = [&](const QString& key, const QString& title, const QString& question,
-                           const QString& about, const QString& yes) {
-        settings.SetValue(key, true);
-        settings.Sync();
-        QMessageBox box{main_window};
-        box.setIcon(QMessageBox::Question);
-        box.setWindowTitle(title);
-        box.setText(question);
-        box.setInformativeText(about);
-        QPushButton* open = box.addButton(yes, QMessageBox::AcceptRole);
-        box.addButton(tr("Later"), QMessageBox::RejectRole);
-        box.setDefaultButton(open);
-        box.exec();
-        return box.clickedButton() == open;
-    };
-    using Settings = ReaderApp::ReaderSettings;
-#ifndef READER_NO_SAVE_SYNC
-    // Save sync first, where the app has it (its host puts the window in the menu): the
-    // saves of a game played elsewhere are wanted before the game is.
-    QAction* save_sync = menu->findChild<QAction*>(QStringLiteral("reader_save_sync"));
-    if (save_sync != nullptr && !settings.SaveSyncAsked()) {
-        if (wants(Settings::KeySaveSyncAsked, tr("Save sync"),
-                  tr("Sync saves across your devices?"),
-                  tr("You can change this later in Settings."),
-                  tr("Set up save sync…"))) {
-            save_sync->trigger();
-        }
-    }
-#endif
-    if (SettingsPages()) {
-        // A host with pages of its own (Furoshiki) has its own first steps for the dictionary
-        // and Anki, on its library: no questions from here.
-        settings.Sync();
-        return;
-    }
-    if (!settings.SetupAsked(Settings::KeySetupDictionariesAsked)) {
-        if (!session.Dictionaries().Dictionaries().isEmpty()) {
-            settings.SetValue(Settings::KeySetupDictionariesAsked, true);
-        } else {
-            // One answer and words can be looked up: a dictionary fetched and installed; or the
-            // user's own dictionaries, or none yet.
-            settings.SetValue(Settings::KeySetupDictionariesAsked, true);
-            settings.Sync();
-            QMessageBox box{main_window};
-            box.setIcon(QMessageBox::Question);
-            box.setWindowTitle(tr("Dictionaries"));
-            box.setText(tr("Download a dictionary?"));
-            const QString starter = QString::fromLatin1(ReaderApp::StarterDictionary().name);
-            box.setInformativeText(tr("%1 is free (%2 MB). You can also use your own Yomitan dictionaries.")
-                                       .arg(starter).arg(ReaderApp::StarterDictionary().megabytes));
-            QPushButton* get = box.addButton(tr("Download %1").arg(starter), QMessageBox::AcceptRole);
-            QPushButton* own = box.addButton(tr("Choose files…"), QMessageBox::ActionRole);
-            box.addButton(tr("Later"), QMessageBox::RejectRole);
-            box.setDefaultButton(get);
-            box.exec();
-            if (box.clickedButton() == get) {
-                QString problem;
-                if (FetchStarterDictionary(main_window, &problem)) {
-                    Notify(tr("%1 installed").arg(starter));
-                } else if (!problem.isEmpty()) {
-                    Notify(tr("Couldn't install dictionary: %1").arg(problem));
-                    RunDialog([](QWidget* parent) { RunDictionariesDialog(parent); });
-                }
-            } else if (box.clickedButton() == own) {
-                RunDialog([](QWidget* parent) { RunDictionariesDialog(parent); });
-            }
-        }
-    }
-    if (!settings.SetupAsked(Settings::KeySetupAnkiAsked)) {
-        if (!settings.AnkiDeck().isEmpty() && !settings.AnkiModel().isEmpty()) {
-            settings.SetValue(Settings::KeySetupAnkiAsked, true);
-        } else if (const QString chosen = SetUpAnkiByItself(); !chosen.isEmpty()) {
-            // Anki was open: its mining deck and note type are taken, and said.
-            settings.SetValue(Settings::KeySetupAnkiAsked, true);
-            Notify(tr("Cards will be added to %1").arg(chosen));
-        } else if (wants(Settings::KeySetupAnkiAsked, tr("Anki"),
-                         tr("Set up Anki cards?"),
-                         tr("You need Anki open, with the AnkiConnect add-on installed (in Anki: Tools, Add-ons, Get Add-ons, code 2055492159)."),
-                         tr("Set up Anki…"))) {
-            RunDialog([](QWidget* parent) { RunAnkiSetupDialog(parent); });
-        }
-    }
-    settings.Sync();
-}
-
-QAction* ReaderController::AddWindowEntry(const QString& text, const QString& name,
-                                          std::function<void(QWidget* parent)> run) {
-    QAction* action = new QAction(text, menu);
-    action->setObjectName(name);
-    connect(action, &QAction::triggered, this, [this, run] { RunDialog(run); });
-    // Beside the reader's own windows: before the separator that comes after them, or at the end.
-    QAction* before = nullptr;
-    for (QAction* entry : menu->actions()) {
-        if (entry->isSeparator()) {
-            before = entry;
-        }
-    }
-    menu->insertAction(before, action);
-    return action;
-}
-
 void ReaderController::RunDialog(const std::function<void(QWidget* parent)>& run) {
     lookups->Close();
     // The game waits while one of the reader's windows is in front, and goes on by itself
@@ -902,27 +762,6 @@ void ReaderController::RunDialog(const std::function<void(QWidget* parent)>& run
 
 // ---- The reader's windows, with a controller ----
 
-void ReaderController::OpenMenuOverGame() {
-    if (!running || dialogs_open > 0 || QApplication::activeModalWidget() != nullptr ||
-        QApplication::activePopupWidget() != nullptr) {
-        return;
-    }
-    UpdateMenu();
-    RunDialog([this](QWidget*) {
-        const QSize size = menu->sizeHint();
-        const QPoint centre = render_window->mapToGlobal(render_window->rect().center());
-        QTimer::singleShot(0, menu, [this] {
-            for (QAction* action : menu->actions()) {
-                if (action->isEnabled() && !action->isSeparator()) {
-                    menu->setActiveAction(action);
-                    break;
-                }
-            }
-        });
-        menu->exec(centre - QPoint(size.width() / 2, size.height() / 2));
-    });
-}
-
 void ReaderController::CapturePad(bool capture) {
     pad_captures += capture ? 1 : -1;
     if (capture && pad_captures == 1) {
@@ -942,12 +781,11 @@ void ReaderController::OnPadButton(std::size_t button) {
     if (pad_captures == 0) {
         return;
     }
-    // Release controller capture if neither the menu nor any reader dialog is still open; leaving
-    // capture active would keep turning Cancel/B presses into Escape over the game.
-    if (dialogs_open == 0 && (menu == nullptr || !menu->isVisible())) {
-        qWarning("reader: the controller was still held after the menu and the windows closed");
+    // Release controller capture if no reader dialog is still open; leaving capture active would
+    // keep turning Cancel/B presses into Escape over the game.
+    if (dialogs_open == 0) {
+        qWarning("reader: the controller was still held after the windows closed");
         pad_captures = 0;
-        menu_captures = false;
         Reader::InputFilter::Instance().CaptureButtons(nullptr);
         return;
     }
@@ -1249,6 +1087,9 @@ void ReaderController::LookUp(const PresentedLine& presented, int offset, const 
     anchor_rows = rows;
     anchor_near_x = near_x;
     lookups->SetPopupParent(render_window->window());
+    if (!lookups->IsOpen()) {
+        AskPictureBehind(); // there by the time the popup opens
+    }
     lookups->Lookup(presented, offset, AnchorFor(rows, near_x), quiet, longest, count_after);
 }
 
@@ -1290,6 +1131,7 @@ void ReaderController::SetReading(bool on) {
     read_words.clear();
     read_timer.stop();
     if (on) {
+        cursor->Cancel(); // the stick's pointer goes as the words are walked
         hover_timer.stop();
         resting.reset();
         hovered_line = -1;
@@ -1338,16 +1180,20 @@ void ReaderController::ReadRefresh() {
     ReadRebuild();
 }
 
-void ReaderController::ReadWalk(qint64 id, int from) {
+void ReaderController::ReadWalk(qint64 id, int from, int until) {
     ReadLine& line = read_lines[id];
     static int requests = 0;
-    const int request = line.request = ++requests;
-    const QString text = line.text;
+    const int request = ++requests;
+    (until < 0 ? line.request : line.before_request) = request;
+    if (from == 0 && until < 0) {
+        line.before_request = request; // the whole line: a stretch asked about before is of no use
+    }
+    const QString text = until < 0 ? line.text : line.text.left(until);
     auto& session = ReaderSession::Instance();
     ReaderApp::DictionaryLookup* lookup = &session.Lookup();
     const QString game = session.NamesKey();
     const QHash<QString, QString> kinds = session.Settings().DictionaryKinds();
-    read_worker.start([this, id, from, request, text, lookup, game, kinds] {
+    read_worker.start([this, id, from, until, request, text, lookup, game, kinds] {
         QList<ReaderApp::WordWalk::Span> spans;
         QList<ReaderApp::LookupResult> heads;
         try {
@@ -1368,18 +1214,24 @@ void ReaderController::ReadWalk(qint64 id, int from) {
         }
         QMetaObject::invokeMethod(
             this,
-            [this, id, from, request, spans, heads] {
+            [this, id, from, until, request, spans, heads] {
                 const auto found = read_lines.find(id);
-                if (found == read_lines.end() || found->request != request) {
+                if (found == read_lines.end() || (until < 0 ? found->request : found->before_request) != request) {
                     return; // the line went, or was asked about again
                 }
-                // What stood before `from` stays (a match made shorter or longer by hand).
-                while (!found->spans.isEmpty() && found->spans.last().last >= from) {
-                    found->spans.removeLast();
-                    found->heads.removeLast();
+                // What stood before `from` stays (a match resized by hand), and what stands after `until`.
+                qsizetype at = 0;
+                while (at < found->spans.size() && found->spans.at(at).last < from) {
+                    ++at;
                 }
-                found->spans.append(spans);
-                found->heads.append(heads);
+                while (at < found->spans.size() && (until < 0 || found->spans.at(at).first < until)) {
+                    found->spans.removeAt(at);
+                    found->heads.removeAt(at);
+                }
+                for (qsizetype i = 0; i < spans.size(); ++i) {
+                    found->spans.insert(at + i, spans.at(i));
+                    found->heads.insert(at + i, heads.at(i));
+                }
                 found->unknown.clear();
                 found->walked = true;
                 ReadRebuild();
@@ -1565,6 +1417,41 @@ void ReaderController::ReadResize(int by) {
     }
 }
 
+void ReaderController::ReadMoveStart(int by) {
+    const auto line = read_lines.find(read_line);
+    if (read_at < 0 || line == read_lines.end()) {
+        return;
+    }
+    for (int i = 0; i < line->spans.size(); ++i) {
+        const ReaderApp::WordWalk::Span was = line->spans.at(i);
+        if (was.first != read_span.first) {
+            continue;
+        }
+        const ReaderApp::WordWalk::Span moved =
+            ReaderApp::WordWalk::StartMoved(line->text, was, by, ReaderApp::DictionaryLookup::MaxScanLength);
+        if (moved == was) {
+            return;
+        }
+        line->spans[i] = moved;
+        line->heads[i] = ReaderApp::LookupResult{};
+        // The words it now begins inside of go, and what is left before it is divided again.
+        while (i > 0 && line->spans.at(i - 1).last >= moved.first) {
+            --i;
+            line->spans.removeAt(i);
+            line->heads.removeAt(i);
+        }
+        line->unknown.clear();
+        read_span = moved;
+        if (const int from = i > 0 ? line->spans.at(i - 1).last + 1 : 0; from < moved.first) {
+            ReadWalk(read_line, from, moved.first);
+        }
+        ReadRebuild();
+        UpdateMarks();
+        ReadFollow();
+        return;
+    }
+}
+
 void ReaderController::ReadKeyPressed(ReadKey key) {
     using ReaderApp::WordWalk::Way;
     if (!reading) {
@@ -1597,6 +1484,10 @@ void ReaderController::ReadKeyPressed(ReadKey key) {
     case ReadKey::Shorter:
     case ReadKey::Longer:
         ReadResize(key == ReadKey::Longer ? 1 : -1);
+        break;
+    case ReadKey::StartBefore:
+    case ReadKey::StartAfter:
+        ReadMoveStart(key == ReadKey::StartAfter ? 1 : -1);
         break;
     default:
         break;
@@ -1726,26 +1617,24 @@ void ReaderController::OnPointerMove(const QPointF& position) {
 }
 
 bool ReaderController::PointerOnOwnWindow() const {
+    // The popup's box: its window can be the whole game's, and stay while the popup is closed.
     const QPoint global = PointerPosition();
-    for (const QWidget* own : {static_cast<const QWidget*>(lookups->Popup()),
-                               static_cast<const QWidget*>(lookups->Prompt())}) {
-        if (own != nullptr && own->isVisible() && own->geometry().contains(global)) {
-            return true;
-        }
-    }
-    return false;
+    const LookupPopup* popup = lookups->Popup();
+    const QWidget* prompt = lookups->Prompt();
+    return (popup != nullptr && popup->IsOpen() && popup->Box().contains(global)) ||
+           (prompt != nullptr && prompt->isVisible() && prompt->geometry().contains(global));
 }
 
 bool ReaderController::PointerInsideNow() {
     const LookupPopup* popup = lookups->Popup();
-    if (!popup || !popup->isVisible()) {
+    if (!popup || !popup->IsOpen()) {
         return false;
     }
     // The controller's cursor while it is in use, the mouse otherwise.
     const bool stick = cursor->IsActive();
     const QPoint global = stick ? render_window->mapToGlobal(cursor->Position().toPoint())
                                 : PointerPosition();
-    if (stick ? popup->geometry().contains(global) : popup->Covers(global)) {
+    if (stick ? popup->Box().contains(global) : popup->Covers(global)) {
         return true;
     }
     const QPointF position = stick ? cursor->Position()
@@ -1883,12 +1772,12 @@ void ReaderController::HoverAt(const QPointF& position) {
 
 bool ReaderController::KeptByPopup(const QPointF& position, const PlacedText::Hit& hit) const {
     const LookupPopup* popup = lookups->Popup();
-    if (!lookups->IsOpen() || !popup || !popup->isVisible()) {
+    if (!lookups->IsOpen() || !popup || !popup->IsOpen()) {
         // Not up yet (the dictionary is still being asked), or gone.
         return false;
     }
-    const QRectF box{QPointF(render_window->mapFromGlobal(popup->geometry().topLeft())),
-                     QSizeF(popup->size())};
+    const QRectF box{QPointF(render_window->mapFromGlobal(popup->Box().topLeft())),
+                     QSizeF(popup->Box().size())};
     if (box.contains(position)) {
         return true;
     }
@@ -1955,7 +1844,7 @@ void ReaderController::ApplyCursorSettings() {
             ? -1
             : settings.MenuButton();
     Reader::InputFilter::Instance().SetMenuButton(menu_button, [this] {
-        QMetaObject::invokeMethod(this, [this] { OpenMenuOverGame(); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this] { RunAction(QStringLiteral("reader_menu")); }, Qt::QueuedConnection);
     });
 }
 
@@ -2040,8 +1929,8 @@ void ReaderController::OnCursorMoved(bool by_player) {
     const QPointF position = cursor->Position();
     const LookupPopup* popup = lookups->Popup();
     const bool over_popup =
-        popup->isVisible() &&
-        popup->geometry().contains(render_window->mapToGlobal(position.toPoint()));
+        popup->IsOpen() &&
+        popup->Box().contains(render_window->mapToGlobal(position.toPoint()));
     PointerOver(position, over_popup);
     if (!cursor_pointed || over_popup || reading) {
         hover_timer.stop();
@@ -2071,7 +1960,7 @@ void ReaderController::CursorClick() {
         }
         return;
     }
-    if (popup->isVisible() && popup->geometry().contains(global)) {
+    if (popup->IsOpen() && popup->Box().contains(global)) {
         const QPoint local = popup->mapFromGlobal(global);
         for (const QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
             QMouseEvent event(type, QPointF(local), QPointF(global), Qt::LeftButton,
@@ -2137,6 +2026,7 @@ void ReaderController::SyncWindows() {
     const bool overlay_wanted = shown && overlay->HasContent();
     if (overlay->isVisible() != overlay_wanted) {
         overlay->setVisible(overlay_wanted);
+        lookups->Popup()->OverOthers(overlay_wanted); // the popup's layer stays above this one
     }
     if (lookups->IsOpen()) {
         if (!shown) {
@@ -2144,6 +2034,9 @@ void ReaderController::SyncWindows() {
         } else {
             lookups->Reposition(AnchorFor(anchor_rows, anchor_near_x));
         }
+    }
+    if (!shown) {
+        lookups->Popup()->PutAway(); // its window, where it stays while the popup is closed
     }
     if (!shown && dialogs_open == 0) {
         lookups->CancelQuestions();
@@ -2160,10 +2053,14 @@ void ReaderController::UpdateBackdrop() {
     // is nothing to blur and the popup is as it was.
     LookupPopup* popup = lookups->Popup();
     const QRectF picture = PictureArea();
-    if (!popup->isVisible() || !popup->WantsBackdrop() || !picture.isValid() || !host.grab_picture ||
+    if (!popup->IsOpen() || !popup->WantsBackdrop() || !picture.isValid() || !host.grab_picture ||
         !host.is_powered_on || !host.is_powered_on()) {
         popup->SetBackdrop(QImage());
         backdrop_at = QRect();
+        return;
+    }
+    if (popup->InLayer()) {
+        AskPictureBehind();
         return;
     }
     // Where the popup stands in the render window: where the reader placed it (a window
@@ -2195,19 +2092,44 @@ void ReaderController::UpdateBackdrop() {
     }
     backdrop_at = at;
     backdrop_fresh = false;
-    // The popup's place in the frame; what of it is outside the game's picture is black, as the
-    // window is there.
-    const double sx = backdrop_frame.width() / picture.width();
-    const double sy = backdrop_frame.height() / picture.height();
-    const QRect part = QRectF((at.x() - picture.x()) * sx, (at.y() - picture.y()) * sy, at.width() * sx, at.height() * sy).toAlignedRect();
-    QImage under(part.size().expandedTo(QSize(1, 1)), QImage::Format_RGB32);
-    under.fill(Qt::black);
-    const QRect inside = part.intersected(backdrop_frame.rect());
-    if (!inside.isEmpty()) {
-        QPainter painter(&under);
-        painter.drawImage(inside.topLeft() - part.topLeft(), backdrop_frame, inside);
+    popup->SetBackdrop(ReaderApp::PartUnder(backdrop_frame, picture, at));
+}
+
+void ReaderController::AskPictureBehind() {
+    // Where the page draws what is behind its box, it is given the whole picture: the box may then
+    // go anywhere over it. Made small, blurred and packed away from the window's thread.
+    LookupPopup* popup = lookups->Popup();
+    const QRectF picture = PictureArea();
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (backdrop_asking || now - backdrop_asked_ms < 280 || !popup->InLayer() || !popup->WantsBackdrop() ||
+        !picture.isValid() || !host.grab_picture || !host.is_powered_on || !host.is_powered_on()) {
+        return;
     }
-    popup->SetBackdrop(under);
+    backdrop_asking = true;
+    backdrop_asked_ms = now;
+    CaptureFrame(480, [self = QPointer<ReaderController>(this), picture](const QImage& frame) {
+        if (!self) {
+            return;
+        }
+        if (frame.isNull()) {
+            self->backdrop_asking = false;
+            return;
+        }
+        QThreadPool::globalInstance()->start([self, picture, frame] {
+            const QByteArray packed = LookupPopup::EncodePicture(
+                ReaderApp::Blurred(frame, 8.0 * frame.width() / picture.width()));
+            QMetaObject::invokeMethod(qApp, [self, picture, packed] {
+                if (!self) {
+                    return;
+                }
+                self->backdrop_asking = false;
+                if (self->lookups && self->lookups->Popup()->WantsBackdrop()) {
+                    self->lookups->Popup()->SetPictureBehind(
+                        packed, picture.translated(self->render_window->mapToGlobal(QPoint(0, 0))));
+                }
+            });
+        });
+    });
 }
 
 void ReaderController::CaptureFrame(int max_width, std::function<void(const QImage&)> callback) {

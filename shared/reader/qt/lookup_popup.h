@@ -22,6 +22,7 @@
 #include "reader/desktop/dictionary.h"
 #include "reader/desktop/reader_database.h"
 
+class QPainter;
 class QTextDocument;
 
 namespace ReaderUi {
@@ -143,6 +144,52 @@ public:
         return static_cast<int>(entries.size());
     }
 
+    // ---- Where the popup is ----
+    // Either the popup's window is as large as its box and goes where the box goes, or (InLayer)
+    // it covers the whole game and stays, and the page places and eases the box in it, so that the
+    // box, its text and what is behind it change in one frame. Ask these, not the window.
+
+    /// The popup is up. A window that stays while it is closed is still visible then.
+    [[nodiscard]] bool IsOpen() const;
+    void Open();
+    void Dismiss();
+    /// The box on the screen, and in the popup's window.
+    [[nodiscard]] QRect Box() const;
+    [[nodiscard]] QRect BoxInWindow() const;
+    /// The page places its own box: PlaceInLayer instead of Fit and setGeometry.
+    [[nodiscard]] bool InLayer() const;
+    struct Layer {
+        QRect window;      ///< The layer on the screen: the game's picture
+        int keep_top{};    ///< The rows to stay clear of, from the layer's top
+        int keep_bottom{};
+        int near_x{};      ///< The word's left edge, from the layer's left
+        int width{};
+        int share{};       ///< The most of the layer's height the box takes, in percent
+        bool to_entry{};   ///< As tall as the entry in hand
+        int margin{};
+        bool operator==(const Layer&) const = default;
+    };
+    /// `with_results`: the words about to be shown take the place with them; else the box shown moves.
+    void PlaceInLayer(const Layer& place, bool with_results);
+    /// The layer's window stays while the popup is closed (until PutAway), so that opening it
+    /// makes no window.
+    void SetKeepsWindow(bool keep) {
+        keeps_window = keep;
+    }
+    void PutAway();
+    /// Another window over the game came up (`shown`) or went: the layer stays the uppermost, and
+    /// shows what that one does (SetUnderlay).
+    void OverOthers(bool shown);
+    /// Drawn in the layer under the box: what another window over the game shows, where the
+    /// system shows only one such window (gamescope).
+    void SetUnderlay(std::function<void(QPainter&)> paint) {
+        underlay = std::move(paint);
+    }
+    /// The game's picture, small and blurred (EncodePicture), and where it is on the screen: drawn
+    /// behind the box, wherever that is (InLayer). None takes it away.
+    void SetPictureBehind(const QByteArray& picture, const QRectF& place);
+    [[nodiscard]] static QByteArray EncodePicture(const QImage& picture);
+
     /// Lays the content out for a popup no larger than this, and returns the size it takes.
     [[nodiscard]] QSize Fit(int max_width, int max_height);
     /// As tall as the entry in hand (the page's "fit") instead of all its content.
@@ -181,6 +228,11 @@ public:
     /// A controller is the input: every popup's page marks the buttons that work it (SetPadKeys)
     /// and the entry the d-pad is on. Set by the program as a controller's button is pressed.
     static void SetPadInUse(bool on);
+    /// The controller went into the popup from the game's text (or back): the page outlines the
+    /// popup while it is in it. Shown by RefreshPad and with the next lookup.
+    static void SetPadInside(bool on);
+    /// The mouse pointer is hidden over the popup too, whose page draws its own: every popup is told at once.
+    static void SetPointerHidden(bool on);
     [[nodiscard]] static bool PadInUse();
     /// How the controller names those buttons, for the marks: {"add": "Y", "addAudio": "B",
     /// "left": "L", "right": "R"} (the page's own △ and ○ where one is not given).
@@ -335,6 +387,20 @@ private:
     void HoldBackdrop(int hold_ms = 150);
     /// The height the window keeps while the page eases its box down (Reader.easeInPage); -1 none.
     int ease_hold{-1};
+    Layer layer;
+    QRect layer_box;       ///< Where the page said its box is, in the layer
+    bool layer_open{};
+    /// Over the program's own game window, or where no window manager is asked: the layer may be used.
+    /// Over another program's window it would take the pointer from the window under it.
+    const bool may_cover;
+    bool keeps_window{};
+    QByteArray picture_behind; ///< What the page has behind its box, and where
+    QRectF picture_place;
+    std::function<void(QPainter&)> underlay;
+    [[nodiscard]] QJsonObject LayerModel() const;
+    void ShapeInput();
+    /// Before the page goes: the window takes the pointer everywhere again, as it is drawn here.
+    void LeaveLayer();
     QTimer* ease_hold_timer{};
     void ApplyPendingFit();
     [[nodiscard]] int WebTall() const; ///< the height the page asks for
@@ -355,6 +421,8 @@ private:
     int pad_chosen{};
     /// What the page was last told of the controller (Reader.setPad).
     bool pad_shown{};
+    bool inside_shown{};
+    bool pointer_hidden_shown{};
     /// The right stick as the page was last told of it (PadStick).
     float stick_x{};
     float stick_y{};

@@ -43,6 +43,16 @@ class AnkiConnectClient(
     override fun fieldNames(model: String): List<String> =
         strings(invoke("modelFieldNames", JSONObject().put("modelName", model)))
 
+    override fun cardTypes(model: String): CardTypes {
+        val name = JSONObject().put("modelName", model)
+        val templates = invoke("modelTemplates", name) as? JSONObject ?: throw AnkiException("Unexpected reply from AnkiConnect")
+        val types = templates.keys().asSequence().map { type ->
+            val sides = templates.getJSONObject(type)
+            CardType(type, sides.optString("Front"), sides.optString("Back"))
+        }.toList()
+        return CardTypes(types, (invoke("modelStyling", name) as? JSONObject)?.optString("css").orEmpty())
+    }
+
     override fun storeMedia(file: File, preferredName: String): String {
         val data = Base64.getEncoder().encodeToString(file.readBytes())
         val result = invoke(
@@ -139,6 +149,15 @@ class AnkiConnectClient(
             out[note.getLong("noteId")] = value.optString("value")
         }
         return out
+    }
+
+    override fun fieldsOf(noteId: Long): Map<String, String>? {
+        val notes = invoke("notesInfo", JSONObject().put("notes", JSONArray(listOf(noteId)))) as? JSONArray
+            ?: throw AnkiException("Unexpected reply from AnkiConnect")
+        // A note that is gone comes back as an empty object.
+        val note = notes.optJSONObject(0)?.takeIf { it.has("noteId") } ?: return null
+        val fields = note.optJSONObject("fields") ?: throw AnkiException("Unexpected reply from AnkiConnect")
+        return fields.keys().asSequence().associateWith { fields.optJSONObject(it)?.optString("value").orEmpty() }
     }
 
     private fun ids(value: Any?): List<Long> {

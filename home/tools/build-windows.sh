@@ -24,7 +24,7 @@ else
 fi
 P="$READER_HOST_PREFIX/bin"
 limit=("$here/limit.sh" -m "${READER_BUILD_MEMORY_MAX:-6G}")
-# SDL 2's MinGW package for the program's controllers (HOME_CORES): Station Reader's copy on
+# SDL 2's MinGW package for the program's controllers: Station Reader's copy on
 # this machine unless the fork's env.sh names one that is there.
 [ -f "$READER_SDL2_WINDOWS/lib/cmake/SDL2/sdl2-config.cmake" ] ||
   READER_SDL2_WINDOWS="$HOME/.local/share/station-reader/sdl2-mingw/SDL2-2.32.10/x86_64-w64-mingw32"
@@ -54,7 +54,7 @@ if [ ! -f "$build/build.ninja" ]; then
     -DCMAKE_JOB_POOL_COMPILE=compile -DCMAKE_JOB_POOL_LINK=link \
     -DQt6_DIR="$READER_QT_WINDOWS/lib/cmake/Qt6" \
     -DCMAKE_PREFIX_PATH="$READER_QT_WINDOWS;$READER_SDL2_WINDOWS" \
-    -DSDL2_DIR="$READER_SDL2_WINDOWS/lib/cmake/SDL2" -DHOME_CORES=ON \
+    -DSDL2_DIR="$READER_SDL2_WINDOWS/lib/cmake/SDL2" \
     -DHOME_PUBLIC="$want" -DHOME_BUNDLE_SCRIPTS="$([ "$eden" = 1 ] || [ "$public" != 1 ] && echo ON || echo OFF)" \
     -DFUROSHIKI_VERSION="${FUROSHIKI_VERSION:-dev}" \
     -DCMAKE_C_COMPILER_LAUNCHER="$P/ccache" \

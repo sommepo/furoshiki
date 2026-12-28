@@ -1,5 +1,5 @@
 {
- "about": "Which dictionary a card marker means (shared/reader/lookup/dictionary_titles.h): the name in the marker, the installed dictionaries' names in the same form, and the one meant or \"\". Run by reader_logic_tests and Android's CardBuilderTest.kt.",
+ "about": "What a dictionary's title says (shared/reader/lookup/dictionary_titles.h). named: which dictionary a card marker means: the name in the marker, the installed dictionaries' names in the same form, and the one meant or \"\". titles: a title, its kind and its category. Run by reader_logic_tests and Android's CardBuilderTest.kt and PopupKindsTest.kt.",
  "named": [
   ["dict-a", ["dict-b", "dict-a"], "dict-a"],
   ["jitendexorg-2026-10-23", ["jmdict", "jitendexorg-2026-11-23"], "jitendexorg-2026-11-23"],
@@ -15,5 +15,32 @@
   ["dict-12026-01-01", ["dict-12027-01-01"], ""],
   ["2025-01-01", ["2026-01-01"], ""],
   ["dict-c", [], ""]
+ ],
+ "titles": [
+  ["JMdict (English)", "", "bilingual"],
+  ["JMdict [2025-06-01]", "", "bilingual"],
+  ["Jitendex.org [2025-01-01]", "", "bilingual"],
+  ["研究社 新和英大辞典", "", "bilingual"],
+  ["[JA-EN] Dict", "", "bilingual"],
+  ["大辞林 第四版", "", "monolingual"],
+  ["明鏡国語辞典 第三版", "", "monolingual"],
+  ["新明解国語辞典", "", "monolingual"],
+  ["[JA-JA] Dict", "", "monolingual"],
+  ["Dict A", "", ""],
+  ["Kanjium Pitch Accents", "", ""],
+  ["KANJIUM and KANJIDIC", "kanji", ""],
+  ["KANJIDIC (English)", "kanji", ""],
+  ["漢字辞典", "kanji", ""],
+  ["角川新字源 改訂新版", "kanji", ""],
+  ["旺文社漢字典 第四版", "kanji", ""],
+  ["JMnedict", "name", ""],
+  ["人名辞典", "name", ""],
+  ["日本語文法辞典(全集)", "grammar", ""],
+  ["Dictionary of Japanese GRAMMAR", "grammar", ""],
+  ["Bunpro N4", "grammar", ""],
+  ["[画像付き] 絵でわかる日本語", "grammar", ""],
+  ["毎日のんびり日本語教師", "grammar", ""],
+  ["JLPT文法解説まとめ", "grammar", ""],
+  ["", "", ""]
  ]
 }

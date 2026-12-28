@@ -21,6 +21,7 @@ object CoreAssets {
                 unpackForCore(context, "vita3k", "vita3k", "cores/vita3k", File(system, "vita3k"))
                 copyBios(context, key, system)
             }
+            "saturn" -> copyBios(context, key, system)
             "system4" -> unpackForCore(context, "xsystem4", "xsystem4", "cores/xsystem4", File(system, "xsystem4"))
             else -> if (Places.extraCore(key) != null) copyBios(context, key, system)
         }

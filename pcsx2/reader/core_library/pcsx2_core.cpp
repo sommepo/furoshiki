@@ -31,9 +31,11 @@
 #include <functional>
 #include <future>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <vector>
@@ -62,6 +64,7 @@
 #include "pcsx2/Config.h"
 #include "pcsx2/GS.h"
 #include "pcsx2/GS/GS.h"
+#include "pcsx2/GS/Renderers/Common/GSRenderer.h"
 #include "pcsx2/GameList.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/INISettingsInterface.h"
@@ -1822,6 +1825,68 @@ int32_t Identify(const char* path, char* id, size_t id_size, char* title, size_t
     return 0;
 }
 
+/// iop PATH: the IOP's main memory. vram PATH: the GS's memory read as one 4-bit texture 1024
+/// pixels wide, a byte a pixel. Each is written to the file when this returns.
+int32_t Development(const char* command, char* reply, size_t reply_size) {
+    if (command == nullptr || reply == nullptr || reply_size == 0) {
+        return -1;
+    }
+    const std::string_view text(command);
+    const auto answer = [reply, reply_size](std::string_view words) {
+        std::snprintf(reply, reply_size, "%.*s", static_cast<int>(words.size()), words.data());
+    };
+    const bool iop = text.starts_with("iop ");
+    if (!iop && !text.starts_with("vram ")) {
+        return -1;
+    }
+    const std::string path(text.substr(iop ? 4 : 5));
+    if (!VMManager::HasValidVM()) {
+        answer("no game");
+        return 1;
+    }
+    std::vector<u8> bytes;
+    if (iop) {
+        if (iopMem == nullptr) {
+            answer("no memory");
+            return 1;
+        }
+        bytes.assign(iopMem->Main, iopMem->Main + Ps2MemSize::IopRam);
+    } else {
+        // The GS's memory belongs to its thread, and only the CPU thread may give that thread work.
+        // The lists are shared, so that a late answer has somewhere to go after the wait is over.
+        auto pixels = std::make_shared<std::vector<u8>>();
+        auto done = std::make_shared<std::promise<void>>();
+        std::future<void> ready = done->get_future();
+        Host::RunOnCPUThread([pixels, done] {
+            MTGS::RunOnGSThread([pixels, done] {
+                if (g_gs_renderer) {
+                    constexpr int width = 1024;
+                    constexpr int height = 8192; // 4 MB of 4-bit pixels
+                    pixels->resize(static_cast<size_t>(width) * height);
+                    for (int y = 0; y < height; y++) {
+                        for (int x = 0; x < width; x++) {
+                            (*pixels)[static_cast<size_t>(y) * width + x] =
+                                static_cast<u8>(g_gs_renderer->m_mem.ReadPixel4(x, y, 0, width / 64));
+                        }
+                    }
+                }
+                done->set_value();
+            });
+        });
+        if (ready.wait_for(std::chrono::seconds(5)) != std::future_status::ready) {
+            answer("the graphics thread did not answer");
+            return 1;
+        }
+        bytes = std::move(*pixels);
+    }
+    if (bytes.empty() || !FileSystem::WriteBinaryFile(path.c_str(), bytes.data(), bytes.size())) {
+        answer("not written");
+        return 1;
+    }
+    answer(path);
+    return 0;
+}
+
 reader_core_api MakeApi() {
     reader_core_api api{};
     api.struct_size = sizeof(api);
@@ -1851,6 +1916,7 @@ reader_core_api MakeApi() {
     api.disc_insert = &DiscInsert;
     api.disc_add = &DiscAdd;
     api.state_info = &StateInfo;
+    api.development = &Development;
     return api;
 }
 

@@ -95,6 +95,25 @@ TEST_CASE("ActivityTracker: a line taken back and counted again", "[reader][stat
     REQUIRE(f.db.Totals(f.game).characters == before - 5);
 }
 
+TEST_CASE("ReaderDatabase: a half-written line leaves the backlog", "[reader][stats]") {
+    Fixture f;
+    const qint64 now = 10 * 24 * Hour;
+    const auto lines = [&f] { return f.db.UncountedLineOf(f.game, {}, Q(u"あるいはオー")).has_value(); };
+    const TextLine part = Line(Q(u"あるいはオー"), QStringLiteral("a"));
+    f.db.InsertLine(f.game, part, f.tracker.OnLine(part, now));
+    f.db.RemoveUncounted(f.game, part.text); // still counted: it stays
+    f.tracker.TakeBack(QStringLiteral("a"), part.text);
+    REQUIRE(lines());
+    f.db.RemoveUncounted(f.game, part.text);
+    REQUIRE_FALSE(lines());
+    // Read while the clock was paused: never counted, and it goes all the same.
+    f.tracker.paused = true;
+    f.db.InsertLine(f.game, part, f.tracker.OnLine(part, now + 1000));
+    REQUIRE(lines());
+    f.db.RemoveUncounted(f.game, part.text);
+    REQUIRE_FALSE(lines());
+}
+
 TEST_CASE("ReadingRules: only Japanese characters are counted", "[reader][stats]") {
     // Kana and kanji; not punctuation, the line break or a space.
     REQUIRE(ReadingRules::CountCharacters(Q(u"君の事は、\n忘れない。")) == 8);
@@ -301,6 +320,31 @@ TEST_CASE("ReaderDatabase: the backlog keeps lines with their ruby", "[reader][s
     REQUIRE(db.SearchLines(game, QStringLiteral("0%_"), 10).size() == 1);
     REQUIRE(db.SearchLines(game, QStringLiteral("_"), 10).size() == 1);
     REQUIRE(db.SearchLines(game, Q(u"無い"), 10).isEmpty());
+}
+
+TEST_CASE("ReaderDatabase: starred lines, and a star kept when repeats go", "[reader][stats]") {
+    ReaderDatabase db(QStringLiteral(":memory:"));
+    const QString game = QStringLiteral("g");
+    const auto add = [&](const QString& text) { return db.InsertLine(game, Line(text, text), LineAccounting{}); };
+    const qint64 kept = add(Q(u"一"));
+    const qint64 repeat = add(Q(u"一"));
+    const qint64 last = add(Q(u"二一"));
+    db.SetLineStarred(repeat, true);
+    db.SetLineStarred(repeat, true);
+    db.SetLineStarred(last, true);
+    CHECK(db.RecentLines(game, 10, {}, true).size() == 2);
+    CHECK(db.RecentLines(game, 10, last, true).size() == 1);
+    CHECK(db.LinesAfter(game, repeat, 10, true).size() == 1);
+    CHECK(db.SearchLines(game, Q(u"一"), 10, true).size() == 2);
+    CHECK_FALSE(db.LineById(kept)->starred);
+
+    REQUIRE(db.ClearDuplicateLines(game) == 1);
+    CHECK(db.LineById(kept)->starred);
+    db.SetLineStarred(last, false);
+    const auto left = db.RecentLines(game, 10, {}, true);
+    REQUIRE(left.size() == 1);
+    CHECK(left.at(0).id == kept);
+    CHECK(left.at(0).starred);
 }
 
 TEST_CASE("ReaderDatabase: totals, deleting and clearing", "[reader][stats]") {

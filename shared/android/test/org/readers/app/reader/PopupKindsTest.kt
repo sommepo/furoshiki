@@ -12,6 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.readers.app.reader.dict.DictionaryCategories
 import org.readers.app.reader.dict.DictionaryKinds
 import org.readers.app.reader.dict.LookupResult
 import org.readers.app.reader.dict.TermEntry
@@ -53,6 +54,18 @@ class PopupKindsTest {
         assertEquals(DictionaryKinds.WORD, DictionaryKinds.of(term("漢字辞典", "[]", expression = "位置")))
         // Scoped per-game names dictionaries always classify as names regardless of title.
         assertEquals(DictionaryKinds.NAME, DictionaryKinds.of(term("名前 · Danganronpa V3", "[]", scoped = true)))
+    }
+
+    /** The cases of shared/testdata/dictionary_titles.json. */
+    @Test
+    fun aTitleSaysTheKindAndTheCategory() {
+        val cases = TestData.read("dictionary_titles").getJSONArray("titles")
+        for (i in 0 until cases.length()) {
+            val case = cases.getJSONArray(i)
+            val title = case.getString(0)
+            assertEquals(title, case.getString(1).ifEmpty { null }, DictionaryKinds.ofTitle(title))
+            assertEquals(title, case.getString(2).ifEmpty { null }, DictionaryCategories.ofTitle(title))
+        }
     }
 
     @Test

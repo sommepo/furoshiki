@@ -234,6 +234,12 @@ struct reader_core_info {
      *  "NTSC-J" for "ntsc-j"). Stored/passed values remain the raw choice strings; a null array
      *  or null entry falls back to displaying the raw choice string. */
     const char* const* const* setting_choice_labels;
+    /* ---- The script interface; read only if struct_size includes it ---- */
+    /** The version of what the core offers a game script: its memory regions, registers and
+     *  events. A script says which one it was written for with "-- reader: script_api N", and is
+     *  passed over on a core of another version. 0 means 1. Raise it when a script written for
+     *  the core before would read the wrong things. */
+    uint32_t script_api;
 };
 
 /* ---- What the program gives a core ---- */
@@ -529,6 +535,11 @@ struct reader_core_api {
      *  the image (PNG or JPEG) from `path` to `to`. Callable between init and shutdown without a
      *  running game. Returns 0 on success. */
     int32_t (*game_art)(const char* path, const char* to);
+    /** Optional, for writing game scripts (the development channel). Any thread, while a game is
+     *  loaded. Carries out a command that the rest of the interface has no function for, such as
+     *  a dump of a second processor's memory. Writes a null-terminated answer to `reply`, or the
+     *  reason when it fails. Returns 0 when done, 1 when it failed, -1 for an unknown command. */
+    int32_t (*development)(const char* command, char* reply, size_t reply_size);
 };
 
 /** The one function a core exports: its table, or null when it cannot serve this major

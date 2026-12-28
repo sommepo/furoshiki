@@ -1,8 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 
 #include "fullscreen_ui.h"
-#include "reader/core/emulator.h" // Reader fork: the Reader entries
-#include "reader/ui/ps_home.h"     // Reader fork: the PlayStation-style home
 #include "IconsFontAwesome5.h"
 #include "cheevos.h"
 #include "common/byte_stream.h"
@@ -314,8 +312,6 @@ void Shutdown()
 
 void Render()
 {
-  ReaderHome::Refresh(); // Reader fork: the home's switches, and the console's colours
-
   if (s_debug_menu_enabled)
     DrawDebugMenu();
 
@@ -730,81 +726,22 @@ static void DoChangeDisc()
 // Landing Window
 //////////////////////////////////////////////////////////////////////////
 
-// Reader fork: the PlayStation-style home (reader/ui/ps_home) in place of the landing page.
-static ImTextureID ReaderHomeCover(const GameListEntry* entry)
-{
-  auto it = s_cover_image_map.find(entry->path);
-  if (it == s_cover_image_map.end())
-    it = s_cover_image_map.emplace(entry->path, s_host_interface->GetGameList()->GetCoverImagePathForEntry(entry)).first;
-  return it->second.empty() ? nullptr : ResolveTextureHandle(it->second);
-}
-
-static void DrawReaderHome()
-{
-  if (ReaderHome::PastStartUp())
-    EnsureGameListLoaded();
-  const bool active = !ImGuiFullscreen::IsFileSelectorOpen() && !ImGuiFullscreen::IsChoiceDialogOpen() &&
-                      !s_save_state_selector_open && !s_about_window_open;
-  const ReaderHome::Request r =
-    ReaderHome::Draw(s_game_list_sorted_entries, ReaderHome::PastStartUp(), ReaderHomeCover, active);
-  switch (r.what)
-  {
-    case ReaderHome::Do::Start:
-      s_host_interface->RunLater([path = r.path]() { DoStartPath(path, true); });
-      break;
-    case ReaderHome::Do::StartFile:
-      s_host_interface->RunLater(DoStartFile);
-      break;
-    case ReaderHome::Do::StartBios:
-      s_host_interface->RunLater(DoStartBIOS);
-      break;
-    case ReaderHome::Do::Resume:
-      s_host_interface->RunLater([]() { s_host_interface->ResumeSystemFromMostRecentState(); });
-      break;
-    case ReaderHome::Do::LoadState:
-      OpenSaveStateSelector(true);
-      break;
-    case ReaderHome::Do::Settings:
-      s_settings_page = static_cast<SettingsPage>(r.page);
-      s_current_main_window = MainWindowType::Settings;
-      break;
-    case ReaderHome::Do::Refresh:
-      s_cover_image_map.clear();
-      QueueGameListRefresh();
-      break;
-    case ReaderHome::Do::Fullscreen:
-      s_host_interface->RunLater([]() { s_host_interface->SetFullscreen(!s_host_interface->IsFullscreen()); });
-      break;
-    case ReaderHome::Do::Exit:
-      s_host_interface->RequestExit();
-      break;
-    default:
-      break;
-  }
-}
-
 void DrawLandingWindow()
 {
-  if (ReaderHome::Enabled()) // Reader fork
-  {
-    DrawReaderHome();
-    return;
-  }
-
   BeginFullscreenColumns();
 
-  if (BeginFullscreenColumnWindow(0.0f, 570.0f, "logo",
-                                  ReaderHome::Colour(ReaderHome::Column, ImVec4(0.11f, 0.15f, 0.17f, 1.00f))))
+  if (BeginFullscreenColumnWindow(0.0f, 570.0f, "logo", ImVec4(0.11f, 0.15f, 0.17f, 1.00f)))
   {
-    // Reader fork: the reader's disc where DuckStation's duck was.
-    const ImVec2 centre = ImGui::GetWindowPos() + ImGui::GetWindowSize() * 0.5f;
-    ReaderHome::DrawEmblem(ImGui::GetWindowDrawList(), centre, LayoutScale(160.f));
+    const float image_size = LayoutScale(380.f);
+    ImGui::SetCursorPos(ImVec2((ImGui::GetWindowWidth() * 0.5f) - (image_size * 0.5f),
+                               (ImGui::GetWindowHeight() * 0.5f) - (image_size * 0.5f)));
+    ImGui::Image(s_app_icon_texture->GetHandle(), ImVec2(image_size, image_size));
   }
   EndFullscreenColumnWindow();
 
   if (BeginFullscreenColumnWindow(570.0f, LAYOUT_SCREEN_WIDTH, "menu"))
   {
-    BeginMenuButtons(8, 0.5f); // Reader fork: one more, the reader's
+    BeginMenuButtons(7, 0.5f);
 
     if (MenuButton(" " ICON_FA_PLAY_CIRCLE "  Resume",
                    "Starts the console from where it was before it was last closed.", !IsCheevosHardcoreModeActive()))
@@ -832,10 +769,6 @@ void DrawLandingWindow()
 
     if (MenuButton(" " ICON_FA_SLIDERS_H "  Settings", "Change settings for the emulator."))
       s_current_main_window = MainWindowType::Settings;
-
-    // Reader fork: the reader's menu (statistics, game scripts, dictionaries, Anki, settings).
-    if (MenuButton(" " ICON_FA_BOOK "  Reader", "Reading statistics, game scripts, dictionaries, Anki, reader settings."))
-      Reader::Emu::OpenMenu("menu");
 
     if (MenuButton(" " ICON_FA_SIGN_OUT_ALT "  Exit", "Exits the program."))
       s_host_interface->RequestExit();
@@ -1304,8 +1237,7 @@ void DrawSettingsWindow()
 {
   BeginFullscreenColumns();
 
-  if (BeginFullscreenColumnWindow(0.0f, 300.0f, "settings_category",
-                                  ReaderHome::Colour(ReaderHome::Column, ImVec4(0.18f, 0.18f, 0.18f, 1.00f)) /* Reader fork */))
+  if (BeginFullscreenColumnWindow(0.0f, 300.0f, "settings_category", ImVec4(0.18f, 0.18f, 0.18f, 1.00f)))
   {
     static constexpr std::array<const char*, static_cast<u32>(SettingsPage::Count)> titles = {
       {ICON_FA_WINDOW_MAXIMIZE "  Interface Settings", ICON_FA_LIST "  Game List Settings",
@@ -1340,14 +1272,6 @@ void DrawSettingsWindow()
       case SettingsPage::InterfaceSettings:
       {
         BeginMenuButtons();
-
-        // Reader fork: the PlayStation-style home and its colours (reader/ui/ps_home).
-        MenuHeading("Station Reader");
-        settings_changed |= ToggleButtonForNonSetting(
-          "PlayStation Home", "The start page in the manner of the console's own system screen.", "Reader",
-          "PlayStationHome", true);
-        settings_changed |= ToggleButtonForNonSetting(
-          "PlayStation Colours", "These screens in the colours of the home's look.", "Reader", "PlayStationLook", true);
 
         MenuHeading("Behavior");
 
@@ -1776,11 +1700,8 @@ void DrawSettingsWindow()
             OpenChoiceDialog(title, false, std::move(options), [i](s32 index, const std::string& path, bool checked) {
               if (index >= 0)
               {
-                // Reader fork: "Auto-Detect" (the first choice) is kept as no file at all; its label
-                // was saved as a file's name, and no disc of that region then found its BIOS.
-                const std::string value = (index == 0) ? std::string() : path;
-                bios_region_filenames[i] = value;
-                s_host_interface->GetSettingsInterface()->SetStringValue("BIOS", config_keys[i], value.c_str());
+                bios_region_filenames[i] = path;
+                s_host_interface->GetSettingsInterface()->SetStringValue("BIOS", config_keys[i], path.c_str());
                 s_host_interface->GetSettingsInterface()->Save();
               }
               CloseChoiceDialog();
@@ -2674,13 +2595,6 @@ void DrawQuickMenu(MainWindowType type)
     if (ActiveButton(ICON_FA_SLIDERS_H "  Settings", false))
       s_current_main_window = MainWindowType::Settings;
 
-    // Reader fork: what the reader offers for the running game (it pauses the game itself).
-    if (ActiveButton(ICON_FA_BOOK "  Reader", false))
-    {
-      CloseQuickMenu();
-      Reader::Emu::OpenMenu("menu");
-    }
-
     if (ActiveButton(ICON_FA_SYNC "  Reset System", false))
     {
       CloseQuickMenu();
@@ -2820,8 +2734,7 @@ void DrawSaveStateSelector(bool is_loading, bool fullscreen)
   }
   EndFullscreenColumnWindow();
 
-  if (BeginFullscreenColumnWindow(0.0f, 570.0f, "save_state_selector_preview",
-                                  ReaderHome::Colour(ReaderHome::Column, ImVec4(0.11f, 0.15f, 0.17f, 1.00f)) /* Reader fork */))
+  if (BeginFullscreenColumnWindow(0.0f, 570.0f, "save_state_selector_preview", ImVec4(0.11f, 0.15f, 0.17f, 1.00f)))
   {
     ImGui::SetCursorPos(LayoutScale(20.0f, 20.0f));
     ImGui::PushFont(g_large_font);
@@ -3073,8 +2986,7 @@ void DrawGameListWindow()
   }
   EndFullscreenColumnWindow();
 
-  if (BeginFullscreenColumnWindow(0.0f, 450.0f, "game_list_info",
-                                  ReaderHome::Colour(ReaderHome::Column, ImVec4(0.11f, 0.15f, 0.17f, 1.00f)) /* Reader fork */))
+  if (BeginFullscreenColumnWindow(0.0f, 450.0f, "game_list_info", ImVec4(0.11f, 0.15f, 0.17f, 1.00f)))
   {
     const ImGuiWindow* window = ImGui::GetCurrentWindow();
 

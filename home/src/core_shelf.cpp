@@ -312,7 +312,31 @@ public:
         return out;
     }
 
+    CoreSpace SpaceFor(const QStringList& ids) const override {
+        QSet<QString> all(ids.cbegin(), ids.cend());
+        all.unite(QSet<QString>(queue.cbegin(), queue.cend()));
+        if (work.busy) {
+            all.insert(work.id);
+        }
+        std::vector<::Cores::Download> downloads;
+        for (const QString& id : std::as_const(all)) {
+            if (const int at = index_of.value(id, -1); at >= 0) {
+                const ::Cores::Pick pick = ::Cores::PickRelease(index[static_cast<std::size_t>(at)], C::Platform, FUROSHIKI_VERSION);
+                if (pick.release != nullptr && pick.asset != nullptr) {
+                    downloads.push_back({pick.asset->size, pick.asset->unpacked_size});
+                }
+            }
+        }
+        return {::Cores::BatchSpaceNeeded(downloads), C::FreeSpace(cores_folder)};
+    }
+
     void Install(const QStringList& ids) override {
+        if (const CoreSpace space = SpaceFor(ids); !space.Enough()) {
+            Say(QStringLiteral("Couldn't install %1: %2 needed, %3 free")
+                    .arg(ids.size() == 1 ? QStringLiteral("the core") : QStringLiteral("%1 cores").arg(ids.size()), SizeSaid(space.needed),
+                         space.free > 0 ? SizeSaid(space.free) : QStringLiteral("0 MB")));
+            return;
+        }
         QStringList reenable;
         for (const QString& id : ids) {
             bool downloadable = false;
@@ -510,7 +534,8 @@ public:
 private:
     static int Order(const QString& console) {
         static const QStringList order{QStringLiteral("ps1"), QStringLiteral("ps2"), QStringLiteral("psp"), QStringLiteral("dc"),
-                                       QStringLiteral("3ds"), QStringLiteral("nds"), QStringLiteral("psvita"), QStringLiteral("switch")};
+                                       QStringLiteral("3ds"), QStringLiteral("nds"), QStringLiteral("psvita"), QStringLiteral("switch"),
+                                       QStringLiteral("saturn"), QStringLiteral("pc98")};
         const qsizetype at = order.indexOf(console);
         return at < 0 ? 100 : static_cast<int>(at);
     }

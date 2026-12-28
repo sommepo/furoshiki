@@ -46,7 +46,7 @@ phosphor over them.
 
 ## How it is made
 
-One shader, one pass, the same text in every reader fork and for every graphics API:
+One shader, one pass, the same text for every core and for every graphics API:
 `shared/reader/core/crt_shader.glsl`, written in what GLSL ES 1.00, GLSL 3.30, Vulkan GLSL and HLSL have
 in common. It was written here; what it does follows the CRT filters of
 [michadame](https://github.com/Morgawr/michadame) (its two tube filters, its glass and its
@@ -96,17 +96,7 @@ screens are shown**: only the single-picture placing was changed.
 
 ## How it was checked
 
-The checks below are of the shader before the screens (2026-12-19), tied to the emulator the same way.
-
-- **Tests** with made-up values: `crt_test.cpp`, part of `tools/reader/test-desktop.sh`.
-- **In the app on Linux, Vulkan, drawn in software** (2026-10-13; `READER_DESKTOP_QPA=xcb`
-  and a stand-in screen, since the usual run here has no window): a game's title screen
-  with the picture switched on over the development channel: both screens bent, each with
-  its lamp at the top.
-- **OpenGL**: The Windows package was built with it (2026-10-13). The Linux build here has no OpenGL renderer, so that path was
-  **never run**; its shader text was compiled by itself for OpenGL 4.3 and OpenGL ES 3.2.
-  It is what the Windows app uses unless told otherwise: if the picture does not change
-  there, *Emulation, Configure, Graphics* has Vulkan.
-- **Android**: the APK was built with it and the 194 tests of the reading layer pass; the page itself was drawn nowhere. On no device.
-- **Not looked at**: the screen layouts other than the default, upright orientations, the
-  sliders moved by hand.
+- **Tests** with made-up values: `crt_test.cpp`, part of `home/tools/test.sh desktop`.
+- **On Android with Vulkan**: the core on the Y700 showed both screens with the picture on
+  (`AGENTS.md`, "The core").
+- **Not looked at**: the screen layouts other than the default, and upright orientations.

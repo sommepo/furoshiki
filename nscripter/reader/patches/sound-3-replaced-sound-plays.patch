@@ -1,0 +1,21 @@
+A sound effect that replaces another on the same channel plays. SDL_mixer (2.8.1 here) reports the old
+sound as finished when it is freed; upstream then frees whatever is on the channel, which by that
+time is the new sound. Every second "waveloop" in a row was silent, and so was a looping effect
+after a save was loaded over another. Now only a sound that is on the channel and has ended is freed.
+Differs from upstream: YuriSizuku/OnscripterYuri c8d053c. Kept here, not sent upstream; test the
+games again at each update.
+Games: Tsukihime, Kagetsu Tohya, Kanwa Tsukihime (TYPE-MOON; "waveloop" and "wave" in turn).
+
+--- a/src/onsyuri/ONScripter_event.cpp
++++ b/src/onsyuri/ONScripter_event.cpp
+@@ -252,7 +252,9 @@
+         playMIDI(midi_play_loop_flag);
+     }
+     else if ( event.type == ONS_CHUNK_EVENT ){ // for processing btntim2 and automode correctly
+-        if ( wave_sample[event.user.code] ){
++        // The event may be of a sound that another has replaced since: only one that ended is freed.
++        if ( wave_sample[event.user.code] && !Mix_Playing( event.user.code ) &&
++             Mix_GetChunk( event.user.code ) == wave_sample[event.user.code] ){
+             Mix_FreeChunk( wave_sample[event.user.code] );
+             wave_sample[event.user.code] = NULL;
+             if (event.user.code == MIX_LOOPBGM_CHANNEL0 && 

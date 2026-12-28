@@ -15,6 +15,10 @@ QString KeyOf(Engine engine) {
     return engine == Engine::Agent ? QStringLiteral("agent") : engine == Engine::Luna ? QStringLiteral("luna") : QStringLiteral("textractor");
 }
 
+QString NameOf(Engine engine) {
+    return engine == Engine::Agent ? QStringLiteral("Agent") : engine == Engine::Luna ? QStringLiteral("LunaHook") : QStringLiteral("Textractor");
+}
+
 std::optional<Engine> EngineOf(const QString& key) {
     for (const Engine engine : {Engine::Agent, Engine::Luna, Engine::Textractor}) {
         if (KeyOf(engine) == key.toLower()) {

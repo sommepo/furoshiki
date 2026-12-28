@@ -25,12 +25,15 @@
 #include <QUrl>
 #include "core_hooks.h"
 #include "library/console_rules.h"
+#include "library/missing_games.h"
+#include "library/spine_styles.h"
 #include "../../cores/install_discs.h"
 #include "edition.h"
 #include "paint_util.h"
 #include "panel_paint.h"
 #include "shared_stats.h"
 #include "log_report.h"
+#include "jiten_list.h"
 #include "pad_names.h"
 #include "area_pad.h"
 #include "hook_fetch.h"
@@ -54,6 +57,7 @@
 #include "reader/qt/reader_session.h"
 #include "stats/reading_history.h"
 #include <QGuiApplication>
+#include <QThreadPool>
 #include <QImageReader>
 #include <QRawFont>
 #include <QRegularExpression>
@@ -76,6 +80,10 @@
 #include "app_icon.h"
 #include "popup_custom.h"
 #include "home_window.h"
+#include "add_check.h"
+#include "add_strip.h"
+#include "hook_try.h"
+#include "game_id.h"
 #include "goal_abacus.h"
 #include "dictionary_panel.h"
 #include "scripts_panel.h"
@@ -158,32 +166,9 @@ QString ShelfTitleOf(const QString& id, const QString& title);
 bool JapaneseTitles();
 void SetJapaneseTitles(bool on);
 
-// The look ("Save Menu", after the save screens of the visual novels of around 2000): on a
-// sheet of 1280x720, a tab with the page's name at the top left and a clock at the top
-// right; a card with the chosen row's details and its picture in a frame; under it a panel
-// of numbered rows, eight at a time, the chosen one on a bar with two orbs round its title;
-// along the foot the consoles and the pages, L and R going along. Where each thing stands
-// is the Design boards' CSS, in px; its colours, type and shadows are the theme's
-// (themes/*.json, look.h).
+// Every page is laid out on a sheet of 1280x720, scaled to the window. Colours and type are the
+// theme's (shelf/*.json).
 constexpr double SheetW = 1280, SheetH = 720;
-constexpr double PanelLeft = 62, PanelRight = 1218;     // the panels' sides (left/right 62px)
-constexpr double TabLeft = 110, TabTop = -4, TabWidth = 470;
-constexpr double CardTop = 68, CardHeight = 290, CardPadY = 16;
-constexpr double ListTop = 376, ListHeight = 288, ListPadY = 9, RowHeight = 33;
-constexpr int RowsShown = 8;
-constexpr double NumberColumn = 62, WhenColumn = 228, TitlePad = 18, WhenPad = 24;
-constexpr double BarLeft = 28, BarRight = 246;         // the bar's ends within a row
-constexpr double ThumbWidth = 370, ThumbHeight = 252, ThumbBorder = 7, CardGap = 28;
-constexpr double StatsLabel = 290;
-constexpr double FootTop = 676, FootHeight = 36, FootGap = 10, FootPadX = 14, FootPadY = 3;
-constexpr double Border = 2;                            // the panels' and the tab's borders
-constexpr double RailWidth = 7, DivotWidth = 5, DivotHeight = 12, DivotInset = 8;
-constexpr double GrooveLeft = 14, GrooveWidth = 6, GrooveEnds = 0.2; // the accent: 20% short of each end
-constexpr double OrbAside = 24;                         // the orbs' centres beside the title
-// How the page moves: the bar glides to a row (a time constant: nine tenths of the way in
-// about a tenth of a second, faster at first), and what was shown fades out over what is.
-constexpr double GlideTime = 0.045, BumpRows = 0.14;
-constexpr double FadeCard = 0.16, FadePage = 0.2, FadeFoot = 0.18, FadeOpen = 0.3;
 
 /// A console's name on its tab, and the gradient a game of it without a cover is shown on.
 struct SystemLook {
@@ -239,8 +224,6 @@ QString PlayClock(qint64 active_ms) {
                         : QStringLiteral("%1h %2m").arg(minutes / 60).arg(minutes % 60, 2, 10, QLatin1Char('0'));
 }
 
-
-
 QString DayText(const QString& day, bool year);
 
 /// How long a game was played here and when last, in place of its reading figures.
@@ -269,8 +252,7 @@ struct SettingRow {
     const char* about;
     const char* key; ///< In "steam"; null for a row of Furoshiki's own
     double low, high, step, normal;
-    /// The shelf's page it stands on (Reading, Cards, Sources, Controller, Furoshiki; "Save
-    /// menu": only the old page has it). The old page lists them all as one.
+    /// The settings page it stands on (SettingSections).
     const char* section;
     /// Whose it is: 0 this window's, by its name; else the program's (SetSettingValue says it,
     /// SetSettingStep changes it): 1 a switch or a choice (Enter goes on to the next), 2
@@ -344,11 +326,14 @@ constexpr SettingRow SettingRows[] = {
     {"Crop pictures to", "", nullptr, 0, 0, 0, 0, "Anki", 1, true, "Group: Screenshots"},
     {"Reading mode", "popup game scripts hooks OCR Anki dictionaries statistics", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Add a title", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
+    {"Add a texthooker title", "websocket clipboard textractor", nullptr, 0, 0, 0, 0, "Library", 0, false},
+    {"Hook a console game", "lunahook agent hook emulator", nullptr, 0, 0, 0, 0, "Library", 0, false},
     // Where Find box art and the Game scripts page look (art_fetch.h, Sources).
     {"Sort by", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Library layout", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Game titles", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Show games", "", nullptr, 0, 0, 0, 0, "Library", 0, false},
+    {"Show supported games not in the library", "missing games scripts", nullptr, 0, 0, 0, 0, "Library", 0, false},
     {"Group: Game folders", "", nullptr, 0, 0, 0, 0, "Library", 4, false},
     {"Find game folders", "", nullptr, 0, 0, 0, 0, "Library", 0, false, "Group: Game folders"},
     {"Game folders", "", nullptr, 0, 0, 0, 0, "Library", 0, false, "Group: Game folders"},
@@ -373,6 +358,7 @@ constexpr SettingRow SettingRows[] = {
     {"Read again what the reader apps say", "", nullptr, 0, 0, 0, 0, "Library", 0, true},
     {"Map the controller", "", nullptr, 0, 0, 0, 0, "Controls", 2, false},
     {"Controller layout", "", nullptr, 0, 0, 0, 0, "Controls", 1, false},
+    {"Buttons shown in games", "console controller letters icons prompts", nullptr, 0, 0, 0, 0, "Controls", 1, false},
     {"Set up this controller again", "", nullptr, 0, 0, 0, 0, "Controls", 2, false},
     {"Group: Pointer", "", nullptr, 0, 0, 0, 0, "Controls", 4, false},
     {"Pointer button: press once", "", nullptr, 0, 0, 0, 0, "Controls", 1, false, "Group: Pointer"},
@@ -394,8 +380,7 @@ constexpr SettingRow SettingRows[] = {
     {"Outline what can be clicked", "", nullptr, 0, 0, 0, 0, "Controls", 1, true},
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
     // Trackpad settings via the Steam pad bridge (steam_pad.h): Steam Controller on Windows and
-    // Steam Deck on Linux when launched under Steam. Elsewhere trackpads are handled by Steam or
-    // the OS, as indicated on the first row.
+    // Steam Deck on Linux when launched under Steam. Shown once one was found (RowUnused).
     {"Group: Trackpad", "", nullptr, 0, 0, 0, 0, "Controls", 4, false},
     {"Trackpad speed", "", "sensitivity", 0.2, 3.0, 0.1, 1.0, "Controls", 0, false, "Group: Trackpad"},
     {"Trackpad acceleration", "", "acceleration", 0.0, 2.0, 0.25, 1.0, "Controls", 0, true, "Group: Trackpad"},
@@ -458,6 +443,7 @@ constexpr SettingRow SettingRows[] = {
     {"Tidy reading time", "", nullptr, 0, 0, 0, 0, "Statistics", 2, false},
     {"Statistics management", "delete remove session day", nullptr, 0, 0, 0, 0, "Statistics", 2, false},
     {"Restore deleted statistics", "undo delete", nullptr, 0, 0, 0, 0, "Statistics", 2, false}, // only while there are any
+    {"Export statistics", "csv json save spreadsheet", nullptr, 0, 0, 0, 0, "Statistics", 2, false},
     {"Daily goal", "", nullptr, 0, 0, 0, 0, "Statistics", 0, false},
     {"Show statistics tab", "", nullptr, 0, 0, 0, 0, "Statistics", 0, false},
     {"Group: Reading stats", "", nullptr, 0, 0, 0, 0, "Statistics", 4, false},
@@ -483,6 +469,9 @@ constexpr SettingRow SettingRows[] = {
     {"RetroAchievements hardcore mode", "", nullptr, 0, 0, 0, 0, "Integrations", 1, false, "RetroAchievements"},
     {"Sign in to RetroAchievements", "password login", nullptr, 0, 0, 0, 0, "Integrations", 2, false, "RetroAchievements"},
     {"Sign out of RetroAchievements", "logout", nullptr, 0, 0, 0, 0, "Integrations", 2, false, "RetroAchievements"},
+    {"Group: Jiten", "", nullptr, 0, 0, 0, 0, "Integrations", 4, false},
+    {"Jiten API key", "account list", nullptr, 0, 0, 0, 0, "Integrations", 2, false, "Group: Jiten"},
+    {"Send characters read to Jiten", "progress", nullptr, 0, 0, 0, 0, "Integrations", 1, false, "Group: Jiten"},
     {"Discord status", "", nullptr, 0, 0, 0, 0, "Integrations", 1, false},
     {"Lines address", "", nullptr, 0, 0, 0, 0, "Integrations", 0, false},
     {"Copy each line to the clipboard", "", nullptr, 0, 0, 0, 0, "Integrations", 1, false},
@@ -498,18 +487,17 @@ constexpr SettingRow SettingRows[] = {
     {"Update", "", nullptr, 0, 0, 0, 0, "About", 2, false},
     {"Version", "", nullptr, 0, 0, 0, 0, "About", 0, false},
     {"Share log", "", nullptr, 0, 0, 0, 0, "About", 0, false},
+    {"Export settings", "backup save", nullptr, 0, 0, 0, 0, "About", 2, false},
+    {"Import settings", "restore load", nullptr, 0, 0, 0, 0, "About", 2, false},
     {"Open-source licences", "", nullptr, 0, 0, 0, 0, "About", 0, false},
     {"Setup", "", nullptr, 0, 0, 0, 0, "About", 0, false},
     {"Exit", "", nullptr, 0, 0, 0, 0, "About", 0, false},
-    {"Fuzz", "", nullptr, 0, 0, 0, 0, "Save menu", 0, false},
-    {"Moving cursor", "", nullptr, 0, 0, 0, 0, "Save menu", 0, false},
     // The Developer label-renaming page has been removed from all builds, though existing custom
     // labels in program/labels.json are still loaded.
 };
 constexpr int SettingCount = static_cast<int>(sizeof(SettingRows) / sizeof(SettingRows[0]));
 
 /// What stands for a file in a card's cover: this and an icon's key.
-const QString IconCover = QStringLiteral("icon:");
 
 bool IsSetting(int row, const char* name) {
     return row >= 0 && row < SettingCount && qstrcmp(SettingRows[row].name, name) == 0;
@@ -540,7 +528,7 @@ constexpr RowLabel RowLabels[] = {
     {"Group: Screenshots", "Screenshots"},
     {"Group: Game folders", "Game folders"},
     {"Library/Game folders", "All consoles"},
-    {"Consoles/Anki", "Anki deck and tags"},
+    {"Consoles/Anki", "Anki"},
     {"Group: Box art", "Box art"},
     {"Group: Pointer", "Pointer"},
     {"Group: Lookup mode", "Lookup mode"},
@@ -585,6 +573,9 @@ constexpr RowLabel RowLabels[] = {
     {"Picture format", "Screenshot format"},
     {"Crop pictures to", "Crop screenshots to"},
     {"Add a title", "Add game"},
+    {"Add a texthooker title", "Add game from texthooker"},
+    {"Hook a console game", "Console text hooks"},
+    {"Show supported games not in the library", "Supported games not in library"},
     {"Import several dictionaries at once", "Faster imports"},
     {"Games read by OCR", "OCR games"},
     {"Read games without a game script", "Auto-OCR unscripted games"},
@@ -629,19 +620,17 @@ constexpr RowLabel RowLabels[] = {
     {"CRT picture", "CRT filter"},
     {"Home server's services", "Home server"},
     {"Update", "Check for updates"},
-    {"Moving cursor", "Animated cursor"},
     {"Often looked up", "Lookup records"},
     {"Exit", "Quit Furoshiki"},
     {"About/Setup", "Run setup again"},
+    {"Group: Jiten", "Jiten"},
+    {"Jiten API key", "API key"},
+    {"Send characters read to Jiten", "Send characters read"},
     {"RetroAchievements username", "Username"},
     {"RetroAchievements token", "API token"},
     {"RetroAchievements hardcore mode", "Hardcore mode"},
     {"Sign in to RetroAchievements", "Sign in"},
     {"Sign out of RetroAchievements", "Sign out"},
-    {"Statistics/Days in a row", "Day streak"},
-    {"Statistics/Days with reading", "Reading days"},
-    {"Statistics/Games begun", "Games started"},
-    {"Statistics/Time spent reading", "Reading time"},
 };
 
 /// The label a row has by itself: RowLabels', else its name.
@@ -671,9 +660,18 @@ bool Idle(int index) {
     return RowIdle() && !RowIdle()(QString::fromLatin1(SettingRows[index].name)).isEmpty();
 }
 
-/// Whether a row is left out of the settings: Reading mode's own outside an edition, and what
+/// Whether a controller with trackpads that this program plays was found (SteamPad::Found).
+bool& PadsFound() {
+    static bool found = false;
+    return found;
+}
+
+/// Whether a row is left out of the settings: the trackpads' without one, Reading mode's own outside an edition, and what
 /// reading alone uses while Reading mode is off.
 bool RowUnused(const SettingRow& row) {
+    if (!PadsFound() && (qstrcmp(row.name, "Group: Trackpad") == 0 || qstrcmp(row.group, "Group: Trackpad") == 0)) {
+        return true;
+    }
     const QString name = QString::fromLatin1(row.name);
     if (name == QStringLiteral("Reading mode")) {
         return !TheEdition().present;
@@ -684,7 +682,7 @@ bool RowUnused(const SettingRow& row) {
     static const QSet<QString> sections{QStringLiteral("Popup"), QStringLiteral("Anki"), QStringLiteral("Dictionaries"),
                                         QStringLiteral("OCR"), QStringLiteral("Statistics")};
     static const QSet<QString> names{
-        QStringLiteral("Add a title"), QStringLiteral("Show games"), QStringLiteral("Read again what the reader apps say"),
+        QStringLiteral("Add a title"), QStringLiteral("Add a texthooker title"), QStringLiteral("Hook a console game"), QStringLiteral("Show games"), QStringLiteral("Show supported games not in the library"), QStringLiteral("Read again what the reader apps say"),
         QStringLiteral("Pointer button: press once"), QStringLiteral("Pointer speed"), QStringLiteral("Lookup mode with"),
         QStringLiteral("Lookup mode mark"), QStringLiteral("Lookup mode hints"), QStringLiteral("Frequency threshold for Lookup mode"),
         QStringLiteral("D-pad frequency threshold for Lookup mode"), QStringLiteral("Show controller input"),
@@ -728,11 +726,10 @@ bool GroupShown(int group) {
     return used >= 2;
 }
 
-/// Returns whether `SettingRows[index]` is visible on `section` (or in the flat list when
-/// `section` is empty).
+/// Returns whether `SettingRows[index]` is visible on the page `section`.
 bool SettingShown(int index, const QString& section, bool more) {
     const SettingRow& row = SettingRows[index];
-    if (!section.isEmpty() && section != QLatin1String(row.section)) {
+    if (section != QLatin1String(row.section)) {
         return false;
     }
     if (RowUnused(row)) {
@@ -741,19 +738,16 @@ bool SettingShown(int index, const QString& section, bool more) {
     if (Idle(index)) {
         return false;
     }
-    if (row.host == 4 && (section.isEmpty() ? !IsSetting(index, "CRT picture") : !GroupShown(index))) {
-        return false; // the flat list has the rows alone
+    if (row.host == 4 && !GroupShown(index)) {
+        return false;
     }
-    if (const int group = GroupOfSetting(index); group >= 0 && !section.isEmpty() && GroupShown(group) &&
+    if (const int group = GroupOfSetting(index); group >= 0 && GroupShown(group) &&
                                                  !OpenGroups().contains(QString::fromLatin1(SettingRows[group].name))) {
         return false;
     }
     // On desktop all rows on a page are shown directly, so "More" toggle rows are omitted.
     Q_UNUSED(more);
-    if (qstrcmp(row.name, "More") == 0) {
-        return false;
-    }
-    return section.isEmpty() ? qstrcmp(row.section, "Saves") != 0 && qstrcmp(row.section, "OCR") != 0 : section == QLatin1String(row.section);
+    return qstrcmp(row.name, "More") != 0;
 }
 
 /// The daily goal's steps: off, then every 500 characters.
@@ -847,195 +841,7 @@ QStringList MenuTextNames() {
     return {QStringLiteral("Normal"), QStringLiteral("Large"), QStringLiteral("Extra large")};
 }
 
-/// CSS's cubic-bezier() timing: the share of the way at a share of the time.
-double Bezier(double x1, double y1, double x2, double y2, double x) {
-    double t = x;
-    for (int i = 0; i < 8; ++i) {
-        const double cx = 3 * x1 * t * (1 - t) * (1 - t) + 3 * x2 * t * t * (1 - t) + t * t * t - x;
-        const double dx = 3 * x1 * (1 - t) * (1 - t) + 6 * (x2 - x1) * t * (1 - t) + 3 * (1 - x2) * t * t;
-        if (std::fabs(cx) < 1e-5 || std::fabs(dx) < 1e-6) {
-            break;
-        }
-        t = std::clamp(t - cx / dx, 0.0, 1.0);
-    }
-    return 3 * y1 * t * (1 - t) * (1 - t) + 3 * y2 * t * t * (1 - t) + t * t * t;
-}
-
-/// How the orbs move on to another row, as in the KID choice dialogs: they close in on the
-/// new title's middle, crossing over and under its glyphs (`OrbClose` s, ease-in-out), then
-/// spring back out to its sides, a little past and once a little in again (a damped spring,
-/// `OrbDamping` of critical, a swing of `OrbSwing` s), and are still at the sides after
-/// `OrbSettle` s. `from` is how far out they were when the row changed (1: at the sides).
-constexpr double Pi = 3.141592653589793;
-constexpr double OrbClose = 0.22, OrbDamping = 0.45, OrbSwing = 0.55, OrbSettle = 1.4;
-constexpr double OrbSpin = 2.4;          // a loop of the rings' turning
-constexpr double OrbBob = 1.5, OrbBobPx = 2; // the drift up and down at rest, each way
-constexpr double OrbNear = 0.18;         // how much nearer (larger) orb A, farther orb B, in the middle
-constexpr double OrbReach = 140;         // the farthest they close in (a title's middle, if nearer)
-
-double OrbSpread(double t, double from) {
-    if (t >= OrbSettle) {
-        return 1;
-    }
-    if (t < OrbClose) {
-        return from * (1 - Bezier(0.42, 0, 0.58, 1, t / OrbClose));
-    }
-    const double s = t - OrbClose;
-    const double wd = 2 * Pi / OrbSwing;
-    const double wn = wd / std::sqrt(1 - OrbDamping * OrbDamping);
-    const double decay = std::exp(-OrbDamping * wn * s);
-    return 1 - decay * (std::cos(wd * s) + OrbDamping * wn / wd * std::sin(wd * s));
-}
-
-/// The glow behind the chosen title: up at once on a new row, brighter at first, then
-/// breathing slowly about its rest.
-constexpr double GlowRest = 0.88, GlowFlare = 1, GlowRise = 0.06, GlowFall = 0.5, GlowBreath = 2.6, GlowBreathBy = 0.08;
-constexpr double GlowWide = 34, GlowTall = 0.62; // past each end of the title (px); half its height as a share of the line
-constexpr double HoverGlow = 0.34; // of that glow, behind the title under the pointer
-
-double GlowAt(double t) {
-    if (t < GlowRise) {
-        return GlowFlare * t / GlowRise;
-    }
-    if (t < GlowRise + GlowFall) {
-        return GlowFlare + (GlowRest - GlowFlare) * Bezier(0.42, 0, 0.58, 1, (t - GlowRise) / GlowFall);
-    }
-    return GlowRest + GlowBreathBy * std::sin(2 * Pi * (t - GlowRise - GlowFall) / GlowBreath);
-}
-
 } // namespace
-
-/// The theme's values, read from its file once when it is chosen.
-struct HomeWindow::Look {
-    explicit Look(const Theme& given) : theme(given) {
-        const Theme& t = theme;
-        page = t.Colour(QStringLiteral("page"), QColor(0x80, 0x80, 0x80));
-        txt = t.Colour(QStringLiteral("txt"));
-        sel = t.Colour(QStringLiteral("sel-txt"));
-        dim = t.Colour(QStringLiteral("dim"));
-        tab_txt = t.Colour(QStringLiteral("tab-txt"));
-        frame = t.Colour(QStringLiteral("frame"));
-        card_frame = t.Colour(QStringLiteral("card-frame"), frame);
-        divot = t.Colour(QStringLiteral("divot"));
-        line = t.Colour(QStringLiteral("line"));
-        thumb_frame = t.Colour(QStringLiteral("thumb-frame"));
-        row_rule = t.Colour(QStringLiteral("row-rule"));
-        bg = t.FillOf(QStringLiteral("bg"));
-        panel_bg = t.FillOf(QStringLiteral("panel-bg"));
-        bar = t.FillOf(QStringLiteral("bar"));
-        tab_bg = t.FillOf(QStringLiteral("tab-bg"));
-        tab_on = t.FillOf(QStringLiteral("tab-on"));
-        groove = t.FillOf(QStringLiteral("accent-groove"));
-        rail = ParseFill(QStringLiteral("linear-gradient(90deg,%1 0 2px,%2 2px 4px,rgba(0,0,0,0) 4px)")
-                             .arg(t.Text(QStringLiteral("rail-hi")), t.Text(QStringLiteral("rail-lo"))));
-        card_rail = t.Has(QStringLiteral("card-rail")) ? t.FillOf(QStringLiteral("card-rail")) : rail;
-        txt_sh = t.Shadows(QStringLiteral("txt-sh"));
-        sel_sh = t.Shadows(QStringLiteral("sel-sh"));
-        dim_sh = t.Shadows(QStringLiteral("dim-sh"));
-        tab_sh = t.Shadows(QStringLiteral("tab-sh"));
-        panel_shadow = t.Shadows(QStringLiteral("panel-shadow"));
-        card_shadow = t.Has(QStringLiteral("card-shadow")) ? t.Shadows(QStringLiteral("card-shadow")) : panel_shadow;
-        tab_shadow = t.Shadows(QStringLiteral("tab-shadow"));
-        thumb_shadow = t.Shadows(QStringLiteral("thumb-shadow"));
-        glow = t.Shadows(QStringLiteral("accent-glow"));
-        divot_sh = t.Shadows(QStringLiteral("divot-sh"));
-        line_sh = t.Shadows(QStringLiteral("line-sh"));
-        tab_on_shadow = t.Shadows(QStringLiteral("tab-on-shadow"));
-        orb_glow = t.Shadows(QStringLiteral("orb-glow"));
-        cursor_glow = t.Has(QStringLiteral("cursor-glow")) ? t.Colour(QStringLiteral("cursor-glow")) : QColor();
-        // "3px #f78fc9": an outline's width and colour.
-        const QStringList outline = SplitTop(t.Text(QStringLiteral("thumb-outline")), QLatin1Char(' '));
-        if (outline.size() >= 2) {
-            thumb_outline_width = ParseLength(outline[0]);
-            thumb_outline = ParseColour(outline[1]);
-        }
-        // A pixel font made larger is drawn smoothed by the theme's "smooth" (0: as it is).
-        for (const QString& role : TypeRoles()) {
-            Paint::SetSmoothing(Paint::FontOf(t.Type(role)).family(), t.Number(QStringLiteral("smooth"), 0));
-        }
-        head = Paint::FontOf(t.Type(QStringLiteral("head")));
-        clock = Paint::FontOf(t.Type(QStringLiteral("clock")));
-        file = Paint::FontOf(t.Type(QStringLiteral("file")));
-        title = Paint::FontOf(t.Type(QStringLiteral("title")));
-        sub = Paint::FontOf(t.Type(QStringLiteral("sub")));
-        stats = Paint::FontOf(t.Type(QStringLiteral("stats")));
-        number = Paint::FontOf(t.Type(QStringLiteral("number")));
-        row = Paint::FontOf(t.Type(QStringLiteral("row")));
-        empty = Paint::FontOf(t.Type(QStringLiteral("empty")));
-        when = Paint::FontOf(t.Type(QStringLiteral("when")));
-        tab = Paint::FontOf(t.Type(QStringLiteral("tab")));
-        lr = Paint::FontOf(t.Type(QStringLiteral("lr")));
-        // The card's notes: the stats' type without its wide spacing.
-        note = stats;
-        note.setLetterSpacing(QFont::AbsoluteSpacing, 0.04 * t.Type(QStringLiteral("stats")).size);
-        title_line = t.Type(QStringLiteral("title")).line;
-        sub_line = t.Type(QStringLiteral("sub")).line;
-        stats_line = std::max(1.0, t.Type(QStringLiteral("stats")).line);
-        panel_blur = t.Number(QStringLiteral("panel-blur"), 0);
-        bar_inset = t.Number(QStringLiteral("bar-inset"), 2);
-        tab_height = t.Number(QStringLiteral("tab-height"), 54);
-        detail_pad = t.Number(QStringLiteral("layout"), QStringLiteral("detail-pad"), 30);
-        list_left = t.Number(QStringLiteral("layout"), QStringLiteral("list-pad-left"), 30);
-        list_right = t.Number(QStringLiteral("layout"), QStringLiteral("list-pad-right"), 18);
-        vline_left = t.Number(QStringLiteral("layout"), QStringLiteral("vline-left"), 90);
-        vline_right = t.Number(QStringLiteral("layout"), QStringLiteral("vline-right"), 246);
-        clock_top = t.Number(QStringLiteral("clock"), QStringLiteral("top"), 10);
-        clock_format = t.Text(QStringLiteral("clock"), QStringLiteral("format"));
-        const QJsonObject box = t.Object(QStringLiteral("clock"));
-        clock_box = box.contains(QStringLiteral("background"));
-        clock_colour = clock_box ? ParseColour(t.Text(QStringLiteral("clock"), QStringLiteral("color"))) : txt;
-        clock_bg = ParseFill(t.Text(QStringLiteral("clock"), QStringLiteral("background")));
-        clock_shadow = ParseShadows(t.Text(QStringLiteral("clock"), QStringLiteral("shadow")));
-        clock_text_sh = clock_box ? ParseShadows(t.Text(QStringLiteral("clock"), QStringLiteral("text-sh"))) : txt_sh;
-        const QJsonArray padding = box.value(QStringLiteral("padding")).toArray();
-        clock_pad_y = padding.size() > 0 ? padding[0].toDouble() : 0;
-        clock_pad_x = padding.size() > 1 ? padding[1].toDouble() : clock_pad_y;
-        const QStringList border = SplitTop(t.Text(QStringLiteral("clock"), QStringLiteral("border")), QLatin1Char(' '));
-        if (border.size() >= 2) {
-            clock_border = ParseLength(border[0]);
-            clock_border_colour = ParseColour(border[1]);
-        }
-        file_text = t.Text(QStringLiteral("file-text"));
-        head_upper = t.Text(QStringLiteral("head-case")) == QStringLiteral("upper");
-        fuzz_default = t.Text(QStringLiteral("fuzz"), QStringLiteral("default"));
-    }
-
-    [[nodiscard]] Paint::FuzzSpec Fuzz(const QString& level) const {
-        Paint::FuzzSpec spec;
-        spec.level = theme.Fuzz(level);
-        spec.grain = theme.Number(QStringLiteral("fuzz"), QStringLiteral("grain"), 0);
-        spec.grain_frequency = theme.Number(QStringLiteral("fuzz"), QStringLiteral("grain-frequency"), 0.9);
-        spec.interlace = theme.Number(QStringLiteral("fuzz"), QStringLiteral("interlace"), 0);
-        return spec;
-    }
-
-    Theme theme;
-    QColor page, txt, sel, dim, tab_txt, frame, card_frame, divot, line, thumb_frame, row_rule, thumb_outline, cursor_glow;
-    Fill bg, panel_bg, bar, tab_bg, tab_on, groove, rail, card_rail, clock_bg;
-    QList<Shadow> txt_sh, sel_sh, dim_sh, tab_sh, panel_shadow, card_shadow, tab_shadow, thumb_shadow, glow, divot_sh,
-        line_sh, tab_on_shadow, orb_glow, clock_shadow, clock_text_sh;
-    QFont head, clock, file, title, sub, stats, note, number, row, empty, when, tab, lr;
-    double title_line{}, sub_line{}, stats_line{36}, panel_blur{}, bar_inset{2}, tab_height{54}, detail_pad{30},
-        list_left{30}, list_right{18}, vline_left{90}, vline_right{246}, thumb_outline_width{};
-    double clock_top{10}, clock_pad_y{}, clock_pad_x{}, clock_border{};
-    QColor clock_colour, clock_border_colour;
-    QString clock_format, file_text, fuzz_default;
-    bool clock_box{}, head_upper{};
-};
-
-/// What the card shows of the chosen row.
-struct HomeWindow::Card {
-    QString file;  ///< "FILE 3  SLPM-65550"
-    QString title;
-    QString sub;   ///< Under the title: the console and n／total, or a setting's value
-    bool sub_dim{};
-    QList<QPair<QString, QString>> stats; ///< Up to three, at the card's foot
-    QString note;  ///< Words at the foot where there are no stats
-    enum Picture { Art, Chart, Value } picture{Art};
-    QString cover; ///< Art: the cover's file, else the console's gradient
-    QString system;
-    int slider{-1}; ///< Value: a setting's slider drawn under it
-};
 
 void HomeWindow::PlaceFirst() {
     // The control scripts use a fixed canvas for their clicks and screenshots.
@@ -1078,36 +884,25 @@ HomeWindow::HomeWindow(QWidget* parent) : QWidget(parent) {
     const bool windowed_as_it_comes = false;
 #endif
     games_windowed = settings.value(QStringLiteral("games_windowed"), windowed_as_it_comes).toBool();
-    // The look: the theme chosen last (the first of them at first), the fuzz if one was chosen
-    // (else the theme's own), the orbs moving unless the system asks for stillness.
-    themes = LoadThemes();
-    if (themes.isEmpty()) {
-        themes.append(Theme(QStringLiteral("none"), {}));
-    }
-    const QString theme_key = settings.value(QStringLiteral("look/theme")).toString();
-    for (int i = 0; i < themes.size(); ++i) {
-        if (themes[i].Key() == theme_key) {
-            theme_index = i;
-        }
-    }
-    look = std::make_unique<Look>(themes[theme_index]);
-    fuzz_choice = settings.value(QStringLiteral("look/fuzz")).toString();
     ReaderUi::SetReducedMotion(settings.value(QStringLiteral("look/reduced_motion"), SystemWantsStillness()).toBool());
-    motion = settings.value(QStringLiteral("look/motion"), !ReaderUi::ReducedMotion()).toBool();
     MenuText::chosen = std::clamp(settings.value(QStringLiteral("look/menu_text"), 0).toInt(), 0, static_cast<int>(MenuText::Sizes.size()) - 1);
     sounds.SetEnabled(sound_on);
     clock.start();
-    orb_clock.start();
-    spin_clock.start();
     Reload();
+    ShelfLoad();
     Clamp();
     connect(&ticker, &QTimer::timeout, this, &HomeWindow::Step);
-    ShelfLoad();
     EnableOcr();
     ticker.setTimerType(Qt::PreciseTimer); // a coarse timer's frames come unevenly
     ticker.start(16);
     Pace(frame_cost);
     connect(&child, &QProcess::finished, this, [this] { Finished(); });
+    // The trackpads' settings are there once a controller with them was found.
+    PadsFound() = pad.Found();
+    connect(&pad, &SteamPad::FoundChanged, this, [this] {
+        PadsFound() = pad.Found();
+        SettingsChanged();
+    });
     // The controller's buttons arrive from the thread that reads it.
     connect(&pad, &SteamPad::KeyPressed, this, [this](int key) {
         if (TraceKeys()) {
@@ -1155,64 +950,23 @@ void HomeWindow::SetRowIdle(std::function<QString(const QString& row)> idle) {
     };
 }
 
-QStringList HomeWindow::ThemeNames() const {
-    QStringList names;
-    for (const Theme& theme : themes) {
-        names.append(theme.Name());
-    }
-    return names;
-}
-
-void HomeWindow::SetTheme(int index, bool keep) {
-    if (themes.isEmpty()) {
-        return;
-    }
-    theme_index = ((index % themes.size()) + themes.size()) % themes.size();
-    look = std::make_unique<Look>(themes[theme_index]);
-    Paint::ForgetShadows();
-    ground_key.clear();
-    if (keep) {
-        QSettings().setValue(QStringLiteral("look/theme"), themes[theme_index].Key());
-    }
-    Changed();
-}
-
-void HomeWindow::SetFuzz(const QString& level, bool keep) {
-    fuzz_choice = level;
-    if (keep) {
-        QSettings().setValue(QStringLiteral("look/fuzz"), level);
-    }
-    Changed();
-}
-
-void HomeWindow::SetMotion(bool on, bool keep) {
-    motion = on;
-    orb_clock.restart();
-    if (keep) {
-        QSettings().setValue(QStringLiteral("look/motion"), on);
-    }
-    Changed();
-}
-
-QString HomeWindow::FuzzLevel() const {
-    const QString level = fuzz_choice.isEmpty() ? look->fuzz_default : fuzz_choice;
-    return level == QStringLiteral("light") || level == QStringLiteral("heavy") ? level : QStringLiteral("off");
-}
-
 void HomeWindow::Changed() {
-    scene_dirty = true;
-    update();
-}
-
-void HomeWindow::Changed(int parts) {
-    dirty_parts |= parts;
     update();
 }
 
 void HomeWindow::ShowAsSet() {
     // The window this page is in: itself, or the one program's window (main_window.h).
     QWidget* top = window();
-    full_screen && !window_forced ? top->showFullScreen() : top->showNormal();
+    if (full_screen && !window_forced) {
+        if (!top->isFullScreen()) {
+            was_maximized = top->isMaximized(); // Qt forgets it in full screen
+        }
+        top->showFullScreen();
+    } else if (top->isMaximized() || (top->isFullScreen() && was_maximized)) {
+        top->showMaximized();
+    } else {
+        top->showNormal();
+    }
 }
 
 void HomeWindow::ReloadKeepingChoice() {
@@ -1258,7 +1012,14 @@ void HomeWindow::ReloadKeepingChoice() {
 
 void HomeWindow::Reload() {
     library = Load(SharedFolder());
+    hooks_to_try.clear();
+    for (const Lines::Title& title : Lines::Load(SharedFolder()).titles) {
+        if (title.by == QStringLiteral("ocr") && !Lines::CanRead(title, QStringLiteral("hook")) && title.hooks != QStringLiteral("try") && HookTry::CanTry(title)) {
+            hooks_to_try.insert(title.id);
+        }
+    }
     games_of.clear();
+    ForgetMissing();
     // This computer's reading into the shared statistics folder, then every other device's
     // reading out of it (shared_stats.h).
     {
@@ -1330,17 +1091,7 @@ QList<HomeWindow::Item> HomeWindow::Items() const {
     for (const QString& system : Systems()) {
         items.append({Item::System, ShortSystem(library, system), system});
     }
-    items.append({Item::Statistics, QStringLiteral("STATISTICS"), {}});
-    if (!shelf_on) {
-        // The old page: the apps' own menus, and every setting as one list.
-        items.append({Item::Readers, QStringLiteral("READERS"), {}});
-        if (!consoles.isEmpty() && play != nullptr) {
-            items.append({Item::Consoles, QStringLiteral("CONSOLES"), {}});
-        }
-        items.append({Item::Settings, QStringLiteral("SETTINGS"), {}});
-        return items;
-    }
-    // The shelf's: the settings by what they are for, the consoles' among them.
+    // The settings by what they are for, the consoles' among them.
     for (const char* section : SettingSections) {
         const QString name = QString::fromLatin1(section);
         if (!ReadingMode() && (name == QStringLiteral("Popup") || name == QStringLiteral("Anki") || name == QStringLiteral("Statistics"))) {
@@ -1417,70 +1168,10 @@ QList<Game> HomeWindow::GamesOf(const QString& system) const {
 
 QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
     QList<Row> rows;
-    const auto figures = [](qint64 chars, qint64 active_ms) {
-        return chars > 0 ? QStringLiteral("%1 CHARACTERS · %2").arg(CountText(chars), TimeText(active_ms).toUpper())
-                         : QStringLiteral("NOT READ YET");
-    };
     switch (item.kind) {
     case Item::System:
         for (const Game& game : GamesOf(item.system)) {
-            QString meta = game.id + QStringLiteral(" · ") + figures(game.chars, game.active_ms);
-            if (!game.last_day.isEmpty()) {
-                meta += QStringLiteral(" · READ ") + game.last_day.mid(5).replace(QLatin1Char('-'), QStringLiteral(" / "));
-            }
-            const QString when = game.last_day.isEmpty() ? QStringLiteral("- -")
-                                                         : DayText(game.last_day, false) + QLatin1Char(' ') + PlayClock(game.active_ms);
-            rows.append({game.title, meta, when, game.cover, -1});
-        }
-        break;
-    case Item::Statistics: {
-        // A game's discs (and two copies of one) share its figures: each game counts once.
-        const QList<Game> distinct = DistinctGames(library.games);
-        int begun = 0;
-        for (const Game& game : distinct) {
-            begun += game.chars > 0 ? 1 : 0;
-        }
-        {
-            const QString today = QDate::currentDate().toString(Qt::ISODate);
-            const qint64 read = CharsOn(library.days, today);
-            const int goal = DailyGoal();
-            rows.append({QStringLiteral("Today"), {},
-                         goal > 0 ? QStringLiteral("%1 / %2").arg(CountText(read), CountText(goal)) : CountText(read), {}, -1});
-            const int streak = Streak(library.days, today);
-            rows.append({QStringLiteral("Days in a row"), {}, QString::number(streak), {}, -1, streak == 0});
-        }
-        rows.append({QStringLiteral("Characters read"), QStringLiteral("ALL APPS"), CountText(library.chars), {}, -1});
-        rows.append({QStringLiteral("Time spent reading"), TimeText(library.active_ms).toUpper(), PlayClock(library.active_ms), {}, -1});
-        rows.append({QStringLiteral("Days with reading"), {}, QString::number(library.days.size()), {}, -1});
-        rows.append({QStringLiteral("Games begun"), {}, QStringLiteral("%1 / %2").arg(begun).arg(distinct.size()), {}, -1});
-        for (const App& app : library.apps) {
-            // Furoshiki's own lines by console ("PlayStation 2"), not six "Furoshiki".
-            const QString name = app.app.startsWith(QStringLiteral("reader-home-"))
-                                     ? SystemFull(app.system)
-                                     : QString(app.name).remove(QRegularExpression(QStringLiteral(" Reader$"))); // the old apps' names
-            rows.append({name, figures(app.chars, app.active_ms), CountText(app.chars), {}, -1});
-        }
-        QList<Game> most = distinct;
-        std::stable_sort(most.begin(), most.end(), [](const Game& a, const Game& b) { return a.chars > b.chars; });
-        for (int i = 0; i < std::min<int>(5, most.size()) && most[i].chars > 0; ++i) {
-            rows.append({ShelfTitleOf(most[i].id, most[i].title), ShortSystem(library, most[i].system) + QStringLiteral(" · ") + figures(most[i].chars, most[i].active_ms),
-                         CountText(most[i].chars), {}, -1});
-        }
-        break;
-    }
-    case Item::Readers:
-        for (const App& app : ReaderApps()) {
-            rows.append({app.name,
-                         app.program_found ? QStringLiteral("OPEN MENU · %1").arg(app.program)
-                                           : QStringLiteral("NOT FOUND · %1").arg(app.program),
-                         QStringLiteral("%1 TO READ").arg(app.games.size()), {}, -1});
-        }
-        if (rows.isEmpty()) {
-            rows.append({QStringLiteral("No apps yet"),
-                         QStringLiteral("OPEN EACH APP ONCE, THEN PRESS F5"), {}, {}, -1});
-        }
-        for (const QString& problem : library.problems) {
-            rows.append({problem, {}, {}, {}, -1});
+            rows.append({game.title, {}, {}, -1});
         }
         break;
     case Item::Consoles: {
@@ -1494,7 +1185,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
         const bool valid_layer = console_layer > 0 && console_layer <= consoles.size();
         const QString layer_name = !valid_layer ? QStringLiteral("ALL CONSOLES") : consoles[console_layer - 1].name;
         if (!core_mode) {
-            rows.append({QStringLiteral("Settings for"), QStringLiteral(""), layer_name, {}, -1});
+            rows.append({QStringLiteral("Settings for"), QStringLiteral(""), layer_name, -1});
             rows.last().steps = true;
             rows.last().sign = Sign::List;
         }
@@ -1502,7 +1193,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
             // Folders of games of any console: each file goes to the console it is a game of.
             const QStringList folders = play->Folders(QStringLiteral("all"));
             rows.append({QStringLiteral("Game folders"), {},
-                         folders.isEmpty() ? QStringLiteral("NONE") : QString::number(folders.size()), {}, -1});
+                         folders.isEmpty() ? QStringLiteral("NONE") : QString::number(folders.size()), -1});
             rows.last().sign = Sign::Opens;
         }
         if (!console.isEmpty()) {
@@ -1510,19 +1201,19 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
             rows.append({QStringLiteral("Game"),
                          games.isEmpty() ? QStringLiteral("NO GAMES FOUND")
                                          : QStringLiteral("%1 GAMES").arg(games.size()),
-                         game.isEmpty() ? QStringLiteral("ALL GAMES") : games[console_game - 1].title, {}, -1});
+                         game.isEmpty() ? QStringLiteral("ALL GAMES") : games[console_game - 1].title, -1});
             rows.last().steps = true;
             rows.last().sign = Sign::List;
             const QStringList folders = play->Folders(console);
             rows.append({QStringLiteral("Game folders"), {},
-                         folders.isEmpty() ? QStringLiteral("NONE") : QString::number(folders.size()), {}, -1});
+                         folders.isEmpty() ? QStringLiteral("NONE") : QString::number(folders.size()), -1});
             rows.last().sign = Sign::Opens;
             const ConsoleSetup setup = console_setup ? console_setup(console) : ConsoleSetup{};
             rows.append({QStringLiteral("System files"), QDir::toNativeSeparators(setup.system_folder).toUpper(),
-                         setup.ready ? QStringLiteral("READY") : setup.status.toUpper(), {}, -1, setup.ready});
+                         setup.ready ? QStringLiteral("READY") : setup.status.toUpper(), -1, setup.ready});
             rows.last().sign = Sign::Opens;
             // What reads its games' text: installed from the console's published list.
-            rows.append({QStringLiteral("Game scripts"), {}, {}, {}, -1});
+            rows.append({QStringLiteral("Game scripts"), {}, {}, -1});
             rows.last().sign = Sign::Opens;
         }
         for (const PlaySetting& setting : LayerSettings()) {
@@ -1537,7 +1228,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                 const bool open = console_group == setting.group;
                 const int inside = static_cast<int>(setting.high);
                 rows.append({setting.label, changed > 0 ? QStringLiteral("%1 CHANGED").arg(changed) : QString(),
-                             inside == 1 ? QStringLiteral("1 SETTING") : QStringLiteral("%1 SETTINGS").arg(inside), {}, -1, !open});
+                             inside == 1 ? QStringLiteral("1 SETTING") : QStringLiteral("%1 SETTINGS").arg(inside), -1, !open});
                 rows.last().nest = open ? 2 : 1;
                 continue;
             }
@@ -1570,7 +1261,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                            : resolved.from == PlaySettings::Layer::Console && !game.isEmpty() ? CoreSystem(console_layer).toUpper()
                                                                                                  : QString();
                 }
-                rows.append({label, meta, setting.Shown(value), {}, -1, dim, yours});
+                rows.append({label, meta, setting.Shown(value), -1, dim, yours});
                 rows.last().steps = setting.kind != PlaySetting::Text;
                 rows.last().sign = SignOf(setting);
                 rows.last().on = value == QStringLiteral("1");
@@ -1599,7 +1290,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                     meta = QStringLiteral("ALL CONSOLES");
                 }
             }
-            rows.append({label, meta, setting.Shown(value), {}, -1, dim});
+            rows.append({label, meta, setting.Shown(value), -1, dim});
             rows.last().steps = true;
             rows.last().sign = SignOf(setting);
             rows.last().on = value == QStringLiteral("1");
@@ -1630,14 +1321,14 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
             if (line.sub >= 0) {
                 // One of the program's rows under a group.
                 const SubRow one = sub_rows[name].rows().value(line.sub);
-                rows.append({one.name, {}, one.value, {}, -1, !one.own});
+                rows.append({one.name, {}, one.value, -1, !one.own});
                 rows.last().nest = 3;
                 rows.last().sign = Sign::Opens;
                 continue;
             }
             if (setting.host == 4) {
                 const bool open = OpenGroups().contains(name);
-                rows.append({name, {}, GroupSaid(i), {}, i});
+                rows.append({name, {}, GroupSaid(i), i});
                 rows.last().nest = open ? 2 : 1;
                 continue;
             }
@@ -1648,7 +1339,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                     behind += SettingRows[other].more && item.system == QLatin1String(SettingRows[other].section) ? 1 : 0;
                 }
                 rows.append({opened ? QStringLiteral("Less") : QStringLiteral("More"), {},
-                             opened ? QString() : QStringLiteral("+%1").arg(behind), {}, i, true});
+                             opened ? QString() : QStringLiteral("+%1").arg(behind), i, true});
                 continue;
             }
             if (qstrcmp(setting.section, "Keys") == 0) {
@@ -1657,7 +1348,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
                 const bool asked = name == QStringLiteral("Lookup mode") || name == QStringLiteral("Guide's next step over the game") ||
                                    name == QStringLiteral("Tick the guide's step shown");
                 const QString set = asked && setting_value ? setting_value(name) : QString();
-                rows.append({name, {}, set.isEmpty() ? QString::fromUtf8(setting.about) : set, {}, i});
+                rows.append({name, {}, set.isEmpty() ? QString::fromUtf8(setting.about) : set, i});
                 continue;
             }
             value = SettingSaid(i);
@@ -1668,7 +1359,7 @@ QList<HomeWindow::Row> HomeWindow::Rows(const Item& item) {
             }
             // Mark rows that differ from their default value (either a modified trackpad setting
             // or a host setting with an explicit override stored).
-            rows.append({name, meta, value, {}, i, false, RowChanged(i)});
+            rows.append({name, meta, value, i, false, RowChanged(i)});
             Row& made = rows.last();
             made.sign = SignOf(i);
             made.on = value.startsWith(QStringLiteral("ON"));
@@ -1701,7 +1392,7 @@ QString HomeWindow::SettingSaid(int i) {
         value = setting.step != 0 ? QStringLiteral("%1%").arg(std::lround(Slide(i, 0) * 100))
                                   : (Slide(i, 0) != 0 ? QStringLiteral("ON") : QStringLiteral("OFF"));
     } else if (name == QStringLiteral("Look")) {
-        value = look->theme.Name().toUpper();
+        value = ShelfThemeName();
     } else if (name == QStringLiteral("Library layout")) {
         value = LayoutNames().value(shelf_layout).toUpper();
     } else if (name == QStringLiteral("Background")) {
@@ -1720,10 +1411,6 @@ QString HomeWindow::SettingSaid(int i) {
         value = QStringLiteral(FUROSHIKI_VERSION);
     } else if (name == QStringLiteral("Icon")) {
         value = IconLabel(ChosenIcon()).toUpper();
-    } else if (name == QStringLiteral("Fuzz")) {
-        value = FuzzLevel().toUpper();
-    } else if (name == QStringLiteral("Moving cursor")) {
-        value = motion ? QStringLiteral("ON") : QStringLiteral("OFF");
     } else if (name == QStringLiteral("Menu sounds")) {
         value = sound_on ? QStringLiteral("ON") : QStringLiteral("OFF");
     } else if (name == QStringLiteral("Full screen")) {
@@ -1740,6 +1427,8 @@ QString HomeWindow::SettingSaid(int i) {
         value = ReadingMode() ? QStringLiteral("ON") : QStringLiteral("OFF");
     } else if (name == QStringLiteral("Show games")) {
         value = all_games ? QStringLiteral("ALL GAMES") : QStringLiteral("SCRIPTED ONLY");
+    } else if (name == QStringLiteral("Show supported games not in the library")) {
+        value = missing_on ? QStringLiteral("ON") : QStringLiteral("OFF");
     } else if (name == QStringLiteral("Game folders")) {
         // The folders added for games of any console (Core options' Default settings has the same).
         const qsizetype n = play != nullptr ? play->Folders(QStringLiteral("all")).size() : 0;
@@ -1895,16 +1584,6 @@ const App* HomeWindow::AppOf(const QString& app) const {
     return nullptr;
 }
 
-QList<App> HomeWindow::ReaderApps() const {
-    QList<App> out;
-    for (const App& app : library.apps) {
-        if (!app.app.startsWith(QStringLiteral("reader-home-"))) {
-            out.append(app);
-        }
-    }
-    return out;
-}
-
 HomeWindow::PictureStamp HomeWindow::StampOf(const QString& path) {
     const QFileInfo file(path);
     return file.exists() ? PictureStamp{file.lastModified().toMSecsSinceEpoch(), file.size()} : PictureStamp{};
@@ -1914,17 +1593,13 @@ QPixmap HomeWindow::Cover(const QString& path) {
     if (path.isEmpty()) {
         return {};
     }
-    // The Icon row's card shows the choice itself.
-    if (path.startsWith(IconCover)) {
-        return QPixmap::fromImage(IconImage(path.mid(IconCover.size()), 512));
-    }
     const auto found = covers.constFind(path);
     if (found != covers.constEnd()) {
         return found->picture;
     }
     const PictureStamp stamp = StampOf(path);
     QPixmap picture(path);
-    // Kept at about the size a large screen shows it (the slot is 370x252 on the sheet).
+    // No larger than a large screen shows it.
     if (!picture.isNull() && (picture.width() > 1024 || picture.height() > 1024)) {
         picture = picture.scaled(1024, 1024, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }
@@ -2076,6 +1751,9 @@ qint64 HomeWindow::ResumeSaved(const Game& game) const {
 }
 
 QString HomeWindow::ReadSaid(const Game& game) const {
+    if (IsMissing(game)) {
+        return QStringLiteral("NOT IN LIBRARY");
+    }
     if (missing_files.contains(game.path)) {
         return QStringLiteral("FILE NOT FOUND");
     }
@@ -2132,7 +1810,11 @@ QList<PlaySetting> HomeWindow::ConsoleSettings() const {
         }
     }
     if (anki_decks.ask && ReadingMode()) {
-        out.append(AnkiSettings());
+        for (const PlaySetting& setting : AnkiSettings()) {
+            if (setting.key != QStringLiteral("anki.scenes") || (anki_decks.scenes && anki_decks.scenes(LayerConsole()))) {
+                out.append(setting);
+            }
+        }
     }
     return out;
 }
@@ -2147,7 +1829,7 @@ void HomeWindow::AskAnkiSetting(const PlaySetting& setting) {
         play->Set(key, value, console, game);
         play->Save();
         sounds.Play(Sound::Select);
-        Changed(PartCard | PartList);
+        Changed();
     };
     if (setting.key != QStringLiteral("anki.deck")) {
         AskCard::Question ask;
@@ -2265,7 +1947,7 @@ void HomeWindow::ChangeConsoleSetting(int row, int steps, bool clear) {
         console_game = 0;
         console_group.clear();
         sounds.Play(Sound::Move);
-        Changed(PartCard | PartList);
+        Changed();
         return;
     }
     if (row == 1 && console_layer > 0) {
@@ -2275,7 +1957,7 @@ void HomeWindow::ChangeConsoleSetting(int row, int steps, bool clear) {
         }
         console_game = ((console_game + steps) % n + n) % n;
         sounds.Play(Sound::Move);
-        Changed(PartCard | PartList);
+        Changed();
         return;
     }
     if (row < ConsoleHeadRows()) {
@@ -2319,7 +2001,7 @@ void HomeWindow::ChangeConsoleSetting(int row, int steps, bool clear) {
         sounds.Play(Sound::Move);
     }
     play->Save();
-    Changed(PartCard | PartList);
+    Changed();
 }
 
 void HomeWindow::ToggleConsoleGroup(const QString& group, bool open) {
@@ -2333,7 +2015,7 @@ void HomeWindow::ToggleConsoleGroup(const QString& group, bool open) {
         }
     }
     sounds.Play(Sound::Select);
-    Changed(PartCard | PartList);
+    Changed();
 }
 
 QString HomeWindow::LayerGame() const {
@@ -2519,9 +2201,6 @@ void HomeWindow::ConsoleHeadAction(int row, bool remove) {
         if (scripts != nullptr) {
             sounds.Play(Sound::Select);
             ShowScripts(console); // the Game scripts page, this console's games
-        } else if (console_scripts) {
-            sounds.Play(Sound::Select);
-            console_scripts(console);
         } else {
             sounds.Play(Sound::Refuse);
         }
@@ -2583,7 +2262,7 @@ void HomeWindow::Rename(const QString& page, const QString& name) {
 void HomeWindow::Say(const QString& text) {
     notice = text;
     notice_until = clock.elapsed() + 5000;
-    Changed(PartTabs);
+    Changed();
 }
 
 bool HomeWindow::PadIsOurs() const {
@@ -2610,7 +2289,7 @@ bool HomeWindow::PadIsOurs() const {
     }
 #endif
     static int said = -1;
-    if (said != (ours ? 1 : 0)) {
+    if (pad.Connected() && said != (ours ? 1 : 0)) {
         said = ours ? 1 : 0;
         qInfo("Steam Controller: %s", ours ? "Furoshiki's" : "let go, another program is in front");
     }
@@ -2621,54 +2300,10 @@ void HomeWindow::Step() {
     if (notice_until != 0 && clock.elapsed() > notice_until) {
         notice_until = 0;
         notice.clear();
-        Changed(PartTabs);
+        Changed();
     }
     pad.SetActive(PadIsOurs());
-    if (shelf_on) {
-        ShelfStep();
-        return;
-    }
-    bool again = false;
-    const qint64 second = QDateTime::currentSecsSinceEpoch(); // the clock's
-    if (second != last_second) {
-        last_second = second;
-        if (!running.isEmpty()) {
-            Changed(); // the clock stands under the veil
-        }
-        again = true; // its own piece
-    }
-    // On another row the orbs close in on its title and spring out again, from where they are.
-    const QList<Item> items = Items();
-    const Item& item = items[std::clamp(axis_choice, 0, static_cast<int>(items.size()) - 1)];
-    const QString key = QStringLiteral("%1\n%2").arg(item.label).arg(row_choice.value(item.label));
-    if (key != chosen_key) {
-        chosen_key = key;
-        orb_from = motion ? std::clamp(OrbSpread(orb_clock.elapsed() / 1000.0, orb_from), 0.0, 1.3) : 1;
-        orb_clock.restart();
-    }
-    if (gliding || !fade_from.isNull()) {
-        again = true;
-    } else if (motion && label.shown && isVisible() && !isMinimized() && !playing_game && running.isEmpty()) {
-        again = true; // the orbs (not for a window put away: sixty frames a second that nobody sees)
-    }
-    if (again && isVisible()) {
-        update();
-    }
-}
-
-void HomeWindow::Bump(int direction) {
-    // The bar leans past the end a little and comes back, as a list's edge gives.
-    if (!label.shown || ReaderUi::ReducedMotion()) {
-        return;
-    }
-    if (!gliding) {
-        bar_at = bar_to;
-        width_at = width_to;
-    }
-    bar_at = std::clamp(bar_at + BumpRows * direction, bar_to - 0.3, bar_to + 0.3);
-    gliding = true;
-    frame_clock.restart(); // its first frame a frame's step on, not the time since the last
-    update();
+    ShelfStep();
 }
 
 HomeWindow::Pick HomeWindow::PickAt(int row) {
@@ -2679,7 +2314,7 @@ HomeWindow::Pick HomeWindow::PickAt(int row) {
     if (row < 0 || row >= rows.size()) {
         return pick;
     }
-    if (rows[row].sign != Sign::List && (shelf_on || rows[row].sign == Sign::Switch)) {
+    if (rows[row].sign != Sign::List) {
         return pick; // only a list opens as one
     }
     pick.title = Labelled(item.kind == Item::Settings ? item.system : QStringLiteral("Consoles"), rows[row].title);
@@ -2731,8 +2366,8 @@ HomeWindow::Pick HomeWindow::PickAt(int row) {
             return pick;
         }
         const QString name = QString::fromLatin1(SettingRows[srow].name);
-        if (name == QStringLiteral("Look") && shelf_on) {
-            // The shelf's own themes (shelf/*.json), by the names they give themselves.
+        if (name == QStringLiteral("Look")) {
+            // The themes (shelf/*.json), by the names they give themselves.
             for (const QString& key : shelf_themes) {
                 const QString called = JsonFile::Read(QStringLiteral(":/shelf/%1.json").arg(key)).value(QStringLiteral("name")).toString();
                 pick.said.append(called.isEmpty() ? key : called);
@@ -2747,15 +2382,6 @@ HomeWindow::Pick HomeWindow::PickAt(int row) {
             pick.focus = [this, keys, kept = ShelfThemeKey()](int index) {
                 SetShelfTheme(index >= 0 ? keys.value(index) : kept, false);
             };
-        } else if (name == QStringLiteral("Look")) {
-            pick.said = ThemeNames();
-            pick.now = theme_index;
-            pick.take = step_to([this](int index) { SetTheme(index, true); });
-        } else if (name == QStringLiteral("Fuzz")) {
-            static const QStringList levels{QStringLiteral("off"), QStringLiteral("light"), QStringLiteral("heavy")};
-            pick.said = {QStringLiteral("Off"), QStringLiteral("Light"), QStringLiteral("Heavy")};
-            pick.now = static_cast<int>(levels.indexOf(FuzzLevel()));
-            pick.take = step_to([this](int index) { SetFuzz(levels[index], true); });
         } else if (name == QStringLiteral("Menu text size")) {
             pick.said = MenuTextNames();
             pick.now = MenuText::chosen;
@@ -2875,19 +2501,9 @@ void HomeWindow::Key(int key) {
         picker->Key(key); // every choice of a setting is up: the keys are its own
         return;
     }
-#ifndef HOME_PUBLIC
-    if (key == Qt::Key_F3) {
-        // The two pages while Furoshiki 3 is being made: the shelf, and the save menu. A published
-        // build has the shelf alone.
-        SetShelf(!shelf_on, true);
-        sounds.Play(Sound::Tab);
+    if (!shelf_passing && ShelfKey(key)) {
         return;
     }
-#endif
-    if (shelf_on && !shelf_passing && ShelfKey(key)) {
-        return;
-    }
-    HoverNone(); // the keys have it now: no second mark stays where the pointer was left
     const QList<Item> items = Items();
     const Item& item = items[axis_choice];
     int& row = RowChoice(item);
@@ -2909,7 +2525,7 @@ void HomeWindow::Key(int key) {
             OpenGroup(item, srow, key == Qt::Key_Right);
             return;
         }
-        if (shelf_on && item.kind == Item::Settings && (srow < 0 || !Rows(item).value(row).steps)) {
+        if (item.kind == Item::Settings && (srow < 0 || !Rows(item).value(row).steps)) {
             return; // a row that opens something, or only says something
         }
         if (srow >= 0 && (SettingRows[srow].host == 1 || SettingRows[srow].host == 3)) {
@@ -2964,6 +2580,7 @@ void HomeWindow::Key(int key) {
         if (IsSetting(srow, "Reading mode")) {
             SetReadingMode(!ReadingMode());
             shelf_stale = true;
+            ForgetMissing();
             tracker_asked = 0;
             // The sections about reading come or go: this page is still the one in hand.
             const QList<Item> items_now = Items();
@@ -2981,6 +2598,12 @@ void HomeWindow::Key(int key) {
         }
         if (IsSetting(srow, "Show games")) {
             ShowAllGames(!all_games);
+            sounds.Play(Sound::Move);
+            Changed();
+            return;
+        }
+        if (IsSetting(srow, "Show supported games not in the library")) {
+            ShowMissingGames(!missing_on);
             sounds.Play(Sound::Move);
             Changed();
             return;
@@ -3026,22 +2649,11 @@ void HomeWindow::Key(int key) {
             Changed();
             return;
         }
-        if ((IsSetting(srow, "Look") || IsSetting(srow, "Fuzz"))) {
-            const int step = key == Qt::Key_Left ? -1 : 1;
-            if (IsSetting(srow, "Look")) {
-                SetTheme(theme_index + step, true);
-            } else {
-                static const QStringList levels{QStringLiteral("off"), QStringLiteral("light"), QStringLiteral("heavy")};
-                SetFuzz(levels[(levels.indexOf(FuzzLevel()) + step + 3) % 3], true);
-            }
-            sounds.Play(Sound::Move);
-            return;
-        }
         if (srow >= 0 && SettingRows[srow].key != nullptr) {
             const double before = Slide(srow, 0);
             if (Slide(srow, key == Qt::Key_Left ? -1 : 1) != before) {
                 sounds.Play(Sound::Move);
-                Changed(PartCard | PartList);
+                Changed();
             }
             return;
         }
@@ -3062,9 +2674,7 @@ void HomeWindow::Key(int key) {
         if (next != row) {
             row = next;
             sounds.Play(Sound::Move);
-            Changed(PartCard | PartList);
-        } else if (rows > 0) {
-            Bump(key == Qt::Key_Up ? -1 : 1);
+            Changed();
         }
         return;
     }
@@ -3073,7 +2683,7 @@ void HomeWindow::Key(int key) {
         if (row != 0) {
             row = 0;
             sounds.Play(Sound::Back);
-            Changed(PartCard | PartList);
+            Changed();
         }
         return;
     case Qt::Key_Backspace:
@@ -3164,18 +2774,6 @@ void HomeWindow::Accept() {
             return;
         }
         Launch(*app, GameArguments(*app, game, games_windowed), game.title);
-    } else if (item.kind == Item::Readers) {
-        const QList<App> apps = ReaderApps();
-        if (row >= apps.size()) {
-            return;
-        }
-        const App& app = apps[row];
-        if (!app.program_found) {
-            sounds.Play(Sound::Refuse);
-            Say(QStringLiteral("Couldn't find %1. Open it once, then press F5").arg(app.name));
-            return;
-        }
-        Launch(app, app.menu_args, app.name);
     } else if (item.kind == Item::Consoles) {
         // Enter flips a switch and goes on to a choice's next; a number has its arrows.
         const QList<PlaySetting> settings = LayerSettings();
@@ -3240,6 +2838,7 @@ void HomeWindow::Accept() {
                 sounds.Play(Sound::Select);
             }
         } else if (name == QStringLiteral("Game titles") || name == QStringLiteral("Show games") || name == QStringLiteral("Reading mode") ||
+                   name == QStringLiteral("Show supported games not in the library") ||
                    name == QStringLiteral("Window size") || name == QStringLiteral("Fit window to game") ||
                    name == QStringLiteral("Find game folders")) {
             Key(Qt::Key_Right);
@@ -3253,15 +2852,12 @@ void HomeWindow::Accept() {
         } else if (name == QStringLiteral("Share log")) {
             sounds.Play(Sound::Select);
             ShareLog();
-        } else if (name == QStringLiteral("Look") || name == QStringLiteral("Background") || name == QStringLiteral("Menu text size") || name == QStringLiteral("Icon") || name == QStringLiteral("Fuzz")
+        } else if (name == QStringLiteral("Look") || name == QStringLiteral("Background") || name == QStringLiteral("Menu text size") || name == QStringLiteral("Icon")
                    || name == QStringLiteral("Daily goal") || SettingRows[srow].host == 1) {
             Key(Qt::Key_Right);
             return;
         } else if (name == QStringLiteral("Reduce motion")) {
             SetReducedMotion(!ReaderUi::ReducedMotion(), true);
-            sounds.Play(Sound::Select);
-        } else if (name == QStringLiteral("Moving cursor")) {
-            SetMotion(!motion, true);
             sounds.Play(Sound::Select);
         } else if (name == QStringLiteral("Library layout")) {
             Key(Qt::Key_Right);
@@ -3335,12 +2931,8 @@ void HomeWindow::Accept() {
             };
             sounds.Play(Sound::Select);
             AskCard::Open(this, ask, [this](const QString& typed) { SetLinesAddress(typed); });
-        } else if (name == QStringLiteral("Add a title")) {
-            // The shelf's own (wizard_page.inc); from the save menu, the shelf comes with it.
-            if (!shelf_on) {
-                SetShelf(true, false);
-            }
-            OpenWizard(0);
+        } else if (name == QStringLiteral("Add a title") || name == QStringLiteral("Add a texthooker title") || name == QStringLiteral("Hook a console game")) {
+            OpenWizard(name == QStringLiteral("Add a title") ? 0 : name == QStringLiteral("Add a texthooker title") ? 3 : 4);
         } else if (name == QStringLiteral("Exit")) {
             AskQuit("Settings");
         } else if (name == QStringLiteral("Setup")) {
@@ -3350,29 +2942,30 @@ void HomeWindow::Accept() {
         } else {
             Key(Qt::Key_F5);
         }
-        Changed(PartCard | PartList);
+        Changed();
     }
 }
 
 void HomeWindow::ShareLog() {
     // Saved where a browser's downloads go, copied as a file (pasted into Discord or a GitHub
     // issue as it is), and shown in its folder.
-    const QString path = LogReport::Write(window()->windowHandle());
-    if (path.isEmpty()) {
-        sounds.Play(Sound::Refuse);
-        Say(QStringLiteral("Couldn't write the log"));
-        return;
-    }
-    auto* data = new QMimeData;
-    data->setUrls({QUrl::fromLocalFile(path)});
-    data->setText(QDir::toNativeSeparators(path));
-    QGuiApplication::clipboard()->setMimeData(data);
+    LogReport::WriteAside(window()->windowHandle(), this, [this](const QString& path) {
+        if (path.isEmpty()) {
+            sounds.Play(Sound::Refuse);
+            Say(QStringLiteral("Couldn't write the log"));
+            return;
+        }
+        auto* data = new QMimeData;
+        data->setUrls({QUrl::fromLocalFile(path)});
+        data->setText(QDir::toNativeSeparators(path));
+        QGuiApplication::clipboard()->setMimeData(data);
 #if defined(Q_OS_WIN)
-    QProcess::startDetached(QStringLiteral("explorer.exe"), {QStringLiteral("/select,") + QDir::toNativeSeparators(path)});
+        QProcess::startDetached(QStringLiteral("explorer.exe"), {QStringLiteral("/select,") + QDir::toNativeSeparators(path)});
 #else
-    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 #endif
-    Say(QStringLiteral("Log saved to %1 and copied").arg(QDir::toNativeSeparators(path)));
+        Say(QStringLiteral("Log saved to %1 and copied. It includes game titles and folder paths").arg(QDir::toNativeSeparators(path)));
+    });
 }
 
 void HomeWindow::OpenLicences() {
@@ -3592,92 +3185,33 @@ void HomeWindow::mousePressEvent(QMouseEvent* event) {
         keyboard_used();
         update();
     }
-    if (event->button() == Qt::BackButton || (event->button() == Qt::RightButton && shelf_on && (shelf_pages || shelf_stage || shelf_log || wizard_on))) {
+    if (event->button() == Qt::BackButton || (event->button() == Qt::RightButton && (shelf_pages || shelf_stage || shelf_log || wizard_on))) {
         Key(Qt::Key_Escape);
         return;
     }
     if (event->button() != Qt::LeftButton) {
         return;
     }
-    const QPointF at = ToSheet(event->position());
-    if (shelf_on) {
-        ShelfClick(at, true);
-        return;
-    }
-    const QList<Item> items = Items();
-    for (const Hit& hit : hits) {
-        if (!hit.area.contains(at)) {
-            continue;
-        }
-        if (hit.kind == 0) {
-            if (hit.index != axis_choice) {
-                axis_choice = hit.index;
-                sounds.Play(Sound::Tab);
-                Changed();
-            }
-        } else if (hit.kind == 2) {
-            // The slider follows the pointer while the button is held.
-            dragging = hit.index;
-            mouseMoveEvent(event);
-        } else {
-            // A click chooses a row, a second one takes it.
-            int& row = RowChoice(items[axis_choice]);
-            if (row != hit.index && !PickAt(hit.index).said.isEmpty()) {
-                // A choice opens at the first click: all of its choices at once.
-                row = hit.index;
-                Changed(PartCard | PartList);
-                OpenPick(row);
-            } else if (row == hit.index) {
-                Accept();
-            } else {
-                row = hit.index;
-                sounds.Play(Sound::Move);
-                Changed(PartCard | PartList);
-            }
-        }
-        return;
-    }
+    ShelfClick(ToSheet(event->position()), true);
 }
 
 void HomeWindow::mouseMoveEvent(QMouseEvent* event) {
     const QPointF at = ToSheet(event->position());
-    if (shelf_on && wizard_on) {
+    if (wizard_on) {
         if (event->buttons() & Qt::LeftButton) {
             WizardDrag(at, false);
         }
         ShelfHover(at, event->source() == Qt::MouseEventNotSynthesized);
         return;
     }
-    if (shelf_on && pages_drag != 0 && (event->buttons() & Qt::LeftButton)) {
+    if (pages_drag != 0 && (event->buttons() & Qt::LeftButton)) {
         PagesDrag(at);
         return;
     }
-    if (shelf_on) {
-        ShelfHover(at, event->source() == Qt::MouseEventNotSynthesized);
-        return;
-    }
-    if (dragging >= 0 && (event->buttons() & Qt::LeftButton)) {
-        for (const Hit& hit : hits) {
-            if (hit.kind == 2 && hit.index == dragging) {
-                const SettingRow& setting = SettingRows[dragging];
-                const double share = std::clamp((at.x() - hit.area.left()) / hit.area.width(), 0.0, 1.0);
-                const double before = Slide(dragging, 0);
-                SetSlide(dragging, std::round((setting.low + share * (setting.high - setting.low)) / setting.step) * setting.step);
-                if (Slide(dragging, 0) != before) {
-                    sounds.Play(Sound::Move);
-                    Changed(PartCard | PartList);
-                }
-                break;
-            }
-        }
-        return;
-    }
-    // A finger's tap comes as a mouse's too, and leaves no pointer standing over a row.
-    Hover(at, event->source() == Qt::MouseEventNotSynthesized);
+    ShelfHover(at, event->source() == Qt::MouseEventNotSynthesized);
 }
 
 void HomeWindow::leaveEvent(QEvent* event) {
-    HoverNone();
     if (shelf_hover_kind >= 0) {
         shelf_hover_kind = shelf_hover_index = -1;
         update();
@@ -3685,24 +3219,12 @@ void HomeWindow::leaveEvent(QEvent* event) {
     QWidget::leaveEvent(event);
 }
 
-void HomeWindow::HoverNone() {
-    if (hover_row >= 0) {
-        hover_row = -1;
-        Changed(PartList);
-    }
-    if (hover_tab >= 0) {
-        hover_tab = -1;
-        Changed(PartTabs);
-    }
-}
-
 void HomeWindow::mouseReleaseEvent(QMouseEvent* event) {
-    if (shelf_on && wizard_on && event->button() == Qt::LeftButton) {
+    if (wizard_on && event->button() == Qt::LeftButton) {
         WizardDrag(ToSheet(event->position()), true);
     }
     if (event->button() == Qt::LeftButton) {
         LetArrowGo();
-        dragging = -1;
         if (pages_drag != 0) {
             pages_drag = 0;
             update();
@@ -3710,196 +3232,86 @@ void HomeWindow::mouseReleaseEvent(QMouseEvent* event) {
     }
 }
 
-void HomeWindow::Hover(const QPointF& at, bool lights) {
-    // A hand over what a click takes, as a link has it; and the row or tab under it lit a
-    // little (a row: a faint glow of the cursor's behind its title; a tab: its text no longer
-    // dim), so that the mouse shows what it would choose before it does.
-    bool over = false;
-    int row = -1, tab = -1;
-    const bool idle = running.isEmpty() && !playing_game;
-    for (const Hit& hit : hits) {
-        if (!hit.area.contains(at)) {
-            continue;
-        }
-        over = true;
-        if (hit.kind == 1) {
-            row = hit.index;
-        } else if (hit.kind == 0) {
-            tab = hit.index;
-        }
-    }
-    const Qt::CursorShape shape = over && idle ? Qt::PointingHandCursor : Qt::ArrowCursor;
-    if (cursor().shape() != shape) {
-        setCursor(shape);
-    }
-    if (!idle || !lights) {
-        row = tab = -1;
-    }
-    if (row != hover_row) {
-        hover_row = row;
-        Changed(PartList);
-    }
-    if (tab != hover_tab) {
-        hover_tab = tab;
-        Changed(PartTabs);
-    }
-}
-
 void HomeWindow::wheelEvent(QWheelEvent* event) {
-    // A row for each notch (120); a touchpad's small turns add up to one. A sideways swipe
-    // (more across than down) goes along the line, a page for a longer turn.
     const QPoint turn = event->angleDelta();
-    if (shelf_on) {
-        // The shelf: a title for each notch, either way the wheel or the pad is turned; with Shift
-        // held, a shelf (the lift) for each.
-        const int by = std::abs(turn.y()) >= std::abs(turn.x()) ? turn.y() : turn.x();
-        if (event->modifiers() & Qt::ShiftModifier) {
-            wheel_side += by;
-            const int shelves = static_cast<int>(wheel_side / 120);
-            if (shelves != 0 && running.isEmpty() && !playing_game && !shelf_stage && !shelf_pages && !wizard_on) {
-                wheel_side -= shelves * 120;
-                ShelfKey(shelves > 0 ? Qt::Key_Up : Qt::Key_Down);
-            }
-            return;
-        }
+    // The shelf: a title for each notch, either way the wheel or the pad is turned; with Shift
+    // held, a shelf (the lift) for each.
+    const int by = std::abs(turn.y()) >= std::abs(turn.x()) ? turn.y() : turn.x();
+    if (event->modifiers() & Qt::ShiftModifier) {
         wheel_side += by;
-        if (history.open) {
-            const int notches = static_cast<int>(wheel_side / 120);
-            if (notches != 0) {
-                wheel_side -= notches * 120;
-                HistoryWheel(notches);
-            }
-            return;
+        const int shelves = static_cast<int>(wheel_side / 120);
+        if (shelves != 0 && running.isEmpty() && !playing_game && !shelf_stage && !shelf_pages && !wizard_on) {
+            wheel_side -= shelves * 120;
+            ShelfKey(shelves > 0 ? Qt::Key_Up : Qt::Key_Down);
         }
-        if (shelf_stats && ShelfHovered(21, 0)) {
-            const int notches = static_cast<int>(wheel_side / 120);
-            if (notches != 0) {
-                wheel_side -= notches * 120;
-                stats_range = (stats_range + (notches > 0 ? 3 : 1)) % 4;
-                sounds.Play(Sound::Move);
-                update();
-            }
-            return;
+        return;
+    }
+    wheel_side += by;
+    if (history.open) {
+        const int notches = static_cast<int>(wheel_side / 120);
+        if (notches != 0) {
+            wheel_side -= notches * 120;
+            HistoryWheel(notches);
         }
-        if (shelf_stats && goal_open != 0) {
-            // The open goal soroban: a bead of the rod in hand for each notch.
-            const int notches = static_cast<int>(wheel_side / 120);
-            if (notches != 0) {
-                wheel_side -= notches * 120;
-                for (int i = 0; i < std::abs(notches); ++i) {
-                    GoalKey(notches > 0 ? Qt::Key_Right : Qt::Key_Left);
-                }
-            }
-            return;
+        return;
+    }
+    if (shelf_stats && ShelfHovered(21, 0)) {
+        const int notches = static_cast<int>(wheel_side / 120);
+        if (notches != 0) {
+            wheel_side -= notches * 120;
+            stats_range = (stats_range + (notches > 0 ? 3 : 1)) % 4;
+            sounds.Play(Sound::Move);
+            update();
         }
-        if (shelf_stage && neo_about_full && IsNeoLayout()) {
-            // The Neo game page's summary shown whole: a line for each notch.
-            const int notches = static_cast<int>(wheel_side / 120);
-            if (notches != 0) {
-                wheel_side -= notches * 120;
-                neo_about_first = std::clamp(neo_about_first - notches, 0, neo_about_most);
-                update();
-            }
-            return;
-        }
-        if (shelf_pages && !wizard_on) {
-            // The pages: the list of rows goes, by a touchpad's small turns too.
-            const int rows = static_cast<int>(wheel_side / 40);
-            wheel_side -= rows * 40;
-            if (rows != 0) {
-                (find_text.isNull() ? pages_first : find_first) -= rows; // held to the list's ends where it is drawn
-                update();
-            }
-            return;
-        }
-        const int steps = static_cast<int>(wheel_side / 120);
-        if (steps != 0 && running.isEmpty() && !playing_game) {
-            wheel_side -= steps * 120;
-            if (wizard_on) {
-                ShelfKey(steps > 0 ? Qt::Key_Up : Qt::Key_Down); // the wizard's rows
-            } else if (shelf_log) {
-                for (int i = 0; i < std::abs(steps) * 2; ++i) {
-                    ShelfKey(steps > 0 ? Qt::Key_Up : Qt::Key_Down); // the Log's lines
-                }
-            } else {
-                ShelfMove(-steps);
+        return;
+    }
+    if (shelf_stats && goal_open != 0) {
+        // The open goal soroban: a bead of the rod in hand for each notch.
+        const int notches = static_cast<int>(wheel_side / 120);
+        if (notches != 0) {
+            wheel_side -= notches * 120;
+            for (int i = 0; i < std::abs(notches); ++i) {
+                GoalKey(notches > 0 ? Qt::Key_Right : Qt::Key_Left);
             }
         }
         return;
     }
-    if (TraceFrames()) {
-        Trace().Key();
-        qInfo("wheel %d,%d (pixels %d,%d, phase %d, from %d%s), %d left over", turn.x(), turn.y(), event->pixelDelta().x(),
-              event->pixelDelta().y(), static_cast<int>(event->phase()), static_cast<int>(event->source()),
-              event->inverted() ? ", inverted" : "", wheel_rest);
-    }
-    if (std::abs(turn.x()) > std::abs(turn.y())) {
-        wheel_side += turn.x();
-        while (std::abs(wheel_side) >= 240) {
-            Key(wheel_side > 0 ? Qt::Key_Q : Qt::Key_E);
-            wheel_side += wheel_side > 0 ? -240 : 240;
+    if (shelf_stage && neo_about_full && IsNeoLayout()) {
+        // The Neo game page's summary shown whole: a line for each notch.
+        const int notches = static_cast<int>(wheel_side / 120);
+        if (notches != 0) {
+            wheel_side -= notches * 120;
+            neo_about_first = std::clamp(neo_about_first - notches, 0, neo_about_most);
+            update();
         }
         return;
     }
-    wheel_rest += turn.y();
-    while (std::abs(wheel_rest) >= 120) {
-        Key(wheel_rest > 0 ? Qt::Key_Up : Qt::Key_Down);
-        wheel_rest += wheel_rest > 0 ? -120 : 120;
+    if (shelf_pages && !wizard_on) {
+        // The pages: the list of rows goes, by a touchpad's small turns too.
+        const int rows = static_cast<int>(wheel_side / 40);
+        wheel_side -= rows * 40;
+        if (rows != 0) {
+            (find_text.isNull() ? pages_first : find_first) -= rows; // held to the list's ends where it is drawn
+            update();
+        }
+        return;
+    }
+    const int steps = static_cast<int>(wheel_side / 120);
+    if (steps != 0 && running.isEmpty() && !playing_game) {
+        wheel_side -= steps * 120;
+        if (wizard_on) {
+            ShelfKey(steps > 0 ? Qt::Key_Up : Qt::Key_Down); // the wizard's rows
+        } else if (shelf_log) {
+            for (int i = 0; i < std::abs(steps) * 2; ++i) {
+                ShelfKey(steps > 0 ? Qt::Key_Up : Qt::Key_Down); // the Log's lines
+            }
+        } else {
+            ShelfMove(-steps);
+        }
     }
 }
 
 namespace {
-
-Fill Solid(const QColor& colour) {
-    Fill fill;
-    Layer layer;
-    layer.colour = colour;
-    fill.layers.append(layer);
-    return fill;
-}
-
-/// A shape with square left corners and round right ones (a divot in a rail).
-QPainterPath RightRounded(const QRectF& box, double radius) {
-    QPainterPath path;
-    path.addRoundedRect(box, radius, radius);
-    QPainterPath square;
-    square.addRect(QRectF(box.left(), box.top(), box.width() - radius, box.height()));
-    return path.united(square).simplified();
-}
-
-QPainterPath Rounded(const QRectF& box, double radius) {
-    QPainterPath path;
-    path.addRoundedRect(box, radius, radius);
-    return path;
-}
-
-/// The page's name in the tab, and on the tabs along the foot.
-QString PageTitle(int kind) {
-    switch (kind) {
-    case 1:
-        return QStringLiteral("Statistics");
-    case 2:
-        return QStringLiteral("Readers");
-    case 3:
-        return QStringLiteral("Consoles");
-    case 4:
-        return QStringLiteral("Settings");
-    default:
-        return QStringLiteral("Library");
-    }
-}
-QString PageTab(int kind) {
-    switch (kind) {
-    case 1:
-        return QStringLiteral("統計");
-    case 2:
-        return QStringLiteral("リーダー");
-    case 3:
-        return QStringLiteral("本体");
-    default:
-        return QStringLiteral("設定");
-    }
-}
 
 /// Words broken into lines of a width (at spaces, or anywhere in text without them).
 QStringList Wrap(const QString& text, const QFont& font, double width, int most) {
@@ -3931,957 +3343,36 @@ QStringList Wrap(const QString& text, const QFont& font, double width, int most)
 
 } // namespace
 
-HomeWindow::Card HomeWindow::CardOf(const Item& item, const QList<Row>& rows, int chosen) {
-    Card card;
-    const int n = chosen + 1, total = static_cast<int>(rows.size());
-    const auto file = [this](int number, const QString& what) { return look->file_text.arg(number).arg(what); };
-    if (rows.isEmpty() || chosen >= total) {
-        card.file = QStringLiteral("NO FILE");
-        card.title = item.kind == Item::System ? SystemLabel(library, item.system) : PageTitle(item.kind);
-        card.system = item.system;
-        return card;
-    }
-    const Row& row = rows[chosen];
-    switch (item.kind) {
-    case Item::System: {
-        const QList<Game> games = GamesOf(item.system);
-        const Game& game = games[std::min(chosen, static_cast<int>(games.size()) - 1)];
-        card.file = file(n, game.id);
-        card.title = game.title;
-        card.sub = SystemLabel(library, item.system) + QStringLiteral("  %1／%2").arg(n).arg(total);
-        card.stats = {{QStringLiteral("Characters"), CountText(game.chars)},
-                      {QStringLiteral("Play Time"), PlayClock(game.active_ms)},
-                      {QStringLiteral("Last Read"), DayText(game.last_day, true)}};
-        card.cover = game.cover;
-        card.system = item.system;
-        break;
-    }
-    case Item::Readers:
-        if (const QList<App> apps = ReaderApps(); chosen < apps.size()) {
-            const App& app = apps[chosen];
-            card.file = file(n, QString(app.program).replace(QLatin1Char('\\'), QLatin1Char('/')).section(QLatin1Char('/'), -1));
-            card.title = app.name;
-            card.sub = SystemLabel(library, app.system) + QStringLiteral("  %1／%2").arg(n).arg(apps.size());
-            card.stats = {{QStringLiteral("Games"), QString::number(app.games.size())},
-                          {QStringLiteral("Characters"), CountText(app.chars)},
-                          {QStringLiteral("Play Time"), PlayClock(app.active_ms)}};
-            card.system = app.system;
-        } else {
-            card.file = file(n, QStringLiteral("NOTE"));
-            card.title = row.title;
-            card.note = row.meta;
-        }
-        break;
-    case Item::Statistics:
-        card.file = file(n, QStringLiteral("STATISTICS"));
-        card.title = row.title;
-        card.sub = row.value;
-        card.stats = {{QStringLiteral("Characters"), CountText(library.chars)},
-                      {QStringLiteral("Play Time"), PlayClock(library.active_ms)},
-                      {QStringLiteral("Days Read"), QString::number(library.days.size())}};
-        card.picture = Card::Chart;
-        break;
-    case Item::Consoles:
-    case Item::Settings:
-    case Item::Dictionaries:
-    case Item::Scripts:
-    case Item::Cores:
-    case Item::Saves:
-    case Item::Ocr:
-        card.file = file(n, item.kind == Item::Consoles ? QStringLiteral("CONSOLES") : QStringLiteral("SETTINGS"));
-        card.title = row.title;
-        card.sub = PageTab(item.kind) + QStringLiteral("  %1／%2").arg(n).arg(total);
-        card.note = row.meta;
-        card.picture = Card::Value;
-        if (item.kind == Item::Settings && row.setting >= 0 && IsSetting(row.setting, "Icon")) {
-            card.picture = Card::Art;
-            card.cover = IconCover + ChosenIcon();
-        }
-        card.sub_dim = row.dim;
-        if (row.setting >= 0 && SettingRows[row.setting].step != 0) {
-            card.slider = row.setting;
-        }
-        break;
-    }
-    return card;
-}
-
-void HomeWindow::DrawGround(double scale) {
-    const QString key = QStringLiteral("%1|%2").arg(look->theme.Key()).arg(scale);
-    if (key == ground_key && !ground.isNull()) {
-        return;
-    }
-    ground_key = key;
-    const QSize size(static_cast<int>(std::lround(SheetW * scale)), static_cast<int>(std::lround(SheetH * scale)));
-    ground = QImage(size, QImage::Format_ARGB32_Premultiplied);
-    ground.fill(look->page);
-    QPainter p;
-    const auto begin = [&] {
-        p.begin(&ground);
-        p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-        p.scale(scale, scale);
-    };
-    begin();
-    Paint::PaintFill(p, QRectF(0, 0, SheetW, SheetH), look->bg);
-    Paint::PaintBox(p, QRectF(TabLeft, TabTop, TabWidth, look->tab_height), look->tab_bg, look->tab_shadow,
-                    {Border, Border, Border, Border, look->frame});
-    const Fill divot = Solid(look->divot);
-    const auto panel = [&](const QRectF& box, const QList<Shadow>& shadows, const QColor& frame, const Fill& rail, bool accent) {
-        // What is behind a panel is seen through it a little blurred (backdrop-filter).
-        if (look->panel_blur > 0) {
-            p.end();
-            const double sigma = look->panel_blur * scale;
-            const int margin = static_cast<int>(std::ceil(sigma * 3)) + 1;
-            const QRect area = QRectF(box.left() * scale, box.top() * scale, box.width() * scale, box.height() * scale)
-                                   .toAlignedRect()
-                                   .adjusted(-margin, -margin, margin, margin)
-                                   .intersected(ground.rect());
-            QImage behind = ground.copy(area);
-            Paint::Blur(behind, sigma);
-            begin();
-            p.save();
-            p.setClipRect(box);
-            p.drawImage(QRectF(area.x() / scale, area.y() / scale, area.width() / scale, area.height() / scale), behind);
-            p.restore();
-        }
-        Paint::PaintBox(p, box, look->panel_bg, shadows, {Border, 0, Border, 0, frame});
-        // The thicker sides: a rail of two tones with a divot near each end, and on the list
-        // the accent in its groove, mirrored on the right.
-        for (int side = 0; side < 2; ++side) {
-            p.save();
-            if (side == 0) {
-                p.translate(box.left(), 0);
-            } else {
-                p.translate(box.right(), 0);
-                p.scale(-1, 1);
-            }
-            const QRectF railbox(0, box.top() + Border, RailWidth, box.height() - 2 * Border);
-            Paint::PaintFill(p, railbox, rail);
-            for (const double y : {railbox.top() + DivotInset, railbox.bottom() - DivotInset - DivotHeight}) {
-                Paint::PaintShape(p, RightRounded(QRectF(0, y, DivotWidth, DivotHeight), 3), divot, look->divot_sh);
-            }
-            if (accent) {
-                const QRectF groove(GrooveLeft, railbox.top() + railbox.height() * GrooveEnds, GrooveWidth,
-                                    railbox.height() * (1 - 2 * GrooveEnds));
-                Paint::PaintShape(p, Rounded(groove, 3), look->groove, look->glow);
-            }
-            p.restore();
-        }
-    };
-    panel(QRectF(PanelLeft, CardTop, PanelRight - PanelLeft, CardHeight), look->card_shadow, look->card_frame, look->card_rail,
-          false);
-    const QRectF list(PanelLeft, ListTop, PanelRight - PanelLeft, ListHeight);
-    panel(list, look->panel_shadow, look->frame, look->rail, true);
-    // The list's two dividers: after the numbers, before the dates.
-    const Fill line = Solid(look->line);
-    for (const double x : {list.left() + look->vline_left, list.right() - look->vline_right - 2}) {
-        Paint::PaintBox(p, QRectF(x, list.top() + Border, 2, list.height() - 2 * Border), line, look->line_sh, {});
-    }
-}
-
-QRectF HomeWindow::ClockArea(const QString& time) const {
-    // The clock and room round it for its shadows (and its box's).
-    const double time_width = QFontMetricsF(look->clock).horizontalAdvance(time);
-    const double room = 16;
-    if (look->clock_box) {
-        const double edge = look->clock_border;
-        const double w = time_width + 2 * (look->clock_pad_x + edge), h = Paint::NormalLine(look->clock) + 2 * (look->clock_pad_y + edge);
-        return QRectF(PanelRight - w, look->clock_top, w, h).adjusted(-room, -room, room, room);
-    }
-    return QRectF(PanelRight - time_width, look->clock_top, time_width, Paint::NormalLine(look->clock)).adjusted(-room, -room, room, room);
-}
-
-void HomeWindow::DrawClock(QPainter& p, const QString& time) const {
-    const double time_width = QFontMetricsF(look->clock).horizontalAdvance(time);
-    if (look->clock_box) {
-        const double edge = look->clock_border;
-        const QRectF box(PanelRight - time_width - 2 * (look->clock_pad_x + edge), look->clock_top, time_width + 2 * (look->clock_pad_x + edge),
-                         Paint::NormalLine(look->clock) + 2 * (look->clock_pad_y + edge));
-        Paint::PaintBox(p, box, look->clock_bg, look->clock_shadow, {edge, edge, edge, edge, look->clock_border_colour});
-        Paint::PutText(p, look->clock,
-                        QPointF(box.left() + edge + look->clock_pad_x, Paint::BoxBaseline(look->clock, box.top() + edge + look->clock_pad_y)),
-                        time, look->clock_colour, look->clock_text_sh);
-    } else {
-        Paint::PutText(p, look->clock, QPointF(PanelRight, Paint::BoxBaseline(look->clock, look->clock_top)), time, look->clock_colour,
-                        look->clock_text_sh, 1);
-    }
-}
-
-void HomeWindow::DrawScene(double scale) {
-    scene_dirty = false;
-    list_waits = false;
-    dirty_parts = 0;
-    pieces_stale = true;
-    scene_scale = scale;
-    DrawGround(scale);
-    scene = ground.copy();
-    hits.clear();
-    label = {};
-    QPainter p(&scene);
-    p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-    p.scale(scale, scale);
-    const QList<Item> items = Items();
-    const Item& item = items[axis_choice];
-    const QList<Row> rows = Rows(item);
-    const int chosen = RowChoice(item);
-
-    // The tab's name. The clock is a piece of its own (it changes every second), but under the
-    // veil while an app starts.
-    QString head = PageTitle(item.kind);
-    if (look->head_upper) {
-        head = head.toUpper();
-    }
-    Paint::PutText(p, look->head,
-                    QPointF(TabLeft + TabWidth / 2, Paint::CentredBaseline(look->head, TabTop + look->tab_height / 2)), head,
-                    look->tab_txt, look->tab_sh, 2);
-
-    DrawCard(p, item, rows, chosen);
-    DrawList(p, item, rows, chosen);
-    DrawTabs(p, items);
-
-    if (!running.isEmpty()) {
-        DrawClock(p, QDateTime::currentDateTime().toString(look->clock_format));
-        // An app is starting: the page steps back behind a card with its name.
-        label = {};
-        QColor veil = look->page;
-        veil.setAlphaF(0.86);
-        p.fillRect(QRectF(0, 0, SheetW, SheetH), veil);
-        const QRectF box(240, 262, 800, 196);
-        Paint::PaintBox(p, box, look->panel_bg, look->card_shadow, {Border, 0, Border, 0, look->card_frame});
-        Paint::PutText(p, look->title, QPointF(box.center().x(), Paint::CentredBaseline(look->title, box.center().y() - 16)),
-                        Paint::Fit(running, look->title, box.width() - 80), look->txt, look->txt_sh, 2);
-        Paint::PutText(p, look->file, QPointF(box.center().x(), Paint::CentredBaseline(look->file, box.center().y() + 44)),
-                        QStringLiteral("STARTING"), look->txt, look->txt_sh, 2);
-    }
-    p.end();
-    if (FuzzLevel() != QStringLiteral("off")) {
-        scene_fuzzed = scene.copy();
-        Paint::ApplyFuzz(scene_fuzzed, look->Fuzz(FuzzLevel()), scale, QPoint());
-    } else {
-        scene_fuzzed = QImage();
-    }
-}
-
-QRectF HomeWindow::PartArea(int part) {
-    // Inside the panels' rails and borders (the ground's), and the band along the foot.
-    switch (part) {
-    case PartCard:
-        return {PanelLeft + RailWidth, CardTop + Border, PanelRight - PanelLeft - 2 * RailWidth, CardHeight - 2 * Border};
-    case PartList:
-        return {PanelLeft + RailWidth, ListTop + Border, PanelRight - PanelLeft - 2 * RailWidth, ListHeight - 2 * Border};
-    default:
-        return {0, FootTop - 8, SheetW, SheetH - FootTop + 8};
-    }
-}
-
-void HomeWindow::DrawParts(int parts) {
-    dirty_parts = 0;
-    if ((parts & PartList) != 0) {
-        list_waits = false;
-    }
-    pieces_stale = true;
-    const double scale = scene_scale;
-    const QList<Item> items = Items();
-    const Item& item = items[axis_choice];
-    const QList<Row> rows = Rows(item);
-    const int chosen = RowChoice(item);
-    const QRect canvas(QPoint(), scene.size());
-    QList<QRect> drawn;
-    for (const int part : {PartCard, PartList, PartTabs}) {
-        if ((parts & part) == 0) {
-            continue;
-        }
-        const QRectF sheet = PartArea(part);
-        const QRect area = QRectF(sheet.x() * scale, sheet.y() * scale, sheet.width() * scale, sheet.height() * scale)
-                               .toAlignedRect()
-                               .intersected(canvas);
-        // What was found there goes with what is drawn again.
-        const int kind = part == PartTabs ? 0 : part == PartList ? 1 : 2;
-        hits.erase(std::remove_if(hits.begin(), hits.end(), [kind](const Hit& hit) { return hit.kind == kind; }), hits.end());
-        QPainter p(&scene);
-        p.setCompositionMode(QPainter::CompositionMode_Source);
-        p.drawImage(area.topLeft(), ground, area);
-        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-        p.setClipRect(area);
-        p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-        p.scale(scale, scale);
-        if (part == PartCard) {
-            DrawCard(p, item, rows, chosen);
-        } else if (part == PartList) {
-            label = {};
-            DrawList(p, item, rows, chosen);
-        } else {
-            DrawTabs(p, items);
-        }
-        drawn.append(area);
-    }
-    // The fuzz again where it was drawn, from a little round it so that it lines up.
-    if (scene_fuzzed.isNull()) {
-        return;
-    }
-    const Paint::FuzzSpec spec = look->Fuzz(FuzzLevel());
-    const int margin = static_cast<int>(std::ceil((spec.level.shift + 3 * spec.level.blur) * scale)) + 2;
-    QPainter q(&scene_fuzzed);
-    q.setCompositionMode(QPainter::CompositionMode_Source);
-    for (const QRect& area : drawn) {
-        const QRect outer = area.adjusted(-margin, -margin, margin, margin).intersected(canvas);
-        QImage piece = scene.copy(outer);
-        Paint::ApplyFuzz(piece, spec, scale, outer.topLeft());
-        q.drawImage(area.topLeft(), piece, QRect(area.topLeft() - outer.topLeft(), area.size()));
-    }
-}
-
-HomeWindow::Piece HomeWindow::MakePiece(const QImage& base, const QRectF& area, const std::function<void(QPainter&)>& draw) const {
-    const double scale = scene_scale;
-    const QString level = FuzzLevel();
-    const bool fuzz = level != QStringLiteral("off");
-    const Paint::FuzzSpec spec = look->Fuzz(level);
-    const int margin = fuzz ? static_cast<int>(std::ceil((spec.level.shift + 3 * spec.level.blur) * scale)) + 2 : 0;
-    const QRect canvas(QPoint(), base.size());
-    const QRect inner = QRectF(area.x() * scale, area.y() * scale, area.width() * scale, area.height() * scale)
-                            .toAlignedRect()
-                            .intersected(canvas);
-    if (inner.isEmpty()) {
-        return {};
-    }
-    const QRect outer = inner.adjusted(-margin, -margin, margin, margin).intersected(canvas);
-    QImage piece = base.copy(outer);
-    {
-        QPainter q(&piece);
-        q.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-        q.translate(-outer.topLeft());
-        q.scale(scale, scale);
-        draw(q);
-    }
-    if (fuzz) {
-        Paint::ApplyFuzz(piece, spec, scale, outer.topLeft());
-    }
-    return {piece.copy(QRect(inner.topLeft() - outer.topLeft(), inner.size())), inner};
-}
-
-void HomeWindow::Compose(QPainter& p) const {
-    // The scene as it was drawn (fuzzed then or not), whatever the fuzz is now.
-    const bool fuzz = !scene_fuzzed.isNull();
-    p.drawImage(QPoint(), fuzz ? scene_fuzzed : scene);
-    for (const Piece* piece : {&clock_piece, &cursor_piece}) {
-        if (!piece->image.isNull()) {
-            p.drawImage(piece->area.topLeft(), piece->image);
-        }
-    }
-    if (!fade_from.isNull()) {
-        // What was shown, going: most of it in the first part of the time, so that the two are
-        // seldom seen at once at half strength.
-        const double t = std::clamp(fade_clock.elapsed() / 1000.0 / fade_length, 0.0, 1.0);
-        p.save();
-        p.setClipRect(fade_area, Qt::IntersectClip);
-        p.setOpacity((1 - t) * (1 - t));
-        p.drawImage(QPoint(), fade_from);
-        p.restore();
-    }
-}
-
-HomeWindow::Shown HomeWindow::Now() const {
-    const QList<Item> items = Items();
-    const Item& item = items[std::clamp(axis_choice, 0, static_cast<int>(items.size()) - 1)];
-    return {item.label, row_choice.value(item.label), look->theme.Key(), FuzzLevel(), notice, console_layer, !running.isEmpty()};
-}
-
-void HomeWindow::DrawCard(QPainter& p, const Item& item, const QList<Row>& rows, int chosen) {
-    const Card card = CardOf(item, rows, chosen);
-    const Look& l = *look;
-    const double left = PanelLeft + l.detail_pad, right = PanelRight - l.detail_pad;
-    const double top = CardTop + Border + CardPadY, bottom = CardTop + CardHeight - Border - CardPadY;
-    // The picture's box: the slot at the right, or a cover's own shape fitted in it (at the
-    // right, in the middle of the slot's height), the frame round the picture itself.
-    QRectF thumb(right - ThumbWidth, top, ThumbWidth, ThumbHeight);
-    const QPixmap cover = card.picture == Card::Art ? Cover(card.cover) : QPixmap();
-    if (!cover.isNull()) {
-        const QSizeF fitted = QSizeF(cover.size()).scaled(thumb.size() - QSizeF(2 * ThumbBorder, 2 * ThumbBorder), Qt::KeepAspectRatio);
-        const QSizeF framed = fitted + QSizeF(2 * ThumbBorder, 2 * ThumbBorder);
-        thumb = QRectF(right - framed.width(), top + (ThumbHeight - framed.height()) / 2, framed.width(), framed.height());
-    }
-    const double width = thumb.left() - CardGap - left;
-    double y = top;
-    Paint::PutText(p, l.file, QPointF(left, Paint::BoxBaseline(l.file, y)), Paint::Fit(card.file, l.file, width), l.txt, l.txt_sh);
-    y += Paint::NormalLine(l.file) + 2;
-    Paint::PutText(p, l.title, QPointF(left, Paint::BoxBaseline(l.title, y, l.title_line)), Paint::Fit(card.title, l.title, width), l.txt,
-                    l.txt_sh);
-    y += l.title_line > 0 ? l.title_line : Paint::NormalLine(l.title);
-    if (!card.sub.isEmpty()) {
-        Paint::PutText(p, l.sub, QPointF(left + 36, Paint::BoxBaseline(l.sub, y, l.sub_line)), Paint::Fit(card.sub, l.sub, width - 36),
-                        card.sub_dim ? l.dim : l.txt, card.sub_dim ? l.dim_sh : l.txt_sh);
-    }
-    // At the foot: three figures, or a few words.
-    const double foot = bottom - 3 * l.stats_line;
-    if (!card.stats.isEmpty()) {
-        for (int i = 0; i < card.stats.size() && i < 3; ++i) {
-            const double baseline = Paint::BoxBaseline(l.stats, foot + i * l.stats_line, l.stats_line);
-            Paint::PutText(p, l.stats, QPointF(left, baseline), card.stats[i].first, l.txt, l.txt_sh);
-            Paint::PutText(p, l.stats, QPointF(left + StatsLabel, baseline),
-                            Paint::Fit(card.stats[i].second, l.stats, width - StatsLabel), l.txt, l.txt_sh);
-        }
-    } else if (!card.note.isEmpty()) {
-        const QStringList lines = Wrap(card.note, l.note, width, 3);
-        const double from = bottom - lines.size() * l.stats_line;
-        for (int i = 0; i < lines.size(); ++i) {
-            Paint::PutText(p, l.note, QPointF(left, Paint::BoxBaseline(l.note, from + i * l.stats_line, l.stats_line)), lines[i], l.txt,
-                            l.txt_sh);
-        }
-    }
-
-    // The picture in its frame: the shadows outside, what is in it, the inset line and border.
-    QList<Shadow> outer, inset;
-    for (const Shadow& shadow : l.thumb_shadow) {
-        (shadow.inset ? inset : outer).append(shadow);
-    }
-    const Fill ground = card.picture == Card::Art ? SystemArt(card.system) : l.tab_bg;
-    Paint::PaintBox(p, thumb, ground, outer, {});
-    const QRectF inside = thumb.adjusted(ThumbBorder, ThumbBorder, -ThumbBorder, -ThumbBorder);
-    p.save();
-    p.setClipRect(inside);
-    if (card.picture == Card::Art) {
-        if (!cover.isNull()) {
-            p.drawPixmap(inside, cover, QRectF(cover.rect()));
-        }
-    } else if (card.picture == Card::Chart) {
-        // The last thirty days, a bar a day, today at the right in the accent.
-        QMap<QString, qint64> by_day;
-        for (const Day& day : library.days) {
-            by_day.insert(day.day, day.chars);
-        }
-        const QDate today = QDate::currentDate();
-        qint64 most = 1;
-        for (int back = 0; back < 30; ++back) {
-            most = std::max(most, by_day.value(today.addDays(-back).toString(Qt::ISODate)));
-        }
-        const QRectF plot = inside.adjusted(18, 22, -18, -48);
-        p.fillRect(QRectF(plot.left(), plot.bottom(), plot.width(), 2), l.tab_txt);
-        const double step = plot.width() / 30;
-        const QColor accent = l.theme.Colour(QStringLiteral("accent"), l.tab_txt);
-        for (int back = 0; back < 30; ++back) {
-            const qint64 chars = by_day.value(today.addDays(-back).toString(Qt::ISODate));
-            if (chars <= 0) {
-                continue;
-            }
-            const double tall = std::max(3.0, plot.height() * chars / static_cast<double>(most));
-            const QRectF bar(plot.right() - (back + 1) * step + 1.5, plot.bottom() - tall, step - 3, tall);
-            if (!l.tab_sh.isEmpty()) {
-                p.fillRect(bar.translated(l.tab_sh.first().dx, l.tab_sh.first().dy), l.tab_sh.first().colour);
-            }
-            p.fillRect(bar, back == 0 ? accent : l.tab_txt);
-        }
-        const double base = inside.bottom() - 16;
-        Paint::PutText(p, l.note, QPointF(plot.left(), base), QStringLiteral("30 DAYS"), l.tab_txt, l.tab_sh);
-        Paint::PutText(p, l.note, QPointF(plot.right(), base), QStringLiteral("MOST %1").arg(CountText(most > 1 ? most : 0)), l.tab_txt,
-                        l.tab_sh, 1);
-    } else {
-        // A setting's value, large, and its slider under it.
-        // A row with nothing to show (one that opens or does something) says so as the list
-        // does for a game never read, in the dim colour: an empty box looked unfinished.
-        const QString value = chosen < rows.size() ? rows[chosen].value : QString();
-        const bool none = value.isEmpty();
-        Paint::PutText(p, l.title, QPointF(inside.center().x(), Paint::CentredBaseline(l.title, inside.center().y() - 14)),
-                        none ? QStringLiteral("- -") : Paint::Fit(value, l.title, inside.width() - 24),
-                        card.sub_dim || none ? l.dim : l.tab_txt, none ? l.dim_sh : l.tab_sh, 2);
-        if (card.slider >= 0) {
-            const SettingRow& setting = SettingRows[card.slider];
-            const QRectF groove(inside.left() + 36, inside.center().y() + 52, inside.width() - 72, 4);
-            const double share = (Slide(card.slider, 0) - setting.low) / (setting.high - setting.low);
-            const double normal = (setting.normal - setting.low) / (setting.high - setting.low);
-            Paint::PaintShape(p, Rounded(groove, 2), Solid(l.theme.Colour(QStringLiteral("rail-lo"))), l.divot_sh);
-            Paint::PaintShape(p, Rounded(QRectF(groove.left(), groove.top(), groove.width() * share, groove.height()), 2),
-                              Solid(l.theme.Colour(QStringLiteral("accent"))), l.glow);
-            p.fillRect(QRectF(groove.left() + groove.width() * normal - 1, groove.bottom() + 4, 2, 6), l.tab_txt);
-            Paint::PaintShape(p, Rounded(QRectF(groove.left() + groove.width() * share - 5, groove.center().y() - 11, 10, 22), 3),
-                              Solid(l.thumb_frame), l.divot_sh);
-            hits.append({groove.adjusted(0, -16, 0, 16), 2, card.slider});
-        }
-    }
-    p.restore();
-    Paint::PaintBox(p, thumb, Fill{}, inset, {ThumbBorder, ThumbBorder, ThumbBorder, ThumbBorder, l.thumb_frame});
-    if (l.thumb_outline_width > 0) {
-        QPainterPath outline;
-        outline.setFillRule(Qt::OddEvenFill);
-        const double w = l.thumb_outline_width;
-        outline.addRect(thumb.adjusted(-w, -w, w, w));
-        outline.addRect(thumb);
-        p.fillPath(outline, l.thumb_outline);
-    }
-}
-
-void HomeWindow::DrawList(QPainter& p, const Item& item, const QList<Row>& rows, int chosen, double bar) {
-    const Look& l = *look;
-    const double left = PanelLeft + l.list_left, right = PanelRight - l.list_right;
-    const int total = static_cast<int>(rows.size());
-    const int first = total == 0 ? 0 : (std::clamp(chosen, 0, total - 1) / RowsShown) * RowsShown;
-    const bool games = item.kind == Item::System;
-    const bool glide = bar >= 0;
-    // A theme without a bar marks the chosen row only with the glow and the orbs, its title in
-    // the text's own colours (as the KID choice dialogs do).
-    const bool barred = !l.bar.Empty();
-    const bool cut = glide && barred;
-    const double rows_top = ListTop + Border + ListPadY;
-    // While it glides, the bar stands on the screen's pixels: the titles are cut along its
-    // edges, the chosen colours inside it and their own outside, and the two must meet.
-    QRectF bar_box;
-    if (cut) {
-        const double scale = std::sqrt(std::fabs(p.worldTransform().determinant()));
-        const auto snap = [scale](double v) { return std::round(v * scale) / scale; };
-        const double top = rows_top + bar * RowHeight + l.bar_inset;
-        bar_box = QRectF(QPointF(snap(left + BarLeft), snap(top)), QPointF(snap(right - BarRight), snap(top + RowHeight - 2 * l.bar_inset)));
-    }
-    // One pass at rest; while gliding three: the rows outside the bar, the bar, the rows in it.
-    for (int pass = 0; pass < (cut ? 3 : 1); ++pass) {
-        if (pass == 1) {
-            Paint::PaintFill(p, bar_box, l.bar);
-            continue;
-        }
-        p.save();
-        if (cut && pass == 0) {
-            QPainterPath outside;
-            outside.setFillRule(Qt::OddEvenFill);
-            outside.addRect(QRectF(0, 0, SheetW, SheetH));
-            outside.addRect(bar_box);
-            p.setClipPath(outside, Qt::IntersectClip);
-        } else if (cut) {
-            p.setClipRect(bar_box, Qt::IntersectClip);
-        }
-        for (int slot = 0; slot < RowsShown; ++slot) {
-            const int i = first + slot;
-            const double top = rows_top + slot * RowHeight;
-            const double centre = top + RowHeight / 2;
-            if (l.row_rule.alpha() > 0 && pass == 0) {
-                p.fillRect(QRectF(left, top + RowHeight - 1, right - left, 1), l.row_rule);
-            }
-            const bool filled = i < total;
-            const bool on = filled && (glide ? pass == 2 : i == chosen);
-            if (on && !glide && barred) {
-                Paint::PaintFill(p, QRectF(left + BarLeft, top + l.bar_inset, right - BarRight - left - BarLeft, RowHeight - 2 * l.bar_inset),
-                                 l.bar);
-            }
-            const QColor colour = on && barred ? l.sel : filled ? l.txt : l.dim;
-            const QList<Shadow>& shadows = on && barred ? l.sel_sh : filled ? l.txt_sh : l.dim_sh;
-            if (filled || games) {
-                Paint::PutText(p, l.number, QPointF(left + NumberColumn / 2, Paint::CentredBaseline(l.number, centre)),
-                                QString::number(i + 1), colour, shadows, 2);
-            }
-            const double title_x = left + NumberColumn + TitlePad;
-            const double room = right - WhenColumn - title_x - OrbAside - 14;
-            if (filled) {
-                const QString title = Paint::Fit(rows[i].title, l.row, room);
-                if (i == hover_row && i != chosen && pass == 0 && l.cursor_glow.isValid()) {
-                    // Under the pointer: the cursor's glow, faint, where the cursor would stand.
-                    const double line = Paint::NormalLine(l.row);
-                    PaintGlow(p, l.cursor_glow, HoverGlow,
-                              QRectF(title_x, centre - line / 2, QFontMetricsF(l.row).horizontalAdvance(title), line));
-                }
-                if (on && !glide) {
-                    label = ListLabel(rows, i); // drawn over the scene with the orbs (paintEvent)
-                } else {
-                    Paint::PutText(p, l.row, QPointF(title_x, Paint::CentredBaseline(l.row, centre)), title, colour, shadows);
-                }
-                if (!rows[i].value.isEmpty() && pass == 0) {
-                    // The date and play time (or a value) at the right; closer set if it is long.
-                    const double x = right - WhenColumn + WhenPad, width = WhenColumn - WhenPad;
-                    QFont face = l.when;
-                    if (QFontMetricsF(face).horizontalAdvance(rows[i].value) > width) {
-                        face.setLetterSpacing(QFont::AbsoluteSpacing, 0);
-                    }
-                    // The bar ends before this column: it keeps the text's own colour on the chosen row.
-                    Paint::PutText(p, face, QPointF(x, Paint::CentredBaseline(face, centre)), Paint::Fit(rows[i].value, face, width),
-                                    rows[i].dim ? l.dim : l.txt, rows[i].dim ? l.dim_sh : l.txt_sh);
-                }
-                if (!glide) {
-                    hits.append({QRectF(left, top, right - left, RowHeight), 1, i});
-                }
-            } else if (games) {
-                Paint::PutText(p, l.empty, QPointF(title_x, Paint::CentredBaseline(l.empty, centre)), QStringLiteral("No File"), l.dim, l.dim_sh);
-            }
-        }
-        p.restore();
-    }
-    // More rows above or below these eight: a small arrow at the right.
-    const auto arrow = [&](double y, bool up) {
-        QPainterPath path;
-        const double x = right - 10;
-        path.moveTo(x - 6, up ? y + 4 : y - 4);
-        path.lineTo(x + 6, up ? y + 4 : y - 4);
-        path.lineTo(x, up ? y - 5 : y + 5);
-        path.closeSubpath();
-        for (int i = static_cast<int>(l.dim_sh.size()) - 1; i >= 0; --i) {
-            p.fillPath(path.translated(l.dim_sh[i].dx, l.dim_sh[i].dy), l.dim_sh[i].colour);
-        }
-        p.fillPath(path, l.txt);
-    };
-    if (first > 0) {
-        arrow(ListTop + Border + ListPadY + 8, true);
-    }
-    if (first + RowsShown < total) {
-        arrow(ListTop + ListHeight - Border - ListPadY - 8, false);
-    }
-}
-
-HomeWindow::Label HomeWindow::ListLabel(const QList<Row>& rows, int chosen) const {
-    // DrawList's place and look of the chosen row's title.
-    const Look& l = *look;
-    if (chosen < 0 || chosen >= rows.size()) {
-        return {};
-    }
-    const double left = PanelLeft + l.list_left, right = PanelRight - l.list_right;
-    const double centre = ListTop + Border + ListPadY + (chosen % RowsShown) * RowHeight + RowHeight / 2;
-    const double title_x = left + NumberColumn + TitlePad;
-    const double room = right - WhenColumn - title_x - OrbAside - 14;
-    const bool barred = !l.bar.Empty();
-    const QString title = Paint::Fit(rows[chosen].title, l.row, room);
-    const double line = Paint::NormalLine(l.row);
-    return {true, QRectF(title_x, centre - line / 2, QFontMetricsF(l.row).horizontalAdvance(title), line), title, l.row,
-            barred ? l.sel : l.txt, barred ? l.sel_sh : l.txt_sh, Paint::CentredBaseline(l.row, centre)};
-}
-
-void HomeWindow::DrawTabs(QPainter& p, const QList<Item>& items) {
-    const Look& l = *look;
-    const double centre = FootTop + FootHeight / 2;
-    if (!notice.isEmpty()) {
-        Paint::PutText(p, l.tab, QPointF(SheetW / 2, Paint::CentredBaseline(l.tab, centre)),
-                        Paint::Fit(notice, l.tab, PanelRight - PanelLeft - 40), l.txt, l.txt_sh, 2);
-        return;
-    }
-    QStringList labels;
-    for (const Item& item : items) {
-        labels.append(item.kind == Item::System ? SystemLabel(library, item.system) : PageTab(item.kind));
-    }
-    // The consoles, a little apart from the pages; all smaller if they do not fit.
-    QFont face = l.tab;
-    QFont lr = l.lr;
-    double total = 0;
-    QList<double> widths;
-    for (int attempt = 0; attempt < 8; ++attempt) {
-        widths.clear();
-        total = QFontMetricsF(lr).horizontalAdvance(QStringLiteral("L")) + QFontMetricsF(lr).horizontalAdvance(QStringLiteral("R")) +
-                FootGap * (items.size() + 1) + FootGap * 1.4;
-        for (const QString& text : labels) {
-            widths.append(QFontMetricsF(face).horizontalAdvance(text) + 2 * FootPadX);
-            total += widths.last();
-        }
-        if (total <= PanelRight - PanelLeft || face.pixelSize() <= 14) {
-            break;
-        }
-        face.setPixelSize(face.pixelSize() - 1);
-        lr.setPixelSize(lr.pixelSize() - 1);
-    }
-    double x = SheetW / 2 - total / 2;
-    x += Paint::PutText(p, lr, QPointF(x, Paint::CentredBaseline(lr, centre)), QStringLiteral("L"), l.dim, l.dim_sh) + FootGap;
-    const double height = Paint::NormalLine(face) + 2 * FootPadY;
-    for (int i = 0; i < items.size(); ++i) {
-        if (i > 0 && items[i].kind != Item::System && items[i - 1].kind == Item::System) {
-            x += FootGap * 1.4;
-        }
-        const QRectF box(x, centre - height / 2, widths[i], height);
-        const bool on = i == axis_choice;
-        if (on) {
-            Paint::PaintShape(p, Rounded(box, 3), l.tab_on, l.tab_on_shadow);
-        }
-        const bool lit = !on && i == hover_tab;
-        Paint::PutText(p, face, QPointF(box.left() + FootPadX, Paint::CentredBaseline(face, centre)), labels[i],
-                        on ? l.sel : lit ? l.txt : l.dim, on ? l.sel_sh : lit ? l.txt_sh : l.dim_sh);
-        hits.append({box.adjusted(-FootGap / 2, -4, FootGap / 2, 4), 0, i});
-        x += widths[i] + FootGap;
-    }
-    Paint::PutText(p, lr, QPointF(x, Paint::CentredBaseline(lr, centre)), QStringLiteral("R"), l.dim, l.dim_sh);
-}
-
-void HomeWindow::DrawOrbs(QPainter& p, bool front, double seconds, const QRectF& box) const {
-    if (!label.shown) {
-        return;
-    }
-    const double scale = std::sqrt(std::fabs(p.worldTransform().determinant()));
-    const double spread = motion ? OrbSpread(seconds, orb_from) : 1;
-    const double spin = motion ? spin_clock.elapsed() / 1000.0 / OrbSpin : 0;
-    for (int orb = 0; orb < 2; ++orb) {
-        // Orb A (left) comes nearer as they close in and goes over the glyphs, orb B farther
-        // and under them; at the sides both are level with the title, A in front.
-        const double nearness = (orb == 0 ? 1 : -1) * OrbNear * std::clamp(1 - spread, 0.0, 1.0);
-        if ((orb == 0 || nearness > -0.01) != front) {
-            continue;
-        }
-        double bob = 0;
-        if (motion) {
-            // ±2 px, ease-in-out, there and back in 1.5 s each way; B a half beat behind A.
-            const double phase = seconds / OrbBob + orb * 0.5;
-            double t = phase - std::floor(phase);
-            if (static_cast<long long>(std::floor(phase)) % 2 == 1) {
-                t = 1 - t;
-            }
-            bob = -OrbBobPx + 2 * OrbBobPx * Bezier(0.42, 0, 0.58, 1, t);
-        }
-        // Over a long title they close in only `OrbReach` px and swing out as much less.
-        const double side = orb == 0 ? -1 : 1;
-        const double aside = box.width() / 2 + OrbAside;
-        const QPointF centre(box.center().x() + side * (aside + std::min(aside, OrbReach) * (spread - 1)), box.center().y() + bob);
-        const int frame = static_cast<int>(std::floor((spin + orb * 0.37) * Paint::OrbPhases));
-        const QImage sprite = Paint::OrbSprite(look->orb_glow, scale, frame);
-        const double size = Paint::OrbBox * (1 + nearness);
-        p.save();
-        p.setOpacity(nearness < 0 ? 1 + nearness * 2 : 1);
-        p.drawImage(QRectF(centre.x() - size / 2, centre.y() - size / 2, size, size), sprite);
-        p.restore();
-    }
-}
-
-void HomeWindow::DrawGlow(QPainter& p, double seconds, const QRectF& box) const {
-    if (!label.shown || !look->cursor_glow.isValid()) {
-        return;
-    }
-    PaintGlow(p, look->cursor_glow, motion ? GlowAt(seconds) : GlowRest, box);
-}
-
-namespace {
-
-void PaintGlowOval(QPainter& p, const QColor& colour, double strength, const QRectF& box, double wide, double tall) {
-    const double rx = box.width() / 2 + wide, ry = box.height() * tall;
-    const double alpha = colour.alphaF() * std::clamp(strength, 0.0, 1.0);
-    // A soft oval, much the same strength over the title and fading out past its ends.
-    QRadialGradient gradient(QPointF(0, 0), 1);
-    const auto at = [&](double share) {
-        QColor c = colour;
-        c.setAlphaF(alpha * share);
-        return c;
-    };
-    gradient.setColorAt(0, at(1));
-    gradient.setColorAt(0.6, at(0.95));
-    gradient.setColorAt(0.85, at(0.5));
-    gradient.setColorAt(1, at(0));
-    p.save();
-    p.setRenderHint(QPainter::Antialiasing);
-    p.translate(box.center());
-    p.scale(rx, ry);
-    p.setPen(Qt::NoPen);
-    p.setBrush(gradient);
-    p.drawEllipse(QPointF(0, 0), 1, 1);
-    p.restore();
-}
-
-} // namespace
-
-void HomeWindow::PaintGlow(QPainter& p, const QColor& colour, double strength, const QRectF& box) {
-    PaintGlowOval(p, colour, strength, box, GlowWide, GlowTall);
-}
-
-void HomeWindow::paintEvent(QPaintEvent*) {
+void HomeWindow::paintEvent(QPaintEvent* event) {
     QElapsedTimer took;
     took.start();
-    if (shelf_on) {
-        popup_preview_area = QRectF();
-        PaintShelf();
-        PlaceDictionaries(true);
-        // The popup's preview on the Popup page: told where it stands once the page is at rest.
-        if (popup_preview) {
-            const double scale = std::min(width() / SheetW, height() / SheetH);
-            const bool there = !popup_preview_area.isEmpty() && shelf_pages && pages_at > 0.98 && !wizard_on &&
-                               (picker == nullptr || !popup_preview_said.isEmpty()) && AskCard::Current() == nullptr;
-            const QRect place = there ? QRectF((width() - SheetW * scale) / 2 + popup_preview_area.x() * scale,
-                                               (height() - SheetH * scale) / 2 + popup_preview_area.y() * scale,
-                                               popup_preview_area.width() * scale, popup_preview_area.height() * scale).toRect()
-                                      : QRect();
-            if (place != popup_preview_said) {
-                popup_preview_said = place;
-                QTimer::singleShot(0, this, [this, place] { popup_preview(place); });
-            }
-        }
-        Pace(took.nsecsElapsed() / 1e6);
-        if (TraceFrames()) {
-            // With how far the Settings and Statistics pages have come: a change of tab's length.
-            Trace().Frame(took.nsecsElapsed() / 1e6, qPrintable(QStringLiteral(", shelf, pages %1 stats %2").arg(pages_at, 0, 'f', 3).arg(stats_at, 0, 'f', 3)));
-        }
-        return;
-    }
-    PlaceDictionaries(false); // the shelf's alone
-    const char* what = "";
-    const double ratio = devicePixelRatioF();
-    const double fit = std::min(width() / SheetW, height() / SheetH);
-    const double scale = fit * ratio;
-    const QSize size(static_cast<int>(std::lround(SheetW * scale)), static_cast<int>(std::lround(SheetH * scale)));
-    const bool resized = scene.size() != size || scene_scale != scale;
-    const bool smooth = !ReaderUi::ReducedMotion();
-    bool glide_starts = false;
-    if (scene_dirty || resized || dirty_parts != 0) {
-        // How the page moves on from what it showed: another page, theme or fuzz fades over
-        // the whole; another row of the same eight glides the bar there and fades the card;
-        // a message at the foot fades in and out there.
-        const Shown now = Now();
-        QList<int> fade_parts;
-        double length = 0;
-        bool fade_starts = false;
-        bool list_later = false; // the list as it is, under the gliding cursor
-        if (scene.isNull()) {
-            // The first picture comes up out of the page's colour.
-            gliding = false;
-            fade_from = QImage(size, QImage::Format_ARGB32_Premultiplied);
-            fade_from.fill(look->page);
-            fade_area = fade_from.rect();
-            fade_length = FadeOpen;
-            fade_starts = true;
-        } else if (resized) {
-            gliding = false;
-            fade_from = QImage();
-        } else if (now.page != shown.page || now.theme != shown.theme || now.fuzz != shown.fuzz || now.running != shown.running) {
-            fade_parts = {PartAll};
-            length = FadePage;
-            gliding = false;
-        } else if (now.row != shown.row || now.layer != shown.layer) {
-            const bool same_eight = now.row / RowsShown == shown.row / RowsShown && now.layer == shown.layer;
-            if (same_eight && smooth && label.shown) {
-                if (!gliding) {
-                    bar_at = shown.row % RowsShown;
-                    width_at = label.box.width();
-                }
-                gliding = glide_starts = true;
-                fade_parts = {PartCard};
-                // While the cursor glides its piece is the whole list, drawn every frame: the
-                // scene's list under it is drawn once it stops, not on every row (a held key
-                // would draw and fuzz it again many times a second for nothing).
-                list_later = !scene_dirty && !resized;
-            } else {
-                fade_parts = {PartCard, PartList};
-                gliding = false;
-            }
-            length = FadeCard;
-        } else if (now.notice != shown.notice) {
-            fade_parts = {PartTabs};
-            length = FadeFoot;
-        }
-        if (!fade_parts.isEmpty()) {
-            QRect area;
-            for (const int part : fade_parts) {
-                const QRectF sheet = part == PartAll ? QRectF(0, 0, SheetW, SheetH) : PartArea(part);
-                area |= QRectF(sheet.x() * scene_scale, sheet.y() * scene_scale, sheet.width() * scene_scale, sheet.height() * scene_scale)
-                            .toAlignedRect();
-            }
-            // The frame as it was shown (with any fade still going in it), where it is to fade.
-            QImage before(scene.size(), QImage::Format_ARGB32_Premultiplied);
-            {
-                QPainter q(&before);
-                q.setClipRect(area);
-                Compose(q);
-            }
-            fade_from = before;
-            fade_area = area;
-            fade_length = length;
-            fade_starts = true;
-        }
-        if (scene_dirty || resized) {
-            DrawScene(scale);
-            what = ", the whole page";
-        } else {
-            int parts = dirty_parts;
-            if (list_later && (parts & PartList) != 0) {
-                parts &= ~PartList;
-                list_waits = true;
-                const QList<Item> items = Items();
-                const Item& item = items[axis_choice];
-                label = ListLabel(Rows(item), RowChoice(item));
-            }
-            what = (parts & PartCard) != 0 ? ((parts & PartList) != 0 ? ", card and list" : ", card") : ", a part";
-            DrawParts(parts);
-        }
-        shown = now;
-        if (fade_starts) {
-            fade_clock.restart(); // from the first frame it is seen in, not before the drawing
-        }
-        const int chosen = shown.row;
-        bar_to = chosen % RowsShown;
-        width_to = label.box.width();
-        if (!gliding) {
-            bar_at = bar_to;
-            width_at = width_to;
-        }
-        const int generation = ++prewarm_generation;
-        QTimer::singleShot(60, this, [this, generation] { Prewarm(generation, 0); });
-    }
-    // Time moves on: the bar nears its row (by the time since the last frame; a frame at the
-    // start of a glide already moves), and a fade ends.
-    double dt = std::clamp(frame_clock.isValid() ? frame_clock.restart() / 1000.0 : 0.0, 0.0, 0.05);
-    frame_clock.start();
-    if (glide_starts) {
-        dt = 1.0 / 60;
-    }
-    if (gliding) {
-        const double k = 1 - std::exp(-dt / GlideTime);
-        bar_at += (bar_to - bar_at) * k;
-        width_at += (width_to - width_at) * k;
-        // Done within a pixel or so: the last of an exponential's way is too slow to see.
-        if (std::fabs(bar_to - bar_at) < 0.02 && std::fabs(width_to - width_at) < 0.6) {
-            gliding = false;
-            bar_at = bar_to;
-            width_at = width_to;
-            pieces_stale = true; // the cursor at rest again
+    popup_preview_area = QRectF();
+    PaintShelf(event->rect());
+    PlaceDictionaries();
+    // The popup's preview on the Popup page: told where it stands once the page is at rest.
+    if (popup_preview) {
+        const double scale = std::min(width() / SheetW, height() / SheetH);
+        const bool there = !popup_preview_area.isEmpty() && shelf_pages && pages_at > 0.98 && !wizard_on &&
+                           (picker == nullptr || !popup_preview_said.isEmpty()) && AskCard::Current() == nullptr;
+        const QRect place = there ? QRectF((width() - SheetW * scale) / 2 + popup_preview_area.x() * scale,
+                                           (height() - SheetH * scale) / 2 + popup_preview_area.y() * scale,
+                                           popup_preview_area.width() * scale, popup_preview_area.height() * scale).toRect()
+                                  : QRect();
+        if (place != popup_preview_said) {
+            popup_preview_said = place;
+            QTimer::singleShot(0, this, [this, place] { popup_preview(place); });
         }
     }
-    if (!fade_from.isNull() && fade_clock.elapsed() / 1000.0 >= fade_length) {
-        fade_from = QImage();
-    }
-    if (list_waits && !gliding) {
-        DrawParts(PartList); // the cursor at rest: the list it glided over, as it now is
-        what = ", the list at rest";
-    }
-
-    // The pieces over the scene: the clock, and the chosen title with its orbs (or, while the
-    // bar glides, the list's rows with it).
-    const QString time = QDateTime::currentDateTime().toString(look->clock_format);
-    if (pieces_stale || time != clock_text) {
-        clock_text = time;
-        clock_piece = running.isEmpty() ? MakePiece(scene, ClockArea(time), [this, &time](QPainter& q) { DrawClock(q, time); }) : Piece{};
-    }
-    pieces_stale = false;
-    const double seconds = orb_clock.elapsed() / 1000.0;
-    if (gliding && label.shown) {
-        const QList<Item> items = Items();
-        const Item& item = items[axis_choice];
-        const QList<Row> rows = Rows(item);
-        const int chosen = RowChoice(item);
-        const QRectF box(label.box.left(), ListTop + Border + ListPadY + bar_at * RowHeight + RowHeight / 2 - label.box.height() / 2, width_at,
-                         label.box.height());
-        const Label kept = label;
-        const QList<Hit> kept_hits = hits;
-        cursor_piece = MakePiece(ground, PartArea(PartList), [&](QPainter& q) {
-            DrawGlow(q, seconds, box);
-            DrawList(q, item, rows, chosen, bar_at);
-            DrawOrbs(q, false, seconds, box);
-            DrawOrbs(q, true, seconds, box);
-        });
-        label = kept;
-        hits = kept_hits;
-    } else if (label.shown) {
-        // A band round the title, wide enough for the orbs' spring past the sides and the glow.
-        const double past = std::min(label.box.width() / 2 + OrbAside, OrbReach) * 0.3; // the spring's swing out at most
-        const double reach = std::max(OrbAside + past + Paint::OrbBox * (1 + OrbNear) / 2, GlowWide) + 6;
-        const double rise = std::max(Paint::OrbBox * (1 + OrbNear) / 2 + OrbBobPx, label.box.height() * (GlowTall - 0.5)) + 4;
-        cursor_piece = MakePiece(scene, label.box.adjusted(-reach, -rise, reach, rise), [&](QPainter& q) {
-            DrawGlow(q, seconds, label.box);
-            DrawOrbs(q, false, seconds, label.box);
-            Paint::PutText(q, label.font, QPointF(label.box.left(), label.baseline), label.text, label.colour, label.shadows);
-            DrawOrbs(q, true, seconds, label.box);
-        });
-    } else {
-        cursor_piece = {};
-    }
-
-    QPainter p(this);
-    p.fillRect(rect(), look->page);
-    // On whole pixels of the screen: a sheet half a pixel off is drawn soft.
-    p.scale(1 / ratio, 1 / ratio);
-    p.translate(std::round((width() * ratio - size.width()) / 2), std::round((height() * ratio - size.height()) / 2));
-    Compose(p);
     Pace(took.nsecsElapsed() / 1e6);
     if (TraceFrames()) {
-        p.end();
-        Trace().Frame(took.nsecsElapsed() / 1e6, *what != 0 ? what : gliding ? ", gliding" : "");
+        // With how far the Settings and Statistics pages have come: a change of tab's length.
+        Trace().Frame(took.nsecsElapsed() / 1e6, qPrintable(QStringLiteral(", shelf, pages %1 stats %2").arg(pages_at, 0, 'f', 3).arg(stats_at, 0, 'f', 3)));
     }
 }
 
 void HomeWindow::Pace(double frame_ms) {
     // A frame as often as the screen shows one (sixty a second was all there was, on any screen:
-    // on the Z13's, which shows more, the orbs and the glide moved in uneven steps), or every
+    // on the Z13's, which shows more, a glide moved in uneven steps), or every
     // second or third of the screen's when a frame takes longer to draw than that, with room
     // left for the keys: never more often than frames can be drawn, never less often than before.
     const double filter_ms = over_frame_ms ? over_frame_ms() : 0;
@@ -4912,57 +3403,6 @@ void HomeWindow::Pace(double frame_ms) {
     if (every != ticker.interval()) {
         ticker.setInterval(every);
     }
-}
-
-void HomeWindow::Prewarm(int generation, int step) {
-    // One card or list a turn, while nothing moves, until a newer drawing starts it again.
-    if (generation != prewarm_generation || scene.isNull() || !running.isEmpty() || playing_game) {
-        return;
-    }
-    if (gliding || !fade_from.isNull()) {
-        QTimer::singleShot(60, this, [this, generation, step] { Prewarm(generation, step); });
-        return;
-    }
-    const QList<Item> items = Items();
-    const Item& item = items[axis_choice];
-    const int chosen = RowChoice(item);
-    // The rows next to the chosen one, then the pages beside this one.
-    struct Job {
-        int item, row;
-        bool list;
-    };
-    QList<Job> jobs;
-    for (const int d : {1, -1, 2, -2}) {
-        jobs.append({axis_choice, chosen + d, false});
-    }
-    for (const int d : {1, -1}) {
-        const int other = axis_choice + d;
-        if (other >= 0 && other < items.size()) {
-            jobs.append({other, row_choice.value(items[other].label), false});
-            jobs.append({other, row_choice.value(items[other].label), true});
-        }
-    }
-    if (step >= jobs.size()) {
-        return;
-    }
-    const Job job = jobs[step];
-    const QList<Row> rows = Rows(items[job.item]);
-    if (job.row >= 0 && job.row < rows.size()) {
-        QImage scratch(1, 1, QImage::Format_ARGB32_Premultiplied);
-        QPainter q(&scratch);
-        q.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-        q.scale(scene_scale, scene_scale);
-        const Label kept = label;
-        const QList<Hit> kept_hits = hits;
-        if (job.list) {
-            DrawList(q, items[job.item], rows, job.row);
-        } else {
-            DrawCard(q, items[job.item], rows, job.row);
-        }
-        label = kept;
-        hits = kept_hits;
-    }
-    QTimer::singleShot(15, this, [this, generation, step] { Prewarm(generation, step + 1); });
 }
 
 void HomeWindow::RunScript(const QStringList& lines) {
@@ -5023,8 +3463,6 @@ void HomeWindow::NextScriptLine() {
         // Let go at once, or an arrow of a number would be held.
         QMouseEvent release(QEvent::MouseButtonRelease, at, mapToGlobal(at), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
         mouseReleaseEvent(&release);
-    } else if (word == QStringLiteral("shape")) {
-        SetShelf(rest == QStringLiteral("shelf"), false);
     } else if (word == QStringLiteral("shelf-theme")) {
         SetShelfTheme(rest, false);
     } else if (word == QStringLiteral("background")) {
@@ -5034,11 +3472,7 @@ void HomeWindow::NextScriptLine() {
     } else if (word == QStringLiteral("hover")) {
         // The pointer over a place on the sheet, for pictures of what it lights.
         const QPointF at(rest.section(QLatin1Char(' '), 0, 0).toDouble(), rest.section(QLatin1Char(' '), 1, 1).toDouble());
-        if (shelf_on) {
-            ShelfHover(at, true);
-        } else {
-            Hover(at);
-        }
+        ShelfHover(at, true);
     } else if (word == QStringLiteral("wait")) {
         wait = rest.toInt();
     } else if (word == QStringLiteral("type")) {
@@ -5051,6 +3485,9 @@ void HomeWindow::NextScriptLine() {
         }
     } else if (word == QStringLiteral("shot")) {
         grab().save(rest); // as it is this moment, moving or not
+    } else if (word == QStringLiteral("shot-screen")) {
+        // What the window shows now, with nothing drawn again: what a repaint of a part left behind.
+        window()->screen()->grabWindow(window()->winId()).save(rest);
     } else if (word == QStringLiteral("core-options")) {
         // A core's settings page by its console ("core-options ps1"), as the Cores page opens it.
         ShowCoreOptions(rest);
@@ -5153,21 +3590,8 @@ void HomeWindow::NextScriptLine() {
         pages_at = shelf_pages ? 1 : 0;
         log_at = shelf_log ? 1 : 0;
         wizard_at = wizard_on ? 1 : 0;
-        gliding = false;
-        bar_at = bar_to;
-        width_at = width_to;
-        fade_from = QImage();
-        pieces_stale = true;
         repaint();
         grab().save(rest);
-    } else if (word == QStringLiteral("theme")) {
-        for (int i = 0; i < themes.size(); ++i) {
-            if (themes[i].Key() == rest) {
-                SetTheme(i, false);
-            }
-        }
-    } else if (word == QStringLiteral("fuzz")) {
-        SetFuzz(rest, false);
     } else if (word == QStringLiteral("window-size")) {
         // window-size W H: the program's window at that size, for pictures of small and wide ones.
         window()->resize(rest.section(QLatin1Char(' '), 0, 0).toInt(), rest.section(QLatin1Char(' '), 1, 1).toInt());
@@ -5175,8 +3599,6 @@ void HomeWindow::NextScriptLine() {
         SetMenuText(rest.toInt(), false);
     } else if (word == QStringLiteral("reduce-motion")) {
         SetReducedMotion(rest == QStringLiteral("on"), false);
-    } else if (word == QStringLiteral("motion")) {
-        SetMotion(rest == QStringLiteral("on"), false);
     } else if (word == QStringLiteral("reload")) {
         ReloadKeepingChoice();
         Changed();
@@ -5215,8 +3637,8 @@ void HomeWindow::NextScriptLine() {
     } else if (word == QStringLiteral("saves-key") && saves_panel) {
         saves_panel->Key(QKeySequence::fromString(rest)[0].key());
     } else if (word == QStringLiteral("ocr")) {
-        // The settings at OCR: "ocr games" or "ocr engines" (the Games tab without a word).
-        ShowOcr(rest.trimmed() == QStringLiteral("engines") ? OcrPanel::Engines : OcrPanel::Games);
+        // The settings at OCR: "ocr games", "ocr engines" or "ocr hooks" (the Games tab without a word).
+        ShowOcr(rest.trimmed() == QStringLiteral("engines") ? OcrPanel::Engines : rest.trimmed() == QStringLiteral("hooks") ? OcrPanel::TextHooks : OcrPanel::Games);
     } else if (word == QStringLiteral("ocr-search") && ocr_panel) {
         ocr_panel->Search(rest);
     } else if (word == QStringLiteral("ocr-click") && ocr_panel) {
@@ -5335,18 +3757,39 @@ void HomeWindow::NextScriptLine() {
     } else if (word == QStringLiteral("lines-address")) {
         SetLinesAddress(rest);
     } else if (word == QStringLiteral("wizard")) {
-        // The wizard that adds a title ("wizard engine": the OCR engine's choice alone).
-        if (!shelf_on) {
-            SetShelf(true, false);
-        }
-        OpenWizard(rest == QStringLiteral("engine"));
+        // The wizard that adds a title ("wizard engine": the OCR engine's choice alone; "wizard
+        // texthooker" and "wizard console": the ways that Settings › Library opens).
+        OpenWizard(rest == QStringLiteral("engine") ? 1 : rest == QStringLiteral("texthooker") ? 3 : rest == QStringLiteral("console") ? 4 : 0);
     } else if (word == QStringLiteral("wizard-window")) {
         // The game window whose title has these words, chosen among the wizard's (for its pictures).
         WizardChooseWindow(rest);
+    } else if (word == QStringLiteral("wizard-hook")) {
+        // The window chosen on the wall, as when no text was found and CHOOSE TEXT HOOK is pressed.
+        WallByHand();
+    } else if (word == QStringLiteral("window-maximize")) {
+        window()->showMaximized(); // as the title bar's button does
+    } else if (word == QStringLiteral("window-say")) {
+        // How the window stands, for a test to read in the log.
+        qInfo("window: %s, %s", window()->isVisible() ? "shown" : "hidden",
+              window()->isFullScreen() ? "full screen" : window()->isMaximized() ? "maximized" : "normal");
     } else if (word == QStringLiteral("drag")) {
         // drag X1 Y1 X2 Y2 (on the sheet): the pointer pressed, moved and let go.
         const QStringList at = rest.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        if (at.size() == 4 && shelf_on) {
+        if (at.size() == 4 && !wizard_on) {
+            const double fit = std::min(width() / SheetW, height() / SheetH);
+            const QPointF from(at[0].toDouble(), at[1].toDouble()), to(at[2].toDouble(), at[3].toDouble());
+            const auto send = [&](QEvent::Type type, double part, Qt::MouseButton button, Qt::MouseButtons buttons) {
+                const QPointF on = from + (to - from) * part;
+                const QPointF local((width() - SheetW * fit) / 2 + on.x() * fit, (height() - SheetH * fit) / 2 + on.y() * fit);
+                QMouseEvent event(type, local, mapToGlobal(local), button, buttons, Qt::NoModifier);
+                QCoreApplication::sendEvent(this, &event);
+            };
+            send(QEvent::MouseButtonPress, 0, Qt::LeftButton, Qt::LeftButton);
+            for (int i = 1; i <= 8; ++i) {
+                send(QEvent::MouseMove, i / 8.0, Qt::NoButton, Qt::LeftButton);
+            }
+            send(QEvent::MouseButtonRelease, 1, Qt::LeftButton, Qt::NoButton);
+        } else if (at.size() == 4) {
             ShelfClick(QPointF(at[0].toDouble(), at[1].toDouble()));
             if (wizard_on) {
                 WizardDrag(QPointF(at[2].toDouble(), at[3].toDouble()), true);
@@ -5393,6 +3836,7 @@ void HomeWindow::NextScriptLine() {
 #include "history_page.inc"
 #include "wizard_page.inc"
 #include "wizard_hooks.inc"
+#include "wizard_wall.inc"
 #include "wizard_core_hooks.inc"
 #include "welcome_page.inc"
 #include "home_dictionaries.inc"
@@ -5410,7 +3854,7 @@ bool HomeWindow::OpenPick(int row) {
 }
 
 QRectF HomeWindow::RowPlace() {
-    if (!shelf_on || !shelf_pages) {
+    if (!shelf_pages) {
         return {};
     }
     const QRectF row = row_places.value(RowChoice(Items()[axis_choice]));
@@ -5422,32 +3866,21 @@ QRectF HomeWindow::RowPlace() {
 }
 
 ChoicePicker::Colours HomeWindow::PickerColours() {
-    // The page's own colours and type: the shelf's theme, or the save menu's look.
+    // The page's own colours and type: the theme's.
     ChoicePicker::Colours colours;
     colours.scale = std::min(width() / SheetW, height() / SheetH);
-    if (shelf_on || !look) {
-        if (!shelf_look) {
-            ShelfLoad();
-        }
-        const ShelfLook& l = *shelf_look;
-        colours.card = l.raised.isValid() && l.raised.alpha() > 0 ? l.raised : l.ground;
-        colours.txt = l.ink;
-        colours.sel = l.ink;
-        colours.dim = l.muted;
-        colours.accent = l.accent;
-        colours.rule = l.rule.isValid() && l.rule.alpha() > 0 ? l.rule : l.muted;
-        colours.title = ShelfFont(l.mono, 11, 0.14, colours.scale);
-        colours.row = ShelfFont(l.text, 16, 0, colours.scale);
-    } else {
-        colours.card = look->page;
-        colours.txt = look->txt;
-        colours.sel = look->txt;
-        colours.dim = look->dim.alpha() > 0 ? look->dim : look->txt;
-        colours.accent = look->theme.Colour(QStringLiteral("accent"), look->tab_txt);
-        colours.rule = colours.dim;
-        colours.title = look->note;
-        colours.row = look->row;
+    if (!shelf_look) {
+        ShelfLoad();
     }
+    const ShelfLook& l = *shelf_look;
+    colours.card = l.raised.isValid() && l.raised.alpha() > 0 ? l.raised : l.ground;
+    colours.txt = l.ink;
+    colours.sel = l.ink;
+    colours.dim = l.muted;
+    colours.accent = l.accent;
+    colours.rule = l.rule.isValid() && l.rule.alpha() > 0 ? l.rule : l.muted;
+    colours.title = ShelfFont(l.mono, 11, 0.14, colours.scale);
+    colours.row = ShelfFont(l.text, 16, 0, colours.scale);
     return colours;
 }
 
@@ -5467,7 +3900,6 @@ void HomeWindow::OpenChoices(const QString& title, const QStringList& said, int 
         colours.beside = beside;
         colours.row = shelf_look ? ShelfFont(shelf_look->text, 14, 0, colours.scale) : colours.row;
     }
-    HoverNone();
     sounds.Play(Sound::Select);
     if (focus && !beside.isEmpty()) {
         // What is tried can be the page's own look: the list follows it.

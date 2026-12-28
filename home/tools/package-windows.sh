@@ -121,6 +121,7 @@ for core in "$forks"/station/build-core-windows/bin/reader_core_*.dll \
             "$forks"/flycast/build-core-windows/reader_core_*.dll \
             "$forks"/ppsspp/build-core-windows/reader_core_*.dll \
             "$forks"/azahar/build-core-windows/bin/Release/reader_core_*.dll \
+            "$forks"/melonds/build-core-windows/bin/reader_core_*.dll \
             "$forks"/eden/build-core-windows/bin/reader_core_*.dll; do
   [ -f "$core" ] || continue
   # A build folder's stripped copy of a core (PPSSPP's) is not a core of its own.

@@ -9,10 +9,6 @@
 #include <string>
 #include <string_view>
 #include "reader/core/types.h"
-// A core of Furoshiki has no save sync of its own (the program is the client).
-#if !defined(READER_CORE) && !defined(READER_NO_SAVE_SYNC)
-#include "reader/save_sync/host.h"
-#endif
 
 // How the reader layer every reader fork shares is tied to this emulator, where it asks for it
 // by name: the text engine's way into the game (GameHost; emulator.cpp), save sync's start and
@@ -55,14 +51,6 @@ void ReportUnusableHook(u32 pc, const std::string& why);
 [[nodiscard]] std::string GameId(u64 title_id);
 /// The other way round: 0 when `game_id` is not a title ID.
 [[nodiscard]] u64 TitleId(std::string_view game_id);
-
-/// Starts save sync if it is not yet; whether it is now.
-bool EnsureSaveSync();
-/// The settings of the Android app's Save sync page (reader/SaveSync.kt): starts save sync
-/// where it can and hands them over.
-#if !defined(READER_CORE) && !defined(READER_NO_SAVE_SYNC)
-void ConfigureSaveSync(const SaveSync::Host::Settings& settings);
-#endif
 
 /// Presses or lets go of a button of the console, by its number (console.h: the Android app's
 /// numbers, NativeLibrary.ButtonType): touch play's presses, as a device of the reader's own.

@@ -54,7 +54,7 @@ object SourceAddress {
     }
 
     /** A note's id, and the field that had to be given an address for it (to remember). */
-    data class Added(val id: Long, val field: String?)
+    data class Added(val id: Long, val field: String?, val fields: Map<String, String>)
 
     /**
      * Adds the note. [known] is the field an earlier card had to be given an address in; it
@@ -74,12 +74,12 @@ object SourceAddress {
     ): Added {
         val first = if (known.isNullOrEmpty()) fields else with(fields, known, url, title)
         try {
-            return Added(client.addNote(deck, model, first, tags, duplicates), known?.takeIf { first !== fields })
+            return Added(client.addNote(deck, model, first, tags, duplicates), known?.takeIf { first !== fields }, first)
         } catch (e: AnkiException) {
             val field = askedFor(e.message) ?: throw e
             val second = with(first, field, url, title)
             if (second === first) throw e // nothing to give, or it has one and is refused all the same
-            return Added(client.addNote(deck, model, second, tags, duplicates), field)
+            return Added(client.addNote(deck, model, second, tags, duplicates), field, second)
         }
     }
     private val ADDRESS = Regex("https?://[^\\s<>\"']+")

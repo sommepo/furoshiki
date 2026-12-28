@@ -13,6 +13,7 @@ The "game" has three threads: one that says each character twice as it is drawn,
 and the window's title.
 """
 import json
+import os
 import sys
 import threading
 import time
@@ -35,9 +36,32 @@ def doubled(text):
     return "".join(c + c for c in text.replace("\n", ""))
 
 
+def tagged(text):
+    """The line as a script engine keeps it, with a label before it and tags in it."""
+    half = len(text) // 2
+    return "WindowMessage\n%s[r]%s[l][p]" % (text[:half], text[half:])
+
+
+def followed(path):
+    """The lines that tools/fake_window.py says it shows ("LINE <text>"), from now on."""
+    with open(path, encoding="utf-8") as log:
+        log.seek(0, 2)
+        while True:
+            line = log.readline()
+            if not line:
+                time.sleep(0.05)
+            elif line.startswith("LINE "):
+                yield line[5:].strip()
+
+
 def sentences(pid):
     """(thread index, text) for ever, as a game being read goes on."""
     yield 2, "怪盗の夜 ver1.02"
+    if os.environ.get("HOOK_STANDIN_FOLLOWS"):
+        # Adding a game: the hook says what the fake game's window shows, when it shows it.
+        for line in followed(os.environ["HOOK_STANDIN_FOLLOWS"]):
+            yield 0, doubled(line)
+            yield 1, tagged(line) if os.environ.get("HOOK_STANDIN_TAGS") else line
     while True:
         for line in STORY:
             yield 0, doubled(line)

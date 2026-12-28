@@ -160,7 +160,7 @@ void ReaderControl::Pump(QLocalSocket* socket) {
 }
 
 void ReaderControl::SendPointer(const QPointF& position, int kind,
-                                Qt::KeyboardModifiers modifiers) {
+                                Qt::KeyboardModifiers modifiers, Qt::MouseButton with) {
     pointer_at = position;
     const QPoint local = position.toPoint();
     const QPoint global = render_window->mapToGlobal(local);
@@ -169,8 +169,8 @@ void ReaderControl::SendPointer(const QPointF& position, int kind,
     const QEvent::Type type = kind == PointerPress     ? QEvent::MouseButtonPress
                               : kind == PointerRelease ? QEvent::MouseButtonRelease
                                                        : QEvent::MouseMove;
-    const Qt::MouseButton button = kind == PointerMove ? Qt::NoButton : Qt::LeftButton;
-    const Qt::MouseButtons buttons = kind == PointerPress ? Qt::LeftButton : Qt::NoButton;
+    const Qt::MouseButton button = kind == PointerMove ? Qt::NoButton : with;
+    const Qt::MouseButtons buttons = kind == PointerPress ? with : Qt::NoButton;
     // To the game's display surface where an emulator draws into a window of its own embedded
     // in the main window (PCSX2's DisplaySurface): a real pointer's events arrive there and the
     // reader takes them; to the render window otherwise.
@@ -252,11 +252,14 @@ QString ReaderControl::Status() const {
                             {QStringLiteral("message"), overlay->Message()}});
 
     const LookupPopup* popup = controller->Lookups().Popup();
-    QJsonObject popup_state{{QStringLiteral("open"), popup->isVisible()}};
-    if (popup->isVisible()) {
+    QJsonObject popup_state{{QStringLiteral("open"), popup->IsOpen()}};
+    if (popup->IsOpen()) {
         const QPoint origin =
-            popup->mapToGlobal(QPoint(0, 0)) - render_window->mapToGlobal(QPoint(0, 0));
-        popup_state.insert(QStringLiteral("rect"), Rect(QRectF(origin, popup->size())));
+            popup->Box().topLeft() - render_window->mapToGlobal(QPoint(0, 0));
+        const auto in_box = [within = popup->BoxInWindow().topLeft()](const QRect& box) {
+            return Rect(box.isNull() ? box : box.translated(-within));
+        };
+        popup_state.insert(QStringLiteral("rect"), Rect(QRectF(origin, popup->Box().size())));
         popup_state.insert(QStringLiteral("text"), popup->PlainText());
         QJsonArray boxes;
         for (int i = 0; i < popup->ResultCount(); ++i) {
@@ -268,8 +271,8 @@ QString ReaderControl::Status() const {
                                           : state == State::Checking ? QStringLiteral("checking")
                                           : state == State::Away     ? QStringLiteral("away")
                                                                      : QStringLiteral("in-deck")},
-                {QStringLiteral("add"), Rect(popup->AddBox(i))},
-                {QStringLiteral("book"), Rect(popup->BookBox(i))}});
+                {QStringLiteral("add"), in_box(popup->AddBox(i))},
+                {QStringLiteral("book"), in_box(popup->BookBox(i))}});
         }
         popup_state.insert(QStringLiteral("results"), boxes);
         popup_state.insert(QStringLiteral("scrolled"), popup->Scrolled());
@@ -379,12 +382,14 @@ QImage ReaderControl::Compose(const QImage& frame, bool pointer) const {
         painter.drawPixmap(0, 0, overlay->grab());
     }
     LookupPopup* popup = controller->Lookups().Popup();
-    if (popup->isVisible()) {
+    if (popup->IsOpen()) {
         // Where the reader placed it (a stand-in screen may show it elsewhere).
         const QVariant placed = popup->property("placed_at");
-        painter.drawPixmap(placed.isValid() ? placed.toPoint()
-                                            : popup->mapToGlobal(QPoint(0, 0)) - render_window->mapToGlobal(QPoint(0, 0)),
-                           popup->grab());
+        const QRect box = popup->BoxInWindow();
+        painter.drawPixmap((placed.isValid() ? placed.toPoint()
+                                             : popup->mapToGlobal(QPoint(0, 0)) - render_window->mapToGlobal(QPoint(0, 0))) +
+                               box.topLeft(),
+                           popup->grab(box));
     }
     AudioPrompt* prompt = controller->Lookups().Prompt();
     if (prompt->isVisible()) {
@@ -473,6 +478,18 @@ void ReaderControl::Run(const QString& command, const Reply& reply) {
         reply(text.isEmpty() ? QStringLiteral("OK") : QStringLiteral("OK ") + text);
     };
     try {
+        // A place on the picture is two numbers.
+        if (name == QStringLiteral("click") || name == QStringLiteral("right-click") ||
+            name == QStringLiteral("press") || name == QStringLiteral("release") ||
+            name == QStringLiteral("move")) {
+            bool x = false, y = false;
+            (void)parts.value(1).toDouble(&x);
+            (void)parts.value(2).toDouble(&y);
+            if (!x || !y) {
+                reply(QStringLiteral("ERR %1 X Y").arg(name));
+                return;
+            }
+        }
         // The console's own commands first (qt/host.cpp): its buttons, its menu, its memory;
         // a fork may answer one of the commands below in its own way there.
         if (HostCommand(name, parts, rest, reply, this)) {
@@ -490,6 +507,15 @@ void ReaderControl::Run(const QString& command, const Reply& reply) {
             SendPointer(at, PointerPress, Qt::NoModifier);
             SendPointer(at, PointerRelease, Qt::NoModifier);
             ok();
+        } else if (name == QStringLiteral("right-click")) {
+            // right-click X Y [MS]: held a moment, as a game reads its mouse once a frame.
+            const QPointF at(number(1), number(2));
+            const int hold = parts.size() > 3 ? parts.value(3).toInt() : 60;
+            SendPointer(at, PointerPress, Qt::NoModifier, Qt::RightButton);
+            QTimer::singleShot(hold, this, [this, at, reply] {
+                SendPointer(at, PointerRelease, Qt::NoModifier, Qt::RightButton);
+                reply(QStringLiteral("OK"));
+            });
         } else if (name == QStringLiteral("press")) {
             SendPointer(QPointF(number(1), number(2)), PointerPress, Qt::NoModifier);
             ok();
@@ -781,7 +807,7 @@ void ReaderControl::Run(const QString& command, const Reply& reply) {
             const int index = parts.value(1).toInt();
             const QRect box = name == QStringLiteral("popup-add") ? popup->AddBox(index)
                                                                   : popup->BookBox(index);
-            if (!popup->isVisible() || box.isNull()) {
+            if (!popup->IsOpen() || box.isNull()) {
                 reply(QStringLiteral("ERR no such box"));
                 return;
             }
@@ -804,7 +830,7 @@ void ReaderControl::Run(const QString& command, const Reply& reply) {
                    .arg(Games::Covers(id))
                    .arg(Games::Badged(picture, id).save(file) ? file : QStringLiteral("(not written)")));
         } else if (name == QStringLiteral("menu")) {
-            // What the Reader menu says right now.
+            // The reader's actions as they are now.
             controller->TriggerAction(QStringLiteral("reader_refresh_menu"));
             QJsonArray entries;
             const std::function<void(const QMenu*, const QString&)> walk =
@@ -867,11 +893,6 @@ void ReaderControl::Run(const QString& command, const Reply& reply) {
                 return;
             }
             QTimer::singleShot(0, action, [action] { action->trigger(); });
-            ok();
-        } else if (name == QStringLiteral("first-start")) {
-            // The questions of the first start (save sync, dictionaries, Anki), which this
-            // channel otherwise keeps away. Each is asked once per install.
-            QTimer::singleShot(0, controller, [this] { controller->FirstStart(); });
             ok();
         } else if (name == QStringLiteral("backlog")) {
             auto& session = ReaderSession::Instance();

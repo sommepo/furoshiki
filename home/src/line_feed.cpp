@@ -127,8 +127,13 @@ QList<Feed::Out> Feed::Take(const QString& raw, qint64 now) {
     const QString& before = waiting ? pending : handed;
     const qint64 before_at = waiting ? pending_at : handed_at;
     Verdict verdict = Compare(before, text);
-    if ((verdict == Verdict::CarriesOn || verdict == Verdict::PartOf) && now - before_at > CarryMs) {
-        verdict = Verdict::New;
+    if (verdict == Verdict::CarriesOn || verdict == Verdict::PartOf) {
+        // Once the line before was handed over, only its exact text counts: what is sent is exact, so
+        // 「はい、行こう」 after 「はい」 is another line, and not the first with more after it.
+        const bool exact = verdict == Verdict::CarriesOn ? text.startsWith(before) : before.startsWith(text);
+        if (now - before_at > CarryMs || (!waiting && !exact)) {
+            verdict = Verdict::New;
+        }
     }
     switch (verdict) {
     case Verdict::Junk:

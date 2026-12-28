@@ -51,6 +51,8 @@ public:
     std::function<void()> files_ask;
     /// Every game the Game scripts page knows (its console, in the library, with a script).
     std::function<QList<ScriptGame>()> games;
+    /// The systems that the library's games are for, by their consoles' keys.
+    std::function<QSet<QString>()> needed;
     /// The program's own licences (Settings › About › Open-source licences).
     std::function<void()> program_licences;
     /// A loaded core's options page, by its console's key: false when it has none here.
@@ -99,6 +101,9 @@ private:
     void InstallMany(const QStringList& ids);
     void ToggleMark(const QString& id);
     void MarkAll(bool on);
+    /// Ticks the missing cores of the library's games, and no other.
+    void SelectMissing();
+    void MarksChanged();
     [[nodiscard]] QStringList Target() const;
     [[nodiscard]] QStringList RemovableOf(const QStringList& ids) const;
     [[nodiscard]] QStringList InstallableOf(const QStringList& ids) const;
@@ -141,6 +146,8 @@ private:
     bool tight{};
     QString current; ///< The list's chosen core
     QSet<QString> marked; ///< Cores ticked in the list
+    CoreSpace marked_space; ///< What installing the ticked cores takes
+    QStringList missing;    ///< The cores that the library's games have not got
     QString open;    ///< The core whose page is shown; empty for the list
     bool from_options{}; ///< `open` was opened from the core's options: back goes there
     void Back();

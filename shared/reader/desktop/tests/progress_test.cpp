@@ -162,7 +162,7 @@ end)
 // Lua's count hook, which stops a profile that runs too long, never runs inside the string
 // library's pattern matching: a pattern that backtracks without end would hold the game's
 // thread (and the engine's lock) for seconds. The match counts its own steps instead
-// (reader/lua/lstrlib.c) and gives up with an error.
+// (third_party/lua/lstrlib.c) and gives up with an error.
 TEST_CASE("a pattern too complex to match is an error, and a quick one", "[progress]") {
     std::string memory(0x100, '\0');
     auto& engine = Reader::Engine::Instance();

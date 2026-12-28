@@ -36,6 +36,7 @@ object Bios {
         val extension = name.substringAfterLast('.', "").lowercase()
         return when (key) {
             "ps1" -> length in PS1_SIZES
+            "saturn" -> length == 0x80000L
             "ps2" -> extension !in ARCHIVES && length in PS2_SIZES
             "psvita" -> extension == "pup"
             // Another console's files (keys): any file counts, as before.
@@ -85,6 +86,7 @@ object Bios {
             State.MISSING -> when (key) {
                 "ps1" -> context.getString(R.string.bios_missing_ps1, usual)
                 "ps2" -> context.getString(R.string.bios_missing_ps2, usual)
+                "saturn" -> context.getString(R.string.bios_missing_saturn, usual)
                 "psvita" -> context.getString(R.string.bios_missing_psvita, usual)
                 else -> context.getString(R.string.game_no_bios, folder)
             }
@@ -93,6 +95,7 @@ object Bios {
                 when (key) {
                     "ps1" -> context.getString(R.string.bios_zipped_ps1, where)
                     "ps2" -> context.getString(R.string.bios_zipped_ps2, where)
+                    "saturn" -> context.getString(R.string.bios_zipped_saturn, where)
                     "psvita" -> context.getString(R.string.bios_zipped_psvita, where)
                     else -> context.getString(R.string.game_no_bios, folder)
                 }

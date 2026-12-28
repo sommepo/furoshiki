@@ -8,12 +8,10 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
-#include <QPointF>
 #include <QThread>
 #include <QWidget>
 #include "core/core.h"
 #include "core/frontend/emu_window.h"
-#include "reader/qt/host.h" // Reader fork
 
 class QKeyEvent;
 class QTouchEvent;
@@ -119,10 +117,6 @@ signals:
     void HideLoadingScreen();
 };
 
-// Reader fork: what the reader layer does with the pointer (the mouse, or a finger) before the
-// game gets it (citra_qt/reader/host.h). Positions are those of the render window.
-using ReaderPointerFilter = ReaderUi::ReaderPointerFilter;
-
 class GRenderWindow : public QWidget, public Frontend::EmuWindow {
     Q_OBJECT
 
@@ -171,13 +165,6 @@ public:
 
     std::pair<u32, u32> ScaleTouch(const QPointF pos) const;
 
-    /// Reader fork: who gets the pointer first (see ReaderPointerFilter), or nobody.
-    void SetReaderPointerFilter(ReaderPointerFilter* filter) {
-        reader_filter = filter;
-        reader_has_pointer = false;
-        reader_has_touch = false;
-    }
-
 public slots:
 
     void OnEmulationStarting(EmuThread* emu_thread);
@@ -215,12 +202,6 @@ private:
 #endif
 
     QWidget* child_widget = nullptr;
-
-    // Reader fork
-    ReaderPointerFilter* reader_filter = nullptr;
-    bool reader_has_pointer = false; ///< The mouse button that is down was taken by the reader
-    bool reader_has_touch = false;   ///< The finger that is down was taken by the reader
-    QPointF reader_touch_position;
 
     EmuThread* emu_thread;
     Core::System& system;

@@ -1,0 +1,23 @@
+{
+ "title": "歌月十夜",
+ "ids": [
+  "NS_538C7F8B"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v47",
+ "vndb_also": [
+  "v7"
+ ],
+ "anilist": null,
+ "guide": null,
+ "jiten": 129939,
+ "jiten_figures": {
+  "difficulty": 2.95,
+  "words": 202726,
+  "decks": [
+   129939
+  ],
+  "fetched": "2026-12-26"
+ }
+}

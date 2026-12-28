@@ -223,20 +223,24 @@ QList<ConsoleFaces> FacesOnConsoles() {
 }
 
 QString ConsoleFaceName(const QString& console, const QString& place) {
-    static const QStringList playstation{QStringLiteral("ps1"), QStringLiteral("ps2"), QStringLiteral("psp"), QStringLiteral("psvita"), QStringLiteral("ps3")};
-    static const QStringList lettered{QStringLiteral("switch"), QStringLiteral("3ds"), QStringLiteral("nds"), QStringLiteral("dc"),
-                                      QStringLiteral("gba")};
-    const QList<ConsoleFaces> rows = FacesOnConsoles();
-    // The third row is a lettered console in every build, and these all have the same letters.
-    const ConsoleFaces* row = playstation.contains(console) ? &rows[1] : lettered.contains(console) ? &rows[2] : nullptr;
-    if (row == nullptr) {
+    static const QStringList faces{QStringLiteral("south"), QStringLiteral("east"), QStringLiteral("west"), QStringLiteral("north")};
+    if (!faces.contains(place)) {
         return {};
     }
-    return place == QStringLiteral("south")   ? row->south
-           : place == QStringLiteral("east")  ? row->east
-           : place == QStringLiteral("west")  ? row->west
-           : place == QStringLiteral("north") ? row->north
-                                              : QString();
+    const std::string_view mark = Controllers::ConsoleMark(console.toStdString(), place.toStdString(), Controllers::App::Desktop);
+    return QString::fromUtf8(mark.data(), static_cast<qsizetype>(mark.size()));
+}
+
+Names OverGame(const Names& own, const QString& console, const Controllers::Moved& moved) {
+    Names out = own;
+    const std::string key = console.toStdString();
+    const std::pair<const char*, QString*> places[] = {
+        {"south", &out.south}, {"east", &out.east}, {"west", &out.west}, {"north", &out.north}, {"l1", &out.l1}, {"r1", &out.r1},
+        {"l2", &out.l2}, {"r2", &out.r2}, {"l3", &out.l3}, {"r3", &out.r3}, {"select", &out.select}, {"start", &out.start}};
+    for (const auto& [place, name] : places) {
+        *name = QString::fromStdString(Controllers::MarkInGame(key, place, Controllers::App::Desktop, moved, name->toStdString()));
+    }
+    return out;
 }
 
 void SetCurrent(const Names& names) {

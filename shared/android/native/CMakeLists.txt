@@ -5,9 +5,13 @@
 # Furoshiki's native build takes this folder in, an app with no native code of its own names it
 # in its build.gradle.kts, and reader.gradle builds it for this computer for the JVM tests.
 #   READER_LOGIC_PACKAGE   the app's package (android.namespace), which the bridge's names carry
+#   READER_LOGIC_DICT      ON: the dictionary engine (../../dict) and its bridge are in the library
+#                          too, for an app without native code of its own. Furoshiki has them in
+#                          libfuroshiki.so.
 
 cmake_minimum_required(VERSION 3.22)
-project(reader_logic_android CXX)
+option(READER_LOGIC_DICT "The dictionary engine in libreader_logic.so" OFF)
+project(reader_logic_android C CXX)
 
 if(NOT READER_LOGIC_PACKAGE)
 	message(FATAL_ERROR "READER_LOGIC_PACKAGE is not set: the app's package")
@@ -23,6 +27,13 @@ set_target_properties(reader_logic_jni PROPERTIES OUTPUT_NAME reader_logic CXX_S
 	CXX_STANDARD_REQUIRED ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 target_compile_definitions(reader_logic_jni PRIVATE READER_LOGIC_PACKAGE=${package})
 target_link_libraries(reader_logic_jni PRIVATE reader_logic)
+if(READER_LOGIC_DICT)
+	get_filename_component(READER_SHARED "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+	set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+	include("${READER_SHARED}/dict/dict.cmake")
+	target_sources(reader_logic_jni PRIVATE dictionary_jni.cpp)
+	target_link_libraries(reader_logic_jni PRIVATE reader_dict)
+endif()
 if(ANDROID)
 	target_link_options(reader_logic_jni PRIVATE "-Wl,--no-undefined" "-Wl,-z,max-page-size=16384")
 else()

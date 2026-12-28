@@ -12,6 +12,9 @@
 #include <QHash>
 #include <QStringList>
 #include <QWidget>
+#include <memory>
+#include <QTimer>
+#include "hook_fetch.h"
 #include "dictionary_panel.h"
 #include "line_titles.h"
 
@@ -34,7 +37,7 @@ class Download;
  */
 class OcrPanel : public QWidget {
 public:
-    enum Tab { Games, Engines };
+    enum Tab { Games, Engines, TextHooks };
 
     explicit OcrPanel(QWidget* parent);
     ~OcrPanel() override;
@@ -87,6 +90,11 @@ private:
         bool on{true};
     };
     /// A line of the Engines list.
+    /// A line of the Text hooks list: a tool that gets a PC game's text (hook_fetch.h).
+    struct Tool {
+        QString key, name, line, state;
+        bool there{};
+    };
     enum Engine { BuiltIn, Vocr, ScreenAi, OneOcr, Lens, Service };
     enum Filter { AllGames, CoreGames, WindowGames, Off };
     struct Hit {
@@ -117,6 +125,13 @@ private:
     void SetAuto(bool on);
     [[nodiscard]] QList<Do> EngineDoes(Engine engine);
     void EngineActions();
+    [[nodiscard]] QList<Do> ToolDoes(const Tool& tool);
+    void ToolActions();
+    void FetchTool(const QString& key);
+    void AskRemoveTool(const Tool& tool);
+    void PaintTools(QPainter& p, const Button& button);
+    /// The rows of the tab that is shown.
+    [[nodiscard]] int Rows() const;
     /// OCR runs on that engine from now on; one with nothing set up asks for its settings.
     void Use(Engine engine);
     /// Downloads an engine of engines.json (meikiocr first where VOCR6 needs it).
@@ -173,6 +188,10 @@ private:
     bool one_ocr_installed{};
     QPointer<OcrEngines::Download> download;
     qint64 download_done{}, download_total{};
+    QList<Tool> tools;
+    int tool_at{};
+    std::unique_ptr<Hooks::Fetch> tool_fetch;
+    QTimer tool_tick;      ///< Draws a tool's download as it goes on
     QString download_id;   ///< The engine downloading
     QStringList download_next; ///< Engines to download after it
     mutable QHash<QString, QPixmap> covers;

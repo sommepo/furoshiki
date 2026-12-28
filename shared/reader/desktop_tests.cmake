@@ -56,18 +56,25 @@ target_link_libraries(reader_core_tests PRIVATE ${READER_TESTS_ENGINE} Catch2::C
 # The rules both apps share (shared/logic.cmake), without Qt.
 include("${READER_SHARED}/logic.cmake")
 add_executable(reader_logic_tests EXCLUDE_FROM_ALL
+	${READER_SHARED}/controllers/tests/game_marks.cpp
+	${READER_SHARED}/controllers/tests/pad_model.cpp
 	${READER_SHARED}/anki/tests/anki_rules.cpp
+	${READER_SHARED}/anki/tests/card_template.cpp
 	${READER_SHARED}/library/tests/library.cpp
 	${READER_SHARED}/logs/tests/log_rules.cpp
 	${READER_SHARED}/ocr/tests/ocr_rules.cpp
 	${READER_SHARED}/reader/desktop/tests/steam_pad_cases.cpp
+	${READER_SHARED}/reader/desktop/tests/lookup_cases.cpp
 	${READER_SHARED}/saves/tests/psp_stick.cpp
 	${READER_SHARED}/scripts/tests/script_store.cpp
 	${READER_SHARED}/stats/tests/reading_history.cpp
 	${READER_SHARED}/stats/tests/reading_time.cpp
-	${READER_SHARED}/cores/tests/core_store.cpp)
+	${READER_SHARED}/cores/tests/core_store.cpp
+	${READER_SHARED}/backlog/tests/backlog_export.cpp
+	${READER_SHARED}/jiten/tests/jiten_account.cpp)
 set_target_properties(reader_logic_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON AUTOMOC OFF)
 target_include_directories(reader_logic_tests SYSTEM PRIVATE "${READER_JSON_DIR}")
+target_compile_definitions(reader_logic_tests PRIVATE READER_CONTROLLERS_DIR="${READER_SHARED}/controllers")
 target_link_libraries(reader_logic_tests PRIVATE reader_logic Catch2::Catch2WithMain Threads::Threads)
 
 if(NOT MSVC)

@@ -1,0 +1,36 @@
+{
+ "keys": [
+  ["  ak_0123456789abcdef\n", "ak_0123456789abcdef"],
+  ["ak_0123456789\r\nX-Other: 1", ""],
+  ["0123456789abcdef", ""],
+  ["ak_", ""],
+  ["", ""]
+ ],
+ "statuses": [
+  [{"deckId": 5, "status": 3, "isFavourite": false}, 3],
+  [{"deckId": 5, "status": 0}, 0],
+  [{"deckId": 5, "status": 9}, null],
+  [{"deckId": 5, "status": "Completed"}, null],
+  [[1], null]
+ ],
+ "bodies": [
+  [3, 2, {"status": 3, "date": "2026-01-31"}],
+  [2, 3, {"status": 2, "date": "2026-01-31", "newEntry": true}],
+  [2, 5, {"status": 2, "date": "2026-01-31"}],
+  [5, 3, {"status": 5, "date": "2026-01-31", "newEntry": true}],
+  [4, 3, {"status": 4, "date": "2026-01-31"}],
+  [0, 2, null]
+ ],
+ "characters": [
+  [{"status": 2, "entries": [{"id": 7, "charactersRead": null, "isCurrent": true}]}, 1200, {"entry": 7, "count": 1200}],
+  [{"status": 2, "entries": [{"id": 7, "charactersRead": 1199, "isCurrent": true}]}, 1200, {"entry": 7, "count": 1200}],
+  [{"status": 2, "entries": [{"id": 7, "charactersRead": 1200, "isCurrent": true}]}, 1200, null],
+  [{"status": 2, "entries": [{"id": 7, "charactersRead": 90000, "isCurrent": true}]}, 1200, null],
+  [{"status": 2, "entries": [{"id": 7, "charactersRead": null, "isCurrent": true}]}, 0, null],
+  [{"status": 3, "entries": [{"id": 7, "charactersRead": null, "isCurrent": true}]}, 1200, null],
+  [{"status": 2, "entries": [{"id": 3, "charactersRead": 500, "isCurrent": false}, {"id": 7, "charactersRead": null, "isCurrent": true}]}, 1200, null],
+  [{"status": 2, "entries": [{"id": 7, "charactersRead": null, "isCurrent": false}]}, 1200, null],
+  [{"status": 0, "entries": []}, 1200, null],
+  [{"message": "nothing"}, 1200, null]
+ ]
+}

@@ -40,14 +40,18 @@ object Places {
         "system4" to ("System 4" to "System 4"),
         "bgi" to ("BGI" to "BGI"),
         "lucifen" to ("Lucifen" to "Lucifen"),
+        "nscripter" to ("NScripter" to "NScripter"),
     )
 
     /**
-     * A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI, Lucifen, KiriKiri, NScripter, CatSystem2), not a
+     * A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI, Lucifen, KiriKiri, NScripter, CatSystem2, Siglus), not a
      * console's: its games are PC games, each engine with its own place in the game lists.
      */
     fun isPcEngine(key: String): Boolean = key == "system4" || key == "bgi" || key == "lucifen" || key == "kirikiri" ||
-        key == "nscripter" || key == "catsystem2"
+        key == "nscripter" || key == "catsystem2" || key == "siglus"
+
+    /** Whether [key]'s games are played with a mouse: a finger on the picture, and the reader's cursor, are that mouse. */
+    fun hasMouse(key: String): Boolean = isPcEngine(key) || key == "pc98"
 
     /** The engine a PC engine core plays, as a game's details say it ("System 4"); empty for a console. */
     val ENGINES: Map<String, String> = mapOf(
@@ -57,6 +61,7 @@ object Places {
         "kirikiri" to "KiriKiri",
         "nscripter" to "NScripter",
         "catsystem2" to "CatSystem2",
+        "siglus" to "Siglus",
     )
 
     fun shortName(key: String): String = NAMES[key]?.first ?: extraCore(key)?.shortName?.ifEmpty { key } ?: key
@@ -74,6 +79,7 @@ object Places {
         "system4" to "libreader_core_xsystem4.so",
         "bgi" to "libreader_core_openbgi.so",
         "lucifen" to "libreader_core_lucifen.so",
+        "nscripter" to "libreader_core_nscripter.so",
     )
 
     // Each process takes its own snapshot. A scan process may outlive a change in Settings.

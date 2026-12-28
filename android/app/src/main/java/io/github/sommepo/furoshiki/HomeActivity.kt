@@ -357,14 +357,14 @@ class HomeActivity : AppCompatActivity() {
         Places.playSettings(this).raw(PlaySetting.ANKI_TAGS, console, game),
     ) { setAnki(PlaySetting.ANKI_TAGS, it, console, game) }
 
-    private fun askDriverVariablesNow() {
+    private fun askDriverVariablesNow(console: String) {
         val kept = Places.playSettings(this)
         askLine(
             "Driver variables", "Mesa variables, separated by spaces. For example: TU_DEBUG=sysmem",
-            kept.raw(GpuDrivers.SETTING_VARIABLES, GpuDrivers.CONSOLE),
+            kept.raw(GpuDrivers.settingVariables(console), console),
         ) { typed ->
             if (GpuDrivers.variablesFit(typed)) {
-                Places.playSettings(this).set(GpuDrivers.SETTING_VARIABLES, typed, GpuDrivers.CONSOLE)
+                Places.playSettings(this).set(GpuDrivers.settingVariables(console), typed, console)
                 callPage("Front.reload()")
             } else {
                 Toast.makeText(this, "Couldn't save variables. Use NAME=value with names starting with TU_, FD_, IR3_, or MESA_.", Toast.LENGTH_LONG).show()
@@ -1338,6 +1338,8 @@ class HomeActivity : AppCompatActivity() {
      */
     @Volatile
     private var rawKeys = false
+    /** Back is down, and Button mapping took the press. */
+    private var rawBack = false
 
     /** The popup's editor has the controller, to try the popup with it (tryPopup). */
     @Volatile
@@ -1471,7 +1473,15 @@ class HomeActivity : AppCompatActivity() {
     // A controller works the page as the desktop's: the page takes keys, the rest are told here.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // The mapping screen learns buttons by place (FaceButtons); the shelf's own keys stay the device's.
-        if (rawKeys && rawKey(FaceButtons.byPlace(event, FaceButtons.nintendo(this)))) return true
+        if (rawKeys && rawKey(FaceButtons.byPlace(event, FaceButtons.nintendo(this)))) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) rawBack = event.action == KeyEvent.ACTION_DOWN
+            return true
+        }
+        // The press closed Button mapping, so its release is not a second Back.
+        if (rawBack && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) rawBack = false
+            return true
+        }
         // Handle Back hierarchically: first close any settings screen on the secondary display,
         // then let the WebView dismiss open modals or step up one navigation level, and leave the
         // app only from the top level (never when acting as the home launcher).
@@ -1618,16 +1628,16 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    /** The game whose GPU driver the file picker is choosing ("" for every PlayStation 2 game). */
+    /** The console and the game whose GPU driver the file picker is choosing ("" for every game of the console). */
     @Volatile
-    private var driverFor = ""
+    private var driverFor = "" to ""
     private val pickDriver = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
         val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
-        installDriver(driverFor) {
+        installDriver(driverFor.first, driverFor.second) {
             GpuDrivers.install(this, name) { contentResolver.openInputStream(uri) ?: throw java.io.IOException("The file couldn't be opened") }
         }
     }
@@ -1636,13 +1646,13 @@ class HomeActivity : AppCompatActivity() {
     @Volatile
     private var driverReleases: Map<String, GpuDrivers.Release> = emptyMap()
 
-    /** Installs a driver off the main thread and uses it for [game] ("" for every PlayStation 2 game). */
-    private fun installDriver(game: String, install: () -> GpuDrivers.Installed) {
+    /** Installs a driver off the main thread and uses it for [game] ("" for every game of [console]). */
+    private fun installDriver(console: String, game: String, install: () -> GpuDrivers.Installed) {
         thread(name = "GpuDrivers") {
             try {
                 val driver = install()
-                Places.playSettings(this).set(GpuDrivers.SETTING, driver.id, GpuDrivers.CONSOLE, game)
-                callPage("Front.driverInstalled(${JSONObject.quote(driver.name)}, ${JSONObject.quote(game)})")
+                Places.playSettings(this).set(GpuDrivers.setting(console), driver.id, console, game)
+                callPage("Front.driverInstalled(${JSONObject.quote(driver.name)}, ${JSONObject.quote(console)}, ${JSONObject.quote(game)})")
             } catch (e: java.io.IOException) {
                 callPage("Front.said(${JSONObject.quote("Couldn't install driver: ${e.message ?: e.javaClass.simpleName}")})")
             }
@@ -1917,6 +1927,10 @@ class HomeActivity : AppCompatActivity() {
         @JavascriptInterface
         fun asset(path: String): String = assets.open("front/$path").bufferedReader().use { it.readText() }
 
+        /** A file of the page's that is not text (pads.js), in base64. */
+        @JavascriptInterface
+        fun assetData(path: String): String = assets.open("front/$path").use { android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP) }
+
         /** Returns true if a secondary display is showing the selected title panel so the primary screen shows only the shelf. */
         @JavascriptInterface
         fun twoScreens(): Boolean = lower != null || LowerActivity.live != null
@@ -1990,10 +2004,10 @@ class HomeActivity : AppCompatActivity() {
             Places.setChosenBios(this@HomeActivity, console, null)
         }
 
-        /** The PlayStation 2's GPU drivers (GpuDrivers.about), for one game or, with "", all of them; empty where the core opens none. */
+        /** A console's GPU drivers (GpuDrivers.about), for one game or, with "", all of them; empty where the core opens none. */
         @JavascriptInterface
-        fun gpuDrivers(game: String): String =
-            if (GpuDrivers.supported(this@HomeActivity)) GpuDrivers.about(this@HomeActivity, game).toString() else ""
+        fun gpuDrivers(console: String, game: String): String =
+            if (GpuDrivers.supported(this@HomeActivity, console)) GpuDrivers.about(this@HomeActivity, console, game).toString() else ""
 
         /** The drivers that a source has for this GPU: the page is handed them (Front.driverReleases). */
         @JavascriptInterface
@@ -2013,15 +2027,15 @@ class HomeActivity : AppCompatActivity() {
 
         /** Downloads one of the drivers last listed and uses it. */
         @JavascriptInterface
-        fun fetchDriver(release: String, game: String) {
+        fun fetchDriver(release: String, console: String, game: String) {
             val wanted = driverReleases[release] ?: return
-            installDriver(game) { GpuDrivers.install(this@HomeActivity, wanted) }
+            installDriver(console, game) { GpuDrivers.install(this@HomeActivity, wanted) }
         }
 
         /** A driver from a file, chosen with Android's picker. */
         @JavascriptInterface
-        fun importDriver(game: String) {
-            driverFor = game
+        fun importDriver(console: String, game: String) {
+            driverFor = console to game
             runOnUiThread { runCatching { pickDriver.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) } }
         }
 
@@ -2030,7 +2044,7 @@ class HomeActivity : AppCompatActivity() {
 
         /** The variables for Mesa drivers, typed. */
         @JavascriptInterface
-        fun askDriverVariables() = runOnUiThread { askDriverVariablesNow() }
+        fun askDriverVariables(console: String) = runOnUiThread { askDriverVariablesNow(console) }
 
 
         /** The games the last look found, each with what was read of it. */
@@ -2073,6 +2087,24 @@ class HomeActivity : AppCompatActivity() {
                 totals.lastDay?.let { game.put("last", it) }
             }
             return list.toString()
+        }
+
+        /** Settings › Library, *Supported games not in library*: whether the shelf shows them too. */
+        @JavascriptInterface
+        fun showsMissing(): Boolean = MissingGames.shown(this@HomeActivity)
+
+        @JavascriptInterface
+        fun showMissing(on: Boolean) {
+            MissingGames.show(this@HomeActivity, on)
+            if (on) MissingGames.refresh(this@HomeActivity, asked = true) { callPage("Front.reload()") }
+        }
+
+        /** The games with a published script that are not in the library, as the page's games are; none while not shown. */
+        @JavascriptInterface
+        fun missing(): String {
+            if (!MissingGames.shown(this@HomeActivity)) return "[]"
+            MissingGames.refresh(this@HomeActivity) { callPage("Front.reload()") }
+            return MissingGames.list(this@HomeActivity).toString()
         }
 
         /**
@@ -2475,6 +2507,30 @@ class HomeActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setPadLayout(layout: String) = FaceButtons.setLayout(this@HomeActivity, layout)
 
+        /** Whose button marks games show: "console", "controller", or "" while it was never chosen. */
+        @JavascriptInterface
+        fun padMarks(): String = ReaderSettings.fresh(this@HomeActivity).getString(PadNames.KEY_MARKS, null).orEmpty()
+
+        @JavascriptInterface
+        fun setPadMarks(marks: String) {
+            if (marks != PadNames.MARKS_CONSOLE && marks != PadNames.MARKS_CONTROLLER) return
+            ReaderSettings.fresh(this@HomeActivity).edit().putString(PadNames.KEY_MARKS, marks).commit()
+        }
+
+        /** The setup's example: `{system, console, own, names}`, each answer's marks and the connected controller's names by place. */
+        @JavascriptInterface
+        fun padMarksExample(): String {
+            // The four face buttons as a row says them, and what the popup's page marks its buttons with.
+            fun marked(one: PadNames.Names) = JSONObject().put("marks", JSONArray(listOf(one.south, one.east, one.west, one.north)))
+                .put("keys", PadNames.popupKeys(one, true))
+            val own = PadNames.connected(this@HomeActivity)
+            val console = io.github.sommepo.furoshiki.reader.NativeLogic.marksExample(own.family == PadNames.PLAYSTATION)
+            val names = JSONObject().put("south", own.south).put("east", own.east).put("west", own.west).put("north", own.north)
+                .put("l1", own.l1).put("r1", own.r1).put("l2", own.l2).put("r2", own.r2)
+            return JSONObject().put("system", if (console == "ps2") "PS2" else "3DS")
+                .put("console", marked(PadNames.onConsole(own, console))).put("own", marked(own)).put("names", names).toString()
+        }
+
         /**
          * The Steam Controller's pads as Furoshiki reads them (steam/SteamPad.Tuning): `{attached,
          * values}`, the rows shown only while one is plugged in.
@@ -2729,6 +2785,7 @@ class HomeActivity : AppCompatActivity() {
                     "cores".takeIf { needCores },
                     "dictionaries".takeIf { !asked },
                     "anki".takeIf { !asked },
+                    "marks".takeIf { hasController() },
                     "gamenative".takeIf { hasGameNative() },
                 )
             ).toString()

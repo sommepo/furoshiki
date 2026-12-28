@@ -5,6 +5,8 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <QColor>
 #include <QElapsedTimer>
 #include <QFont>
@@ -12,6 +14,7 @@
 #include <QList>
 #include <QMap>
 #include <QPixmap>
+#include <QPointer>
 #include <QRectF>
 #include <QString>
 #include <QTextLayout>
@@ -38,6 +41,10 @@ namespace Home {
 [[nodiscard]] QStringList BacklogFamilies(const QString& choice);
 [[nodiscard]] QFont BacklogFont(const QString& choice, int pixels);
 
+/// What is said once a line was counted, or taken out of the statistics, by hand; `changed` is what
+/// ReaderSession::SetLineCountedLater gives.
+[[nodiscard]] QString LineCountedSaid(std::optional<bool> changed, bool counted);
+
 class GameBacklogOverlay : public QWidget {
 public:
     ~GameBacklogOverlay() override;
@@ -56,6 +63,10 @@ public:
                                      std::function<void(const QString&)> notify, const QColor& uncounted = QColor());
 
     bool Key(int key);
+    /// What MORE offers: starred lines alone, and the backlog saved as a file.
+    void OpenMore();
+    /// Saves the game's backlog, or its starred lines, in Downloads as text or as a table.
+    void Export(bool starred, bool table);
     void Notify(const QString& text);
     /// The game's own picture behind the card, blurred (ChoicePicker::GameBackdrop); until it
     /// comes, and where there is none, a plain dark ground.
@@ -82,6 +93,7 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
@@ -127,6 +139,7 @@ private:
     /// many characters, for a word stepped to with the keys (BuildWordsForChosen).
     void LookupAt(int index, int offset, bool scroll = true, int longest = -1);
     void ToggleCounted(int index);
+    void ToggleStarred(int index);
     /// Plays the chosen line's audio again, or stops it when it is that line's.
     void Replay();
     /// The first press asks, with how many lines would go; a second within a few seconds deletes.
@@ -155,6 +168,9 @@ private:
     QLineEdit* search{};            ///< Shown while searching
     QTimer search_soon;             ///< The search made once typing pauses
     bool searching{};
+    bool starred_only{};            ///< Only the lines with a star are shown
+    QPointer<ChoicePicker> more;    ///< OpenMore's list while it is up
+    bool exporting{};
     QString found_for;              ///< What the lines shown were searched for
     QMap<qint64, ReaderApp::BacklogEntry> marked; ///< Lines selected for one card, oldest first
     qint64 marked_last{-1};         ///< The line selected last, where Extend starts
@@ -183,6 +199,7 @@ private:
     };
     QList<BtnHit> btn_hits;
     QList<CountHit> count_hits;
+    QList<CountHit> star_hits; ///< The stars
     QList<CountHit> mark_hits; ///< The boxes that select a line
     std::unique_ptr<ReaderUi::LookupFlow> lookups;
     qint64 mark_id{-1};
@@ -206,6 +223,29 @@ private:
     bool follow_pending{}; ///< Embedded: a new line came while the list was being read
     QTimer follow_check;   ///< Embedded: whether the list is still being read, asked again
     qint64 count_all_until{}; ///< Until when a second press of Count all counts; 0: not asked
+    /// What the blurred picture under the popup was painted from (LookupFlow::RefreshBehind): the
+    /// picture is made again once this differs.
+    struct Drawn {
+        double scroll{};
+        qint64 mark{-1};
+        int first{-1}, last{-1}, chosen{-1}, hover{-1};
+        qsizetype lines{}, marked{};
+        QSize size;
+        bool operator==(const Drawn&) const = default;
+    };
+    [[nodiscard]] Drawn DrawnNow() const;
+    Drawn behind_popup;
+    QTimer popup_behind; ///< The picture made again, at most this often while the list moves
+    bool by_pointer{};   ///< The open popup came up under a resting pointer, not by a press or a key
+    QPointF pointer_at{-1000, -1000}; ///< Where the pointer was last
+    std::optional<QPointF> tapped_out; ///< Where a press closed the popup: no hover lookup until the pointer leaves there
+    QTimer hover_later; ///< A hover lookup held back after the pointer jumped (a finger's tap starts so)
+    /// The popup's own word is at this place of the list.
+    [[nodiscard]] bool OnPopupsWord(const QPointF& at) const;
+    /// The word at `at` looked up as the pointer rests on it.
+    void HoverLookup(const QPointF& at);
+    /// The row at a place of the list and the character there; -1 for none.
+    [[nodiscard]] std::pair<int, int> RowAndCharacterAt(const QPointF& at) const;
     qint64 wheel_at{-100000};  ///< When the list was last scrolled (clock), for the pause after it
 };
 

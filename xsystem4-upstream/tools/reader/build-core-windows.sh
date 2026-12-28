@@ -18,6 +18,8 @@ windows="${XSYSTEM4_WINDOWS_PREFIX:-$HOME/.local/share/xsystem4-reader/windows}/
 top="$(cd "$root/.." && pwd)"
 mingw="${READER_MINGW:-$(env -i HOME="$HOME" bash -c '. "$1" >/dev/null 2>&1; echo "${READER_MINGW:-}"' _ "$top/home/tools/env.sh")}"
 build="${READER_CORE_WINDOWS_BUILD:-$root/build-core-windows}"
+# The main core is built from a copy with reader/patches/ applied; the others give their own source.
+[ -n "${XSYSTEM4_ROOT:-}" ] || root="$("$here/patched-tree.sh" "$build")"
 jobs="${READER_JOBS:-4}"
 [ -f "$windows/mingw64/lib/libSDL2.a" ] || { echo "no Windows libraries: run $here/setup-windows.sh" >&2; exit 1; }
 [ -x "$mingw/bin/x86_64-w64-mingw32-gcc-posix" ] || { echo "no MinGW compiler at $mingw: set READER_MINGW" >&2; exit 1; }

@@ -12,11 +12,13 @@
 #include <QEvent>
 #include <QGuiApplication>
 #include <QMimeData>
+#include <QPainter>
 #include <QPointer>
 #include <QScreen>
 #include <QStandardPaths>
 #include <QThread>
 #include <QThreadPool>
+#include "reader/desktop/backdrop_blur.h"
 #include "reader/desktop/card_builder.h"
 #include "reader/desktop/word_audio.h"
 #include "reader/qt/copied_text.h"
@@ -66,7 +68,7 @@ LookupFlow::LookupFlow(QWidget* popup_parent)
         if (show_pending) {
             show_pending = false;
             ShowNow();
-        } else if (popup->isVisible()) {
+        } else if (popup->IsOpen()) {
             Position();
         }
     });
@@ -171,7 +173,7 @@ void LookupFlow::Retire(std::unique_ptr<LookupFlow> flow) {
 }
 
 bool LookupFlow::IsOpen() const {
-    return popup->isVisible();
+    return popup->IsOpen();
 }
 
 bool LookupFlow::HasOpened() const {
@@ -337,9 +339,9 @@ void LookupFlow::SetPopupParent(QWidget* parent) {
     if (popup->parentWidget() == parent) {
         return;
     }
-    const bool was_open = popup->isVisible();
+    const bool was_shown = popup->isVisible(); // open, or kept while it is closed
     popup->setParent(parent, popup->windowFlags());
-    if (was_open) {
+    if (was_shown) {
         popup->show();
     }
     const bool was_asking = prompt->isVisible();
@@ -388,9 +390,6 @@ void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor
         scan_rules_text = rules_text;
         scan_rules = rules_text.trimmed().isEmpty() ? QList<ReaderApp::ScanText::Rule>{} : ReaderApp::ScanText::Parse(rules_text);
     }
-    const std::optional<ReaderApp::ScanText::Replaced> replaced =
-        ReaderApp::ScanText::ForLookup(presented.line, offset, scan_rules, longest);
-    const QString rest = replaced->text;
     anchor = beside;
     ReaderApp::DictionaryDatabase* dictionaries = &session.Dictionaries();
     ReaderApp::DictionaryLookup* lookup = &session.Lookup();
@@ -399,8 +398,8 @@ void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor
     // The running game's names dictionaries are used, and first (DictionaryLookup::Lookup); for a
     // line of another game's backlog, that game's.
     const QString game = session.NamesKeyOf(presented.game.isEmpty() ? session.GameKey() : presented.game);
-    worker.start([this, request, presented, offset, quiet, rest, dictionaries, lookup, database,
-                  histories, game, replaced, longest] {
+    worker.start([this, request, presented, at = offset, quiet, rules = scan_rules, dictionaries, lookup, database,
+                  histories, game, longest] {
         if (request != asked) {
             return; // the pointer has gone on to another word since
         }
@@ -408,27 +407,38 @@ void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor
         bool all_off = false; // some are installed, and none is on
         QList<LookupResult> results;
         QList<ReaderApp::LookupHistory> history;
-        QString kept_as;
+        int offset = at;
+        std::optional<ReaderApp::ScanText::Replaced> replaced;
         try {
             has_dictionaries = dictionaries->HasEnabledDictionaries();
             all_off = !has_dictionaries && !dictionaries->Dictionaries().isEmpty();
             if (has_dictionaries) {
-                // What fits depends on the whole line.
-                kept_as = QString::number(dictionaries->Changes()) + u'\n' + game + u'\n' + rest + u'\n' +
-                          QString::number(offset) + u' ' + QString::number(longest) + u'\n' + presented.line.text;
-                bool known = false;
-                {
-                    QMutexLocker lock(&hover_mutex);
-                    if (const QList<LookupResult>* found = hovers.object(kept_as)) {
-                        results = *found;
-                        known = true;
+                const auto look = [&](int from) {
+                    offset = from;
+                    replaced = ReaderApp::ScanText::ForLookup(presented.line, offset, rules, longest);
+                    // What fits depends on the whole line.
+                    const QString kept_as = QString::number(dictionaries->Changes()) + u'\n' + game + u'\n' + replaced->text + u'\n' +
+                                            QString::number(offset) + u' ' + QString::number(longest) + u'\n' + presented.line.text;
+                    {
+                        QMutexLocker lock(&hover_mutex);
+                        if (const QList<LookupResult>* found = hovers.object(kept_as)) {
+                            results = *found;
+                            return;
+                        }
                     }
-                }
-                if (!known) {
                     results = lookup->LookupInLine(presented.line, offset, *replaced, longest, 24, game);
                     if (!results.isEmpty()) {
                         Keep(kept_as, results);
                     }
+                };
+                // In the middle of a word the word is looked up from its beginning, where the
+                // dictionaries have one there that reaches this far. A length chosen by hand
+                // starts where it was chosen.
+                const int start = longest > 0 ? at : ReaderApp::DictionaryLookup::WordStart(presented.line, at);
+                look(start);
+                if (start != at && (results.isEmpty() ||
+                                    start + replaced->SourceLength(static_cast<int>(results.first().matched_text.size())) <= at)) {
+                    look(at);
                 }
             }
             if (histories) {
@@ -497,7 +507,7 @@ void LookupFlow::LookInside(const QString& text, int step, bool whole, int back_
     }
     auto& session = ReaderSession::Instance();
     session.NoteInteraction();
-    const int request = ++asked;
+    const int request = answered = ++asked; // beside the same word
     // Apply the settings' text replacements consistently to both the game's line (when returning)
     // and nested lookups inside meanings.
     std::optional<ReaderApp::ScanText::Replaced> replaced;
@@ -634,7 +644,10 @@ void LookupFlow::OnLookupDone(int request, const PresentedLine& presented, int o
     popup->SetTheme(settings.PopupTheme());
     popup->SetUserCss(settings.PopupCss());
     popup->SetLook(settings.PopupLook());
-    if (popup->IsWeb()) {
+    answered = request;
+    if (popup->InLayer()) {
+        PlaceInLayer(true);
+    } else if (popup->IsWeb()) {
         // The page lays itself out at the popup's width: it has that width before it is shown.
         popup->resize(PopupWidth(), std::max(popup->height(), 56));
     }
@@ -652,6 +665,7 @@ void LookupFlow::OnLookupDone(int request, const PresentedLine& presented, int o
         pinned = Pinned{presented, offset, results, {}};
         pinned->replaced = replaced;
         pinned->longest = longest;
+        RefreshBehind(); // with the new word marked, and there by the time the popup is
         popup->SetAllowDuplicates(settings.AnkiAllowDuplicates() || settings.AnkiUpdateExisting());
         popup->SetCardCorner(LookupPopup::CornerOf(settings.CardCorner()));
         popup->SetMarkUnknown(settings.PopupMarkUnknown());
@@ -680,9 +694,8 @@ void LookupFlow::OnLookupDone(int request, const PresentedLine& presented, int o
 
 void LookupFlow::ShowNow() {
     Position();
-    const bool was_open = popup->isVisible();
-    popup->show();
-    popup->update();
+    const bool was_open = popup->IsOpen();
+    popup->Open();
     exit_timer.stop();
     if (pointer_inside_now) {
         // A pointer that was resting on the word when its popup came up is on it.
@@ -699,8 +712,69 @@ int LookupFlow::PopupWidth() const {
     return std::max(120, std::min(room, popup->MaxWidth()));
 }
 
+void LookupFlow::PlaceInLayer(bool with_results) {
+    if (!anchor.owner || !anchor.bounds.isValid()) {
+        return;
+    }
+    const auto& settings = ReaderSession::Instance().Settings();
+    const QRect& bounds = anchor.bounds;
+    LookupPopup::Layer place;
+    place.window = QRect(anchor.owner->mapToGlobal(bounds.topLeft()), bounds.size());
+    place.keep_top = anchor.keep_clear.top() - bounds.top();
+    place.keep_bottom = anchor.keep_clear.bottom() + 1 - bounds.top();
+    place.near_x = anchor.near_x - bounds.left();
+    place.width = PopupWidth();
+    place.to_entry = settings.PopupFitEntry();
+    place.share = place.to_entry ? ReaderApp::ReaderSettings::PopupFitLimitPercent : settings.PopupHeightPercent();
+    place.margin = Margin;
+    popup->setProperty("placed_at", anchor.owner->mapTo(anchor.owner->window(), bounds.topLeft()));
+    popup->PlaceInLayer(place, with_results);
+}
+
+void LookupFlow::RefreshBehind() {
+    if (!over_owner || painting_behind || !anchor.owner || !anchor.bounds.isValid() || !popup->WantsBackdrop()) {
+        return;
+    }
+    // Painted small, as the game's picture is taken; blurred and packed away from the window's thread.
+    const QRect bounds = anchor.bounds;
+    const double scale = std::min(1.0, 480.0 / bounds.width());
+    QImage picture((QSizeF(bounds.size()) * scale).toSize().expandedTo(QSize(1, 1)), QImage::Format_RGB32);
+    picture.fill(Qt::black);
+    {
+        QPainter painter(&picture);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.scale(scale, scale);
+        painting_behind = true;
+        anchor.owner->render(&painter, QPoint(0, 0), QRegion(bounds), QWidget::DrawChildren);
+        painting_behind = false;
+    }
+    const QRectF where(anchor.owner->mapToGlobal(bounds.topLeft()), QSizeF(bounds.size()));
+    QThreadPool::globalInstance()->start([self = QPointer<LookupFlow>(this), picture, scale, where, asked_for = ++behind_asked] {
+        const QImage blurred = ReaderApp::Blurred(picture, 8.0 * scale);
+        const QByteArray packed = LookupPopup::EncodePicture(blurred);
+        QMetaObject::invokeMethod(qApp, [self, blurred, packed, where, asked_for] {
+            if (!self || self->behind_asked != asked_for || !self->popup || !self->popup->WantsBackdrop()) {
+                return;
+            }
+            if (self->popup->InLayer()) {
+                self->popup->SetPictureBehind(packed, where);
+            } else {
+                self->popup->SetBackdrop(ReaderApp::PartUnder(blurred, where, self->popup->geometry()));
+            }
+        });
+    });
+}
+
 void LookupFlow::Position() {
     if (!anchor.owner || !anchor.bounds.isValid()) {
+        return;
+    }
+    if (popup->InLayer()) {
+        // The page places its box by the same rules (popup.js, placeFor). While a word is still
+        // being looked up the anchor is that word's already, and the box stays at the one shown.
+        if (answered == asked) {
+            PlaceInLayer(false);
+        }
         return;
     }
     // Above what it keeps clear of (the word's row) if it fits there, else below, else on the side with more room and only
@@ -736,12 +810,16 @@ void LookupFlow::Position() {
     // Where it was put, for the development channel's pictures: a stand-in screen places a
     // window where it likes.
     popup->setProperty("placed_at", anchor.owner->mapTo(anchor.owner->window(), QPoint(left, top)));
-    popup->setGeometry(QRect(anchor.owner->mapToGlobal(QPoint(left, top)), size));
+    const QRect placed(anchor.owner->mapToGlobal(QPoint(left, top)), size);
+    if (popup->geometry() != placed) {
+        popup->setGeometry(placed);
+        RefreshBehind(); // the part under the popup is another one
+    }
 }
 
 void LookupFlow::Reposition(const Anchor& beside) {
     anchor = beside;
-    if (popup->isVisible()) {
+    if (popup->IsOpen()) {
         Position();
     }
     PlaceQuestion();
@@ -759,7 +837,7 @@ void LookupFlow::Ask(const MediaCapture::Clip& clip, Miner::AudioAnswer answer) 
 void LookupFlow::ShowQuestion() {
     // A word's card asked from a popup the page draws: the question in the popup, in its look,
     // in the place of that word's buttons.
-    asking_on_page = popup->IsWeb() && popup->isVisible() && asking_index >= 0;
+    asking_on_page = popup->IsWeb() && popup->IsOpen() && asking_index >= 0;
     if (asking_on_page) {
         popup->AskOnPage(asking_index);
         return;
@@ -787,15 +865,15 @@ void LookupFlow::PlaceQuestion() {
     const QSize size = prompt->sizeHint();
     int left = bounds.center().x() - size.width() / 2;
     int top = bounds.center().y() - size.height() / 2;
-    const QRect plus = asking_index >= 0 && popup->isVisible() ? popup->AddBox(asking_index) : QRect();
+    const QRect plus = asking_index >= 0 && popup->IsOpen() ? popup->AddBox(asking_index) : QRect();
     if (plus.isValid()) {
         // Over the plus that asked for the card, on the popup itself: no gap to cross, nothing
         // of the game's text on the way, and the answers right where the pointer is.
         const QPoint at = popup->mapToGlobal(plus.topLeft());
         left = at.x() - prompt->contentsMargins().left() - 8;
         top = at.y() + plus.height() / 2 - size.height() / 2;
-    } else if (popup->isVisible()) {
-        const QRect box = popup->geometry();
+    } else if (popup->IsOpen()) {
+        const QRect box = popup->Box();
         left = box.right() + 1 - size.width();
         const bool popup_above_text =
             !anchor.owner ||
@@ -846,7 +924,7 @@ void LookupFlow::Close() {
         CancelQuestions();
     }
     ++token;
-    ++asked;
+    answered = ++asked;
     if (pinned && mark) {
         mark(pinned->presented.backlog_id, -1, -1);
     }
@@ -862,8 +940,8 @@ void LookupFlow::Close() {
     exit_timer.stop();
     count_timer.stop();
     show_pending = false;
-    const bool was_open = popup->isVisible();
-    popup->hide();
+    const bool was_open = popup->IsOpen();
+    popup->Dismiss();
     if (was_open) {
         emit Closed();
     }
@@ -1059,10 +1137,12 @@ void LookupFlow::UndoLast() {
     miner.Undo([this](bool undone, const QString& failure) {
         if (undone) {
             emit ReaderSession::Instance().CardUndone();
-            // An open popup may still show the removed card's button.
-            if (pinned) {
-                pinned->notes.clear();
-                AskAnki();
+            // An open popup may still show the removed card's button, here or in another window.
+            for (LookupFlow* flow : std::as_const(Flows())) {
+                if (flow->pinned) {
+                    flow->pinned->notes.clear();
+                    flow->AskAnki();
+                }
             }
         }
         if (!notify) {

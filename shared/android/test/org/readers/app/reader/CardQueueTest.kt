@@ -136,6 +136,44 @@ class CardQueueTest {
         assertTrue(flush())
         assertEquals(9L, arrived.single().note)
         assertTrue(stub.received("addNote").isEmpty())
+        // Which note it is was worked out, not told: undo leaves it.
+        assertTrue(arrived.single().guessed)
+        stub.noteFields = mapOf(9L to mapOf("Expression" to "試験"))
+        assertEquals(CardDelivery.Taken.CHANGED, takeBack(arrived.single()))
+        assertTrue(stub.received("deleteNotes").isEmpty())
+    }
+
+    private fun takeBack(added: CardDelivery.Delivered) = CardDelivery.takeBack(AnkiConnectClient(stub.url, ""), added)
+
+    @Test
+    fun onlyTheNoteThatWasAddedIsTakenBack() {
+        queue.keep(job(), picture, null)
+        assertTrue(flush())
+        val added = arrived.single()
+        // Gone already: nothing is deleted.
+        assertEquals(CardDelivery.Taken.REMOVED, takeBack(added))
+        assertTrue(stub.received("deleteNotes").isEmpty())
+
+        val sent = added.fields
+        assertEquals("試験", sent["Expression"])
+        // Any field that is not as it was sent keeps the note: the word, the sentence, a style, a
+        // field that was left empty, and one that was emptied.
+        for (edit in listOf("Expression" to "受験", "Sentence" to "短い文", "Expression" to "<b>試験</b>", "Notes" to "mine", "Sentence" to "")) {
+            stub.noteFields = mapOf(added.note to (sent + edit))
+            assertEquals("$edit", CardDelivery.Taken.CHANGED, takeBack(added))
+        }
+        assertTrue(stub.received("deleteNotes").isEmpty())
+
+        stub.noteFields = mapOf(added.note to (sent + ("Notes" to "")))
+        assertEquals(CardDelivery.Taken.REMOVED, takeBack(added))
+        assertEquals(added.note, stub.received("deleteNotes").single().getJSONObject("params").getJSONArray("notes").getLong(0))
+
+        // A card without a word goes by the same rule.
+        val sentence = added.copy(key = null, fields = mapOf("Expression" to "", "Sentence" to "行こう。"))
+        assertEquals(CardDelivery.Taken.CHANGED, takeBack(sentence))
+        stub.noteFields = mapOf(added.note to mapOf("Expression" to "", "Sentence" to "行こう。"))
+        assertEquals(CardDelivery.Taken.REMOVED, takeBack(sentence))
+        assertEquals(CardDelivery.Taken.CHANGED, takeBack(added.copy(kind = CardDelivery.Kind.UPDATED)))
     }
 
     @Test

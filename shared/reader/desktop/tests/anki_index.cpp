@@ -78,6 +78,8 @@ public:
     std::atomic<bool> bare_multi{false};
     /// A notesInfo for more notes than this is answered as too large to read (0: any number).
     std::atomic<int> most_notes{0};
+    /// So many more pages of notes are answered; after them the line drops with no answer.
+    std::atomic<int> pages_left{1000000};
 
 protected:
     void run() override {
@@ -98,6 +100,11 @@ protected:
                 request += socket->readAll();
             }
             const QJsonObject sent = QJsonDocument::fromJson(request.mid(head)).object();
+            if (sent.value(QStringLiteral("action")).toString() == QStringLiteral("notesInfo") && pages_left-- <= 0) {
+                socket->abort();
+                delete socket;
+                continue;
+            }
             const int most = most_notes.load();
             if (most > 0 && sent.value(QStringLiteral("action")).toString() == QStringLiteral("notesInfo") &&
                 sent.value(QStringLiteral("params")).toObject().value(QStringLiteral("notes")).toArray().size() > most) {
@@ -178,11 +185,18 @@ private:
         const bool any = value == QStringLiteral("_*");
         value.remove(u'\\');
         const bool only_edited = query.contains(QStringLiteral("edited:1"));
+        QStringList among;
+        if (const qsizetype nid = query.indexOf(QStringLiteral("nid:")); nid >= 0) {
+            among = query.mid(nid + 4).section(u' ', 0, 0).split(u',');
+        }
         const qsizetype reps_at = query.indexOf(QStringLiteral("prop:reps>="));
         const int min_reps = reps_at < 0 ? 0 : query.mid(reps_at + 11).section(u' ', 0, 0).toInt();
         QJsonArray out;
         for (auto it = notes.constBegin(); it != notes.constEnd(); ++it) {
             if (!deck.isEmpty() && it->deck != deck) {
+                continue;
+            }
+            if (!among.isEmpty() && !among.contains(QString::number(it.key()))) {
                 continue;
             }
             if (only_edited && !edited.contains(it.key())) {
@@ -445,4 +459,59 @@ TEST_CASE("AnkiIndex: a page too large to read is asked for again in halves", "[
     // 200, 100 and 50 were too many; then pages of 25 for the 120 notes.
     REQUIRE(anki.Count(QStringLiteral("tooLarge")) == 3);
     REQUIRE(anki.Count(QStringLiteral("notesInfo")) == 5);
+}
+
+TEST_CASE("AnkiIndex: a reading that broke off is gone on with", "[reader][anki]") {
+    FakeAnki anki;
+    for (int i = 1; i <= 450; ++i) {
+        anki.Set(i, Deck, QStringLiteral("word%1").arg(i));
+    }
+    AnkiIndex index;
+    AnkiConnectClient client(anki.Url());
+    const auto answer = [&](const QString& word) { return index.Find(SourceAt(anki), word).answer; };
+    anki.pages_left = 1;
+    REQUIRE_THROWS_AS(index.Fill(client, SourceAt(anki), 1000), AnkiError);
+    // The newest were read. Of the others nothing is said yet.
+    REQUIRE(answer(QStringLiteral("word450")) == AnkiIndex::Answer::Present);
+    REQUIRE(answer(QStringLiteral("word1")) == AnkiIndex::Answer::NotReady);
+    REQUIRE_FALSE(index.ReadyFor(SourceAt(anki)));
+    REQUIRE(index.WhatIsDue(SourceAt(anki), 1000) == AnkiIndex::Due::Fill);
+
+    anki.Remove(450);
+    index.Add(SourceAt(anki), QStringLiteral("鳥"), 451);
+    REQUIRE(answer(QStringLiteral("鳥")) == AnkiIndex::Answer::Present);
+    anki.Set(451, Deck, QStringLiteral("鳥"));
+    anki.pages_left = 1000000;
+    anki.ResetCounts();
+    index.Fill(client, SourceAt(anki), 5000);
+    // 250 notes were left, asked for 100 at a time after the failure.
+    REQUIRE(anki.Count(QStringLiteral("notesInfo")) == 3);
+    REQUIRE(index.Size() == 450);
+    REQUIRE(answer(QStringLiteral("word450")) == AnkiIndex::Answer::Absent);
+    REQUIRE(answer(QStringLiteral("word1")) == AnkiIndex::Answer::Present);
+    // What changed since the reading began is still to be read.
+    REQUIRE(index.WhatIsDue(SourceAt(anki), 1000 + AnkiIndex::RefreshAfterMs) == AnkiIndex::Due::Refresh);
+}
+
+TEST_CASE("AnkiIndex: a word with markup is not forgotten when Anki is asked", "[reader][anki]") {
+    FakeAnki anki;
+    const QString cat = QStringLiteral("猫");
+    const QString dog = QStringLiteral("犬");
+    anki.Set(1, Deck, QStringLiteral("<b>猫</b>"));
+    anki.Set(2, Deck, dog);
+    AnkiIndex index;
+    AnkiConnectClient client(anki.Url());
+    index.Fill(client, SourceAt(anki), 0);
+    // The search by Anki itself does not find it.
+    REQUIRE(client.FindNotes(Deck, Field, cat).isEmpty());
+    REQUIRE(index.Ask(client, SourceAt(anki), {cat, dog, QStringLiteral("鳥")}) == QList<QList<qint64>>{{1}, {2}, {}});
+    REQUIRE(index.Find(SourceAt(anki), cat).answer == AnkiIndex::Answer::Present);
+
+    // One that is in another deck now, or holds another word, is gone.
+    anki.Set(1, QStringLiteral("Other"), QStringLiteral("<b>猫</b>"));
+    REQUIRE(index.Ask(client, SourceAt(anki), {cat}) == QList<QList<qint64>>{{}});
+    REQUIRE(index.Find(SourceAt(anki), cat).answer == AnkiIndex::Answer::Absent);
+    anki.Set(2, Deck, QStringLiteral("<b>狼</b>"));
+    REQUIRE(index.Ask(client, SourceAt(anki), {dog}) == QList<QList<qint64>>{{}});
+    REQUIRE(index.Find(SourceAt(anki), dog).answer == AnkiIndex::Answer::Absent);
 }

@@ -1550,19 +1550,10 @@ if(${CMAKE_GENERATOR} MATCHES "^Xcode.*|^Visual Studio.*")
 	source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${SRC_FILES})
 endif()
 
-# Reader fork: the reading layer (text engine, dictionaries, cards, statistics, save sync).
-# A published build (READER_SAVE_SYNC=OFF) has no save sync: no page for it, nothing started,
-# every memory unit where Flycast keeps it.
-option(READER_SAVE_SYNC "Save sync (a service of one's own keeps each game's saves)" ON)
-if(NOT LIBRETRO)
-	if(NOT READER_SAVE_SYNC)
-		target_compile_definitions(${PROJECT_NAME} PRIVATE READER_NO_SAVE_SYNC)
-	endif()
-	add_subdirectory(reader)
+# Reader fork: Flycast as a core of Furoshiki (reader/core_library): the libretro build with the
+# core's own files in it (tools/reader/build-core.sh).
+option(READER_CORE "Build Flycast as a core of Furoshiki (reader_core_flycast)" OFF)
+if(NOT (LIBRETRO AND READER_CORE))
+	message(FATAL_ERROR "This folder builds Furoshiki's Dreamcast core: tools/reader/build-core.sh")
 endif()
-# Reader fork: Flycast as a core of Reader Home, the one program (reader/core_library): the
-# libretro build with the core's own files in it (tools/reader/build-core.sh).
-option(READER_CORE "Build Flycast as a core of Reader Home (reader_core_flycast)" OFF)
-if(LIBRETRO AND READER_CORE)
-	add_subdirectory(reader/core_library)
-endif()
+add_subdirectory(reader/core_library)

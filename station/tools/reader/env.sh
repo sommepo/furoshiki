@@ -1,7 +1,8 @@
 # Source this file: where the toolchains are, for every script in tools/reader.
 #
 # Everything the builds need is in one folder outside the repository, READER_HOME
-# (~/.local/share/station-reader unless set), which tools/reader/setup.sh fills without root.
+# (~/.local/share/station-reader unless set). No script here fetches them:
+# home/tools/setup.sh has the part that Furoshiki for Linux needs.
 # Each path below is a variable: set it before running a script to use something else.
 # A file private/env.sh in the repository (not in Git) is read first, for a machine's own
 # settings.

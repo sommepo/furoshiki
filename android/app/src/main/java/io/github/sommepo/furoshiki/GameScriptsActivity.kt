@@ -313,7 +313,7 @@ class GameScriptsActivity : ReaderScreen() {
                     val address = "$ROOT/$folderName/index.json"
                     val list = ScriptStore.fetcher(address)
                     ScriptStore.installEngines(list, address, folder, ReaderNative::bundledScript)
-                    ScriptStore.parseIndex(list)
+                    ScriptStore.parseIndex(list).also { MissingGames.keep(this, key, list) }
                 }
                     .onSuccess { lists[key] = it }
                     .onFailure {
@@ -925,14 +925,14 @@ class GameScriptsActivity : ReaderScreen() {
         private const val MENU_UPDATE_ALL = 4
         private const val MENU_FILE = 5
         private const val MENU_REFRESH = 6
-        private const val ROOT = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts"
+        internal const val ROOT = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts"
         private val TYPES = listOf("png", "jpg", "jpeg")
         private val DISC_END = Regex("\\s*[(（\\[]?\\s*(?:disc|disk|ディスク)\\s*\\d+\\s*[)）\\]]?\\s*$", RegexOption.IGNORE_CASE)
         /** The scripts repository's folder of each console the app plays. */
-        private val LISTS = linkedMapOf(
+        internal val LISTS = linkedMapOf(
             "psp" to "psp", "dc" to "dreamcast", "3ds" to "3ds", "nds" to "nds", "ps1" to "ps1", "ps2" to "ps2", "psvita" to "vita",
             "system4" to "system4", "bgi" to "bgi", "lucifen" to "lucifen", "kirikiri" to "kirikiri", "nscripter" to "nscripter",
-            "catsystem2" to "catsystem2",
+            "catsystem2" to "catsystem2", "siglus" to "siglus", "saturn" to "saturn", "pc98" to "pc98",
         )
 
         /** The console a game's ID is of, where neither a list nor the library says; one of [LISTS]. */

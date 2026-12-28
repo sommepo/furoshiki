@@ -2,16 +2,16 @@
 
 [Back to README](../README.md) · [General setup](setup.md)
 
-Furoshiki ships a dedicated Steam Deck build (`Furoshiki-0.8.1-steamdeck.tar.gz`) tested on SteamOS 3. It runs from a portable folder in your home directory or SD card with no root password, no Flatpak/AppImage overhead, and no changes to SteamOS.
+Furoshiki ships a dedicated Steam Deck build (`Furoshiki-0.8.2-steamdeck.tar.gz`) tested on SteamOS 3. It runs from a portable folder in your home directory or SD card with no root password, no Flatpak/AppImage overhead, and no changes to SteamOS.
 
 ## 1. Download and install
 
 1. Switch to **Desktop Mode** (`Steam` button › *Power* › *Switch to Desktop*).
-2. Download [Furoshiki-0.8.1-steamdeck.tar.gz](../../../releases/download/v0.8.1/Furoshiki-0.8.1-steamdeck.tar.gz).
+2. Download [Furoshiki-0.8.2-steamdeck.tar.gz](../../../releases/download/v0.8.2/Furoshiki-0.8.2-steamdeck.tar.gz).
 3. Extract it into your home folder (for example `~/Applications` via Dolphin's *Extract here*, or in Konsole):
    ```bash
    mkdir -p ~/Applications
-   tar -xzf ~/Downloads/Furoshiki-0.8.1-steamdeck.tar.gz -C ~/Applications
+   tar -xzf ~/Downloads/Furoshiki-0.8.2-steamdeck.tar.gz -C ~/Applications
    ```
 4. With **Steam running**, run `~/Applications/Furoshiki/install.sh` (right-click › *Run in Konsole*, or run it from Konsole).
    - `install.sh` adds Furoshiki to your desktop application menu and registers it in Steam's **Non-Steam** library with custom cover/banner artwork.
@@ -66,7 +66,7 @@ You can rebind any grip under **Settings › Controls › Button mapping**.
 
 ### Pointer-free controller reading
 
-In-game, tap `View` (`Select`) to enter Lookup mode, step word by word with the D-pad, jump to the next new word with `LB`/`RB`, switch popup tabs (*Words*, *Grammar*, *Kanji*, *Names*) with `LT`/`RT`, make a card with `X` (with the line's audio) or `Y` (without), open or close an entry's "more" with `B`, and advance dialogue with `A`. See [Reading, popups, and controller controls](reading.md) for the full control reference.
+Tap `View` (`Select`) in a game to enter Lookup mode. Step word by word with the D-pad, jump to the next new word with `LB`/`RB`, and advance dialogue with `A`. With a popup open, switch tabs (*Words*, *Grammar*, *Kanji*, *Names*) with `LT`/`RT`, open an entry's "more" with `B` (or hold `B` for a conjugated word's inflections), and make a card with `X` (with line audio) or `Y` (without). See the [Lookup mode guide](reading.md#lookup-mode) for all controls.
 
 ## 4. Anki & AnkiConnect in Game Mode
 
@@ -78,7 +78,7 @@ Once configured, launching Furoshiki in **Game Mode** automatically starts Anki 
 
 ## 5. Supported consoles & performance
 
-The Steam Deck package comes without emulator cores. Download the ones you need from **Settings › Cores**: **PlayStation** (DuckStation), **PlayStation 2** (PCSX2), **PSP** (PPSSPP), **Dreamcast** (Flycast), **Nintendo 3DS** (Azahar), **PS Vita** (Vita3K), and the **System 4** (xsystem4), **BGI** (OpenBGI) and **Lucifen** cores for visual novels made for Windows. They all use Vulkan/OpenGL through SteamOS's Mesa RADV drivers. The dictionary popup is GPU-accelerated at 60 fps on the Deck.
+The Steam Deck package comes without emulator cores. Download the ones you need from **Settings › Cores**: **PlayStation** (DuckStation), **PlayStation 2** (PCSX2), **PSP** (PPSSPP), **Dreamcast** (Flycast), **Nintendo 3DS** (Azahar), **PS Vita** (Vita3K), and the **System 4** (xsystem4), **BGI** (OpenBGI), **Lucifen**, and **NScripter** cores for Windows visual novels. They all use Vulkan/OpenGL through SteamOS's Mesa RADV drivers. The dictionary popup is GPU-accelerated at 60 fps on the Deck.
 
 ## 6. Steam launch options
 

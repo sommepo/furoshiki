@@ -3,20 +3,12 @@
 
 #pragma once
 
-// Valve's Steam Controller (2026) on Windows without Steam. The controller is no gamepad to
-// Windows by itself: left alone it plays keyboard and mouse. While Steam is not running, the
-// reader reads the controller's own reports (reader/desktop/steam_bridge has what they
-// mean), switches that emulation off, and offers in its place
-//  - a gamepad the emulator finds like any other: one made inside the program through the
-//    emulator's own input library (SDL's "virtual joystick"), so no driver is installed;
+// Plays reports of Valve's Steam Controller (2026) that the development channel sends, as if a
+// controller had sent them (reader/desktop/steam_bridge has what they mean):
+//  - a gamepad made inside the program with SDL's "virtual joystick";
 //  - the right pad as the mouse pointer (a trackball) with a click when pressed, the left
 //    pad as the wheel with the right mouse button when pressed.
-// The grips and the "..." button stay the reader's own (reader_pad).
-//
-// On other platforms this bridge is inactive and OS/external drivers handle input. The
-// development control channel can still inject test reports on any platform.
-//
-// The same file is in every reader fork.
+// A real controller is read by home/src/steam_pad.cpp, and its grips by reader_pad.
 
 #include <memory>
 #include <QByteArray>

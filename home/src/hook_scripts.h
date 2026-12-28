@@ -11,6 +11,7 @@
 //
 // Qt Core only: tested by reader-home-tests with a folder of made-up scripts.
 
+#include <optional>
 #include <QJsonObject>
 #include <QList>
 #include <QString>
@@ -46,6 +47,10 @@ struct Script {
 [[nodiscard]] QList<Script> List(const QString& folder);
 /// Those with every word of `typed` in their name, ID, platform or file; all for nothing typed.
 [[nodiscard]] QList<Script> Search(const QList<Script>& scripts, const QString& typed);
+/// The script that is surely this game's: by the ID in its window's title, or by a name of the
+/// script that is the whole name of its file, folder or window. None where two fit alike: a
+/// sequel's name holds the first game's ("STEINS;GATE ELITE"), so a part of a name is no proof.
+[[nodiscard]] std::optional<Script> Known(const QList<Script>& scripts, const QString& program, const QString& path, const QString& window);
 /// The scripts that look written for this program, the likeliest first (at most `most`): by the
 /// game's ID in its window's title (an emulator shows it), else by its file's name, its folder's
 /// and its window's title against each script's name. A PC game's are PC scripts; an emulator's

@@ -9,12 +9,17 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <QApplication>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QSettings>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <quazip.h>
 #include <quazipfile.h>
@@ -23,6 +28,7 @@
 #include "dictionary_panel.h"
 #include "dictionary_replace.h"
 #include "dictionary_shelf.h"
+#include "jiten_list.h"
 #include "order_history.h"
 #include "reader/desktop/recommended_dictionaries.h"
 #include "saves_panel.h"
@@ -518,6 +524,81 @@ void TestStates(QWidget& window, const QDir& place) {
 
 } // namespace
 
+/// The user's list on Jiten, against a stand-in for its service on this computer.
+void TestJitenList() {
+    QTcpServer server;
+    CHECK(server.listen(QHostAddress::LocalHost, 0));
+    qputenv("READER_HOME_JITEN", "http://127.0.0.1:" + QByteArray::number(server.serverPort()));
+    QList<QByteArray> asked; // each request's first line and body
+    bool keys = true;        // every one had the key
+    QByteArray entries = R"({"status": 2, "entries": [{"id": 7, "charactersRead": 100, "isCurrent": true}]})";
+    int code = 200;
+    QObject::connect(&server, &QTcpServer::newConnection, [&] {
+        while (QTcpSocket* socket = server.nextPendingConnection()) {
+            auto buffer = std::make_shared<QByteArray>();
+            QObject::connect(socket, &QTcpSocket::readyRead, [&, socket, buffer] {
+                buffer->append(socket->readAll());
+                const qsizetype head = buffer->indexOf("\r\n\r\n");
+                if (head < 0) {
+                    return;
+                }
+                const QByteArray top = buffer->left(head).toLower();
+                const qsizetype at = top.indexOf("content-length:");
+                const qsizetype length = at < 0 ? 0 : top.mid(at + 15, top.indexOf('\r', at) < 0 ? -1 : top.indexOf('\r', at) - at - 15).trimmed().toLongLong();
+                if (buffer->size() < head + 4 + length) {
+                    return;
+                }
+                keys = keys && top.contains("x-api-key: ak_test0123456789");
+                asked.append(buffer->left(buffer->indexOf(" HTTP")) + " " + buffer->mid(head + 4));
+                buffer->clear();
+                socket->write("HTTP/1.1 " + QByteArray::number(code) + " X\r\nConnection: close\r\nContent-Length: " +
+                              QByteArray::number(entries.size()) + "\r\n\r\n" + entries);
+                socket->disconnectFromHost();
+            });
+        }
+    });
+    const auto wait = [&](qsizetype requests) {
+        QElapsedTimer time;
+        time.start();
+        while (time.elapsed() < (asked.size() < requests ? 5000 : 200)) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
+    };
+
+    Home::JitenList list(nullptr);
+    CHECK(!Home::JitenList::HasKey() && !Home::JitenList::SendsCharacters());
+    list.SendCharacters(283, 5000); // no key
+    CHECK(!Home::JitenList::SetKey(QStringLiteral("a password")) && !Home::JitenList::HasKey());
+    CHECK(Home::JitenList::SetKey(QStringLiteral(" ak_test0123456789 ")) && Home::JitenList::HasKey());
+    list.SendCharacters(283, 5000); // the switch is off
+    wait(0);
+    CHECK(asked.isEmpty());
+
+    Home::JitenList::SetSendsCharacters(true);
+    list.SendCharacters(283, 5000);
+    wait(2);
+    CHECK(asked == (QList<QByteArray>{"GET /api/user/media-list/entries/283 ", R"(PUT /api/user/media-list/entries/283/7 {"charactersRead":5000})"}));
+    asked.clear();
+    list.SendCharacters(283, 60); // fewer than Jiten has
+    wait(1);
+    CHECK(asked.size() == 1);
+    entries = R"({"status": 5, "entries": [{"id": 7, "charactersRead": 100, "isCurrent": true}]})";
+    list.SendCharacters(283, 5000); // paused there
+    wait(2);
+    CHECK(asked.size() == 2 && keys);
+
+    code = 401;
+    QString said;
+    list.Status(283, [&](std::optional<JitenAccount::Status> status, const QString& error) {
+        CHECK(!status);
+        said = error;
+    });
+    wait(3);
+    CHECK(!said.isEmpty() && !said.contains(QStringLiteral("ak_")));
+    CHECK(Home::JitenList::SetKey(QString()) && !Home::JitenList::HasKey());
+    qunsetenv("READER_HOME_JITEN");
+}
+
 int main(int argc, char** argv) {
     QTemporaryDir folder;
     // Everything the program would keep goes into the test's own folder.
@@ -545,6 +626,7 @@ int main(int argc, char** argv) {
     window.resize(1280, 720);
     window.show();
     const QDir place(folder.path());
+    TestJitenList();
     TestOrderHistory();
     TestReplacements();
     TestRecommended();

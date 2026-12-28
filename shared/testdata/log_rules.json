@@ -10,7 +10,8 @@
     {"text": "{\"bios_key\": \"C:\\\\Users\\\\Mei\", \"key\": \"/srv/games/key\", \"secret\": \"two words\", \"color\": \"kon-indigo\"}", "found": []},
     {"text": "{\"token\": \"unfinished", "found": []},
     {"text": "{\"server\":\"https:\\/\\/box.example.net:8642\\/x\",\"token\":\"ab\\/cd\\/ef\"}", "found": ["box.example.net", "ab/cd/ef"]},
-    {"text": "server=https:\nhost=http\n", "found": []}
+    {"text": "server=https:\nhost=http\n", "found": []},
+    {"text": "reader_anki_address_field=MiscInfo\n", "found": []}
   ],
   "redacted": [
     {"text": "info logged in with Zq81KpX0aa77 and Zq81KpX0", "secrets": ["Zq81KpX0", "Zq81KpX0aa77"], "out": "info logged in with [hidden] and [hidden]"},

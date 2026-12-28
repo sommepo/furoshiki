@@ -13,17 +13,23 @@ endif()
 set(READER_LOGIC_DIR "${CMAKE_CURRENT_LIST_DIR}")
 if(NOT READER_JSON_DIR)
 	# nlohmann/json.hpp
-	set(READER_JSON_DIR "${READER_LOGIC_DIR}/../flycast/reader/ext/reader-json")
+	set(READER_JSON_DIR "${READER_LOGIC_DIR}/third_party/json")
 endif()
 
-set(READER_SHA256_DIR "${READER_LOGIC_DIR}/../flycast/reader/ext/sha256")
+set(READER_SHA256_DIR "${READER_LOGIC_DIR}/third_party/sha256")
 
 add_library(reader_logic STATIC EXCLUDE_FROM_ALL
 	"${READER_SHA256_DIR}/sha256.cpp" "${READER_SHA256_DIR}/sha256.h"
 	"${READER_LOGIC_DIR}/anki/card_fields.cpp" "${READER_LOGIC_DIR}/anki/card_fields.h"
+	"${READER_LOGIC_DIR}/anki/card_template.cpp" "${READER_LOGIC_DIR}/anki/card_template.h"
 	"${READER_LOGIC_DIR}/anki/card_text.cpp" "${READER_LOGIC_DIR}/anki/card_text.h"
 	"${READER_LOGIC_DIR}/anki/decks.cpp" "${READER_LOGIC_DIR}/anki/decks.h"
+	"${READER_LOGIC_DIR}/anki/field_style.cpp" "${READER_LOGIC_DIR}/anki/field_style.h"
 	"${READER_LOGIC_DIR}/anki/refusals.cpp" "${READER_LOGIC_DIR}/anki/refusals.h"
+	"${READER_LOGIC_DIR}/controllers/game_marks.cpp" "${READER_LOGIC_DIR}/controllers/game_marks.h"
+	"${READER_LOGIC_DIR}/controllers/pad_model.cpp" "${READER_LOGIC_DIR}/controllers/pad_model.h"
+	"${READER_LOGIC_DIR}/backlog/backlog_export.cpp" "${READER_LOGIC_DIR}/backlog/backlog_export.h"
+	"${READER_LOGIC_DIR}/jiten/jiten_account.cpp" "${READER_LOGIC_DIR}/jiten/jiten_account.h"
 	"${READER_LOGIC_DIR}/cores/core_folder.cpp" "${READER_LOGIC_DIR}/cores/core_folder.h"
 	"${READER_LOGIC_DIR}/cores/core_index.cpp" "${READER_LOGIC_DIR}/cores/core_index.h"
 	"${READER_LOGIC_DIR}/cores/core_info.cpp" "${READER_LOGIC_DIR}/cores/core_info.h"
@@ -31,6 +37,7 @@ add_library(reader_logic STATIC EXCLUDE_FROM_ALL
 	"${READER_LOGIC_DIR}/files/files.cpp" "${READER_LOGIC_DIR}/files/files.h"
 	"${READER_LOGIC_DIR}/library/console_rules.cpp" "${READER_LOGIC_DIR}/library/console_rules.h"
 	"${READER_LOGIC_DIR}/library/discs.cpp" "${READER_LOGIC_DIR}/library/discs.h"
+	"${READER_LOGIC_DIR}/library/missing_games.cpp" "${READER_LOGIC_DIR}/library/missing_games.h"
 	"${READER_LOGIC_DIR}/library/scan_rules.cpp" "${READER_LOGIC_DIR}/library/scan_rules.h"
 	"${READER_LOGIC_DIR}/logs/log_rules.cpp" "${READER_LOGIC_DIR}/logs/log_rules.h"
 	"${READER_LOGIC_DIR}/ocr/area_pad.cpp" "${READER_LOGIC_DIR}/ocr/area_pad.h"
@@ -41,6 +48,7 @@ add_library(reader_logic STATIC EXCLUDE_FROM_ALL
 	"${READER_LOGIC_DIR}/reader/desktop/steam_bridge.cpp" "${READER_LOGIC_DIR}/reader/desktop/steam_bridge.h"
 	"${READER_LOGIC_DIR}/reader/lookup/deinflector.cpp" "${READER_LOGIC_DIR}/reader/lookup/deinflector.h"
 	"${READER_LOGIC_DIR}/reader/lookup/dictionary_titles.cpp" "${READER_LOGIC_DIR}/reader/lookup/dictionary_titles.h"
+	"${READER_LOGIC_DIR}/reader/lookup/frequency.cpp" "${READER_LOGIC_DIR}/reader/lookup/frequency.h"
 	"${READER_LOGIC_DIR}/reader/lookup/function_words.cpp" "${READER_LOGIC_DIR}/reader/lookup/function_words.h"
 	"${READER_LOGIC_DIR}/reader/lookup/tokenizer.cpp" "${READER_LOGIC_DIR}/reader/lookup/tokenizer.h"
 	"${READER_LOGIC_DIR}/reader/lookup/word_forms.cpp" "${READER_LOGIC_DIR}/reader/lookup/word_forms.h"

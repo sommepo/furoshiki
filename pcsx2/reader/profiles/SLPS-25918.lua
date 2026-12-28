@@ -4,9 +4,10 @@
 -- reader: version SLPS-25918
 -- reader: touch press
 -- reader: buttons start triangle up down circle cross
--- Touch controls: START on the title screen (○ is ignored there) and for auto mode, Up/Down for
--- title and menu lists, ○ to confirm (a dedicated button avoids accidental taps), × to cancel
--- (hold to skip), △ for the menu, L1 for the backlog, and SELECT for the help screen.
+-- Touch controls: START confirms on the title screen (○ does nothing there) and toggles auto
+-- mode, Up/Down navigate title and menu lists, ○ confirms (tapping the screen also sends ○,
+-- but the button is explicit), × cancels (or skips when held), △ opens the menu, L1 opens
+-- the backlog, and SELECT opens the help screen.
 --
 -- アマガミ (Enterbrain, PS2, 2009), SLPS-25918. Program D72C9E2A.
 --

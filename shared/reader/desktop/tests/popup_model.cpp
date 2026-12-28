@@ -76,6 +76,12 @@ TEST_CASE("PopupModel: what the popup page draws for a headword", "[reader][popu
     REQUIRE(PopupModel::StateName(9) == QStringLiteral("add"));
 }
 
+TEST_CASE("PopupModel: a list of spellings has no signs in it", "[reader][popup]") {
+    LookupResult result;
+    result.entries = {Sense(QStringLiteral("JMdict"), QStringLiteral("forms"), Q(u"[\"ペルシャ 🅁 | 波斯⚠ | ∅ | ペルシャ\"]"))};
+    REQUIRE(PopupModel::Forms(result) == QStringList{Q(u"ペルシャ"), Q(u"波斯")});
+}
+
 TEST_CASE("PopupModel: a name in the running game is tagged once", "[reader][popup]") {
     LookupResult result;
     result.expression = Q(u"紅莉栖");

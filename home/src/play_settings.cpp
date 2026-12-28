@@ -250,7 +250,13 @@ const QList<PlaySetting>& AnkiSettings() {
         PlaySetting tags = deck;
         tags.key = QStringLiteral("anki.tags");
         tags.label = QStringLiteral("Extra tags");
-        return QList<PlaySetting>{deck, tags};
+        PlaySetting scenes;
+        scenes.key = QStringLiteral("anki.scenes");
+        scenes.label = QStringLiteral("Scene links");
+        scenes.kind = PlaySetting::Switch;
+        scenes.default_value = QStringLiteral("1");
+        scenes.group = GroupOf(scenes.key);
+        return QList<PlaySetting>{deck, tags, scenes};
     }();
     return settings;
 }

@@ -3,12 +3,20 @@
 
 #include <algorithm>
 #include <cmath>
+#include <QColor>
 #include <QFontMetricsF>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include "controller_screen.h"
+#include "controllers/game_marks.h"
 #include "pad_setup.h"
 #include "paint_util.h"
+#include "reader/qt/lookup_popup.h"
+#include "reader/qt/popup_web.h"
+#include "reader/qt/reader_session.h"
 #include "reader/qt/reduced_motion.h"
 
 namespace Home {
@@ -18,8 +26,15 @@ namespace {
 constexpr double SheetW = 1280, SheetH = 720;
 constexpr double Left = 160, Right = 1120;
 constexpr qint64 OpenTime = 180, StepTime = 160;
+/// Where the In games step has its popup, and how wide the popup is where its style says nothing.
+const QRectF PopupArea(520, 328, 600, 300);
+constexpr int PopupWidth = 480;
 
-const char* const StepNames[] = {"Letters", "Check", "Shortcuts"};
+QString Js(const QString& text) {
+    return QString::fromUtf8(QJsonDocument(QJsonArray{text}).toJson(QJsonDocument::Compact)).mid(1).chopped(1);
+}
+
+const char* const StepNames[] = {"Letters", "In games", "Check", "Shortcuts"};
 
 /// The three layouts as rows, in the order shown.
 struct LayoutRow {
@@ -34,10 +49,10 @@ constexpr LayoutRow LayoutRows[] = {
 
 } // namespace
 
-PadSetup::PadSetup(QWidget* over, Look look_, QString pad_name_, PadNames::Names names_, int reported_, Shortcuts shortcuts_,
-                   std::function<void(int)> chosen_, std::function<void(bool)> finished_)
+PadSetup::PadSetup(QWidget* over, Look look_, QString pad_name_, PadNames::Names names_, int reported_, bool console_marks_, Shortcuts shortcuts_,
+                   std::function<void(int, bool)> chosen_, std::function<void(bool)> finished_)
     : QWidget(over), look(std::move(look_)), pad_name(std::move(pad_name_)), names(std::move(names_)), reported(reported_),
-      chosen(std::move(chosen_)), finished(std::move(finished_)), shortcuts(std::move(shortcuts_)) {
+      chosen(std::move(chosen_)), finished(std::move(finished_)), console_marks(console_marks_), shortcuts(std::move(shortcuts_)) {
     setObjectName(QStringLiteral("pad-setup"));
     answer = reported;
     playstation_row = reported == PadNames::PlayStation;
@@ -49,6 +64,7 @@ PadSetup::PadSetup(QWidget* over, Look look_, QString pad_name_, PadNames::Names
         const qint64 now = clock.elapsed();
         if (now > OpenTime && now - step_at > StepTime) {
             frames.stop();
+            ShowPopup(); // once the step stands still
         }
         update();
     });
@@ -71,8 +87,91 @@ QPointF PadSetup::ToSheet(const QPointF& at) const {
 bool PadSetup::eventFilter(QObject* watched, QEvent* event) {
     if (watched == parentWidget() && event->type() == QEvent::Resize) {
         setGeometry(parentWidget()->rect());
+        ShowPopup();
     }
     return QWidget::eventFilter(watched, event);
+}
+
+QString PadSetup::ExampleConsole() const {
+    const std::string_view key = Controllers::ExampleConsole(answer == PadNames::PlayStation);
+    return QString::fromUtf8(key.data(), static_cast<qsizetype>(key.size()));
+}
+
+PadNames::Names PadSetup::MarksOf(bool console) const {
+    return console ? PadNames::OverGame(Shown(), ExampleConsole(), {}) : Shown();
+}
+
+void PadSetup::SetPopup(std::function<PopupStyle::Drawn(const PadNames::Names&)> drawn) {
+    popup_drawn = std::move(drawn);
+    MakePopup(); // its page is loaded by the time the step is reached
+}
+
+void PadSetup::MakePopup() {
+    popup = ReaderUi::PopupWeb::Create(this, ReaderUi::ReaderSession::DataDirectory() + QStringLiteral("/webview2"));
+    popup_sent.clear();
+    popup_tall = 0;
+    if (popup) {
+        popup->hide();
+        connect(popup, &ReaderUi::PopupWeb::Message, this, &PadSetup::PopupSaid);
+    }
+}
+
+void PadSetup::PopupSaid(const QJsonObject& message) {
+    const QString type = message.value(QStringLiteral("type")).toString();
+    if (type == QStringLiteral("press")) {
+        setFocus(); // the page took the keyboard with the click
+    } else if (type == QStringLiteral("failed") || type == QStringLiteral("gone")) {
+        if (popup) {
+            popup->hide();
+            popup->deleteLater();
+            popup = nullptr;
+        }
+        if (type == QStringLiteral("gone") && !std::exchange(popup_ended, true)) {
+            MakePopup();
+            ShowPopup();
+        }
+        update();
+    } else if (type == QStringLiteral("size")) {
+        const auto& settings = ReaderUi::ReaderSession::Instance().Settings();
+        popup_tall = PopupStyle::TallOf(message, window()->height(), settings.PopupFitEntry(), settings.PopupHeightPercent());
+        // After the message: WebView2 can freeze when it is resized from inside its own callback.
+        QTimer::singleShot(0, this, &PadSetup::ShowPopup);
+    }
+}
+
+void PadSetup::ShowPopup() {
+    if (!popup || !popup_drawn || done) {
+        return;
+    }
+    if (step != InGames || frames.isActive()) {
+        popup->hide();
+        return;
+    }
+    // The size it has over a game, larger with the sheet, and no wider than its place.
+    auto [theme, css, model] = popup_drawn(MarksOf(console_marks));
+    const double s = Scale();
+    const int set = model.value(QStringLiteral("look")).toObject().value(QStringLiteral("width")).toInt();
+    const double normal = set > 0 ? set : PopupWidth;
+    const double wide = std::min(normal * model.value(QStringLiteral("scale")).toInt(100) / 100.0 * std::max(1.0, s), PopupArea.width() * s);
+    model.insert(QStringLiteral("scale"), static_cast<int>(std::floor(100 * wide / normal)));
+    const double room = PopupArea.height() * s;
+    const double tall = popup_tall > 0 ? std::clamp(static_cast<double>(popup_tall), 40.0, std::max(40.0, room)) : room;
+    const QPointF at((width() - SheetW * s) / 2 + PopupArea.left() * s, (height() - SheetH * s) / 2 + PopupArea.top() * s);
+    const QRect place(at.toPoint(), QSizeF(wide, tall).toSize());
+    if (popup->geometry() != place) {
+        popup->setGeometry(place);
+    }
+    const QString text = QString::fromUtf8(QJsonDocument(model).toJson(QJsonDocument::Compact));
+    if (const QString now = theme + QLatin1Char('\n') + css + QLatin1Char('\n') + text; now != popup_sent) {
+        popup_sent = now;
+        popup->Call(QStringLiteral("document.documentElement.style.background = %1").arg(Js(look.ground.name())));
+        popup->Call(QStringLiteral("Reader.setStyle(\"console\", %1)").arg(Js(ReaderUi::LookupPopup::ConsoleStyle())));
+        popup->Call(QStringLiteral("Reader.setStyle(\"theme\", %1)").arg(Js(ReaderUi::LookupPopup::ThemeStyle(theme))));
+        popup->SetUserStyle(css);
+        popup->Call(QStringLiteral("Reader.show(%1)").arg(text));
+    }
+    popup->show();
+    popup->raise();
 }
 
 PadNames::Names PadSetup::Shown() const {
@@ -83,32 +182,33 @@ void PadSetup::Next() {
     if (done) {
         return;
     }
-    if (step == 0) {
-        step = 1;
-    } else if (step == 1) {
-        if (chosen) {
-            chosen(answer); // kept once it is checked
-        }
-        step = 2;
-        choice = 0;
-    } else {
+    if (step == ShortcutsStep) {
         Finish(false); // the shortcuts are kept as each is learnt
         return;
     }
+    if (step == Check) {
+        if (chosen) {
+            chosen(answer, console_marks); // kept once it is checked
+        }
+        choice = 0;
+    }
+    step += 1;
     note.clear();
     step_at = clock.elapsed();
     frames.start();
+    ShowPopup();
     update();
 }
 
 void PadSetup::Back() {
-    if (done || step == 0) {
+    if (done || step == Letters) {
         return;
     }
     step -= 1;
     note.clear();
     step_at = clock.elapsed();
     frames.start();
+    ShowPopup();
     update();
 }
 
@@ -180,7 +280,7 @@ void PadSetup::Pressed(const QString& input) {
         update();
         return;
     }
-    if (step == 2) {
+    if (step == ShortcutsStep) {
         const int rows = static_cast<int>(shortcuts.actions.size()) + 1; // and Done
         if (input == QStringLiteral("up") || input == QStringLiteral("down")) {
             choice = (choice + (input == QStringLiteral("down") ? 1 : rows - 1)) % rows;
@@ -216,7 +316,7 @@ void PadSetup::Pressed(const QString& input) {
     }
     const bool face = input == QStringLiteral("south") || input == QStringLiteral("east") || input == QStringLiteral("west") ||
                       input == QStringLiteral("north");
-    if (step == 0) {
+    if (step == Letters) {
         if (input == QStringLiteral("up") || input == QStringLiteral("down")) {
             // Up and down step sequentially through the three layout rows; right advances with the
             // selected row.
@@ -240,7 +340,11 @@ void PadSetup::Pressed(const QString& input) {
                 note = QStringLiteral("That one isn't A. A is the bottom or the right button.");
             }
         }
-    } else if (step == 1) {
+    } else {
+        if (step == InGames && (input == QStringLiteral("up") || input == QStringLiteral("down"))) {
+            console_marks = input == QStringLiteral("up");
+            ShowPopup();
+        }
         // The letters are known: the bottom button confirms, the right one goes back.
         if (input == QStringLiteral("south")) {
             Next();
@@ -277,7 +381,7 @@ void PadSetup::keyPressEvent(QKeyEvent* event) {
         return;
     case Qt::Key_Return:
     case Qt::Key_Enter:
-        if (step == 2) {
+        if (step == ShortcutsStep) {
             Pressed(QStringLiteral("south")); // a row learnt from the controller, or Done
             return;
         }
@@ -304,6 +408,10 @@ void PadSetup::mousePressEvent(QMouseEvent* event) {
         } else if (what >= 20 && !learning) {
             choice = what - 20;
             Pressed(QStringLiteral("south"));
+        } else if (what == 5 || what == 6) {
+            console_marks = what == 5;
+            ShowPopup();
+            update();
         } else if (what >= 0 && what < 3) {
             answer = LayoutRows[what].family;
             playstation_row = answer == PadNames::PlayStation;
@@ -315,11 +423,11 @@ void PadSetup::mousePressEvent(QMouseEvent* event) {
 }
 
 void PadSetup::PaintSteps(QPainter& p) {
-    // The three steps along a row, the current one marked; those done in the ink, those to come muted.
+    // The steps along a row, the current one marked; those done in the ink, those to come muted.
     const QFont face = look.font(2, 12, 0.14);
     p.setFont(face);
     double x = Left;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < static_cast<int>(std::size(StepNames)); ++i) {
         const QString text = QStringLiteral("%1  %2").arg(i + 1).arg(QString::fromLatin1(StepNames[i]).toUpper());
         const double w = QFontMetricsF(face).horizontalAdvance(text) + 36;
         const QRectF box(x, 140, w, 34);
@@ -336,7 +444,7 @@ void PadSetup::PaintSteps(QPainter& p) {
         }
         p.drawText(box, Qt::AlignCenter, text);
         x += w;
-        if (i < 2) {
+        if (i + 1 < static_cast<int>(std::size(StepNames))) {
             p.setPen(look.muted);
             p.drawText(QRectF(x, 140, 40, 34), Qt::AlignCenter, QStringLiteral("→"));
             x += 40;
@@ -366,6 +474,92 @@ void PadSetup::PaintFoot(QPainter& p, const QList<QPair<QString, QString>>& keys
     }
 }
 
+void PadSetup::PaintPopupExample(QPainter& p, const QRectF& area, const QString& mark) {
+    // A small popup as over a game: a word, its meaning, and the card button with its mark.
+    p.setPen(QPen(Faded(look.ink, 0.35), 1));
+    p.setBrush(look.raised);
+    p.drawRoundedRect(area, 6, 6);
+    p.setFont(look.font(1, 11, 0));
+    p.setPen(look.muted);
+    p.drawText(QPointF(area.left() + 16, area.top() + 22), QStringLiteral("ことば"));
+    p.setFont(look.font(1, 24, 0));
+    p.setPen(look.ink);
+    p.drawText(QPointF(area.left() + 16, area.top() + 50), QStringLiteral("言葉"));
+    p.setFont(look.font(1, 14, 0));
+    p.drawText(QPointF(area.left() + 16, area.top() + 78), QStringLiteral("word, language"));
+    const QString label = QStringLiteral("Add card");
+    const QFont face = look.font(1, 13, 0);
+    const double text_w = QFontMetricsF(face).horizontalAdvance(label);
+    const double cap = 24;
+    const QRectF button(area.right() - 14 - text_w - cap - 26, area.bottom() - 46, text_w + cap + 26, 32);
+    p.setPen(Qt::NoPen);
+    p.setBrush(look.accent);
+    const QRectF round(button.left() + 6, button.center().y() - cap / 2, cap, cap);
+    p.drawEllipse(round);
+    p.setFont(look.font(1, 14, 0));
+    p.setPen(look.ground);
+    p.drawText(round, Qt::AlignCenter, mark);
+    p.setFont(face);
+    p.setPen(look.ink);
+    p.drawText(QRectF(round.right() + 8, button.top(), text_w + 4, button.height()), Qt::AlignLeft | Qt::AlignVCenter, label);
+}
+
+void PadSetup::PaintInGames(QPainter& p) {
+    const PadNames::Names letters = Shown();
+    const QString console = ExampleConsole();
+    p.setPen(look.ink);
+    p.setFont(look.font(0, 30, 0.01));
+    p.drawText(QRectF(Left, 200, Right - Left, 50), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Which buttons should games show?"));
+    p.setFont(look.font(1, 18, 0));
+    p.setPen(look.muted);
+    p.drawText(QRectF(Left, 252, Right - Left, 30), Qt::AlignLeft | Qt::AlignVCenter,
+               QStringLiteral("Menus always show the buttons on this controller."));
+    double y = 300;
+    for (int i = 0; i < 2; ++i) {
+        const QRectF area(Left, y, 330, 70);
+        const bool on = console_marks == (i == 0);
+        if (on) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(Faded(look.ink, 0.08));
+            p.drawRoundedRect(area, 6, 6);
+            p.fillRect(QRectF(Left, y + 8, 3, area.height() - 16), look.accent);
+        }
+        p.setFont(look.font(1, 18, 0));
+        p.setPen(on ? look.ink : look.muted);
+        p.drawText(QRectF(Left + 22, y + 9, 300, 28), Qt::AlignLeft | Qt::AlignVCenter,
+                   i == 0 ? QStringLiteral("The console's buttons") : QStringLiteral("The buttons on this controller"));
+        // Its four face buttons, and which answer is the default.
+        const PadNames::Names marks = MarksOf(i == 0);
+        p.setFont(look.font(2, 13, 0.1));
+        p.drawText(QRectF(Left + 22, y + 38, 180, 22), Qt::AlignLeft | Qt::AlignVCenter,
+                   QStringList{marks.south, marks.east, marks.west, marks.north}.join(QStringLiteral("  ")));
+        if (i == 0) {
+            p.setFont(look.font(2, 10, 0.12));
+            p.setPen(look.muted);
+            p.drawText(area.adjusted(0, 38, -16, -10), Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("DEFAULT"));
+        }
+        hits.append({area, 5 + i});
+        y += 76;
+    }
+    p.setFont(look.font(2, 11, 0.12));
+    p.setPen(look.muted);
+    p.drawText(QRectF(PopupArea.left(), 300, PopupArea.width(), 20), Qt::AlignLeft | Qt::AlignVCenter,
+               (QStringLiteral("Example: ") + (console == QStringLiteral("ps2") ? QStringLiteral("PS2 game") : QStringLiteral("3DS game"))).toUpper());
+    if (!popup) {
+        PaintPopupExample(p, QRectF(PopupArea.left(), PopupArea.top(), 380, 150), MarksOf(console_marks).north);
+    }
+    // The button that adds a card in the popup, on the controller in the hand.
+    const ControllerMap::Data& data = ControllerMap::Load();
+    const auto generic = data.pads.constFind(QStringLiteral("generic"));
+    const ControllerMap::Pad& pad = generic != data.pads.constEnd() ? *generic : ControllerMap::PadOf({});
+    picture.Paint(
+        p, QRectF(Left + 35, 462, 260, 168), pad, look, [](const QString& id) { return PadKeyLook{id == QStringLiteral("north") ? 1.0 : 0.0, 0, false}; },
+        [&](const QString& id) {
+            const QString own = PadNames::Label(letters, id);
+            return own.isEmpty() ? pad.LabelOf(id) : own;
+        });
+}
+
 void PadSetup::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
@@ -392,7 +586,7 @@ void PadSetup::paintEvent(QPaintEvent*) {
     p.translate(slide * 24, 0);
     p.setOpacity(shown * (1.0 - slide * 0.8));
 
-    if (step == 0) {
+    if (step == Letters) {
         p.setPen(look.ink);
         p.setFont(look.font(0, 30, 0.01));
         p.drawText(QRectF(Left, 200, Right - Left, 50), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Press the button marked A"));
@@ -440,7 +634,20 @@ void PadSetup::paintEvent(QPaintEvent*) {
         return;
     }
 
-    if (step == 1) {
+    if (step == InGames) {
+        PaintInGames(p);
+        p.setOpacity(shown);
+        p.resetTransform();
+        p.translate((width() - SheetW * s) / 2, (height() - SheetH * s) / 2);
+        p.scale(s, s);
+        PaintFoot(p, {{QStringLiteral("↑ ↓"), QStringLiteral("Choose")},
+                      {QStringLiteral("→ or ") + confirm, QStringLiteral("Next")},
+                      {QStringLiteral("← or ") + back, QStringLiteral("Back")},
+                      {QStringLiteral("Esc"), QStringLiteral("Close")}});
+        return;
+    }
+
+    if (step == Check) {
         p.setPen(look.ink);
         p.setFont(look.font(0, 30, 0.01));
         p.drawText(QRectF(Left, 200, Right - Left, 50), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("Is this right?"));

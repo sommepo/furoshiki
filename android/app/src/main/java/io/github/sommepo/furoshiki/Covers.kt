@@ -23,7 +23,7 @@ import org.json.JSONObject
 object Covers {
     private val SYSTEMS = mapOf(
         "psp" to "Sony - PlayStation Portable", "dc" to "Sega - Dreamcast", "3ds" to "Nintendo - Nintendo 3DS",
-        "nds" to "Nintendo - Nintendo DS",
+        "nds" to "Nintendo - Nintendo DS", "saturn" to "Sega - Saturn", "pc98" to "NEC - PC-98",
         "ps1" to "Sony - PlayStation", "ps2" to "Sony - PlayStation 2", "psvita" to "Sony - PlayStation Vita",
     )
     private val BY_SERIAL = mapOf(
@@ -114,7 +114,7 @@ object Covers {
         }
         when (key) {
             "ps1", "ps2" -> if (SONY_SERIAL.matches(id)) out.add("${BY_SERIAL.getValue(key)}$id.jpg")
-            "psp", "dc" -> discs(key)
+            "psp", "dc", "saturn", "pc98" -> discs(key)
             "nds" -> out.addAll(gameTdbCovers("ds", id.uppercase()))
             "3ds" -> {
                 // From the file, the title record, the title ID in the eShop's lists, then the names.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <cmath>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -297,6 +298,15 @@ QString Resolved(const PlaySettings& play, const QString& key, const Layer& laye
         return play.Raw(key, layer.console);
     }
     return play.Raw(key);
+}
+
+int TallOf(const QJsonObject& size, int window, bool fit_entry, int percent) {
+    const auto whole = [&](const char* key, double otherwise) {
+        return static_cast<int>(std::ceil(size.value(QLatin1String(key)).toDouble(otherwise)));
+    };
+    const int content = whole("height", 0), entry = whole("fit", content), need = whole("need", 0);
+    return fit_entry ? std::min(entry, window * ReaderApp::ReaderSettings::PopupFitLimitPercent / 100)
+                                    : std::min(content, std::max(need, window * percent / 100));
 }
 
 int CarryOver(PlaySettings& play) {

@@ -2,13 +2,23 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include "library/spine_styles.h"
 #include "library/console_rules.h"
 #include "library/discs.h"
+#include "library/missing_games.h"
 #include "library/scan_rules.h"
 #include "testdata/test_data.h"
 #include "text/unicode.h"
 
 using Strings = std::vector<std::string>;
+
+TEST_CASE("Spines: a console's drawn look", "[library]") {
+    REQUIRE(Library::SpineStyleOf(Library::SpinePlatformOf("psvita")) != nullptr);
+    REQUIRE(Library::SpineStyleOf(Library::SpinePlatformOf("psvita"))->body == 0xFF1D4ED8);
+    REQUIRE(Library::SpineStyleOf(Library::SpinePlatformOf("nds"))->serial);
+    REQUIRE(Library::SpinePlatformOf("bgi").empty());
+    REQUIRE(Library::SpineStyleOf("") == nullptr);
+}
 
 TEST_CASE("Discs: number, title and group key", "[library]") {
     const auto cases = SharedCases("discs");
@@ -115,4 +125,23 @@ TEST_CASE("Consoles: a game known by its ID alone", "[library]") {
         INFO(c);
         REQUIRE(Library::ConsoleName(c.at(0).get<std::string>()) == c.at(1).get<std::string>());
     }
+}
+
+
+TEST_CASE("Missing games: one for each game that is not in the library", "[library]") {
+    const std::vector<Library::PublishedGame> published{
+        {"ps1", "SCPS-45500", "ファイナルファンタジーIX", "ff9"}, {"ps1", "SCPS-45501", "ファイナルファンタジーIX", "ff9"},
+        {"ps1", "SLPS-00001", "名無し (Disc 1)", ""},             {"ps1", "SLPS-00002", "名無し (Disc 2)", ""},
+        {"ps2", "SLPS-20001", "クラナド", "clannad"},             {"psp", "ULJM-05338", "クラナド", "clannad"},
+        {"pc", "rance-01", "ランス01", "rance-01"},               {"ps2", "", "番号なし", ""}};
+    using Places = std::vector<std::size_t>;
+    REQUIRE(Library::MissingGames(published, {}) == Places{0, 2, 4, 5, 6});
+    // Any disc of it is the game, whatever the case its ID is written in.
+    REQUIRE(Library::MissingGames(published, {{"ps1", "scps-45501", ""}}) == Places{2, 4, 5, 6});
+    REQUIRE(Library::MissingGames(published, {{"ps1", "SLPS-00002", ""}}) == Places{0, 4, 5, 6});
+    // An edition with no script of its own is the game too, but only on its own console.
+    REQUIRE(Library::MissingGames(published, {{"psp", "NPJH-50000", "clannad"}}) == Places{0, 2, 4, 6});
+    REQUIRE(Library::MissingGames(published, {{"pc", "lines-rance", "rance-01"}}) == Places{0, 2, 4, 5});
+    // A title that reads like a record's key is not that record.
+    REQUIRE(Library::MissingGames({{"ps2", "A-1", "clannad", ""}}, {{"ps2", "B-2", "clannad"}}) == Places{0});
 }

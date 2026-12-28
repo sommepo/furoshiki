@@ -69,7 +69,7 @@ class TouchButtonsTest {
 
     @Test
     fun noButtonIsDrawnTwice() {
-        for (key in listOf("nscripter", "catsystem2", "bgi", "lucifen", "kirikiri", "system4", "ps1", "ps2", "psp", "psvita", "dc", "3ds", "nds")) {
+        for (key in listOf("nscripter", "catsystem2", "siglus", "bgi", "lucifen", "kirikiri", "system4", "ps1", "ps2", "psp", "psvita", "dc", "3ds", "nds", "saturn", "pc98")) {
             Console.use(key)
             val buttons = TouchButtons(context) { _, _ -> }
             buttons.show(TouchButtons.ALL)
@@ -97,7 +97,7 @@ class TouchButtonsTest {
         }
         assertEquals(listOf(12, 13), codes("dc", "l", "r"))
         assertEquals(listOf(12, 13), codes("3ds", "zl", "zr"))
-        for (key in listOf("system4", "bgi", "lucifen", "kirikiri", "nscripter", "catsystem2")) assertEquals(key, listOf(13), codes(key, "r2"))
+        for (key in listOf("system4", "bgi", "lucifen", "kirikiri", "nscripter", "catsystem2", "siglus")) assertEquals(key, listOf(13), codes(key, "r2"))
         // The PSP, the Vita and the DS have one pair of shoulder buttons.
         for (key in listOf("psp", "psvita", "nds")) {
             Console.use(key)
@@ -107,7 +107,7 @@ class TouchButtonsTest {
 
     @Test
     fun theCrossAndTheDiamondAreLevel() {
-        for (key in listOf("dc", "bgi", "ps2", "psp")) {
+        for (key in listOf("dc", "bgi", "ps2", "psp", "saturn", "pc98")) {
             Console.use(key)
             val buttons = TouchButtons(context) { _, _ -> }
             buttons.show(TouchButtons.ALL)

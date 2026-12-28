@@ -580,26 +580,10 @@ body.two #main.shelf .row .plate.lying { height: auto; width: min(46vw, calc(520
   display: grid; grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); gap: calc(40 * var(--s));
   padding: calc(18 * var(--s)) 0 calc(12 * var(--s));
 }
-#map-pad { margin: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
-#map-svg { width: 100%; height: 100%; max-height: 100%; overflow: visible; }
-#map-svg .pad-body { fill: var(--raised); stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; }
-#map-svg .pad-part { fill: var(--raised); stroke: var(--ink); stroke-width: 1.2; stroke-linejoin: round; }
-#map-svg .pad-line { fill: none; stroke: var(--ink); stroke-opacity: .38; stroke-width: 1; stroke-linejoin: round; stroke-linecap: round; }
-#map-svg .pad-line.strong { stroke-opacity: .9; stroke-width: 1.15; }
-#map-svg .pad-line.sunk { fill: var(--ground); }
-#map-svg .pad-key { fill: var(--ground); stroke: var(--ink); stroke-width: 1.15; stroke-linejoin: round; transition: fill .1s, stroke .1s; }
-#map-svg .pad-key.edgeless { fill: transparent; stroke: none; }
-#map-svg .pad-glyph { fill: none; stroke: var(--ink); stroke-width: 1.1; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
-#map-svg .pad-label { fill: var(--ink); font-family: var(--mono); font-weight: 500; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-#map-svg .chosen .pad-key { fill: var(--accent); stroke: var(--accent); }
-#map-svg .chosen .pad-key.edgeless { stroke: none; }
-#map-svg .chosen .pad-label { fill: var(--ground); }
-#map-svg .chosen .pad-glyph { stroke: var(--ground); }
-#map-svg .lit .pad-key { fill: var(--ink); stroke: var(--ink); }
-#map-svg .lit .pad-key.edgeless { stroke: none; }
-#map-svg .lit .pad-label { fill: var(--ground); }
-#map-svg .lit .pad-glyph { stroke: var(--ground); }
-#map-svg .pad-button { cursor: pointer; }
+#map-pad { margin: 0; min-height: 0; }
+.pad-view { position: relative; }
+.pad-picture, .pad-marks { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pad-marks { pointer-events: none; }
 
 #map-side { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
 #map-layer {
@@ -674,9 +658,6 @@ body.square .map-row { min-height: calc(44 * var(--s)); }
 #wiz-keys { display: flex; gap: .8em; }
 #wiz-keys button { font: 500 calc(11 * var(--s)) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink); background: none; border: 1px solid var(--rule); padding: .8em 1.4em; }
 #wiz-keys button:disabled { opacity: .3; }
-#map-svg .asked .pad-key { animation: wiz-ask 1s ease-in-out infinite; }
-@keyframes wiz-ask { 50% { fill-opacity: .45; } }
-#map-svg .given .pad-key { stroke: var(--accent); }
 
 /* Touch-oriented secondary display layout: hide cover artwork, show large tab buttons,
    and render settings pages as tappable lists. */
@@ -1556,3 +1537,9 @@ body.pad #history-rows li.on { border-left-color: var(--accent); background: var
   #history-foot.asking { flex-wrap: wrap; padding-top: 10px; justify-content: flex-end; }
   #history-foot.asking p { flex: 1 1 100%; }
 }
+
+/* A game that is not in the library: its box lets the page through, less so in hand. */
+#main.shelf .row.cased.missing .gen-spine { opacity: .34; }
+#main.shelf .row.cased.missing.on .gen-spine,
+#main.shelf #cover.ready.missing,
+#stage.missing #stage-cover { opacity: .52; }

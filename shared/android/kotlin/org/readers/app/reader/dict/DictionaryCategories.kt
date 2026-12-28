@@ -4,6 +4,7 @@
 package org.readers.app.reader.dict
 
 import org.json.JSONObject
+import org.readers.app.reader.NativeLogic
 
 /**
  * Configured Anki card categories for dictionaries, keyed by title: [MONOLINGUAL] or [BILINGUAL]
@@ -21,19 +22,11 @@ object DictionaryCategories {
     const val NONE = "none"
     val ALL = listOf(NONE, MONOLINGUAL, BILINGUAL, EXCLUDE)
 
-    private val BILINGUAL_TITLE = Regex("jmdict|jitendex|ja-en|和英|english", RegexOption.IGNORE_CASE)
-    private val MONOLINGUAL_TITLE = Regex("ja-ja|国語|大辞林|大辞泉|広辞苑|明鏡|新明解|辞苑|実用日本語表現辞典", RegexOption.IGNORE_CASE)
-
     /**
      * What [title] says the dictionary is, or null: never [EXCLUDE], and nothing for a grammar,
      * names or kanji dictionary by its title ([DictionaryKinds.ofTitle]).
      */
-    fun ofTitle(title: String): String? = when {
-        DictionaryKinds.ofTitle(title) != null -> null
-        BILINGUAL_TITLE.containsMatchIn(title) -> BILINGUAL
-        MONOLINGUAL_TITLE.containsMatchIn(title) -> MONOLINGUAL
-        else -> null
-    }
+    fun ofTitle(title: String): String? = NativeLogic.categoryOfTitle(title).ifEmpty { null }
 
     /** Resolves the card category for [title]: explicit override in [chosen] ([NONE] yields null), else title heuristic (null for scoped names dictionaries). */
     fun of(title: String, chosen: Map<String, String>, scoped: Boolean = false): String? =

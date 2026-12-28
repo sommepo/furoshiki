@@ -120,6 +120,58 @@ class ComboPressTest {
         assertEquals(listOf(bit("l3"), 0L), sent)
     }
 
+    private fun withText(body: () -> Unit) {
+        val host = object : ReadMode.Host {
+            override fun onReadModeChanged() {}
+            override fun onReadKey(key: ReadMode.Key) = true
+            override fun onReadScroll(dy: Int) {}
+            override fun hasReadableText() = true
+        }
+        ReadMode.attach(host)
+        try { body() } finally { ReadMode.detach(host) }
+    }
+
+    @Test
+    fun withTextToReadTheGameGetsOnlyA() {
+        lookupModeWithCombo("l3+start")
+        withText {
+            // One of a combo, one of none, and south, which advances the game.
+            assertEquals(emptyList<Long>(), tapped(KeyEvent.KEYCODE_BUTTON_START))
+            assertEquals(emptyList<Long>(), tapped(KeyEvent.KEYCODE_BUTTON_THUMBL))
+            assertEquals(listOf(bit("south"), 0L), tapped(KeyEvent.KEYCODE_BUTTON_A))
+            sent.clear()
+            // Held as the text goes: not the game's until it is pressed again.
+            down(KeyEvent.KEYCODE_BUTTON_START)
+            pass(200)
+        }
+        pass(200)
+        up(KeyEvent.KEYCODE_BUTTON_START)
+        assertEquals(emptyList<Long>(), sent.filter { it != 0L })
+        sent.clear()
+        assertEquals(listOf(bit("start"), 0L), tapped(KeyEvent.KEYCODE_BUTTON_START))
+    }
+
+    @Test
+    fun withTextToReadTheGameGetsNoStick() {
+        val sticks = ArrayList<Int>()
+        activity.padTo = { _, x, _, _, _, _, _ -> sticks.add(x) }
+        ReadMode.start()
+        fun push(x: Float) {
+            val at = android.view.MotionEvent.PointerCoords().apply { setAxisValue(android.view.MotionEvent.AXIS_X, x) }
+            val pointer = android.view.MotionEvent.PointerProperties().apply { id = 0 }
+            val event = android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_MOVE, 1, arrayOf(pointer), arrayOf(at),
+                0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_JOYSTICK, 0)
+            activity.dispatchGenericMotionEvent(event)
+            event.recycle()
+        }
+        withText { push(1f); push(0f); push(1f) }
+        push(0.9f) // the text went with the stick still held
+        assertTrue(sticks.isNotEmpty() && sticks.all { it == 0 })
+        push(0f)
+        push(1f)
+        assertTrue(sticks.last() > 30000)
+    }
+
     @Test
     fun theDpadMovesInAChoiceOnScreen() {
         lookupModeWithCombo("select+up")

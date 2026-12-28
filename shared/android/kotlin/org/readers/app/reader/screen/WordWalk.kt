@@ -198,4 +198,10 @@ object WordWalk {
         }
         return span
     }
+
+    /** [span] begun a character earlier ([by] -1) or later (1), its end where it is. */
+    fun startMoved(text: String, span: Span, by: Int, longest: Int): Span {
+        val readable = BooleanArray(text.length) { Character.isLetterOrDigit(text.codePointAt(it)) }
+        return Span(org.readers.app.reader.NativeLogic.movedStart(text, readable, span.first, span.last, by, longest), span.last)
+    }
 }

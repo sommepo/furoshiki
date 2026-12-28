@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include "core_json.h"
@@ -46,12 +47,16 @@ std::string CoreJson(const Core& core, const std::string& id) {
     const reader_core_info& info = *core.info;
     const reader_core_api& api = *core.api;
     const bool extended = Reaches(info, CORE_JSON_END_OF(reader_core_info, setting_flags));
+    const uint32_t script_api =
+        Reaches(info, CORE_JSON_END_OF(reader_core_info, script_api)) ? info.script_api : 0;
     std::string json = "{\"format\":" + std::to_string(::Cores::CoreJsonFormat) + ",\"id\":" + Text(id.c_str()) +
                        ",\"key\":" + Text(info.key) + ",\"name\":" + Text(info.name) +
                        ",\"version\":" + Text(info.version) + ",\"system\":" + Text(info.system) +
                        ",\"short\":" + Text(info.short_name) + ",\"app\":" + Text(info.app_key) +
                        ",\"app_name\":" + Text(info.app_name) +
                        ",\"api_version\":" + std::to_string(info.api_version) +
+                       ",\"script_api\":" +
+                       std::to_string(std::max<uint32_t>(script_api, ::Cores::DefaultScriptApi)) +
                        ",\"features\":" + std::to_string(Features(info)) +
                        ",\"identifies\":" + (READER_CORE_HAS_FIELD(api, identify) ? "true" : "false") +
                        ",\"game_id\":" + Text(info.game_id_pattern) +

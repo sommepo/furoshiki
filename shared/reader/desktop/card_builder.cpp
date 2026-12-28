@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include "anki/field_style.h"
 #include "reader/desktop/card_builder.h"
 #include "reader/desktop/glossary.h"
 #include "reader/desktop/japanese_text.h"
@@ -382,6 +383,10 @@ std::optional<QString> Value(const QString& marker, const CardContext& c) {
     if (is(u"url")) {
         return EscapeHtml(c.game_url);
     }
+    if (is(u"scene")) {
+        return c.scene_url.isEmpty() ? QString()
+                                     : QStringLiteral("<a href=\"%1\">Open scene</a>").arg(EscapeHtml(c.scene_url));
+    }
     if (is(u"frequencies")) {
         if (!word) {
             return QString();
@@ -601,19 +606,7 @@ QList<std::pair<QString, QString>> Markers() {
 }
 
 QString CategoryOfTitle(const QString& title) {
-    static const QRegularExpression bilingual{QStringLiteral("jmdict|jitendex|ja-en|和英|english"), QRegularExpression::CaseInsensitiveOption};
-    static const QRegularExpression monolingual{QStringLiteral("ja-ja|国語|大辞林|大辞泉|広辞苑|明鏡|新明解|辞苑|実用日本語表現辞典"),
-                                                QRegularExpression::CaseInsensitiveOption};
-    if (!PopupModel::KindOfTitle(title).isEmpty()) {
-        return {};
-    }
-    if (bilingual.match(title).hasMatch()) {
-        return QStringLiteral("bilingual");
-    }
-    if (monolingual.match(title).hasMatch()) {
-        return QStringLiteral("monolingual");
-    }
-    return {};
+    return QString::fromStdString(ReaderLookup::CategoryOfTitle(title.toStdString()));
 }
 
 QString CategoryOf(const QString& title, const QHash<QString, QString>& chosen, bool scoped) {
@@ -758,22 +751,58 @@ QMap<QString, QString> YomitanWordAudio(const QMap<QString, QString>& mapping) {
     return out;
 }
 
-QMap<QString, QString> Build(const QMap<QString, QString>& templates, const CardContext& context) {
+void PlaceMarker(QMap<QString, QString>& templates, const QString& marker, const QString& field) {
+    if (!field.isEmpty() && templates.value(field).contains(marker)) {
+        // Where the user has it in that field stays as it is.
+        for (auto it = templates.begin(); it != templates.end(); ++it) {
+            if (it.key() != field) {
+                it->remove(QStringLiteral("<br>") + marker).remove(marker);
+            }
+        }
+        return;
+    }
+    for (QString& text : templates) {
+        text.remove(QStringLiteral("<br>") + marker).remove(marker);
+    }
+    if (!field.isEmpty()) {
+        QString& text = templates[field];
+        text += text.trimmed().isEmpty() ? marker : QStringLiteral("<br>") + marker;
+    }
+}
+
+QString FieldWith(const QMap<QString, QString>& templates, const QStringList& fields, const QString& marker) {
+    for (const QString& field : fields) {
+        if (templates.value(field).contains(marker)) {
+            return field;
+        }
+    }
+    return {};
+}
+
+QMap<QString, QString> Build(const QMap<QString, QString>& templates, const CardContext& context,
+                             const QMap<QString, QString>& styles) {
     QMap<QString, QString> out;
     for (auto it = templates.constBegin(); it != templates.constEnd(); ++it) {
         const QString& text = it.value();
+        const std::string style = styles.value(it.key()).toStdString();
         QString value;
         qsizetype position = 0;
         auto matches = MarkerPattern().globalMatch(text);
         while (matches.hasNext()) {
             const QRegularExpressionMatch match = matches.next();
             value += text.mid(position, match.capturedStart() - position);
-            const std::optional<QString> replacement = Value(match.captured(1), context);
+            std::optional<QString> replacement = Value(match.captured(1), context);
+            if (replacement && !style.empty() && match.captured(1) == QStringLiteral("sentence")) {
+                replacement = QString::fromStdString(Anki::StyleWord(replacement->toStdString(), style));
+            }
+            if (replacement && replacement->isEmpty() && match.captured(1) == QStringLiteral("scene") && value.endsWith(QStringLiteral("<br>"))) {
+                value.chop(4); // no link on this card: no empty line for it either
+            }
             value += replacement ? EscapeAnkiCloze(*replacement) : match.captured(0);
             position = match.capturedEnd();
         }
         value += text.mid(position);
-        out.insert(it.key(), value);
+        out.insert(it.key(), style.empty() ? value : QString::fromStdString(Anki::StyleField(value.toStdString(), style)));
     }
     return out;
 }

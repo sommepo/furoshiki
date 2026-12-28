@@ -8,7 +8,7 @@
 #include "oslib/virtmem.h"
 #include <cassert>
 #ifdef READER_WATCH
-#include "reader/core/emulator.h" // Reader fork: the debug build's write watch
+#include "reader/core/watch.h" // Reader fork: the debug build's memory watch
 #endif
 
 namespace addrspace
@@ -109,7 +109,7 @@ T DYNACALL readt(u32 addr)
 {
 	constexpr u32 sz = sizeof(T);
 #ifdef READER_WATCH
-	// Reader fork: a debug build records reads of a watched range (reader/core/emulator.cpp).
+	// Reader fork: a debug build records reads of a watched range (reader/core/watch.cpp).
 	if (unlikely(Reader::Watch::reading))
 		Reader::Watch::Read(addr, sz);
 #endif
@@ -158,7 +158,7 @@ void DYNACALL writet(u32 addr, T data)
 {
 	constexpr u32 sz = sizeof(T);
 #ifdef READER_WATCH
-	// Reader fork: a debug build records writes to a watched range (reader/core/emulator.cpp).
+	// Reader fork: a debug build records writes to a watched range (reader/core/watch.cpp).
 	if (unlikely(Reader::Watch::active))
 		Reader::Watch::Hit(addr, (u64)data, sz);
 #endif

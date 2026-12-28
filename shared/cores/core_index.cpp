@@ -230,10 +230,22 @@ Pick PickRelease(const IndexCore& core, const std::string& platform, std::string
 }
 
 std::int64_t SpaceNeeded(std::int64_t size, std::int64_t unpacked) {
+    return BatchSpaceNeeded({{size, unpacked}});
+}
+
+std::int64_t BatchSpaceNeeded(const std::vector<Download>& downloads) {
+    if (downloads.empty()) {
+        return 0;
+    }
     const auto sum = [](std::int64_t a, std::int64_t b) { return a > MaxSize - b ? MaxSize : a + b; };
-    size = std::max<std::int64_t>(size, 0);
-    const std::int64_t guess = size > MaxSize / 3 ? MaxSize : size * 3 / 2;
-    return sum(sum(size, std::max(unpacked, guess)), 16 << 20);
+    std::int64_t largest = 0, unpacked = 0;
+    for (const Download& download : downloads) {
+        const std::int64_t size = std::max<std::int64_t>(download.size, 0);
+        const std::int64_t guess = size > MaxSize / 3 ? MaxSize : size * 3 / 2;
+        largest = std::max(largest, size);
+        unpacked = sum(unpacked, std::max(download.unpacked, guess));
+    }
+    return sum(sum(largest, unpacked), 16 << 20);
 }
 
 std::int64_t UnpackedLimit(std::int64_t unpacked) {

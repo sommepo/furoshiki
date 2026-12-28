@@ -21,6 +21,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
 #include <QSettings>
 #include <QThreadPool>
@@ -35,6 +36,7 @@
 #include "library/console_rules.h"
 #include "reader/qt/host.h"
 #include "reader/qt/reader_games.h"
+#include "library.h"
 #include "play_settings.h"
 #include "reader/qt/reader_session.h"
 #include "script_shelf.h"
@@ -57,11 +59,14 @@ constexpr ListConsole ListConsoles[] = {
     {"dc", "Dreamcast", "dreamcast"}, {"nds", "DS", "nds"},  {"3ds", "3DS", "3ds"},
     // The PC engines' cores (IsPcEngine): their game IDs are names such as RANCE01.
     {"system4", "System 4", "system4"}, {"bgi", "BGI", "bgi"}, {"lucifen", "Lucifen", "lucifen"},
+    {"nscripter", "NScripter", "nscripter"},
 #ifndef HOME_PUBLIC
     {"kirikiri", "KiriKiri", "kirikiri"},
-    {"nscripter", "NScripter", "nscripter"},
     {"catsystem2", "CatSystem2", "catsystem2"},
+    {"siglus", "Siglus", "siglus"},
     {"switch", "Switch", "switch"},
+    {"saturn", "Saturn", "saturn"},
+    {"pc98", "PC-98", "pc98"},
 #endif
 };
 
@@ -148,6 +153,46 @@ public:
         return out;
     }
 
+    QList<ScriptLibraryGame> Published() override {
+        const AnyGameId any;
+        QList<ScriptLibraryGame> out;
+        for (const ListConsole& console : ListConsoles) {
+            const QString key = QString::fromLatin1(console.key);
+            if (!lists.contains(key) && !kept_read.contains(key)) {
+                kept_read.insert(key);
+                if (const auto bytes = ReadFile(KeptList(key))) {
+                    if (const auto index = Scripts::ParseIndex(*bytes, nullptr)) {
+                        kept.insert(key, *index);
+                    }
+                }
+            }
+            for (const Scripts::Entry& entry : lists.contains(key) ? lists[key].index.entries : kept.value(key).entries) {
+                out.append({entry.id, entry.title, key});
+            }
+        }
+        return out;
+    }
+
+    void RefreshPublished() override {
+        const QDateTime now = QDateTime::currentDateTime();
+        if (work.busy || (quiet_tried.isValid() && quiet_tried.secsTo(now) < 60 * 60)) {
+            return;
+        }
+        QDateTime oldest;
+        for (const ListConsole& console : ListConsoles) {
+            const QFileInfo file(KeptList(QString::fromLatin1(console.key)));
+            if (file.exists() && (!oldest.isValid() || file.lastModified() < oldest)) {
+                oldest = file.lastModified();
+            }
+        }
+        if (oldest.isValid() && oldest.secsTo(now) < 24 * 60 * 60) {
+            return;
+        }
+        quiet_tried = now;
+        quiet = true;
+        FetchLists();
+    }
+
     void FetchLists() override {
         if (work.busy) {
             return;
@@ -163,12 +208,15 @@ public:
                                      // A PC engine's list that the scripts repository does not
                                      // have yet: no scripts for it, and nothing gone wrong.
                                      lists.remove(key);
+                                     kept.remove(key);
+                                     QFile::remove(KeptList(key));
                                  } else if (!bytes) {
                                      problems.append(QStringLiteral("%1 script list: %2").arg(NameOf(key), error));
                                  } else {
                                      QString why;
                                      if (auto index = Scripts::ParseIndex(*bytes, &why)) {
                                          lists[key] = {*index, url};
+                                         KeepList(key, *bytes);
                                      } else {
                                          problems.append(QStringLiteral("%1 script list: %2").arg(NameOf(key), why));
                                      }
@@ -177,6 +225,12 @@ public:
                              }});
         }
         Finally([this] {
+            if (std::exchange(quiet, false) && !problems.isEmpty()) {
+                // Not asked for: the Game scripts page fetches them again when it is opened.
+                problems.clear();
+                last.clear();
+                return;
+            }
             if (!cancelled) {
                 fetched = true;
                 engines_due = true;
@@ -538,6 +592,20 @@ private:
         return key;
     }
 
+    /// Where a console's list is kept as it was last fetched.
+    static QString KeptList(const QString& key) {
+        return SharedFolder() + QStringLiteral("/program/script-lists/%1.json").arg(key);
+    }
+
+    static void KeepList(const QString& key, const QByteArray& bytes) {
+        const QString path = KeptList(key);
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+            LOG_WARNING(Frontend, "[Reader] Game scripts: couldn't keep {}", path.toStdString());
+        }
+    }
+
     void Begin(const QString& doing, int total) {
         cancelled = false;
         names_pending = nullptr;
@@ -838,6 +906,11 @@ private:
     QStringList found_installing;
     bool found_asked{};
     QHash<QString, List> lists;
+    /// The lists of an earlier run, read when they are first asked for (Published).
+    QHash<QString, Scripts::Index> kept;
+    QSet<QString> kept_read;
+    bool quiet{};          ///< The lists are fetched by RefreshPublished
+    QDateTime quiet_tried; ///< When it last tried
     QList<ScriptGame> games;
     std::optional<QSet<QString>> names_installed;
     ScriptWork work;

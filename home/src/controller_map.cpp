@@ -27,32 +27,17 @@ struct ChordSlot {
 };
 const QList<ChordSlot>& ChordSlots();
 
-QList<Item> ItemsOf(const QJsonArray& array) {
-    QList<Item> out;
+QList<Key> KeysOf(const QJsonArray& array) {
+    QList<Key> out;
     for (const QJsonValue& value : array) {
         const QJsonObject o = value.toObject();
-        Item item;
-        const QString kind = o.value(QStringLiteral("k")).toString();
-        item.kind = kind == QStringLiteral("body") ? Item::Body : kind == QStringLiteral("part") ? Item::Part
-                    : kind == QStringLiteral("key") ? Item::Key : Item::Line;
-        item.id = o.value(QStringLiteral("id")).toString();
-        item.label = o.value(QStringLiteral("label")).toString();
-        if (o.contains(QStringLiteral("d"))) {
-            item.path = ParsePath(o.value(QStringLiteral("d")).toString());
-        } else {
-            const double r = o.value(QStringLiteral("r")).toDouble();
-            item.path.addEllipse(QPointF(o.value(QStringLiteral("cx")).toDouble(), o.value(QStringLiteral("cy")).toDouble()), r, r);
-        }
-        if (o.contains(QStringLiteral("glyph"))) {
-            item.glyph = ParsePath(o.value(QStringLiteral("glyph")).toString());
-        }
-        item.strong = o.value(QStringLiteral("strong")).toBool();
-        item.sunk = o.value(QStringLiteral("fill")).toBool();
-        item.quiet = o.value(QStringLiteral("quiet")).toBool();
-        item.edge = o.value(QStringLiteral("edge")).toBool(true);
-        item.label_at = QPointF(o.value(QStringLiteral("lx")).toDouble(), o.value(QStringLiteral("ly")).toDouble());
-        item.label_size = o.value(QStringLiteral("ls")).toDouble(8);
-        out.append(item);
+        Key key;
+        key.id = o.value(QStringLiteral("id")).toString();
+        key.label = o.value(QStringLiteral("label")).toString();
+        key.glyph = ParsePath(o.value(QStringLiteral("glyph")).toString());
+        key.quiet = o.value(QStringLiteral("quiet")).toBool();
+        key.size = o.value(QStringLiteral("size")).toDouble(key.size);
+        out.append(key);
     }
     return out;
 }
@@ -143,9 +128,9 @@ QList<ChordBinding> Chords(const Store& store, const QString& console) {
 }
 
 QString Pad::LabelOf(const QString& id) const {
-    for (const Item& item : draw) {
-        if (item.kind == Item::Key && item.id == id) {
-            return item.label;
+    for (const Key& key : keys) {
+        if (key.id == id) {
+            return key.label;
         }
     }
     return {};
@@ -229,13 +214,16 @@ const Data& Load() {
         for (auto it = pads.begin(); it != pads.end(); ++it) {
             QJsonObject o = it.value().toObject();
             const QString name = o.value(QStringLiteral("name")).toString();
+            QString model = it.key();
             if (o.contains(QStringLiteral("same_as"))) {
+                model = o.value(QStringLiteral("same_as")).toString();
                 o = pads.value(o.value(QStringLiteral("same_as")).toString()).toObject();
             }
             Pad pad;
             pad.id = it.key();
             pad.name = name;
-            pad.draw = ItemsOf(o.value(QStringLiteral("draw")).toArray());
+            pad.model = model;
+            pad.keys = KeysOf(o.value(QStringLiteral("keys")).toArray());
             out.pads.insert(pad.id, pad);
         }
         return out;
@@ -286,6 +274,15 @@ QString NameOf(const Pad& pad, const QString& id) {
     return arrows.value(id, id.toUpper());
 }
 
+QString SpotOf(const Pad& pad, const QString& id, const QString& mark) {
+    for (const Key& key : pad.keys) {
+        if (!mark.isEmpty() && key.label == mark) {
+            return key.id;
+        }
+    }
+    return id;
+}
+
 QStringList Keys() {
     QStringList keys{ReaderApp::ReaderSettings::KeyCursorButton, ReaderApp::ReaderSettings::KeyMenuButton,
                      ReaderApp::ReaderSettings::KeyStatsButton};
@@ -305,9 +302,9 @@ QStringList Keys() {
 
 QStringList GameButtons(const Pad& pad) {
     QStringList out;
-    for (const Item& item : pad.draw) {
-        if (item.kind == Item::Key && !out.contains(item.id)) {
-            out.append(item.id);
+    for (const Key& key : pad.keys) {
+        if (!out.contains(key.id)) {
+            out.append(key.id);
         }
     }
     // As a hand goes over a pad: the directions, the four, the shoulders, the sticks, the two in the middle.

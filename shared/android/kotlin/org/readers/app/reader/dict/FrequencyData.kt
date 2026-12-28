@@ -4,11 +4,12 @@ package org.readers.app.reader.dict
 
 import org.json.JSONArray
 import org.json.JSONObject
+import org.readers.app.reader.NativeLogic
 
 /**
- * The data of a frequency entry: a number, a string, {value, displayValue}, or one of these for
- * one reading in {reading, frequency}. Dividing a line into words reads thousands of them, so the
- * usual forms are read here directly. Anything else goes to org.json, which is several times slower.
+ * What a frequency entry says. The rule is shared (reader/lookup/frequency.h). Dividing a line into
+ * words reads thousands of entries, so the usual forms are read here without a call into it, and
+ * must come out the same (testdata/frequencies.json).
  */
 internal class FrequencyData private constructor(val reading: String, val number: Double?, val display: String) {
     /** Reads the usual forms. `null` from [read] when the text is not one of them. */
@@ -58,12 +59,14 @@ internal class FrequencyData private constructor(val reading: String, val number
             if (at >= text.length) return false
             if (text[at] == '"') {
                 display = string() ?: return false
-                number = display.toDoubleOrNull()
+                // Only what is plainly a number, or plainly none, is decided here.
+                if (display.isNotEmpty() && display.all { it in '0'..'9' }) number = display.toDouble()
+                else if (display.any { it in '0'..'9' }) return false
                 return true
             }
             if (text[at] != '{') {
                 number = number() ?: return false
-                display = formatNumber(number!!)
+                display = whole(number) ?: return false
                 return true
             }
             at++
@@ -92,7 +95,7 @@ internal class FrequencyData private constructor(val reading: String, val number
             if (!take('}')) return false
             // A reading without a frequency means nothing here.
             if (top && !frequency && reading.isNotEmpty()) return false
-            if (!frequency && display.isEmpty()) display = number?.let(::formatNumber) ?: ""
+            if (!frequency && display.isEmpty() && number != null) display = whole(number) ?: return false
             return true
         }
     }
@@ -103,23 +106,8 @@ internal class FrequencyData private constructor(val reading: String, val number
 
         internal fun quick(data: String): FrequencyData? = Reader(data).read()
 
-        internal fun general(data: String): FrequencyData? {
-            var value: Any? = parse(data)
-            var reading = ""
-            if (value is JSONObject && value.has("frequency")) {
-                reading = value.optString("reading")
-                value = value.opt("frequency")
-            }
-            return when (value) {
-                is JSONObject -> {
-                    val number = value.optDouble("value").takeUnless { it.isNaN() }
-                    FrequencyData(reading, number, value.optString("displayValue").ifEmpty { number?.let(::formatNumber) ?: "" })
-                }
-                is Number -> FrequencyData(reading, value.toDouble(), formatNumber(value.toDouble()))
-                is String -> FrequencyData(reading, value.toDoubleOrNull(), value)
-                else -> null
-            }
-        }
+        internal fun general(data: String): FrequencyData? =
+            NativeLogic.readFrequency(data)?.let { FrequencyData(it[0], it[1].toDoubleOrNull(), it[2]) }
 
         /** Any JSON value; `null` when it is not one. */
         fun parse(json: String): Any? {
@@ -136,7 +124,8 @@ internal class FrequencyData private constructor(val reading: String, val number
             }
         }
 
-        private fun formatNumber(value: Double): String =
-            if (value == Math.floor(value) && !value.isInfinite()) value.toLong().toString() else value.toString()
+        /** A whole number as text; `null` for any other. */
+        private fun whole(value: Double?): String? =
+            value?.takeIf { it == Math.floor(it) && Math.abs(it) < 9.0e15 }?.toLong()?.toString()
     }
 }

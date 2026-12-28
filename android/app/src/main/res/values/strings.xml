@@ -86,9 +86,11 @@
     <!-- A console's BIOS looked for before a game starts (Bios.kt): the folder, and the kind of file its emulator takes. -->
     <string name="bios_missing_ps1">No PlayStation BIOS found. Put your BIOS file (512 KB, for example scph5500.bin) in %1$s.</string>
     <string name="bios_missing_ps2">No PlayStation 2 BIOS found. Put your BIOS file (about 4 MB, usually a .bin file) in %1$s.</string>
+    <string name="bios_missing_saturn">No Saturn BIOS found. Put your BIOS file (512 KB, for example sega_101.bin) in %1$s.</string>
     <string name="bios_missing_psvita">No PS Vita firmware found. Put Sony\'s firmware file (PSP2UPDAT.PUP or PSVUPDAT.PUP) in %1$s.</string>
     <string name="bios_zipped_ps1">The PlayStation BIOS in %1$s is still zipped. Unzip it there: the BIOS file itself is needed (512 KB, for example scph5500.bin).</string>
     <string name="bios_zipped_ps2">The PlayStation 2 BIOS in %1$s is still zipped. Unzip it there: the BIOS file itself is needed (about 4 MB, usually a .bin file).</string>
+    <string name="bios_zipped_saturn">The Saturn BIOS in %1$s is still zipped. Unzip it there: the BIOS file itself is needed (512 KB, for example sega_101.bin).</string>
     <string name="bios_zipped_psvita">The PS Vita firmware in %1$s is still zipped. Unzip it there: the firmware file itself is needed (PSP2UPDAT.PUP or PSVUPDAT.PUP).</string>
     <string name="game_menu_guide">Show guide step</string>
     <string name="game_menu_guide_hide">Hide guide step</string>

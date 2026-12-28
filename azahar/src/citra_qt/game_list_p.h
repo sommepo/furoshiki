@@ -17,7 +17,6 @@
 #include <QStandardItem>
 #include <QString>
 #include <QWidget>
-#include "reader/qt/reader_games.h" // Reader fork
 #include "citra_qt/uisettings.h"
 #include "citra_qt/util/util.h"
 #include "common/file_util.h"
@@ -161,11 +160,6 @@ public:
     static constexpr int LongTitleRole = SortRole + 5;
     static constexpr int MediaTypeRole = SortRole + 6;
     static constexpr int CanInsertRole = SortRole + 7;
-    // Reader fork: what the 3DS-style HOME menu shows of a game besides: its picture at its
-    // own size, its name in Japanese and its maker.
-    static constexpr int ReaderPictureRole = SortRole + 40;
-    static constexpr int ReaderJapaneseTitleRole = SortRole + 41;
-    static constexpr int ReaderPublisherRole = SortRole + 42;
 
     GameListItemPath() = default;
     GameListItemPath(const QString& game_path, std::span<const u8> smdh_data, u64 program_id,
@@ -204,21 +198,8 @@ public:
         // Get icon from SMDH
         if (UISettings::values.game_list_icon_size.GetValue() !=
             UISettings::GameListIconSize::NoIcon) {
-            // Reader fork: a game whose text can be read carries a boxed book on its picture.
-            setData(ReaderUi::Games::Badged(GetQPixmapFromSMDH(smdh, large),
-                                            QStringLiteral("%1")
-                                                .arg(program_id, 16, 16, QLatin1Char('0'))
-                                                .toUpper()),
-                    Qt::DecorationRole);
+            setData(GetQPixmapFromSMDH(smdh, large), Qt::DecorationRole);
         }
-        // Reader fork: for the HOME menu.
-        setData(GetQPixmapFromSMDH(smdh, true), ReaderPictureRole);
-        setData(GetQStringShortTitleFromSMDH(smdh, Loader::SMDH::TitleLanguage::Japanese),
-                ReaderJapaneseTitleRole);
-        setData(QString::fromUtf16(
-                    smdh.titles[static_cast<std::size_t>(Loader::SMDH::TitleLanguage::Japanese)]
-                        .publisher.data()),
-                ReaderPublisherRole);
 
         // Get title from SMDH
         setData(GetQStringShortTitleFromSMDH(smdh, Loader::SMDH::TitleLanguage::English),

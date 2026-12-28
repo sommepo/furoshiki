@@ -140,12 +140,12 @@ void OcrOverlay::JoinGame() {
             joins = false;
         }
     }
-    QWidget* popup = lookups->Popup();
-    if (popup == nullptr || !popup->isVisible()) {
+    ReaderUi::LookupPopup* popup = lookups->Popup();
+    if (popup == nullptr || !popup->IsOpen()) {
         popup_joined = 0;
         return;
     }
-    const bool over = popup->geometry().contains(ReaderUi::PointerPosition());
+    const bool over = popup->Box().contains(ReaderUi::PointerPosition());
     if ((popup_joined != popup->winId() || popup_over != over) &&
         X11::ShowOver(static_cast<quint32>(popup->winId()), static_cast<quint32>(game), game_app, !over) != X11::Over::Later) {
         popup_joined = popup->winId();
@@ -154,8 +154,8 @@ void OcrOverlay::JoinGame() {
 }
 
 bool OcrOverlay::PopupShown() {
-    const QWidget* popup = lookups->Popup();
-    return popup != nullptr && (popup->isVisible() || (away && away_popup));
+    const ReaderUi::LookupPopup* popup = lookups->Popup();
+    return popup != nullptr && (popup->IsOpen() || (away && away_popup));
 }
 
 void OcrOverlay::OutOfSight(bool away_) {
@@ -163,11 +163,11 @@ void OcrOverlay::OutOfSight(bool away_) {
         return;
     }
     away = away_;
-    QWidget* popup = lookups->Popup();
+    ReaderUi::LookupPopup* popup = lookups->Popup();
     if (away) {
         // The layer stays, without the word's mark.
         pointer.stop();
-        away_popup = popup != nullptr && popup->isVisible();
+        away_popup = popup != nullptr && popup->IsOpen();
         if (away_popup) {
             popup->hide();
         }
@@ -235,12 +235,13 @@ QString OcrOverlay::Describe() const {
     }
     const QPoint middle = first < 0 ? QPoint() : mapToGlobal(BoxOf(first).center().toPoint());
     const QPoint at = ReaderUi::PointerPosition();
-    const QWidget* popup = lookups->Popup();
-    const bool open = popup != nullptr && popup->isVisible();
+    const ReaderUi::LookupPopup* popup = lookups->Popup();
+    const bool open = popup != nullptr && popup->IsOpen();
+    const QRect box = open ? popup->Box() : QRect();
     return QStringLiteral("%1 at %2,%3 %4x%5; %6 characters placed, the first's middle at %7,%8; pointer at %9,%10 over character %11; popup %12")
         .arg(isVisible() ? QStringLiteral("shown") : QStringLiteral("hidden"))
         .arg(x()).arg(y()).arg(width()).arg(height()).arg(placed).arg(middle.x()).arg(middle.y()).arg(at.x()).arg(at.y()).arg(OffsetAt(at))
-        .arg(open ? QStringLiteral("open at %1,%2 %3x%4").arg(popup->x()).arg(popup->y()).arg(popup->width()).arg(popup->height()) : QStringLiteral("closed"));
+        .arg(open ? QStringLiteral("open at %1,%2 %3x%4").arg(box.x()).arg(box.y()).arg(box.width()).arg(box.height()) : QStringLiteral("closed"));
 }
 
 bool OcrOverlay::LookUpAt(int offset, bool quiet) {
@@ -353,12 +354,12 @@ void OcrOverlay::paintEvent(QPaintEvent*) {
 
 void OcrOverlay::UpdateBackdrop() {
     ReaderUi::LookupPopup* popup = lookups->Popup();
-    if (popup == nullptr || !popup->isVisible() || !popup->WantsBackdrop() || game == 0) {
+    if (popup == nullptr || !popup->IsOpen() || !popup->WantsBackdrop() || game == 0) {
         if (popup != nullptr && backdrop_at.isValid()) {
             popup->SetBackdrop(QImage());
         }
         backdrop_at = QRect();
-        backdrop_wanted = backdrop_wanted || (popup != nullptr && !popup->isVisible());
+        backdrop_wanted = backdrop_wanted || (popup != nullptr && !popup->IsOpen());
         return;
     }
     if ((backdrop_wanted || backdrop.isNull()) && !backdrop_asking) {
@@ -376,6 +377,14 @@ void OcrOverlay::UpdateBackdrop() {
             backdrop = ReaderApp::Blurred(small, 8.0 * small.width() / width());
             backdrop_at = QRect();
         });
+    }
+    if (popup->InLayer()) {
+        // The page draws it behind its box, wherever that is.
+        if (!backdrop.isNull() && backdrop_at != geometry()) {
+            backdrop_at = geometry();
+            popup->SetPictureBehind(ReaderUi::LookupPopup::EncodePicture(backdrop), backdrop_at);
+        }
+        return;
     }
     const QRect at = popup->geometry();
     if (backdrop.isNull() || at == backdrop_at) {

@@ -1,8 +1,6 @@
 #pragma once
 #include "common/types.h"
 #include "imgui.h"
-// Reader fork: the colours below are the PlayStation look's while it is on.
-#include "reader/ui/ps_home.h"
 #include <functional>
 #include <string>
 #include <vector>
@@ -81,57 +79,57 @@ static ALWAYS_INLINE ImVec2 LayoutScaleAndOffset(float x, float y)
 
 static ALWAYS_INLINE ImVec4 UIPrimaryColor()
 {
-  return ReaderHome::Colour(ReaderHome::Primary, HEX_TO_IMVEC4(0x212121, 0xff));
+  return HEX_TO_IMVEC4(0x212121, 0xff);
 }
 
 static ALWAYS_INLINE ImVec4 UIPrimaryLightColor()
 {
-  return ReaderHome::Colour(ReaderHome::PrimaryLight, HEX_TO_IMVEC4(0x484848, 0xff));
+  return HEX_TO_IMVEC4(0x484848, 0xff);
 }
 
 static ALWAYS_INLINE ImVec4 UIPrimaryDarkColor()
 {
-  return ReaderHome::Colour(ReaderHome::PrimaryDark, HEX_TO_IMVEC4(0x484848, 0xff));
+  return HEX_TO_IMVEC4(0x484848, 0xff);
 }
 
 static ALWAYS_INLINE ImVec4 UIPrimaryTextColor()
 {
-  return ReaderHome::Colour(ReaderHome::PrimaryText, HEX_TO_IMVEC4(0xffffff, 0xff));
+  return HEX_TO_IMVEC4(0xffffff, 0xff);
 }
 
 static ALWAYS_INLINE ImVec4 UIPrimaryDisabledTextColor()
 {
-  return ReaderHome::Colour(ReaderHome::PrimaryDisabledText, HEX_TO_IMVEC4(0xaaaaaa, 0xff));
+  return HEX_TO_IMVEC4(0xaaaaaa, 0xff);
 }
 
 static ALWAYS_INLINE ImVec4 UITextHighlightColor()
 {
-  return ReaderHome::Colour(ReaderHome::TextHighlight, HEX_TO_IMVEC4(0x90caf9, 0xff));
+  return HEX_TO_IMVEC4(0x90caf9, 0xff);
 }
 
 static ALWAYS_INLINE ImVec4 UIPrimaryLineColor()
 {
-  return ReaderHome::Colour(ReaderHome::PrimaryLine, HEX_TO_IMVEC4(0xffffff, 0xff));
+  return HEX_TO_IMVEC4(0xffffff, 0xff);
 }
 
 static ALWAYS_INLINE ImVec4 UISecondaryColor()
 {
-  return ReaderHome::Colour(ReaderHome::Secondary, HEX_TO_IMVEC4(0x1565c0, 0xff));
+  return HEX_TO_IMVEC4(0x1565c0, 0xff);
 }
 
 static ALWAYS_INLINE ImVec4 UISecondaryLightColor()
 {
-  return ReaderHome::Colour(ReaderHome::SecondaryLight, HEX_TO_IMVEC4(0x5e92f3, 0xff));
+  return HEX_TO_IMVEC4(0x5e92f3, 0xff);
 }
 
 static ALWAYS_INLINE ImVec4 UISecondaryDarkColor()
 {
-  return ReaderHome::Colour(ReaderHome::SecondaryDark, HEX_TO_IMVEC4(0x003c8f, 0xff));
+  return HEX_TO_IMVEC4(0x003c8f, 0xff);
 }
 
 static ALWAYS_INLINE ImVec4 UISecondaryTextColor()
 {
-  return ReaderHome::Colour(ReaderHome::SecondaryText, HEX_TO_IMVEC4(0xffffff, 0xff));
+  return HEX_TO_IMVEC4(0xffffff, 0xff);
 }
 
 void SetFontFilename(std::string filename);
@@ -165,14 +163,14 @@ bool BeginFullscreenColumns(const char* title = nullptr);
 void EndFullscreenColumns();
 
 bool BeginFullscreenColumnWindow(float start, float end, const char* name,
-                                 const ImVec4& background = UIPrimaryColor() /* Reader fork: was 0x212121 */);
+                                 const ImVec4& background = HEX_TO_IMVEC4(0x212121, 0xFF));
 void EndFullscreenColumnWindow();
 
 bool BeginFullscreenWindow(float left, float top, float width, float height, const char* name,
-                           const ImVec4& background = UIPrimaryColor() /* Reader fork: was 0x212121 */, float rounding = 0.0f,
+                           const ImVec4& background = HEX_TO_IMVEC4(0x212121, 0xFF), float rounding = 0.0f,
                            float padding = 0.0f, ImGuiWindowFlags flags = 0);
 bool BeginFullscreenWindow(const ImVec2& position, const ImVec2& size, const char* name,
-                           const ImVec4& background = UIPrimaryColor() /* Reader fork: was 0x212121 */, float rounding = 0.0f,
+                           const ImVec4& background = HEX_TO_IMVEC4(0x212121, 0xFF), float rounding = 0.0f,
                            float padding = 0.0f, ImGuiWindowFlags flags = 0);
 void EndFullscreenWindow();
 

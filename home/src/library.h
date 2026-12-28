@@ -15,6 +15,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -58,7 +59,6 @@ struct App {
     QString program;     ///< The program's file
     QStringList game_args; ///< Its arguments for a game; "%ROM%" stands for the game's file,
                            ///< "%ID%" for its ID (an app whose games are installed titles)
-    QStringList menu_args; ///< Its arguments for its own menu
     /// Its arguments for full screen, added for a game unless games start in a window (and
     /// taken out when they do). Optional ("fullscreen_args").
     QStringList fullscreen_args;
@@ -81,7 +81,7 @@ struct Library {
     QList<GameDay> game_days; ///< Per-game reading by day across all apps
     qint64 chars{};
     qint64 active_ms{};
-    QStringList problems;  ///< Files that could not be read, for the Readers page
+    QStringList problems;  ///< Files that could not be read, and why
 };
 
 /// Returns the total characters read on `day` (ISO date "YYYY-MM-DD").
@@ -108,6 +108,9 @@ bool MoveOldFolder();
 
 /// Reads every file in <folder>/apps, leaving out the games the user removed (Removed).
 [[nodiscard]] Library Load(const QString& folder);
+
+/// The keys of the systems that this program's games in `library` are for ("ps2").
+[[nodiscard]] QSet<QString> ConsolesIn(const Library& library);
 
 /// A game the user removed from the library: found in a game folder, so its files stay, and
 /// it is left off the shelf. Kept in <folder>/program/removed.json.
@@ -147,11 +150,6 @@ bool SaveShared(const QString& folder, const QJsonObject& settings);
 /// for a key it does not know.
 [[nodiscard]] QString ConsoleFull(const QString& key, const QString& otherwise);
 
-/// The games with every ID once (a game's discs, two copies of it, share their figures).
-[[nodiscard]] QList<Game> DistinctGames(const QList<Game>& games);
-
-/// "3h 20m", "45m", "under a minute".
-[[nodiscard]] QString TimeText(qint64 active_ms);
 /// "12,345".
 [[nodiscard]] QString CountText(qint64 count);
 

@@ -5,6 +5,7 @@ package org.readers.app.reader.ui
 
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.util.TypedValue
@@ -21,6 +22,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.color.MaterialColors
 import java.util.concurrent.Executors
 import org.readers.app.R
+import org.readers.app.reader.NativeLogic
 import org.readers.app.reader.ReaderSettings
 import org.readers.app.reader.anki.AnkiApp
 import org.readers.app.reader.anki.AnkiClient
@@ -44,6 +46,14 @@ import org.readers.app.reader.mining.Miner
  * are grouped under More. Changes are persisted on Save, except connection target and address
  * which are saved on Connect.
  */
+/** The highlights: the name in a field's style, the label. */
+private val HIGHLIGHTS = listOf(
+    "yellow" to R.string.reader_anki_highlight_yellow,
+    "green" to R.string.reader_anki_highlight_green,
+    "blue" to R.string.reader_anki_highlight_blue,
+    "pink" to R.string.reader_anki_highlight_pink,
+)
+
 class AnkiSetupActivity : ReaderScreen() {
     override val titleRes = R.string.reader_anki_setup
 
@@ -75,6 +85,8 @@ class AnkiSetupActivity : ReaderScreen() {
     private lateinit var moreRow: Row
     private lateinit var moreBox: LinearLayout
     private lateinit var tagsRow: Row
+    private lateinit var previewButton: TextView
+    private var preview: CardPreview? = null
     private lateinit var duplicatesSwitch: SquareSwitch
     private lateinit var anywhereSwitch: SquareSwitch
     private lateinit var updateSwitch: SquareSwitch
@@ -95,6 +107,8 @@ class AnkiSetupActivity : ReaderScreen() {
     /** The shown note type's fields, in Anki's order, with what each receives. */
     private val templates = LinkedHashMap<String, String>()
     private val fieldValues = HashMap<String, TextView>()
+    /** The style of each field that has one, by the field's name. */
+    private val styles = HashMap<String, String>()
 
     /** Templates per note type while the screen is open, so switching type keeps what was typed. */
     private val drafts = HashMap<String, Map<String, String>>()
@@ -109,7 +123,7 @@ class AnkiSetupActivity : ReaderScreen() {
     private var touched = false
     private var kept = ""
 
-    private fun held() = listOf(deck, shownModel, templates, tags, duplicatesSwitch.isChecked, anywhereSwitch.isChecked, updateSwitch.isChecked).toString()
+    private fun held() = listOf(deck, shownModel, templates, styles, tags, duplicatesSwitch.isChecked, anywhereSwitch.isChecked, updateSwitch.isChecked).toString()
 
     /**
      * Whether leaving would lose something: what the user changed, a destination's address that
@@ -252,6 +266,19 @@ class AnkiSetupActivity : ReaderScreen() {
             LinearLayout(this).apply {
                 gravity = Gravity.END
                 setPadding(side(14f), dp(10f), side(14f), dp(10f))
+                previewButton = capitals(getString(R.string.reader_anki_preview_open)).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    gravity = Gravity.CENTER
+                    minimumHeight = dp(48f)
+                    setPadding(dp(26f), 0, dp(26f), 0)
+                    setTextColor(colour(com.google.android.material.R.attr.colorOnSurface))
+                    setBackgroundResource(ripple())
+                    isFocusable = true
+                    isClickable = true
+                    visibility = View.GONE
+                    setOnClickListener { openPreview() }
+                }
+                addView(previewButton)
                 addView(capitals(getString(R.string.reader_anki_save)).apply {
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     gravity = Gravity.CENTER
@@ -287,6 +314,7 @@ class AnkiSetupActivity : ReaderScreen() {
     }
 
     override fun onDestroy() {
+        preview?.dismiss()
         worker.shutdown()
         super.onDestroy()
     }
@@ -440,6 +468,7 @@ class AnkiSetupActivity : ReaderScreen() {
 
     /** Every row's value and whether it is there, from what the screen holds. */
     private fun refresh() {
+        previewButton.visibility = if (client != null && target != ReaderSettings.ANKI_NONE && templates.isNotEmpty()) View.VISIBLE else View.GONE
         val off = target == ReaderSettings.ANKI_NONE
         val computer = target == ReaderSettings.ANKI_ANKICONNECT
         targetRow.value.text = targetName()
@@ -487,6 +516,7 @@ class AnkiSetupActivity : ReaderScreen() {
         duplicatesSwitch.isChecked = settings.ankiAllowDuplicates
         anywhereSwitch.isChecked = settings.ankiDuplicatesAnywhere
         updateSwitch.isChecked = settings.ankiUpdateExisting
+        styles.putAll(CardBuilder.parseMapping(settings.ankiFieldStyles))
         if (settings.ankiModel.isNotEmpty()) {
             drafts[settings.ankiModel] = CardBuilder.parseMapping(settings.ankiFieldMap)
         }
@@ -694,6 +724,8 @@ class AnkiSetupActivity : ReaderScreen() {
     private fun editField(name: String) {
         val sheet = sheet(name, capitals = false)
         val editor = sheet.edit(templates[name].orEmpty(), "{expression}")
+        // Not on the first field, which Anki tells notes apart by.
+        if (name != templates.keys.firstOrNull()) sheet.view(styleButtons(name, editor))
         addMarkers(sheet, editor, more = false)
         sheet.button(getString(R.string.reader_anki_done), strong = true)
         sheet.onDismiss = {
@@ -703,6 +735,83 @@ class AnkiSetupActivity : ReaderScreen() {
             refresh()
         }
         showSheet(sheet)
+    }
+
+    /** A highlight as the card shows it: rgba(r, g, b, a). */
+    private fun highlightInk(name: String): Int {
+        val (red, green, blue, alpha) = NativeLogic.highlightColour(name).removePrefix("rgba(").removeSuffix(")").split(',').map { it.trim().toFloat() }
+        return android.graphics.Color.argb((alpha * 255).toInt(), red.toInt(), green.toInt(), blue.toInt())
+    }
+
+    /** Bold, italic, underline and highlight for the looked-up word or the whole field. There while the field has content. */
+    private fun styleButtons(name: String, editor: EditText): View {
+        val line = LinearLayout(this).apply { isBaselineAligned = false }
+        var forWord = true
+        fun hasWord() = editor.text.contains("{sentence}")
+        fun has(mark: String) = NativeLogic.hasFieldMark(styles[name].orEmpty(), forWord && hasWord(), mark)
+        fun colour() = HIGHLIGHTS.firstOrNull { has(it.first) }
+        lateinit var draw: () -> Unit
+        fun toggle(mark: String) {
+            val now = NativeLogic.toggleFieldMark(styles[name].orEmpty(), forWord && hasWord(), mark)
+            if (now.isEmpty()) styles.remove(name) else styles[name] = now
+            touched = true
+            draw()
+        }
+        fun button(said: CharSequence, spoken: Int, face: Typeface?, wide: Boolean, tap: () -> Unit) = TextView(this).apply {
+            text = said
+            contentDescription = getString(spoken)
+            typeface = face
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (wide) 12f else 16f)
+            if (wide) letterSpacing = .1f
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48f)
+            isFocusable = true
+            isClickable = true
+            setOnClickListener { tap() }
+            line.addView(this, LinearLayout.LayoutParams(0, WRAP, if (wide) 1.5f else 1f).apply { marginEnd = dp(6f) })
+        }
+        val mono = targetRow.value.typeface
+        val serif = Typeface.SERIF
+        val word = button(getString(R.string.reader_anki_style_word).uppercase(), R.string.reader_anki_style_word, mono, true) { forWord = true; draw() }
+        val field = button(getString(R.string.reader_anki_style_field).uppercase(), R.string.reader_anki_style_field, mono, true) { forWord = false; draw() }
+        val marks = listOf(
+            "bold" to button("B", R.string.reader_anki_style_bold, Typeface.create(serif, Typeface.BOLD), false) { toggle("bold") },
+            "italic" to button("I", R.string.reader_anki_style_italic, Typeface.create(serif, Typeface.ITALIC), false) { toggle("italic") },
+            "underline" to button("U", R.string.reader_anki_style_underline, serif, false) { toggle("underline") },
+        )
+        marks[2].second.paintFlags = marks[2].second.paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+        val highlight = button("A", R.string.reader_anki_style_highlight, serif, false) {
+            val now = colour()
+            val sheet = sheet(getString(R.string.reader_anki_style_highlight))
+            sheet.row(getString(R.string.reader_anki_highlight_none), chosen = now == null) { if (now != null) toggle(now.first) }
+            for (one in HIGHLIGHTS) sheet.row(getString(one.second), chosen = one == now) { if (one != now) toggle(one.first) }
+            showSheet(sheet)
+        }
+        fun dress(view: TextView, on: Boolean, ground: Int? = null) {
+            view.isSelected = on
+            view.setTextColor(colour(if (on) com.google.android.material.R.attr.colorOnSurface else com.google.android.material.R.attr.colorOnSurfaceVariant))
+            view.background = GradientDrawable().apply {
+                if (ground != null) setColor(ground) else if (on) setColor(colour(com.google.android.material.R.attr.colorPrimary) and 0x00FFFFFF or 0x2E000000)
+                setStroke(dp(1f), colour(if (on) com.google.android.material.R.attr.colorPrimary else com.google.android.material.R.attr.colorOutlineVariant))
+            }
+        }
+        draw = {
+            line.visibility = if (NativeLogic.takesStyle(editor.text.toString())) View.VISIBLE else View.GONE
+            val scope = if (hasWord()) View.VISIBLE else View.GONE
+            word.visibility = scope
+            field.visibility = scope
+            dress(word, forWord)
+            dress(field, !forWord)
+            for ((mark, view) in marks) dress(view, has(mark))
+            dress(highlight, colour() != null, colour()?.let { highlightInk(it.first) })
+        }
+        draw()
+        editor.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = draw()
+        })
+        return line
     }
 
     private fun addMarkers(sheet: ReaderSheet, editor: EditText, more: Boolean) {
@@ -744,6 +853,16 @@ class AnkiSetupActivity : ReaderScreen() {
             ?.let { lines.add(getString(R.string.reader_dict_cards_exclude) + ": " + it.joinToString(", ")) }
         categoriesNote.text = lines.joinToString("\n")
         categoriesNote.visibility = if (lines.isEmpty() || target == ReaderSettings.ANKI_NONE) View.GONE else View.VISIBLE
+    }
+
+    /** The card that the fields shown here make of a line, saved or not. */
+    private fun openPreview() {
+        val anki = client ?: return
+        val model = shownModel ?: return
+        preview = CardPreview(
+            this, targetRow.name.typeface, targetRow.value.typeface, worker, anki, model, LinkedHashMap(templates), HashMap(styles),
+            ofCategory.values.flatten()
+        ).also { it.show() }
     }
 
     private fun rememberDraft() {
@@ -788,6 +907,8 @@ class AnkiSetupActivity : ReaderScreen() {
                 ReaderSettings.KEY_ANKI_FIELDS,
                 CardBuilder.mappingToJson(drafts[model].orEmpty())
             )
+            val kept = styles.filterKeys { it in templates }
+            editor.putString(ReaderSettings.KEY_ANKI_FIELD_STYLES, if (kept.isEmpty()) "" else CardBuilder.mappingToJson(kept))
             // Anki tells notes apart by their first field; that is what "already there" goes by.
             templates.keys.firstOrNull()?.let { first ->
                 editor.putString(ReaderSettings.KEY_ANKI_KEY_FIELD, ReaderSettings.keyFieldValue(model, first))

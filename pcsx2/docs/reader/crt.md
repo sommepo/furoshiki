@@ -46,7 +46,7 @@ phosphor over them.
 
 ## How it is made
 
-One shader, one pass, the same text in every reader fork and for every graphics API:
+One shader, one pass, the same text for every core and for every graphics API:
 `reader/core/crt_shader.glsl`, written in what GLSL ES 1.00, GLSL 3.30, Vulkan GLSL and HLSL have
 in common. It was written here; what it does follows the CRT filters of
 [michadame](https://github.com/Morgawr/michadame) (its two tube filters, its glass and its
@@ -98,14 +98,13 @@ Whether a card's picture shows the CRT picture was not looked at.
 
 The checks below are of the shader before the screens (2026-12-19), tied to the emulator the same way.
 
-- **Tests** with made-up values: `crt_test.cpp`, part of `tools/reader/test-desktop.sh`.
-- **In the app on Linux, Vulkan, drawn in software** (2026-10-13): a game's title screen
+- **Tests** with made-up values: `crt_test.cpp`, part of `home/tools/test.sh desktop`.
+- **On Linux, Vulkan, drawn in software** (2026-10-13): a game's title screen
   with the picture switched on over the development channel, in a picture of the window:
   the bent glass, the corners, the phosphor, the lamp at the top.
 - **OpenGL**: built, not run.
-- **Direct3D 11 and 12**: the Windows package was built with it (2026-10-13). The CRT shader is built from a text of its own there, and without it the picture is the plain one, so a fault in it cannot take the other present shaders along. The HLSL was only put through glslang's HLSL reader,
-  not Microsoft's compiler. **Never run.** These are what the Windows app draws with on many
-  graphics cards: if the picture does not change there, the emulator's log says whether the
-  shader was built, and *Settings, Graphics, Renderer* has Vulkan.
+- **Direct3D 11 and 12**: built for Windows. The CRT shader is built from a text of its own there, and without it the picture is the plain one, so a fault in it cannot take the other present shaders along. The HLSL was only put through glslang's HLSL reader,
+  not Microsoft's compiler. **Never run.** If the picture does not change there, the emulator's log says whether the
+  shader was built, and the renderer can be set to Vulkan.
 - **Not looked at**: the emulator's zoom, offsets and integer scaling with it, interlaced
   games, the sliders moved by hand.

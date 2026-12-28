@@ -62,7 +62,8 @@ public:
     using Sink = std::function<void(std::string_view text)>;
     /// `limit`: after this many bytes nothing more is written but a line "truncated".
     Recorder(const RecordingHeader& header, Sink sink, std::size_t limit = 16 * 1024 * 1024);
-    /// Writes what is pending and the line "end". Nothing is written after it.
+    /// Writes what is pending and the line "end", and lets go of the sink. Nothing is written
+    /// after it.
     void Finish(u64 frame);
     [[nodiscard]] bool Truncated() const {
         return truncated;
@@ -78,6 +79,9 @@ public:
     void Text(const TextEvent& event) override;
     void Layout(const TextLayout& layout) override;
     void Closed(const std::string& window) override;
+    void Ended(u64 frame) override {
+        Finish(frame);
+    }
 
 private:
     void Write(const std::string& line);

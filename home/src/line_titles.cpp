@@ -25,6 +25,10 @@ bool IsEngine(const QString& engine) {
     return engine == QStringLiteral("agent") || engine == QStringLiteral("luna") || engine == QStringLiteral("textractor");
 }
 
+bool HasHook(const Title& title) {
+    return IsEngine(title.engine) && !title.process.trimmed().isEmpty() && (title.engine != QStringLiteral("agent") || !title.script.isEmpty());
+}
+
 QStringList Strings(const QJsonValue& value) {
     QStringList out;
     for (const QJsonValue& one : value.toArray()) {
@@ -118,14 +122,9 @@ Sources Load(const QString& folder) {
         if (area.size() == 4) {
             title.area = CleanArea(QRectF(area[0].toDouble(), area[1].toDouble(), area[2].toDouble(), area[3].toDouble()));
         }
-        if (title.by == QStringLiteral("ocr") && !title.area.isValid()) {
-            continue; // a window read by OCR is nothing without its area
-        }
-        if (title.by == QStringLiteral("ocr")) {
-            // The program whose window it is, once seen: Continue starts it.
-            title.process = entry.value(QStringLiteral("process")).toString();
-            title.path = entry.value(QStringLiteral("path")).toString();
-        }
+        // The program whose window it is, once seen (Continue starts it), or that a hook reads.
+        title.process = entry.value(QStringLiteral("process")).toString();
+        title.path = entry.value(QStringLiteral("path")).toString();
         for (const QJsonValue& other : entry.value(QStringLiteral("areas")).toArray()) {
             const QJsonArray rect = other.toObject().value(QStringLiteral("rect")).toArray();
             const QRectF box = rect.size() == 4 ? CleanArea(QRectF(rect[0].toDouble(), rect[1].toDouble(), rect[2].toDouble(), rect[3].toDouble())) : QRectF();
@@ -133,17 +132,19 @@ Sources Load(const QString& folder) {
                 title.more.append({box, other.toObject().value(QStringLiteral("read")).toString() == QStringLiteral("ask")});
             }
         }
-        if (title.by == QStringLiteral("hook")) {
-            title.engine = entry.value(QStringLiteral("engine")).toString();
-            title.script = entry.value(QStringLiteral("script")).toString();
-            title.process = entry.value(QStringLiteral("process")).toString();
-            title.codes = Strings(entry.value(QStringLiteral("codes")));
-            title.threads = Strings(entry.value(QStringLiteral("threads")));
-            title.hook_auto = entry.value(QStringLiteral("auto")).toBool(true);
-            title.path = entry.value(QStringLiteral("path")).toString();
-            if (!IsEngine(title.engine) || title.process.isEmpty() || (title.engine == QStringLiteral("agent") && title.script.isEmpty())) {
-                continue; // a hook is nothing without its engine and the program it is put in
-            }
+        title.engine = entry.value(QStringLiteral("engine")).toString();
+        title.script = entry.value(QStringLiteral("script")).toString();
+        title.codes = Strings(entry.value(QStringLiteral("codes")));
+        title.threads = Strings(entry.value(QStringLiteral("threads")));
+        title.clean = CleaningOf(entry.value(QStringLiteral("clean")).toObject());
+        title.hook_auto = entry.value(QStringLiteral("auto")).toBool(true);
+        title.hooks = entry.value(QStringLiteral("hooks")).toString();
+        title.tried = Strings(entry.value(QStringLiteral("tried")));
+        // Nothing without what it is read with: a window without its area, a hook without its
+        // engine and the program it is put in.
+        if (title.by == QStringLiteral("ocr") ? !title.area.isValid()
+                                              : title.by == QStringLiteral("hook") && !HasHook(title)) {
+            continue;
         }
         title.console = entry.value(QStringLiteral("console")).toString();
         if (!title.id.isEmpty() && !title.title.isEmpty() && IsWay(title.by)) {
@@ -157,27 +158,21 @@ bool Save(const QString& folder, const Sources& sources) {
     QJsonArray titles;
     for (const Title& title : sources.titles) {
         QJsonObject entry{{QStringLiteral("id"), title.id}, {QStringLiteral("title"), title.title}, {QStringLiteral("by"), title.by}};
-        if (title.by == QStringLiteral("ocr")) {
+        if (title.area.isValid()) {
             entry.insert(QStringLiteral("window"), title.window);
-            entry.insert(QStringLiteral("area"), QJsonArray{title.area.x(), title.area.y(), title.area.width(), title.area.height()});
-            QJsonArray areas;
-            for (const Box& box : title.more) {
-                areas.append(QJsonObject{{QStringLiteral("rect"), QJsonArray{box.rect.x(), box.rect.y(), box.rect.width(), box.rect.height()}},
-                                         {QStringLiteral("read"), box.ask ? QStringLiteral("ask") : QStringLiteral("always")}});
-            }
-            if (!areas.isEmpty()) {
-                entry.insert(QStringLiteral("areas"), areas);
-            }
-            if (!title.process.isEmpty()) {
-                entry.insert(QStringLiteral("process"), title.process);
-            }
-            if (!title.path.isEmpty()) {
-                entry.insert(QStringLiteral("path"), title.path);
+            entry.insert(QStringLiteral("area"), RectJson(title.area));
+            if (!title.more.isEmpty()) {
+                entry.insert(QStringLiteral("areas"), BoxesJson(title.more));
             }
         }
-        if (title.by == QStringLiteral("hook")) {
-            entry.insert(QStringLiteral("engine"), title.engine);
+        if (!title.process.isEmpty()) {
             entry.insert(QStringLiteral("process"), title.process);
+        }
+        if (!title.path.isEmpty()) {
+            entry.insert(QStringLiteral("path"), title.path);
+        }
+        if (!title.engine.isEmpty()) {
+            entry.insert(QStringLiteral("engine"), title.engine);
             if (!title.script.isEmpty()) {
                 entry.insert(QStringLiteral("script"), title.script);
             }
@@ -187,10 +182,16 @@ bool Save(const QString& folder, const Sources& sources) {
             if (!title.threads.isEmpty()) {
                 entry.insert(QStringLiteral("threads"), QJsonArray::fromStringList(title.threads));
             }
-            entry.insert(QStringLiteral("auto"), title.hook_auto);
-            if (!title.path.isEmpty()) {
-                entry.insert(QStringLiteral("path"), title.path);
+            if (!title.clean.Empty()) {
+                entry.insert(QStringLiteral("clean"), CleaningJson(title.clean));
             }
+            entry.insert(QStringLiteral("auto"), title.hook_auto);
+        }
+        if (!title.hooks.isEmpty()) {
+            entry.insert(QStringLiteral("hooks"), title.hooks);
+        }
+        if (!title.tried.isEmpty()) {
+            entry.insert(QStringLiteral("tried"), QJsonArray::fromStringList(title.tried));
         }
         if (!title.console.isEmpty()) {
             entry.insert(QStringLiteral("console"), title.console);
@@ -359,7 +360,7 @@ QString AddWindow(Sources& sources, const QString& title, const QString& window,
 }
 
 QString AddHook(Sources& sources, const QString& title, const Title& hook, const QString& record_key) {
-    if (!IsEngine(hook.engine) || hook.process.trimmed().isEmpty() || (hook.engine == QStringLiteral("agent") && hook.script.isEmpty())) {
+    if (!HasHook(hook)) {
         return {};
     }
     const QString id = Add(sources, title, QStringLiteral("hook"), record_key);
@@ -370,11 +371,29 @@ QString AddHook(Sources& sources, const QString& title, const Title& hook, const
             known.process = hook.process.trimmed();
             known.codes = hook.codes;
             known.threads = hook.threads;
+            known.clean = hook.clean;
             known.hook_auto = hook.hook_auto;
             known.path = hook.path;
+            known.hooks.clear();
         }
     }
     return id;
+}
+
+bool CanRead(const Title& title, const QString& by) {
+    return by == QStringLiteral("ocr") ? !title.window.isEmpty() && title.area.isValid() : by == QStringLiteral("hook") && HasHook(title);
+}
+
+bool ReadBy(Sources& sources, const QString& id, const QString& by) {
+    for (Title& known : sources.titles) {
+        if (known.id == id && CanRead(known, by)) {
+            // Back to OCR by the user's choice: the hook is kept and not offered again.
+            known.hooks = by == QStringLiteral("ocr") && HasHook(known) ? QStringLiteral("kept") : QString();
+            known.by = by;
+            return true;
+        }
+    }
+    return false;
 }
 
 QList<Title> HookedIn(const Sources& sources, const QString& process) {

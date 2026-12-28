@@ -75,6 +75,10 @@ extern "C" __declspec(dllimport) unsigned int __stdcall timeEndPeriod(unsigned i
 #include <renderer/state.h>
 #include <touch/state.h>
 #include <util/log.h>
+#ifdef __ANDROID__
+#define VK_USE_PLATFORM_ANDROID_KHR
+#include <util/android_driver.h>
+#endif
 
 #include "reader/core/console.h"
 #include "reader/core/emulator.h"
@@ -84,7 +88,6 @@ extern "C" __declspec(dllimport) unsigned int __stdcall timeEndPeriod(unsigned i
 
 #if defined(__ANDROID__)
 #include <android/native_window.h>
-#define VK_USE_PLATFORM_ANDROID_KHR
 #include <vulkan/vulkan.h>
 #endif
 
@@ -168,6 +171,11 @@ const char *const ResolutionKey = READER_CORE_SETTING_RESOLUTION;
 const char *const VsyncKey = READER_CORE_SETTING_VSYNC;
 const char *const VolumeKey = READER_CORE_SETTING_VOLUME;
 const char *const LanguageKey = "psvita.language";
+#ifdef __ANDROID__
+/// A Vulkan driver's library, unpacked where the app may load code from. Not among Settings: the app
+/// has its own page for it (GpuDrivers.kt).
+const char *const GpuDriverKey = "psvita.gpu_driver";
+#endif
 
 // Emulator-specific Vita3K settings from its Core, CPU, GPU, Audio, and System pages, applied
 // when a game starts (see ApplyToConfig). Excluded: renderer and audio backend (fixed to Vulkan
@@ -205,11 +213,18 @@ const reader_core_setting Settings[] = {
     { "psvita.pstv_mode", "PS TV mode", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0 },
     { "psvita.loading_delay", "Loading delay", READER_CORE_SETTING_NUMBER, "0", 0, 30, 1, nullptr, 0 },
     { READER_CORE_SETTING_SPEED, nullptr, READER_CORE_SETTING_NUMBER, "100", 0, 1000, 10, nullptr, 0 },
+#ifdef __ANDROID__
+    { "psvita.turbo_mode", "Turbo mode", READER_CORE_SETTING_SWITCH, "0", 0, 0, 0, nullptr, 0 },
+#endif
 };
 // All settings take effect on next game start except VSync, frame limit, volume, and speed.
 constexpr uint32_t AtStart = READER_CORE_SETTING_AT_START;
 const uint32_t SettingFlags[] = { AtStart, AtStart, 0, 0, 0, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart,
-    AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, 0 };
+    AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, AtStart, 0,
+#ifdef __ANDROID__
+    AtStart,
+#endif
+};
 // Display labels for each choice setting, indexed parallel to Settings (null if none).
 const char *const AspectLabels[] = { "Automatic", "Stretch" };
 const char *const LanguageLabels[] = { "Japanese", "English" };
@@ -219,7 +234,11 @@ const char *const FilterLabels[] = { "Nearest", "Bilinear", "Bicubic", "FXAA", "
 const char *const AnisotropicLabels[] = { "Off", "2x", "4x", "8x", "16x" };
 const char *const *const SettingLabels[] = { nullptr, AspectLabels, nullptr, nullptr, nullptr, LanguageLabels,
     ModulesLabels, nullptr, AccuracyLabels, nullptr, FilterLabels, AnisotropicLabels, nullptr, nullptr, nullptr,
-    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
+    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+#ifdef __ANDROID__
+    nullptr,
+#endif
+};
 static_assert(std::size(SettingLabels) == std::size(Settings));
 static_assert(std::size(SettingFlags) == std::size(Settings));
 
@@ -874,6 +893,12 @@ bool SetUp() {
         Say(READER_CORE_LOG_ERROR, "Vita3K's settings could not be made");
         return false;
     }
+    // The settings file keeps the memory card's whole path. When the program's folder has moved or
+    // was copied, that is another folder than the one save sync reads, so it is always set again.
+    if (cfg.get_vita_fs_path() != root.get_vita_fs_path()) {
+        Say(READER_CORE_LOG_WARNING, "Vita3K's settings named another memory card (" + cfg.vita_fs_path + "); Furoshiki's own is used");
+        cfg.set_vita_fs_path(root.get_vita_fs_path());
+    }
     cfg.backend_renderer = "Vulkan";
     cfg.audio_backend = "Program";
     cfg.frontend = Frontend::sdl;
@@ -1029,6 +1054,16 @@ void ApplyToConfig() {
     cfg.ngs_enable = on("psvita.ngs", "1");
     cfg.pstv_mode = on("psvita.pstv_mode", "0");
     cfg.file_loading_delay = std::clamp(std::atoi(value("psvita.loading_delay", "0").c_str()), 0, 30);
+#ifdef __ANDROID__
+    cfg.turbo_mode = on("psvita.turbo_mode", "0");
+    // Vita3K finds the driver's library by the meta.json beside it; the hooks are beside this library.
+    cfg.custom_driver_name = stdfs::path(value(GpuDriverKey, "")).parent_path().string();
+    Dl_info self{};
+    if (dladdr(reinterpret_cast<const void *>(&ApplyToConfig), &self) != 0 && self.dli_fname != nullptr)
+        android_driver::set_hook_library_dir(fs::path(self.dli_fname).parent_path());
+    Say(READER_CORE_LOG_INFO, "Vita3K's GPU driver: " + (cfg.custom_driver_name.empty() ? std::string("the system's") : cfg.custom_driver_name) +
+            ", turbo-mode " + std::to_string(cfg.turbo_mode));
+#endif
     Say(READER_CORE_LOG_INFO,
         "Vita3K's settings: modules-mode " + std::to_string(cfg.modules_mode) + ", cpu-opt " + std::to_string(cfg.cpu_opt) +
             ", high-accuracy " + std::to_string(cfg.high_accuracy) + ", disable-surface-sync " +

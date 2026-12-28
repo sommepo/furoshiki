@@ -2,8 +2,8 @@
 
 A text profile teaches the emulator where one game keeps the text it shows. It is a
 Lua script named after the game's title ID, for example `0004000000088A00.lua`. The
-core runs it; the Android app and the headless harness only receive the text events
-it emits.
+core runs the game; Furoshiki and the headless harness run the script and receive the text
+events it emits.
 
 Profiles are the same idea as the per-game scripts of Agent or Textractor hook codes:
 a few addresses in the game's code, plus the knowledge of how that game encodes its
@@ -13,8 +13,8 @@ text. Nothing is hooked without a profile.
 
 | Place | Use |
 | --- | --- |
-| `src/android/app/src/main/assets/reader/profiles/<TITLEID>.lua` | Bundled with the app. Only addresses and decoding logic: no game text. |
-| `Android/data/<the app's ID>/files/reader/profiles/<TITLEID>.lua` | Yours, put there by **Reader settings → Game scripts → Install from a file** (or by hand). Wins over the bundled one. Edit, then **Reader → Reload text profile** in the game menu. Until 2026-10-17 this folder was `<Azahar user folder>/reader/profiles/`; what was there is copied over once at the app's first start since. |
+| `src/android/app/src/main/assets/reader/profiles/<TITLEID>.lua` | Bundled with Furoshiki. Only addresses and decoding logic: no game text. |
+| `program/reader/profiles/<TITLEID>.lua` in Furoshiki's folder (desktop), `Android/data/io.github.sommepo.furoshiki/files/reader/profiles/<TITLEID>.lua` (Android) | Yours, put there on the *Game scripts* page or by hand. Wins over the bundled one. Edit, then *Reload game script* in the game's menu. |
 
 A data file a profile asks for with `reader.data("name")` is looked up as
 `<TITLEID>.name` in the same two places.
@@ -74,7 +74,7 @@ statistics, so a profile that emits early or twice makes the numbers wrong.
 
 ### Text on screen
 
-The app lets the player tap a word **in the game's own picture**. For that it has to
+Furoshiki lets the player tap a word **in the game's own picture**. For that it has to
 know where every character is, and which part of the screen is the text box:
 
 ```lua
@@ -165,15 +165,15 @@ reader.emit{ text = b:text(), ruby = b:ruby() }
 3. **Read after substitution.** Hook where names and numbers have already been
    inserted into the text.
 4. **Use the game's own furigana** when it has any, as ruby spans.
-5. **Say where the text is** (`reader.layout`) when it can be found out. Without it the
-   app can only show the line in its own panel.
+5. **Say where the text is** (`reader.layout`) when it can be found out. Without it
+   Furoshiki can only show the line in its own panel.
 6. **No game text in a bundled profile.** Addresses, control-code tables and decoding
    logic are fine. Extracted scripts, glyph tables made from the game's font and
    anything else derived from the ROM stay in `private/` or the user folder.
 7. **Say what is not covered** in the header comment.
 8. **Say what the profile is** in three lines among the comments it begins with:
    `-- reader: title <the game's name>`, `-- reader: reads <what is read, in a line>`
-   and `-- reader: version <the release it was written for>`. The app lists the game
+   and `-- reader: version <the release it was written for>`. Furoshiki lists the game
    under *Game scripts* with them. Every bundled profile has them (a test says so);
    a profile of your own without them is listed by its title ID.
 

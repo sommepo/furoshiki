@@ -20,12 +20,13 @@ const QString Window = QStringLiteral("ocr");
 /// The units a line's place is said in, each screen this many across and down.
 constexpr float Space = 1000.0f;
 
-ReaderApp::TextLine LineOf(const QString& text, qint64 sequence, qint64 audio) {
+ReaderApp::TextLine LineOf(const QString& text, const QString& speaker, qint64 sequence, qint64 audio) {
     ReaderApp::TextLine line;
     line.sequence = sequence;
     line.audio_position = audio;
     line.channel = ReaderApp::ChannelDialogue();
     line.text = text;
+    line.speaker = speaker;
     line.source_id = Lines::SourceId(text);
     line.window = Window;
     return line;
@@ -66,7 +67,7 @@ CoreOcr::CoreOcr(QObject* parent) : QObject(parent) {
         for (const qint64 id : replaced) {
             const auto before = handed.constFind(id);
             if (before != handed.constEnd()) {
-                session.TakeBack(LineOf(*before, 0, -1));
+                session.TakeBack(LineOf(*before, {}, 0, -1));
                 handed.erase(before);
             }
             const auto audio_it = handed_audio.constFind(id);
@@ -77,7 +78,7 @@ CoreOcr::CoreOcr(QObject* parent) : QObject(parent) {
                 handed_audio.erase(audio_it);
             }
         }
-        const qint64 audio = inherited_audio >= 0 ? inherited_audio : (audio_began >= 0 ? audio_began : AudioNow());
+        const qint64 audio = inherited_audio >= 0 ? inherited_audio : (audio_began >= 0 && !read.apart ? audio_began : AudioNow());
         handed.insert(read.id, read.text);
         handed_audio.insert(read.id, audio);
         last_id = read.id;
@@ -85,12 +86,15 @@ CoreOcr::CoreOcr(QObject* parent) : QObject(parent) {
         on_screen = true;
         left = false;
         ++count;
-        // Consume this change timestamp so a rapid next line (< tail_ms later) gets a fresh one.
-        audio_began = -1;
-        began_seen = -1;
-        gate.ResetChange();
+        apart = read.apart;
+        if (!read.apart) {
+            // Consume this change timestamp so a rapid next line (< tail_ms later) gets a fresh one.
+            audio_began = -1;
+            began_seen = -1;
+            gate.ResetChange();
+        }
         // Its sound begins where the boxes began to change: the reading came a moment later.
-        session.PostLine(LineOf(read.text, ++sequence, audio));
+        session.PostLine(LineOf(read.text, read.speaker, ++sequence, audio));
         Place();
     });
     // Whether the line stands on the screen is known here, not asked of the client: no picture
@@ -190,8 +194,9 @@ void CoreOcr::Took(const QImage& picture, bool always) {
         }
     } else if (left && gate.AsDelivered()) {
         // Only a symbol beside the line began to move: the line stands there as it did.
+        // (A line read on request was not in these areas: its place is not shown again.)
         left = false;
-        on_screen = true;
+        on_screen = !apart;
         audio_began = began_seen = -1;
         gate.ResetChange();
         Place();

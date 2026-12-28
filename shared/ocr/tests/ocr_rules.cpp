@@ -125,6 +125,77 @@ TEST_CASE("one text read twice, Japanese text and a text's name", "[ocr]") {
     }
 }
 
+namespace {
+/// A row of square characters, `size` high, its first at `left`, in a picture of 1000 by 300.
+Ocr::Line RowAt(const std::u32string& text, int left, int top, int size) {
+    Ocr::Line line;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const int x = left + static_cast<int>(i) * size;
+        Ocr::Glyph glyph;
+        glyph.code = text[i];
+        glyph.left = x;
+        glyph.top = top;
+        glyph.right = x + size;
+        glyph.bottom = top + size;
+        line.glyphs.push_back(glyph);
+    }
+    return line;
+}
+} // namespace
+
+TEST_CASE("a speaker's name over the text is no part of it", "[ocr]") {
+    const auto name_of = [](std::vector<Ocr::Line> lines) {
+        Ocr::Text text = Ocr::Clean(lines, 1000, 300);
+        const std::u32string name = text.TakeName();
+        CHECK(text.Joined().size() == text.Boxes().size());
+        return name;
+    };
+    CHECK(name_of({RowAt(U"案内人", 20, 60, 36), RowAt(U"続いて画面の右上にご注目ください。", 46, 150, 44), RowAt(U"こちらにあるのがメニューです。", 46, 230, 44)}) == U"案内人");
+    // Set in at the same place in the same size, it may be a row of the text.
+    CHECK(name_of({RowAt(U"それから", 46, 60, 44), RowAt(U"続いて画面の右上にご注目ください。", 46, 150, 44)}).empty());
+    CHECK(name_of({RowAt(U"はい。", 20, 60, 36), RowAt(U"続いて画面の右上にご注目ください。", 46, 150, 44)}).empty());
+    CHECK(name_of({RowAt(U"案内人", 20, 60, 36)}).empty());
+}
+
+TEST_CASE("a line written further, and a line that still stands", "[ocr]") {
+    CHECK(Ocr::WrittenOn(U"あるいはオー", U"あるいはオーナーの方でしょうか。"));
+    CHECK(Ocr::WrittenOn(U"あるいはオ一", U"あるいはオーナーの方でしょうか。")); // the last was half drawn
+    CHECK_FALSE(Ocr::WrittenOn(U"はい", U"いいえ、違います。"));
+    CHECK_FALSE(Ocr::WrittenOn(U"あるいはオーナー", U"あるいは"));
+    CHECK(Ocr::SameStanding(U"続いて画面の右上にご注目ください。", U"続いて画面の右上に注目ください。"));
+    CHECK_FALSE(Ocr::SameStanding(U"はい", U"いえ"));
+}
+
+TEST_CASE("a pointer over the text leaves the line standing", "[ocr]") {
+    std::vector<uint32_t> pixels(640 * 240, 0xFF202020);
+    const auto draw = [&](int x0, int y0, int x1, int y1, uint32_t colour) {
+        for (int y = y0; y < y1; ++y) {
+            for (int x = x0; x < x1; ++x) {
+                pixels[static_cast<std::size_t>(y * 640 + x)] = colour;
+            }
+        }
+    };
+    Ocr::Picture picture;
+    picture.width = 640;
+    picture.height = 240;
+    picture.pixels = pixels.data();
+    std::vector<bool> text(64 * 24, false);
+    for (int i = 0; i < 20; ++i) {
+        draw(40 + i * 28, 100, 60 + i * 28, 120, 0xFFFFFFFF);
+        for (int x = (40 + i * 28) / 10; x <= (59 + i * 28) / 10; ++x) {
+            text[static_cast<std::size_t>(10 * 64 + x)] = text[static_cast<std::size_t>(11 * 64 + x)] = true;
+        }
+    }
+    const auto look = [&] { return Ocr::Signature::Of(picture, 0, 0, 1, 1); };
+    Ocr::Watch watch;
+    watch.MarkRead(look());
+    draw(200, 90, 240, 140, 0xFF30C060);
+    CHECK(watch.StillThere(look(), text));
+    draw(0, 90, 640, 140, 0xFF202020);
+    draw(40, 100, 90, 120, 0xFFFFFFFF);
+    CHECK_FALSE(watch.StillThere(look(), text));
+}
+
 TEST_CASE("a look at a text area sees a change in it only", "[ocr]") {
     const Ocr::Signature one = Look("marks 2");
     CHECK(one.ChangedShare(Look("marks 2")) == 0);

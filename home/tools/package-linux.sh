@@ -23,7 +23,7 @@
 # of the C library than glibc 2.40 (READER_HOME_GLIBC_MAX; Batocera 42 has 2.40).
 # READER_HOME_LINUX_BUILD names another build folder; READER_HOME_FORKS another checkout whose
 # forks' core builds are taken (default: this one); READER_HOME_PACKAGE_CORES the cores to take
-# (default "station flycast ppsspp azahar pcsx2 eden", and vita3k once its core is built; a package
+# (default "station flycast ppsspp azahar pcsx2 eden", and vita3k and melonds once their cores are built; a package
 # for others leaves eden out).
 # PCSX2's core is taken from pcsx2/build-core-portable (READER_PCSX2_CORE names another): its
 # usual build is made for this machine's processor (-march=native) and stops on another one
@@ -56,7 +56,7 @@ if [ "$public" = 1 ] && ! grep -qx "HOME_PUBLIC:BOOL=ON" "$build/CMakeCache.txt"
 fi
 forks="${READER_HOME_FORKS:-$root/..}"
 # Eden's core is dev-only and must never be included in a published package. Nor are the PC
-# engine cores: xsystem4, openbgi and lucifen are published only as their own zips for Settings › Cores
+# engine cores: xsystem4, openbgi, lucifen and nscripter are published only as their own zips for Settings › Cores
 # (tools/publish/build-core-zips.sh; release-check.py refuses them in a package).
 # xsystem4_rancex (the Rance X fork) and xsystem4_dohna (Dohna Dohna) are never published: name them
 # in READER_HOME_PACKAGE_CORES to have them in a dev package.
@@ -65,7 +65,7 @@ eden=""
 if [ "${READER_HOME_NO_CORES:-0}" = 1 ]; then
   cores_wanted=""
 else
-  cores_wanted="${READER_HOME_PACKAGE_CORES:-station flycast ppsspp azahar pcsx2$eden$([ -f "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ] && echo " vita3k" || true)$([ "$public" != 1 ] && [ -f "$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ] && echo " xsystem4" || true)$([ "$public" != 1 ] && [ -f "$forks/openbgi/build-core/out/reader_core_openbgi.so" ] && echo " openbgi" || true)}"
+  cores_wanted="${READER_HOME_PACKAGE_CORES:-station flycast ppsspp azahar pcsx2$eden$([ -f "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ] && echo " vita3k" || true)$([ -f "$forks/melonds/build-core/bin/reader_core_melonds.so" ] && echo " melonds" || true)$([ "$public" != 1 ] && [ -f "$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ] && echo " xsystem4" || true)$([ "$public" != 1 ] && [ -f "$forks/openbgi/build-core/out/reader_core_openbgi.so" ] && echo " openbgi" || true)}"
 fi
 if [ "$public" = 1 ] && [ "$edenbuild" != 1 ] && [[ " $cores_wanted " == *" eden "* ]]; then
   echo "package-linux: Eden's core is never in a published package" >&2
@@ -92,13 +92,17 @@ core_file() {
     pcsx2) echo "${READER_PCSX2_CORE:-$forks/pcsx2/build-core-portable/bin/reader_core_pcsx2.so}" ;;
     eden) echo "$forks/eden/build-core/bin/reader_core_eden.so" ;;
     vita3k) echo "$forks/vita3k/build-core/bin/reader_core_vita3k.so" ;;
+    melonds) echo "$forks/melonds/build-core/bin/reader_core_melonds.so" ;;
     xsystem4) echo "$forks/xsystem4-upstream/build-core/out/reader_core_xsystem4.so" ;;
     xsystem4_rancex) echo "$forks/xsystem4/build-core/out/reader_core_xsystem4_rancex.so" ;;
     xsystem4_dohna) echo "$forks/xsystem4-dohna/build-core/out/reader_core_xsystem4_dohna.so" ;;
     lucifen) echo "$forks/lucifen/build-core/out/reader_core_lucifen.so" ;;
     kirikiri) echo "$forks/kirikiri/build-core/out/reader_core_kirikiri.so" ;;
     nscripter) echo "$forks/nscripter/build-core/out/reader_core_nscripter.so" ;;
+    siglus) echo "$forks/siglus/build-core/out/reader_core_siglus.so" ;;
     catsystem2) echo "$forks/catsystem2/build-core/out/reader_core_catsystem2.so" ;;
+    ymir) echo "$forks/ymir/build-core/bin/reader_core_saturn.so" ;;
+    np2kai) echo "$forks/np2kai/build-core/bin/reader_core_pc98.so" ;;
     openbgi) echo "$forks/openbgi/build-core/out/reader_core_openbgi.so" ;;
     # The cores that use the computer's own emulators (cores/retro/build.sh). The ones with a window of
     # their own need cores/external/start, which the computer they go to supplies.
@@ -325,6 +329,7 @@ if [ "$public" = 1 ]; then
   [ -f "$out/cores/reader_core_flycast.so" ] && lic Flycast-LICENSE.txt "$src/flycast/LICENSE"
   [ -f "$out/cores/reader_core_azahar.so" ] && lic Azahar-license.txt "$src/azahar/license.txt"
   [ -f "$out/cores/reader_core_vita3k.so" ] && lic Vita3K-COPYING.txt "$src/vita3k/COPYING.txt"
+  [ -f "$out/cores/reader_core_melonds.so" ] && lic melonDS-COPYING.txt "$src/melonds/LICENSE"
   [ -f "$out/cores/reader_core_xsystem4.so" ] && lic xsystem4-COPYING.txt "$src/xsystem4-upstream/COPYING"
   [ -f "$out/cores/reader_core_xsystem4_rancex.so" ] && lic xsystem4-rancex-COPYING.txt "$src/xsystem4/COPYING"
   [ -f "$out/cores/reader_core_xsystem4_dohna.so" ] && lic xsystem4-dohna-COPYING.txt "$src/xsystem4-dohna/COPYING"

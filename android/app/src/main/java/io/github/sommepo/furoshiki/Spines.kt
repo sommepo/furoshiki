@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import io.github.sommepo.furoshiki.reader.NativeLogic
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -26,37 +27,22 @@ object Spines {
         val body: Int, val ink: Int,
         val band: Int, val bandInk: Int, val bandShare: Float,
         val name: String,
+        val rule: Int, // a divider under the band; transparent: none
         val foot: Int, val footInk: Int,
         val serial: Boolean,
     )
 
-    private const val NONE = Color.TRANSPARENT
-    private val WHITE = Color.WHITE
-
-    /** By the app's console key; the desktop's SpineStyleOf by platform. */
-    private val STYLES = mapOf(
-        // A red case's red insert: the title in white, no band.
-        "switch" to Style(0.066f, Color.rgb(0xe6, 0x00, 0x12), WHITE, Color.rgb(0xe6, 0x00, 0x12), WHITE, 0f, "SWITCH", NONE, WHITE, false),
-        // The black head over a white spine, the serial at the foot.
-        "ps2" to Style(0.075f, Color.rgb(0xf4, 0xf4, 0xf2), Color.rgb(0x14, 0x14, 0x14), Color.rgb(0x0c, 0x0c, 0x0c), WHITE, 0.16f, "PlayStation 2",
-            Color.rgb(0xf4, 0xf4, 0xf2), Color.rgb(0x14, 0x14, 0x14), true),
-        "ps1" to Style(0.05f, Color.rgb(0xf2, 0xf2, 0xf0), Color.rgb(0x14, 0x14, 0x14), Color.rgb(0x0c, 0x0c, 0x0c), WHITE, 0.17f, "PlayStation",
-            Color.rgb(0xf2, 0xf2, 0xf0), Color.rgb(0x14, 0x14, 0x14), true),
-        "psp" to Style(0.082f, Color.rgb(0xf4, 0xf4, 0xf2), Color.rgb(0x14, 0x14, 0x14), Color.rgb(0x0c, 0x0c, 0x0c), WHITE, 0.13f, "PSP",
-            Color.rgb(0x1c, 0x2f, 0x6b), WHITE, true),
-        "psvita" to Style(0.08f, Color.rgb(0xf4, 0xf4, 0xf2), Color.rgb(0x14, 0x14, 0x14), Color.rgb(0x0c, 0x0c, 0x0c), WHITE, 0.13f, "PS VITA",
-            Color.rgb(0xf4, 0xf4, 0xf2), Color.rgb(0x14, 0x14, 0x14), true),
-        // White with the orange head of Japan's Dreamcast boxes.
-        "dc" to Style(0.06f, Color.rgb(0xf6, 0xf5, 0xf1), Color.rgb(0x14, 0x14, 0x14), Color.rgb(0xf2, 0x6b, 0x1d), WHITE, 0.15f, "Dreamcast",
-            Color.rgb(0xf6, 0xf5, 0xf1), Color.rgb(0x14, 0x14, 0x14), true),
-        // White, the console's name in red at the head.
-        "3ds" to Style(0.07f, Color.rgb(0xf6, 0xf6, 0xf4), Color.rgb(0x14, 0x14, 0x14), Color.rgb(0xf6, 0xf6, 0xf4), Color.rgb(0xd7, 0x0f, 0x1f), 0.12f, "3DS",
-            Color.rgb(0xf6, 0xf6, 0xf4), Color.rgb(0x14, 0x14, 0x14), true),
-    )
+    /** By the app's console key, from the table that the desktop draws from too. */
+    private fun styleOf(key: String): Style? {
+        val said = NativeLogic.spineStyle(key) ?: return null
+        return Style(said[0] / 1000f, said[1], said[2], said[3], said[4], said[5] / 1000f, NativeLogic.spineName(key),
+            said[6], said[7], said[8], said[9] == 1)
+    }
 
     private const val HEIGHT = 1000
+    private const val RULE = 8f
     /** Drawing format version; incrementing it forces existing generated spines to be redrawn. */
-    private const val DRAWING = 1
+    private const val DRAWING = 2
 
     /** Path to the generated spine image for a game. */
     fun fileOf(context: Context, key: String, id: String) =
@@ -64,17 +50,17 @@ object Spines {
 
     /**
      * Returns the generated spine image for a game, creating or regenerating it when missing or
-     * when [title] or [DRAWING] changed. Returns null for consoles without a spine style (e.g. DS).
+     * when [title] or [DRAWING] changed. Returns null for consoles without a spine style (a PC engine).
      */
     fun drawn(context: Context, key: String, id: String, title: String): File? {
-        val style = STYLES[key] ?: return null
+        val style = styleOf(key) ?: return null
         val file = fileOf(context, key, id)
         val said = File(file.path + ".title")
         val name = shelfName(title)
         // Drawn again when the title or this drawing changes (DRAWING).
         val stamp = "$DRAWING|$name"
         if (file.isFile && said.isFile && runCatching { said.readText() }.getOrNull() == stamp) return file
-        val serial = if (key == "switch" || id.startsWith("LINES-")) "" else id
+        val serial = if (id.startsWith("LINES-")) "" else id
         val picture = draw(context, style, name, serial)
         val partial = File(file.path + ".new")
         return try {
@@ -162,6 +148,11 @@ object Spines {
             canvas.drawText(style.name, -wide / 2, -(paint.ascent() + paint.descent()) / 2, paint)
             canvas.restore()
             top = band
+            if (Color.alpha(style.rule) > 0) {
+                paint.color = style.rule
+                canvas.drawRect(0f, band, width.toFloat(), band + RULE, paint)
+                top += RULE
+            }
         } else {
             // No band: the console's name small at the head, in the title's colour.
             paint.textSize = width * 0.3f

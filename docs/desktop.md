@@ -8,13 +8,17 @@ Console games without a script still run normally and can be read with built-in 
 
 <p align="center"><img src="../home/publish/media/add-game.png" width="760" alt="Add game screen on Windows"></p>
 
-Use **Add game** at the end of the shelf to choose a source:
+1. Start your game, then open **Add game** at the end of the shelf. It shows a preview of each open window.
+2. Choose your game's window. If Furoshiki knows a text hook for the game, check the name and choose **Add game**.
+3. Otherwise, choose **Start with OCR** to read right away, or **Test LunaHook** to look for a text hook while you click through up to three lines. You can choose **Edit text areas** first to change where OCR reads.
 
-| Option | Use for | Capture method |
-| --- | --- | --- |
-| **Furoshiki script** | Console games and supported System 4, BGI, and Lucifen PC games | A Furoshiki game script |
-| **Hook or OCR** | A PC game window, or a console game without a script | Agent script, LunaHook, Textractor, or built-in OCR |
-| **Texthooker** | Any other text source | WebSocket texthooker or clipboard |
+If a text hook adds things the game doesn't show, such as tags, labels, or repeated characters, select what to remove under **Clean up** and check the result above the list. Use **Add replacement** to find and replace any text, with regular expressions if needed. You can change both later under **Clean up** in the companion window's **Source** tab.
+
+Reading starts as soon as the game is added. With OCR, Furoshiki also looks for a text hook while you read and offers to switch if it finds one. You can switch between OCR and a text hook anytime in the companion window's **Source** tab.
+
+If Furoshiki has a script for the game, it offers to add and play it directly. If no text is found, you can choose the text area or text hook yourself.
+
+To add game files or folders, choose **Open a game file or folder** on the same page. To read from a WebSocket texthooker or the clipboard, use **Settings › Library › Add game from texthooker**. For console games, use **Settings › Library › Console text hooks**.
 
 For PC games, Furoshiki launches the hook tool automatically using [Agent](https://github.com/0xDC00/agent) scripts, LunaHook, or [Textractor](https://github.com/Artikash/Textractor) (downloaded on demand when selected; none are bundled in this repo).
 

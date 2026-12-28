@@ -111,6 +111,10 @@ public:
     [[nodiscard]] bool Same(const Signature& a, const Signature& b) const {
         return a.ChangedShare(b, &restless) <= still_change;
     }
+    /// Whether the text that was read still stands in `now`, told by the cells it lies in (`text`).
+    /// The game's pointer passing over it or a picture moving behind it changes few of them; another
+    /// line changes many.
+    [[nodiscard]] bool StillThere(const Signature& now, const std::vector<bool>& text) const;
     /// The area is read at its next look, whatever it shows.
     void Forget();
     /// The area was read on request at its look `signature`: not read again until it changes.

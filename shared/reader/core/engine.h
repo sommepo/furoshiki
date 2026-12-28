@@ -209,6 +209,8 @@ public:
     virtual void Text(const TextEvent& event) = 0;
     virtual void Layout(const TextLayout& layout) = 0;
     virtual void Closed(const std::string& window) = 0;
+    /// The trace is taken off, or the game is about to end: this is the last frame it saw.
+    virtual void Ended(u64 frame) = 0;
 };
 
 /// A stretch of the game's address space that is mapped in one way throughout.
@@ -424,6 +426,7 @@ public:
     // ---- Recordings (reader/core/recording.h) ----
 
     /// From now on `trace` is told what the script takes in and puts out; nullptr ends it.
+    /// The trace that was set before is told of its end. A game's end also takes the trace off.
     void SetTrace(std::shared_ptr<ScriptTrace> trace_);
     /// The trace while a script is running and one is set, else nullptr. For the script
     /// interface, which calls it with the engine's lock held.
@@ -468,6 +471,7 @@ public:
 
 private:
     Engine();
+    void EndTraceLocked();
     ~Engine();
 
     struct Hook {

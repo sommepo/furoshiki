@@ -4,6 +4,7 @@
 package org.readers.app.reader.dict
 
 import org.json.JSONObject
+import org.readers.app.reader.NativeLogic
 
 /**
  * What kind of dictionary a result comes from, for the popup's tabs (shared/popup/README.md,
@@ -14,12 +15,10 @@ import org.json.JSONObject
  *
  *  1. explicit kind configured on the Dictionaries page ([parse] reads the setting);
  *  2. a names dictionary of the running game (its `furoshikiScope`): names;
- *  3. its title: "grammar", 文法, 文型, 語法, DOJG, Bunpro, 絵でわかる日本語, 日本語教師 → grammar;
- *     JMnedict, 人名 → names; "kanji" (not Kanjium, a pitch dictionary), 漢字, 字典, 字源, 字通, 漢和 → kanji, for an entry of one character only (a compound
- *     in such a dictionary is a word);
+ *  3. its title ([ofTitle]); a kanji dictionary's entry of more than one character is a word;
  *  4. words.
  *
- * The desktop has the same rule (shared/reader/desktop/popup_model.cpp, `KindOf`).
+ * What a title says is shared with the desktop (shared/reader/lookup/dictionary_titles.h).
  */
 object DictionaryKinds {
     const val WORD = "word"
@@ -28,17 +27,8 @@ object DictionaryKinds {
     const val NAME = "name"
     val ALL = listOf(WORD, GRAMMAR, KANJI, NAME)
 
-    private val GRAMMAR_TITLE = Regex("grammar|文法|文型|語法|dojg|bunpro|絵でわかる日本語|日本語教師", RegexOption.IGNORE_CASE)
-    private val NAMES_TITLE = Regex("jmnedict|人名", RegexOption.IGNORE_CASE)
-    private val KANJI_TITLE = Regex("kanji(?!um)|漢字|字典|字源|字通|漢和", RegexOption.IGNORE_CASE)
-
     /** The kind its title says, or null when it says none (words). */
-    fun ofTitle(title: String): String? = when {
-        GRAMMAR_TITLE.containsMatchIn(title) -> GRAMMAR
-        NAMES_TITLE.containsMatchIn(title) -> NAME
-        KANJI_TITLE.containsMatchIn(title) -> KANJI
-        else -> null
-    }
+    fun ofTitle(title: String): String? = NativeLogic.kindOfTitle(title).ifEmpty { null }
 
     /** Returns the popup tab kind of [entry]'s dictionary using explicit overrides in [chosen] first. */
     fun of(entry: TermEntry, chosen: Map<String, String> = emptyMap()): String {

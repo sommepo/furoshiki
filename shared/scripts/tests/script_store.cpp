@@ -131,6 +131,14 @@ TEST_CASE("Scripts: what a script says of itself", "[scripts]") {
     CHECK(Describe("\xEF\xBB\xBF-- reader: title marked\n").title == "marked");
 }
 
+TEST_CASE("Scripts: an engine script that reads every game of its console", "[scripts]") {
+    CHECK(ConsoleReadBy("-- reader: console pc98\n-- reader: engine pc98\n-- reader: modules PC98\n") == "pc98");
+    CHECK(ConsoleReadBy("-- reader: console system4\n-- reader: engine system4-sact2\n-- reader: modules SACT2 MsgLogManager\n").empty());
+    CHECK(ConsoleReadBy("-- reader: console bgi\n-- reader: engine bgi\n").empty());
+    CHECK(ConsoleReadBy("-- reader: console bgi\n-- reader: title A game\n-- reader: uses bgi\n").empty());
+    CHECK(ConsoleReadBy("").empty());
+}
+
 TEST_CASE("Scripts: the published list", "[scripts]") {
     for (const json& c : CasesOf(Cases(), "index")) {
         INFO(c["what"]);

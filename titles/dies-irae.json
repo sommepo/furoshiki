@@ -1,0 +1,22 @@
+{
+ "title": "Dies irae ～Amantes amentes～",
+ "ids": [
+  "0100BB900B5B4000"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v548",
+ "anilist": null,
+ "guide": null,
+ "jiten": 243,
+ "english": "Dies irae: Amantes amentes",
+ "jiten_note": "The deck is the 2009 edition, Acta est Fabula, whose script Amantes amentes extends.",
+ "jiten_figures": {
+  "difficulty": 4.19,
+  "words": 710922,
+  "decks": [
+   243
+  ],
+  "fetched": "2026-12-26"
+ }
+}

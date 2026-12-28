@@ -1,0 +1,20 @@
+Controller pictures
+
+The controller pictures in the button mapping screens are adapted from these models and redrawn. Each model is licensed under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+"Dualshock" by GSSA
+https://sketchfab.com/3d-models/dualshock-cb23c076db2a4799850f32eda807fb2c
+
+"Sony PSP" by Ilya Ostrovsky
+https://sketchfab.com/3d-models/sony-psp-dca89d10ec304d0cab76837750df7761
+
+"PS Vita" by Knighthart
+https://sketchfab.com/3d-models/ps-vita-82251a953fa14b6fae0f1cffc672f16b
+
+"XboxOne Controller" by Ahad4940
+https://sketchfab.com/3d-models/xboxone-controller-56bc325c399e4a67a71bdba6b48348f2
+
+"New Nintendo 3DS" by Blueblaze97 (used for dimensions)
+https://sketchfab.com/3d-models/new-nintendo-3ds-1e820d14445d45edbda0434dff8fe037
+
+The other controllers were measured from photographs on Wikimedia Commons by Evan-Amos (public domain); PiaCarrot (CC BY-SA 3.0); and TaurusEmerald, PacoCity3124 and Zenphia1 (CC BY-SA 4.0).

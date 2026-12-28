@@ -18,6 +18,9 @@ import org.json.JSONObject
  * a word in between goes into it too ([learn], [add]). It is kept in a file, so that it
  * answers from the start when the app starts again, also while Anki cannot be reached.
  *
+ * A first reading that breaks off is taken up where it stopped the next time. Until it is whole,
+ * [find] says of the notes read so far that they are there, and never that a word is absent.
+ *
  * The same as the desktop's (shared/reader/desktop/anki_index.*). Safe to use from several
  * threads.
  */
@@ -55,11 +58,42 @@ class AnkiIndex {
     /** What it should do next: nothing, read what changed, or read everything. */
     enum class Due { NOTHING, REFRESH, FILL }
 
+    /** Notes by their id and by their value. */
+    private class Notes {
+        val byValue = HashMap<String, MutableList<Long>>()
+        val valueOf = HashMap<Long, String>()
+
+        fun put(id: Long, value: String) {
+            drop(id)
+            valueOf[id] = value
+            byValue.getOrPut(value) { ArrayList() }.add(id)
+        }
+
+        fun drop(id: Long) {
+            val old = valueOf.remove(id) ?: return
+            val notes = byValue[old] ?: return
+            notes.remove(id)
+            if (notes.isEmpty()) byValue.remove(old)
+        }
+
+        /** What Anki said it has for the value [key]: the others were deleted or changed. */
+        fun learn(key: String, notes: List<Long>) {
+            byValue[key]?.toList()?.forEach { if (it !in notes) drop(it) }
+            for (id in notes) put(id, key)
+        }
+    }
+
+    /** A reading of the whole deck that is not finished: what was read, and since when. */
+    private class Part(val source: Source, val begun: Long) {
+        val notes = Notes()
+        var pageSize = PAGE_SIZE
+    }
+
+    private var part: Part? = null
     private var held: Source? = null
     private var filledAt = 0L
     private var refreshedAt = 0L
-    private val byValue = HashMap<String, MutableList<Long>>()
-    private val valueOf = HashMap<Long, String>()
+    private var all = Notes()
     private var graded: Pair<Source, Grading>? = null
     private var gradedAt = 0L
     private var regradeAsked = false
@@ -68,8 +102,11 @@ class AnkiIndex {
 
     @Synchronized
     fun find(source: Source, value: String): Found {
-        if (held != source) return Found(Answer.NOT_READY)
-        val notes = byValue[normal(value)]
+        if (held != source) {
+            val read = part?.takeIf { it.source == source }?.notes?.byValue?.get(normal(value))
+            return if (read == null) Found(Answer.NOT_READY) else Found(Answer.PRESENT, read.toList())
+        }
+        val notes = all.byValue[normal(value)]
         return if (notes.isNullOrEmpty()) Found(Answer.ABSENT) else Found(Answer.PRESENT, notes.toList())
     }
 
@@ -77,7 +114,7 @@ class AnkiIndex {
     @Synchronized
     fun levelOf(source: Source, grading: Grading, value: String): Level {
         if (held != source) return Level.NOT_READY
-        val notes = byValue[normal(value)]
+        val notes = all.byValue[normal(value)]
         if (notes.isNullOrEmpty()) return Level.ABSENT
         if (graded != source to grading) return Level.NOT_READY
         return when {
@@ -94,10 +131,10 @@ class AnkiIndex {
     @Synchronized
     fun counts(): IntArray? {
         val grading = graded?.second ?: return null
-        val all = valueOf.keys
-        val known = all.count { it in knownNotes }
-        val weak = if (grading.learnt == null) all.size - known else all.count { it !in knownNotes && it in learntNotes }
-        return intArrayOf(known, weak, all.size - known - weak)
+        val ids = all.valueOf.keys
+        val known = ids.count { it in knownNotes }
+        val weak = if (grading.learnt == null) ids.size - known else ids.count { it !in knownNotes && it in learntNotes }
+        return intArrayOf(known, weak, ids.size - known - weak)
     }
 
     /** Whether how well the notes are known is to be asked of Anki again (R falls day by day). */
@@ -174,18 +211,38 @@ class AnkiIndex {
 
     /**
      * Reads every note of [source] from Anki and holds those instead of what it held. Stops
-     * early, keeping what it held, when [cancelled] says so. Throws [AnkiException].
+     * early, keeping what it held, when [cancelled] says so. Throws [AnkiException]. Either way
+     * the next call goes on from the notes already read, for [PART_LASTS_MS]. The newest notes are
+     * read first.
      */
     fun fill(client: AnkiClient, source: Source, now: Long, cancelled: () -> Boolean = { false }) {
-        val ids = client.findNotesWhere(AnkiSearch.hasField(source.scope, source.field))
-        val values = read(client, ids, source.field, cancelled) ?: return
+        val ids = client.findNotesWhere(AnkiSearch.hasField(source.scope, source.field)).sortedDescending()
+        val reading: Part
+        val left: List<Long>
+        synchronized(this) {
+            reading = part?.takeIf { it.source == source && now >= it.begun && now - it.begun < PART_LASTS_MS }
+                ?: Part(source, now).also { part = it }
+            val there = ids.toHashSet()
+            reading.notes.valueOf.keys.filter { it !in there }.forEach { reading.notes.drop(it) }
+            left = ids.filter { it !in reading.notes.valueOf }
+        }
+        val whole = try {
+            read(client, left, source.field, cancelled, reading.pageSize) { page ->
+                synchronized(this) { for ((id, value) in page) reading.notes.put(id, value) }
+            }
+        } catch (e: AnkiException) {
+            // An Anki that is slow to answer is asked for less the next time.
+            synchronized(this) { reading.pageSize = maxOf(SMALLEST_PAGE, reading.pageSize / 2) }
+            throw e
+        }
+        if (!whole) return
         synchronized(this) {
             held = source
             filledAt = now
-            refreshedAt = now
-            byValue.clear()
-            valueOf.clear()
-            for ((id, value) in values) put(id, value)
+            // What changed while it was read is read by the next refresh.
+            refreshedAt = reading.begun
+            all = reading.notes
+            if (part === reading) part = null
         }
     }
 
@@ -199,33 +256,58 @@ class AnkiIndex {
             return
         }
         val ids = client.findNotesWhere(AnkiSearch.hasField(source.scope, source.field) + " edited:1")
-        val values = read(client, ids, source.field, cancelled) ?: return
+        val values = HashMap<Long, String>()
+        if (!read(client, ids, source.field, cancelled, PAGE_SIZE) { values.putAll(it) }) return
         synchronized(this) {
             if (held != source) return
             refreshedAt = now
-            for ((id, value) in values) put(id, value)
+            for ((id, value) in values) all.put(id, value)
+        }
+    }
+
+    /**
+     * Asks Anki which notes it has for each of [values], in the order of [values], and learns the
+     * answers. Anki compares a field as it is stored: a word with markup around it is not found
+     * by its text, so notes this copy knows are read again before they count as gone.
+     * Throws [AnkiException].
+     */
+    fun ask(client: AnkiClient, source: Source, values: List<String>): List<List<Long>> {
+        val said = client.findNotesEach(source.scope, source.field, values)
+        val known = values.mapIndexed { at, value -> if (said[at].isEmpty()) find(source, value).notes else emptyList() }
+        val doubted = known.flatten().distinct()
+        val still = if (doubted.isEmpty()) emptyMap() else {
+            val there = client.findNotesWhere(
+                AnkiSearch.hasField(source.scope, source.field) + " " + AnkiSearch.notes(doubted)
+            ).filter { it in doubted }
+            if (there.isEmpty()) emptyMap() else client.fieldOf(there, source.field)
+        }
+        return values.mapIndexed { at, value ->
+            val found = said[at].ifEmpty { known[at].filter { id -> still[id]?.let(::normal) == normal(value) } }
+            learn(source, value, found)
+            found
         }
     }
 
     /** What Anki said it has for [value]: no notes, or these. */
     @Synchronized
-    fun learn(source: Source, value: String, notes: List<Long>) {
-        if (held != source) return
-        val key = normal(value)
-        // Notes that Anki no longer gives for this value were deleted or changed.
-        byValue[key]?.toList()?.forEach { if (it !in notes) drop(it) }
-        for (id in notes) put(id, key)
+    fun learn(source: Source, value: String, notes: List<Long>) = each(source) { it.learn(normal(value), notes) }
+
+    /** What is kept for [source]: the copy, and a reading under way. */
+    private inline fun each(source: Source, change: (Notes) -> Unit) {
+        if (held == source) change(all)
+        part?.takeIf { it.source == source }?.let { change(it.notes) }
     }
 
     /** A note that was just added with [value]. */
     @Synchronized
-    fun add(source: Source, value: String, note: Long) {
-        if (held == source) put(note, normal(value))
-    }
+    fun add(source: Source, value: String, note: Long) = each(source) { it.put(note, normal(value)) }
 
     /** The note [note] is no longer in Anki. Other notes of the same word stay. */
     @Synchronized
-    fun remove(note: Long) = drop(note)
+    fun remove(note: Long) {
+        all.drop(note)
+        part?.notes?.drop(note)
+    }
 
     /** Keeps what it holds in [file]. False when that failed, or when it holds nothing yet. */
     fun save(file: File): Boolean {
@@ -233,7 +315,7 @@ class AnkiIndex {
         val values: Map<Long, String>
         val root = synchronized(this) {
             val source = held ?: return false
-            values = HashMap(valueOf)
+            values = HashMap(all.valueOf)
             JSONObject()
                 .put("version", FILE_VERSION)
                 .put("anki", source.anki)
@@ -270,9 +352,8 @@ class AnkiIndex {
             )
             filledAt = root.optLong("filled_at")
             refreshedAt = root.optLong("refreshed_at")
-            byValue.clear()
-            valueOf.clear()
-            for (id in notes.keys()) put(id.toLong(), notes.optString(id))
+            all = Notes()
+            for (id in notes.keys()) all.put(id.toLong(), notes.optString(id))
             graded = null
             knownNotes.clear()
             learntNotes.clear()
@@ -288,31 +369,19 @@ class AnkiIndex {
     }
 
     @get:Synchronized
-    val size: Int get() = valueOf.size
+    val size: Int get() = all.valueOf.size
 
-    private fun put(id: Long, value: String) {
-        drop(id)
-        valueOf[id] = value
-        val notes = byValue.getOrPut(value) { ArrayList() }
-        if (id !in notes) notes.add(id)
-    }
-
-    private fun drop(id: Long) {
-        val old = valueOf.remove(id) ?: return
-        val notes = byValue[old] ?: return
-        notes.remove(id)
-        if (notes.isEmpty()) byValue.remove(old)
-    }
-
-    /** The values of [field] of [ids], read a page at a time; null when called off. */
-    private fun read(client: AnkiClient, ids: List<Long>, field: String, cancelled: () -> Boolean): Map<Long, String>? {
-        val out = HashMap<Long, String>()
+    /** Gives [take] the values of [field] of [ids], a page at a time; false when called off. */
+    private fun read(
+        client: AnkiClient, ids: List<Long>, field: String, cancelled: () -> Boolean, pageSize: Int,
+        take: (Map<Long, String>) -> Unit
+    ): Boolean {
         // Notes with long definitions can make a page too large to read; then half as many are
         // asked for, down to one.
-        var size = PAGE_SIZE
+        var size = pageSize
         var at = 0
         while (at < ids.size) {
-            if (cancelled()) return null
+            if (cancelled()) return false
             val page = ids.subList(at, minOf(at + size, ids.size))
             val values = try {
                 client.fieldOf(page, field)
@@ -321,14 +390,18 @@ class AnkiIndex {
                 size /= 2
                 continue
             }
-            for ((id, value) in values) out[id] = normal(value)
+            take(values.mapValues { normal(it.value) })
             at += page.size
         }
-        return out
+        return true
     }
 
     companion object {
         const val PAGE_SIZE = 200
+        private const val SMALLEST_PAGE = 25
+
+        /** How long a reading that broke off is gone on with: "edited:1" covers one day. */
+        const val PART_LASTS_MS = 12 * 60 * 60 * 1000L
         const val REFRESH_AFTER_MS = 3 * 60 * 1000L
         const val REFILL_AFTER_MS = 30 * 60 * 1000L
         private const val FILE_VERSION = 1

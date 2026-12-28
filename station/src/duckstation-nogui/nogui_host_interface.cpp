@@ -20,22 +20,7 @@
 #include "imgui_stdlib.h"
 #include <cinttypes>
 #include <cmath>
-// Reader fork: the reader (reader/): its engine, and on the desktop its windows over this one.
-#include "reader/core/emulator.h"
-#ifdef READER_QT
-#include "reader/qt/install.h"
-#endif
 Log_SetChannel(NoGUIHostInterface);
-
-#ifdef READER_QT
-// Reader fork: while one of the reader's own windows has the say, this one is still drawn.
-static NoGUIHostInterface* s_reader_host = nullptr;
-static void ReaderIdleFrame()
-{
-  if (s_reader_host)
-    s_reader_host->DrawOneFrame();
-}
-#endif
 
 #ifdef WIN32
 #include "frontend-common/d3d11_host_display.h"
@@ -54,10 +39,6 @@ bool NoGUIHostInterface::Initialize()
 {
   SetUserDirectory();
   m_settings_interface = std::make_unique<INISettingsInterface>(GetSettingsFileName());
-
-  // Reader fork: the reader keeps its files (and save sync its cards) in the user folder.
-  Reader::Emu::SetDataDirectory(m_user_directory);
-  Reader::Emu::Install();
 
   // TODO: Make command line.
   m_flags.force_fullscreen_ui = true;
@@ -88,14 +69,6 @@ bool NoGUIHostInterface::Initialize()
   // process events to pick up controllers before updating input map
   PollAndUpdate();
   UpdateInputMap();
-
-#ifdef READER_QT
-  // Reader fork: the reader's windows are made now, before a game given on the command line
-  // starts, so that they hear of it.
-  s_reader_host = this;
-  ReaderUi::SetIdleFrame(&ReaderIdleFrame);
-  ReaderUi::Pump();
-#endif
   return true;
 }
 
@@ -231,10 +204,6 @@ void NoGUIHostInterface::Run()
 {
   while (!m_quit_request)
   {
-#ifdef READER_QT
-    // Reader fork: the reader's windows handle their events once a turn.
-    ReaderUi::Pump();
-#endif
     RunCallbacks();
     PollAndUpdate();
 
@@ -262,10 +231,6 @@ void NoGUIHostInterface::Run()
       ImGui::EndFrame();
 
       m_display->Render();
-#ifdef READER_QT
-      // Reader fork: the development channel may have asked for a picture of the window.
-      ReaderUi::FrameDrawn();
-#endif
 
       if (System::IsRunning())
       {
@@ -282,21 +247,6 @@ void NoGUIHostInterface::Run()
     PowerOffSystem(ShouldSaveResumeState());
 }
 
-#ifdef READER_QT
-void NoGUIHostInterface::DrawOneFrame()
-{
-  // Reader fork: one turn of the loop above without running the console (a window of the
-  // reader's own is open; the game is paused meanwhile).
-  RunCallbacks();
-  PollAndUpdate();
-  ImGui::NewFrame();
-  DrawImGuiWindows();
-  ImGui::Render();
-  ImGui::EndFrame();
-  m_display->Render();
-}
-#endif
-
 void NoGUIHostInterface::ReportMessage(const char* message)
 {
   Log_InfoPrint(message);
@@ -310,9 +260,7 @@ void NoGUIHostInterface::ReportError(const char* message)
   if (!m_display)
     return;
 
-  // Reader fork: before the first frame (a game that fails to start from the command line)
-  // no frame is open, which the frame counts do not tell.
-  const bool was_in_frame = GImGui->WithinFrameScope;
+  const bool was_in_frame = GImGui->FrameCount != GImGui->FrameCountEnded;
   if (was_in_frame)
     ImGui::EndFrame();
 
@@ -341,9 +289,7 @@ bool NoGUIHostInterface::ConfirmMessage(const char* message)
   if (!m_display)
     return true;
 
-  // Reader fork: before the first frame (a game that fails to start from the command line)
-  // no frame is open, which the frame counts do not tell.
-  const bool was_in_frame = GImGui->WithinFrameScope;
+  const bool was_in_frame = GImGui->FrameCount != GImGui->FrameCountEnded;
   if (was_in_frame)
     ImGui::EndFrame();
 

@@ -44,7 +44,8 @@ class SpinesTest {
         // Made once: the same file while the title stays the same.
         val again = Spines.drawn(context, "ps2", "SLPM-66302", "CLANNAD")
         assertEquals(drawn[0]!!.lastModified(), again!!.lastModified())
-        assertNull(Spines.drawn(context, "nds", "AWIJ", "ウィッシュルーム"))
+        assertNotNull(Spines.drawn(context, "nds", "AWIJ", "ウィッシュルーム"))
+        assertNull(Spines.drawn(context, "bgi", "SUBAHIBI", "素晴らしき日々"))
 
         // Side by side, for whoever looks (READER_PREVIEW_DIR).
         val dir = System.getenv("READER_PREVIEW_DIR") ?: return

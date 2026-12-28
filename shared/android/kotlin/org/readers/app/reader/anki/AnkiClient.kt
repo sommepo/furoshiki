@@ -23,6 +23,12 @@ class AnkiReplyTooLargeException : AnkiException("AnkiConnect's answer was too l
 /** What Anki itself is asked to do about a note whose first field it already has. */
 enum class Duplicates { ALLOW, REFUSE_IN_DECK, REFUSE_ANYWHERE }
 
+/** One card type of a note type: its name and its two sides' templates. */
+data class CardType(val name: String, val front: String, val back: String)
+
+/** A note type's card types, and the CSS they share. */
+data class CardTypes(val types: List<CardType>, val css: String)
+
 /**
  * The few Anki operations card creation needs, over either AnkiDroid on this device or
  * AnkiConnect (Anki on a computer, or AnkiConnect Android). All calls block and may throw
@@ -37,6 +43,9 @@ interface AnkiClient {
     fun modelNames(): List<String>
 
     fun fieldNames(model: String): List<String>
+
+    /** The note type's card types with their templates, and its CSS. Changes nothing in Anki. */
+    fun cardTypes(model: String): CardTypes
 
     /**
      * Copies [file] into the collection's media. Returns the name it was stored under, which
@@ -71,6 +80,9 @@ interface AnkiClient {
 
     /** What [field] holds in each of [noteIds] that has such a field. */
     fun fieldOf(noteIds: List<Long>, field: String): Map<Long, String>
+
+    /** Every field of the note [noteId] with what it holds; null when the note is gone. */
+    fun fieldsOf(noteId: Long): Map<String, String>?
 
     /**
      * Puts [fields] into the note [noteId], leaving its other fields as they are, and adds

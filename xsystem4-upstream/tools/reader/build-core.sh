@@ -14,6 +14,8 @@ root="${XSYSTEM4_ROOT:-$(cd "$here/../.." && pwd)}"
 name="${XSYSTEM4_CORE:-xsystem4}"
 host="${XSYSTEM4_HOST_PREFIX:-$HOME/.local/share/xsystem4-reader/host}"
 build="${READER_CORE_BUILD_DIR:-$root/build-core}"
+# The main core is built from a copy with reader/patches/ applied; the others give their own source.
+[ -n "${XSYSTEM4_ROOT:-}" ] || root="$("$here/patched-tree.sh" "$build")"
 jobs="${READER_JOBS:-4}"
 export PATH="$host/bin:$PATH"
 export PKG_CONFIG_PATH="$host/lib/pkgconfig:$host/share/pkgconfig"

@@ -21,6 +21,7 @@ const QString ReaderSettings::KeyWordMark = QStringLiteral("reader_word_mark");
 const QString ReaderSettings::KeyWordMarkColour = QStringLiteral("reader_word_mark_colour");
 const QString ReaderSettings::KeyBacklogFont = QStringLiteral("reader_backlog_font");
 const QString ReaderSettings::KeyCardCorner = QStringLiteral("reader_card_corner");
+const QString ReaderSettings::KeyPopupStaysOnce = QStringLiteral("reader_popup_stays_once");
 const QString ReaderSettings::KeyCardCornerMoved = QStringLiteral("reader_card_corner_top_right");
 const QString ReaderSettings::KeyPopupScale = QStringLiteral("reader_popup_scale");
 const QString ReaderSettings::KeyPopupHeight = QStringLiteral("reader_popup_height");
@@ -66,6 +67,7 @@ const QString ReaderSettings::KeyReadHints = QStringLiteral("reader_read_hints")
 const QString ReaderSettings::KeyReadSkipRank = QStringLiteral("reader_read_skip_rank");
 const QString ReaderSettings::KeyReadStepSkipRank = QStringLiteral("reader_read_step_skip_rank");
 const QString ReaderSettings::KeyReadMinReviews = QStringLiteral("reader_read_min_reviews");
+const QString ReaderSettings::KeyPadMarks = QStringLiteral("reader_pad_marks");
 const QString ReaderSettings::KeyReadMark = QStringLiteral("reader_read_mark");
 const QString ReaderSettings::KeyReadInputShown = QStringLiteral("reader_read_input_shown");
 const QString ReaderSettings::KeyCursorSpeed = QStringLiteral("reader_cursor_speed");
@@ -105,18 +107,17 @@ const QString ReaderSettings::KeyAnkiTransport = QStringLiteral("reader_anki_tra
 const QString ReaderSettings::KeyAnkiDeck = QStringLiteral("reader_anki_deck");
 const QString ReaderSettings::KeyAnkiModel = QStringLiteral("reader_anki_model");
 const QString ReaderSettings::KeyAnkiFields = QStringLiteral("reader_anki_fields");
+const QString ReaderSettings::KeyAnkiFieldStyles = QStringLiteral("reader_anki_field_styles");
 const QString ReaderSettings::KeyAnkiTags = QStringLiteral("reader_anki_tags");
 const QString ReaderSettings::KeyAnkiConnectUrl = QStringLiteral("reader_ankiconnect_url");
 const QString ReaderSettings::KeyAnkiConnectKey = QStringLiteral("reader_ankiconnect_key");
 const QString ReaderSettings::KeyAnkiDuplicates = QStringLiteral("reader_anki_duplicates");
+const QString ReaderSettings::KeyAnkiScenes = QStringLiteral("reader_anki_scenes");
 const QString ReaderSettings::KeyAnkiUpdateExisting = QStringLiteral("reader_anki_update_existing");
 const QString ReaderSettings::KeyAnkiDuplicatesAnywhere =
     QStringLiteral("reader_anki_duplicates_anywhere");
 const QString ReaderSettings::KeyAnkiKeyField = QStringLiteral("reader_anki_key_field");
 const QString ReaderSettings::KeyAnkiAddressField = QStringLiteral("reader_anki_address_field");
-const QString ReaderSettings::KeySetupDictionariesAsked =
-    QStringLiteral("reader_setup_dictionaries_asked");
-const QString ReaderSettings::KeySetupAnkiAsked = QStringLiteral("reader_setup_anki_asked");
 const QString ReaderSettings::KeySaveSyncMode = QStringLiteral("reader_savesync_mode");
 const QString ReaderSettings::KeySaveSyncPort = QStringLiteral("reader_savesync_port");
 const QString ReaderSettings::KeySaveSyncAsked = QStringLiteral("reader_savesync_asked");
@@ -133,6 +134,7 @@ constexpr QChar Separator = u'\n';
 ReaderSettings::ReaderSettings(const QString& file_path)
     : settings{std::make_unique<QSettings>(file_path, QSettings::IniFormat)} {
     MoveCardCornerOnce();
+    KeepPopupOpenOnce();
 }
 
 ReaderSettings::ReaderSettings(const QString& file_path, const QString& shared_path)
@@ -156,6 +158,7 @@ ReaderSettings::ReaderSettings(const QString& file_path, const QString& shared_p
         settings->sync();
     }
     MoveCardCornerOnce();
+    KeepPopupOpenOnce();
 }
 
 bool ReaderSettings::IsAppsOwn(const QString& key) {
@@ -293,6 +296,21 @@ void ReaderSettings::MoveCardCornerOnce() {
     file.setValue(KeyCardCornerMoved, true);
     file.sync();
 }
+
+void ReaderSettings::KeepPopupOpenOnce() {
+    // The popup used to close after 15 seconds, and a settings page may have stored that default. A
+    // stored 15 is taken out once, so that the popup stays open; any other time was chosen and is kept.
+    QSettings& file = For(KeyPopupAutoHide);
+    if (file.value(KeyPopupStaysOnce, false).toBool()) {
+        return;
+    }
+    if (file.value(KeyPopupAutoHide).toString() == QStringLiteral("15")) {
+        file.remove(KeyPopupAutoHide);
+    }
+    file.setValue(KeyPopupStaysOnce, true);
+    file.sync();
+}
+
 QString ReaderSettings::WordMark() const {
     const QString value = String(KeyWordMark, QStringLiteral("outline"));
     static const QStringList known{QStringLiteral("underline"), QStringLiteral("highlight"), QStringLiteral("marker"),
@@ -315,7 +333,7 @@ bool ReaderSettings::PopupFitEntry() const {
     return Bool(KeyPopupFit, true);
 }
 int ReaderSettings::PopupAutoHideSeconds() const {
-    return Int(KeyPopupAutoHide, 15, 0, 120);
+    return Int(KeyPopupAutoHide, 0, 0, 120);
 }
 bool ReaderSettings::PopupHideOnExit() const {
     return Bool(KeyPopupHideOnExit, true);
@@ -613,6 +631,10 @@ QString ReaderSettings::ReadStart() const {
     }
     return QStringLiteral("select");
 }
+QString ReaderSettings::PadMarks() const {
+    return Value(KeyPadMarks).toString() == QStringLiteral("console") ? QStringLiteral("console") : QStringLiteral("controller");
+}
+
 bool ReaderSettings::ReadMark() const {
     return Bool(KeyReadMark, true);
 }
@@ -832,9 +854,6 @@ int ReaderSettings::SaveSyncPort() const {
 bool ReaderSettings::SaveSyncAsked() const {
     return Bool(KeySaveSyncAsked, false);
 }
-bool ReaderSettings::SetupAsked(const QString& key) const {
-    return Bool(key, false);
-}
 QString ReaderSettings::SaveSyncServer() const {
     return String(KeySaveSyncServer, {}).trimmed();
 }
@@ -906,6 +925,9 @@ QString ReaderSettings::AnkiTags() const {
     const QString& own = AnkiTagsDefault();
     return String(KeyAnkiTags, own.isEmpty() ? QString::fromLatin1(Reader::ConsoleTraits::AppKey) : own);
 }
+QString ReaderSettings::AnkiFieldStyles() const {
+    return String(KeyAnkiFieldStyles, {});
+}
 QString ReaderSettings::AnkiConnectUrl() const {
     return String(KeyAnkiConnectUrl, QStringLiteral("http://127.0.0.1:8765"));
 }
@@ -917,6 +939,9 @@ bool ReaderSettings::AnkiAllowDuplicates() const {
 }
 bool ReaderSettings::AnkiUpdateExisting() const {
     return Bool(KeyAnkiUpdateExisting, false);
+}
+bool ReaderSettings::AnkiScenes() const {
+    return Bool(KeyAnkiScenes, false);
 }
 bool ReaderSettings::AnkiDuplicatesAnywhere() const {
     return Bool(KeyAnkiDuplicatesAnywhere, false);

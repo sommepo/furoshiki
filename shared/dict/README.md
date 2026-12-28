@@ -21,7 +21,7 @@ JNI) and the PS Vita can build the same code.
 - `DictionaryDatabase` (`shared/reader/desktop/dictionary.*`) opens a library when given
   `engine:FOLDER`. Whenever `READER_DICT_ENGINE` is enabled, the full dictionary and popup test
   suite runs against both the engine and SQLite:
-  `READER_DICT_BACKEND=engine tools/reader/test-desktop.sh "[dictionary],[popup]"`.
+  `READER_DICT_BACKEND=engine home/tools/test.sh desktop -- "[dictionary],[popup]"`.
 - `[.engine-compare]` (`shared/reader/desktop/tests/dict_engine.cpp`) checks a library against
   a SQLite database of the same dictionaries: every term, definition, frequency, pitch, and
   picture, plus identical lookups, field by field.

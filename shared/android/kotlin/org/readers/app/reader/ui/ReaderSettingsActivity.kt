@@ -191,9 +191,16 @@ class ReaderSettingsActivity : ReaderScreen() {
             screen.sheet(sheet)
         }
 
+        /** The row [key] opens [screen]. An app whose manifest does not have the screen has no such row. */
         private fun link(key: String, screen: Class<*>) {
-            findPreference<Preference>(key)?.setOnPreferenceClickListener {
-                startActivity(Intent(requireContext(), screen))
+            val row = findPreference<Preference>(key) ?: return
+            val intent = Intent(requireContext(), screen)
+            if (requireContext().packageManager.resolveActivity(intent, 0) == null) {
+                row.parent?.removePreference(row)
+                return
+            }
+            row.setOnPreferenceClickListener {
+                startActivity(intent)
                 true
             }
         }

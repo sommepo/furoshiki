@@ -165,6 +165,18 @@ bool ParseCoreJson(std::string_view text, CoreManifest& manifest, std::string& e
     return true;
 }
 
+std::string ScriptApiProblem(int script_api, const CoreManifest& core) {
+    const std::string system = core.system.empty() ? core.key : core.system;
+    if (script_api > core.script_api) {
+        return "This game script needs a newer " + system + " core. Update the core in Settings › Cores.";
+    }
+    if (script_api < core.script_api) {
+        return "This game script was written for an older " + system +
+               " core. Update the game script in Settings › Game scripts.";
+    }
+    return {};
+}
+
 bool ParsePackedCore(std::string_view text, PackedCore& core, std::string& error) {
     core = {};
     if (!ParseCoreJson(text, core.manifest, error)) {

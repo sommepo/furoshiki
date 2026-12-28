@@ -440,8 +440,15 @@ class TouchKeyFace(
                 // By the letters' own height (capitals and digits): the line's room above and
                 // below them is not the same.
                 val bounds = android.graphics.Rect()
+                // A long name on a round button is a row for each word, made small enough for the circle.
+                val rows = if (shape == ROUND) label.split(' ') else listOf(label)
+                val widest = rows.maxOf { paint.measureText(it) }
+                paint.textSize = textSize * labelScale(widest, textSize * (.7f + 1.1f * (rows.size - 1)), box.width(), box.height(), shape == ROUND)
                 paint.getTextBounds("H", 0, 1, bounds)
-                canvas.drawText(label, cx, cy + bounds.height() / 2f, paint)
+                val step = paint.textSize * 1.1f
+                rows.forEachIndexed { i, row ->
+                    canvas.drawText(row, cx, cy + bounds.height() / 2f + (i - (rows.size - 1) / 2f) * step, paint)
+                }
             }
         }
     }
@@ -454,6 +461,13 @@ class TouchKeyFace(
     companion object {
         const val ROUND = 0
         const val BOX = 1
+
+        /** How much smaller a label of [w] by [h] is drawn to lie inside its button with a margin; at most 1. */
+        fun labelScale(w: Float, h: Float, buttonWidth: Float, buttonHeight: Float, round: Boolean): Float {
+            val fit = if (round) minOf(buttonWidth, buttonHeight) * .84f / kotlin.math.hypot(w, h)
+            else minOf(buttonWidth * .84f / w, buttonHeight * .84f / h)
+            return if (fit.isFinite()) minOf(1f, fit) else 1f
+        }
     }
 }
 

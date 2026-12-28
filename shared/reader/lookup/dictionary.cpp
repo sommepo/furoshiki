@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <optional>
@@ -17,6 +16,7 @@
 #include <zlib.h>
 #endif
 #include "reader/lookup/dictionary.h"
+#include "reader/lookup/frequency.h"
 #include "reader/lookup/spellings.h"
 
 namespace ReaderLookup {
@@ -153,33 +153,12 @@ bool FillerReading(const std::string& reading) {
 /// The number of one frequency row for a word read `reading` (dictionary.cpp: Frequencies);
 /// nothing when it has none or is for another reading.
 std::optional<double> FrequencyValue(const std::string& data, const std::string& reading) {
-    nlohmann::json value = nlohmann::json::parse(data, nullptr, false);
-    if (value.is_object() && value.contains("frequency")) {
-        const auto of = value.find("reading");
-        const std::string for_reading = of != value.end() && of->is_string() ? of->get<std::string>() : std::string();
-        if (!reading.empty() && !for_reading.empty() &&
-            JapaneseText::KatakanaToHiragana(Utf16(for_reading)) != JapaneseText::KatakanaToHiragana(Utf16(reading))) {
-            return std::nullopt;
-        }
-        nlohmann::json inner = value["frequency"];
-        value = std::move(inner);
+    const auto entry = ReadFrequency(data);
+    if (!entry || (!reading.empty() && !entry->reading.empty() &&
+                   JapaneseText::KatakanaToHiragana(Utf16(entry->reading)) != JapaneseText::KatakanaToHiragana(Utf16(reading)))) {
+        return std::nullopt;
     }
-    if (value.is_object()) {
-        const auto number = value.find("value");
-        return number != value.end() && number->is_number() ? std::optional(number->get<double>()) : std::nullopt;
-    }
-    if (value.is_number()) {
-        return value.get<double>();
-    }
-    if (value.is_string()) {
-        const std::string text = value.get<std::string>();
-        char* end = nullptr;
-        const double number = std::strtod(text.c_str(), &end);
-        if (!text.empty() && end == text.c_str() + text.size()) {
-            return number;
-        }
-    }
-    return std::nullopt;
+    return entry->number;
 }
 
 // ---- Glossaries (glossary.cpp: Plain, OneLine, CollectMarked, CompactContent) ----

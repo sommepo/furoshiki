@@ -46,8 +46,11 @@ const char* ScriptListOf(const char* key) {
         {"kirikiri", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/kirikiri/index.json"},
         {"nscripter", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/nscripter/index.json"},
         {"catsystem2", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/catsystem2/index.json"},
+        {"siglus", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/siglus/index.json"},
         {"bgi", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/bgi/index.json"},
         {"switch", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/switch/index.json"},
+        {"saturn", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/saturn/index.json"},
+        {"pc98", "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/pc98/index.json"},
     };
     for (const auto& [console, list] : lists) {
         if (key != nullptr && console == key) {
@@ -335,13 +338,24 @@ bool CoreSession::Grab(uint32_t what, GrabDone done) {
     return true;
 }
 
+int32_t CoreSession::Development(const std::string& command, std::string& reply) {
+    if (!started || !CORE_HAS(*core.api, development)) {
+        return -1;
+    }
+    std::vector<char> text(64 * 1024, '\0');
+    const int32_t result = core.api->development(command.c_str(), text.data(), text.size());
+    text.back() = '\0';
+    reply = text.data();
+    return result;
+}
+
 uint32_t CoreSession::Features() const {
     uint32_t features = Home::Features(*core.info);
-    // A PC game engine's core (System 4, BGI, Lucifen, KiriKiri, NScripter, CatSystem2) cannot put a game back from a savestate: the
+    // A PC game engine's core (System 4, BGI, Lucifen, KiriKiri, NScripter, CatSystem2, Siglus) cannot put a game back from a savestate: the
     // menus offer none, and a game is never resumed from one.
     const std::string_view key = core.info->key != nullptr ? core.info->key : "";
     if (key == "system4" || key == "bgi" || key == "lucifen" || key == "kirikiri" || key == "nscripter" ||
-        key == "catsystem2") {
+        key == "catsystem2" || key == "siglus") {
         features &= ~static_cast<uint32_t>(READER_CORE_HAS_STATES);
     }
     return features;
@@ -352,9 +366,10 @@ std::vector<CoreSession::SaveLocation> CoreSession::SaveLocations(const std::str
     if (!started) {
         return out;
     }
-    // The DS core says where a game's save is without taking part in save sync.
-    const bool ds = core.info->key != nullptr && std::string_view(core.info->key) == "nds";
-    if ((ds || (Features() & READER_CORE_HAS_SAVE_SYNC) != 0) && READER_CORE_HAS_FIELD(*core.api, save_locations)) {
+    // These cores say where a game's save is without taking part in save sync.
+    const std::string_view key = core.info->key != nullptr ? core.info->key : "";
+    const bool tells = key == "nds" || key == "saturn" || key == "pc98";
+    if ((tells || (Features() & READER_CORE_HAS_SAVE_SYNC) != 0) && READER_CORE_HAS_FIELD(*core.api, save_locations)) {
         core.api->save_locations(
             game_id.c_str(),
             [](void* context, const reader_core_save_location* where) {
@@ -365,7 +380,7 @@ std::vector<CoreSession::SaveLocation> CoreSession::SaveLocations(const std::str
             },
             &out);
     }
-    if (ds && out.empty() && !game_file.empty() && !saves_folder.empty()) {
+    if (key == "nds" && out.empty() && !game_file.empty() && !saves_folder.empty()) {
         const std::filesystem::path folder{std::u8string(saves_folder.begin(), saves_folder.end())};
         const std::u8string file = Saves::DsSave(folder, game_file).path.u8string();
         out.push_back({READER_CORE_SAVE_FILE, game_id, std::string(file.begin(), file.end())});
@@ -786,6 +801,18 @@ void CoreSession::OnPad(void* user, uint32_t port, reader_core_pad* state) {
     std::scoped_lock lock{session.mutex};
     if (session.pads) {
         session.pads(port, *state);
+    }
+    if (port == 0) {
+        const HeldAxes& held = session.held_axes;
+        if (held.left) {
+            std::tie(state->sticks[0], state->sticks[1]) = *held.left;
+        }
+        if (held.right) {
+            std::tie(state->sticks[2], state->sticks[3]) = *held.right;
+        }
+        for (std::size_t side = 0; side < 2; ++side) {
+            state->triggers[side] = held.triggers[side].value_or(state->triggers[side]);
+        }
     }
     // A button of the game's pressed by the player ends a run to the next choice.
     if (state->buttons != 0) {

@@ -14,4 +14,9 @@ namespace ReaderLookup {
 /// has one of them may still have another word.
 [[nodiscard]] std::vector<std::u16string> WordForms(std::u16string_view expression, std::u16string_view reading);
 
+/// The spellings in one definition of a "forms" entry ("ペルシャ | 波斯⚠"), each once. JMdict marks a
+/// rare, irregular or search-only spelling with a sign (★, ⚠, 🅁...), sometimes in brackets, and a
+/// missing one with ∅: a spelling is the word without them.
+[[nodiscard]] std::vector<std::string> ListedSpellings(std::string_view definition);
+
 } // namespace ReaderLookup

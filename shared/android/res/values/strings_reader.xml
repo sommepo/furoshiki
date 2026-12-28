@@ -101,6 +101,8 @@
     <string name="reader_card_undone">Card removed</string>
     <string name="reader_card_undo_none">No card to undo</string>
     <string name="reader_card_undo_failed">Couldn\'t remove card: %1$s</string>
+    <string name="reader_undo_still_sending">a card is still being added. Try again in a moment</string>
+    <string name="reader_undo_changed">it was changed in Anki after it was added</string>
     <string name="reader_card_show_failed">Couldn\'t open the card in Anki: %1$s</string>
     <string name="reader_card_audio_game">Card audio for this game</string>
     <!-- What the running game's script offers to do in the game (reader.action): open its chapters, start at one. -->
@@ -401,6 +403,26 @@
     <string name="reader_anki_more">More</string>
     <string name="reader_anki_duplicates_short">Duplicates</string>
     <string name="reader_anki_done">Done</string>
+    <string name="reader_anki_preview_open">Preview</string>
+    <string name="reader_anki_preview">Card preview</string>
+    <string name="reader_anki_preview_front">Front</string>
+    <string name="reader_anki_preview_back">Back</string>
+    <string name="reader_anki_preview_type">Card type</string>
+    <string name="reader_anki_preview_another">Another line</string>
+    <string name="reader_anki_preview_close">Close</string>
+    <string name="reader_anki_preview_loading">Loading…</string>
+    <string name="reader_anki_preview_scripts">Card scripts don\'t run in the preview</string>
+    <string name="reader_anki_style_word">Word</string>
+    <string name="reader_anki_style_field">Field</string>
+    <string name="reader_anki_style_bold">Bold</string>
+    <string name="reader_anki_style_italic">Italic</string>
+    <string name="reader_anki_style_underline">Underline</string>
+    <string name="reader_anki_style_highlight">Highlight</string>
+    <string name="reader_anki_highlight_none">None</string>
+    <string name="reader_anki_highlight_yellow">Yellow</string>
+    <string name="reader_anki_highlight_green">Green</string>
+    <string name="reader_anki_highlight_blue">Blue</string>
+    <string name="reader_anki_highlight_pink">Pink</string>
     <string name="reader_anki_tag_game">Game</string>
     <string name="reader_anki_tag_console">Console</string>
     <string name="reader_anki_tag_speaker">Speaker</string>

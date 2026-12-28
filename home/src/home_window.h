@@ -5,7 +5,7 @@
 
 // Main Furoshiki window showing the game library per console, aggregated reading statistics,
 // emulator menus, and shared settings. Custom-painted on a virtual 1280x720 canvas scaled to the
-// window using the selected theme (look.h, themes/), with keyboard, mouse, and controller input.
+// window using the selected theme (shelf/*.json), with keyboard, mouse, and controller input.
 
 #include <array>
 #include <functional>
@@ -41,6 +41,10 @@
 #include "dictionary_panel.h"
 #include "box_art_box.h"
 
+namespace Home::Hooks::Agent {
+struct Script;
+}
+
 namespace Home {
 class ScriptsPanel;
 class CoresPanel;
@@ -49,6 +53,9 @@ class OcrPanel;
 class CoreShelf;
 namespace Windows {
 struct Entry;
+}
+namespace Hooks {
+struct Program;
 }
 namespace Art {
 class Finder;
@@ -70,7 +77,7 @@ public:
 
     /// Commands for a test, one a line: "key Right", "click 640 360", "wait 300",
     /// "grab FILE" (the page at rest), "shot FILE" (as it is, moving or not), "reload",
-    /// "theme KEY", "fuzz off|light|heavy", "motion on|off", "quit".
+    /// "shelf-theme KEY", "quit" (all of them: home/docs/guide/testing.md).
     /// They run one after the other once the window is up; what they set is not kept.
     void RunScript(const QStringList& lines);
     /// Starts nothing: what would be started is written to standard output (tests).
@@ -100,6 +107,7 @@ public:
         const QString prev_layer = console_layer > 0 && console_layer <= consoles.size() ? consoles[console_layer - 1].key : QString();
         const QString prev_core = core_page > 0 && core_page <= consoles.size() ? consoles[core_page - 1].key : QString();
         consoles = std::move(list);
+        ForgetMissing();
         play = store;
         auto find_key = [&](const QString& key) {
             if (key.isEmpty()) {
@@ -175,40 +183,16 @@ public:
         std::function<QString()> usual;
         std::function<void(std::function<void(const QStringList& decks, const QString& problem)>)> ask;
         std::function<void(const QString& deck, std::function<void(const QString& problem)>)> make;
+        std::function<bool(const QString& console)> scenes; ///< Whether cards of the console can have scene links
     };
     void SetAnkiDecks(AnkiDecks hooks) {
         anki_decks = std::move(hooks);
     }
-    /// The game scripts of one console, installed and removed (the CONSOLES page's Game scripts row).
-    void SetConsoleScripts(std::function<void(const QString& console)> open) {
-        console_scripts = std::move(open);
-    }
-    /// The window's look, for the settings window: its themes' names, the chosen one, the fuzz,
-    /// the moving cursor; a change is kept and shown at once.
-    [[nodiscard]] QStringList ThemeNames() const;
     [[nodiscard]] static QString TitleRecordKey(const QString& id);
-    [[nodiscard]] int ThemeIndex() const {
-        return theme_index;
-    }
-    void ChooseTheme(int index) {
-        SetTheme(index, true);
-    }
-    [[nodiscard]] QString ChosenFuzz() const {
-        return fuzz_choice;
-    }
-    void ChooseFuzz(const QString& level) {
-        SetFuzz(level, true);
-    }
-    [[nodiscard]] bool ChosenMotion() const {
-        return motion;
-    }
     /// Active shelf theme palette for in-game overlays (Game menu, Backlog, Explain).
     [[nodiscard]] ChoicePicker::Colours ShelfThemeColours(int win_w, int win_h) const;
     /// The same for a card that asks (ask_card.h) over `over`, at that widget's size.
     [[nodiscard]] AskCard::Colours AskColours(QWidget* over);
-    void ChooseMotion(bool on) {
-        SetMotion(on, true);
-    }
     /// Opens the settings window (F2, and the Settings page's first row), at a tab by its name
     /// ("Save sync", "Achievements", "Text server"), or as it was (empty).
     void SetSettingsWindow(std::function<void(const QString& tab)> open) {
@@ -281,6 +265,10 @@ public:
     /// A box of the program's over the pages (the Anki setup, anki_box.h): its keys first,
     /// whether it is up, the pages' look when that changes, and script words the pages do not know.
     std::function<bool(int key)> over_key;
+    /// Asks for a title's status on Jiten (jiten_list.h), by its deck there.
+    std::function<void(qint64 deck, const QString& title)> jiten_status;
+    /// The deck on Jiten that is this game and no more; 0 where there is none.
+    [[nodiscard]] static qint64 JitenDeckOf(const QString& game);
     /// What is drawn over each finished frame costs this many milliseconds more (the CRT filter).
     std::function<double()> over_frame_ms;
     /// The library's games as the CRT filter's preview looks for a screenshot of one (preview_shots.h).
@@ -389,8 +377,8 @@ public:
     /// Says `text` along the page's foot for a few seconds.
     void Say(const QString& text);
     /// A short list of actions over the page (as Game folders' picker), for the program's rows.
-    void Choose(const QString& title, const QStringList& said, std::function<void(int)> take) {
-        OpenChoices(title, said, 0, std::move(take));
+    void Choose(const QString& title, const QStringList& said, std::function<void(int)> take, int now = 0) {
+        OpenChoices(title, said, now, std::move(take));
     }
     /// The folder DS games keep their saves in, for resume notes that do not say where their
     /// game's save is; empty where it is not known.
@@ -538,8 +526,13 @@ public:
     void AskCoreArea(const QString& title, const QImage& picture, const QList<Lines::Box>& boxes, bool scripted,
                      std::function<void(bool taken, const QList<Lines::Box>& boxes)> done);
     /// The same for a game read in a window of its own: the picture is the window's, as it goes on.
-    void AskWindowArea(const Windows::Entry& window, const QList<Lines::Box>& boxes,
+    void AskWindowArea(const Windows::Entry& window, const QImage& picture, const QList<Lines::Box>& boxes,
                        std::function<void(bool taken, const QList<Lines::Box>& boxes)> done);
+    /// The step that chooses a text hook by hand, for a title of the library: its window, program
+    /// and picture. `done` has the hook as a title's fields (engine, script, program, threads), or
+    /// null when the step was left.
+    void AskHook(const Lines::Title& title, const Windows::Entry& window, const Hooks::Program& program, const QImage& picture,
+                 std::function<void(const Lines::Title* hook)> done);
     /// The OCR engine step for `engine` (an OcrEngines id), its download begun; `done` once the
     /// step is left, whether it can read by then or not.
     void AskEngine(const QString& engine, std::function<void()> done);
@@ -547,6 +540,9 @@ public:
     [[nodiscard]] static QString EngineNeeds(const QString& engine);
     /// Leaves the step that is open, as Back does.
     void LeaveStep();
+    /// Shows what is taken out of a title's hook lines, with a new replacement being written
+    /// where it has none. `done` gets the choice, or null when it was left.
+    void AskClean(const Lines::Title& title, const QStringList& raws, std::function<void(const Lines::Cleaning* clean)> done);
     /// Where a WebSocket's lines come from (ws://host:port); said on the page when it is no such address.
     void SetLinesAddress(const QString& address);
     /// Called when the titles read from lines changed: the program writes their file with what
@@ -575,11 +571,14 @@ public:
     void SetLinesChanged(std::function<void()> changed) {
         lines_changed = std::move(changed);
     }
-    /// Stops reading a title by a hook in `process` (any title there, or only the one of `id`):
-    /// before the wizard hooks that program itself, and when the title is taken off the library.
+    /// Stops reading a title by a hook in `process`, before the wizard hooks that program itself.
     /// Two copies of a script in one game see each other's hooks and the second refuses to run.
-    void SetHookStop(std::function<void(const QString& process, const QString& id)> stop) {
+    void SetHookStop(std::function<void(const QString& process)> stop) {
         hook_stop = std::move(stop);
+    }
+    /// A title of this computer was taken off the library: stops reading it, however it is read.
+    void SetTitleRemoved(std::function<void(const QString& id)> removed) {
+        title_removed = std::move(removed);
     }
     /// A script's words the page does not know go here (the program's: lines-say, strip-lookup).
     /// The first steps (welcome_page.inc): game folders, cores, dictionaries, Anki. Opened by itself
@@ -597,6 +596,10 @@ public:
     /// d-pad went to another entry): the menu's own sounds, under its Menu sounds switch.
     void Tick(bool landed) {
         sounds.Play(landed ? Sound::Select : Sound::Move);
+    }
+    /// What reads the text areas that are read on request, as the area step says it.
+    void SetReadKeys(std::function<QString()> said) {
+        read_keys = std::move(said);
     }
     /// Which controller is the input, if one is (PadStyle), and what to do when the keyboard or
     /// the mouse is used on the page instead: the program's own knowledge (main_window.cpp).
@@ -643,18 +646,17 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
 
 private:
-    /// What stands along the horizontal line: a console that has games, or one of three pages.
+    /// A console that has games, or one of the settings pages.
     struct Item {
-        enum Kind { System, Statistics, Readers, Consoles, Settings, Dictionaries, Scripts, Cores, Saves, Ocr } kind;
+        enum Kind { System, Consoles, Settings, Dictionaries, Scripts, Cores, Saves, Ocr } kind;
         QString label;
         QString system;
     };
-    /// What stands down the vertical line.
+    /// A row of one: a game, or a setting.
     struct Row {
         QString title;
         QString meta;  ///< Subtitle shown beneath the title when this row is selected
         QString value; ///< Right-aligned value text (unused for console game rows)
-        QString cover;
         int setting;   ///< Index into SettingRows, or -1
         bool dim{};    ///< Value is inherited rather than set on this layer (CONSOLES: "same as all")
         bool yours{};  ///< Modified from default: highlighted and resettable with Backspace
@@ -667,40 +669,9 @@ private:
     };
     struct Hit {
         QRectF area; ///< On the sheet
-        int kind;    ///< 0 a tab along the foot, 1 a row, 2 a slider's line
+        int kind;    ///< What it is (ShelfClick)
         int index;
     };
-    /// The parts of the scene drawn again on their own when only they change.
-    enum Part { PartCard = 1, PartList = 2, PartTabs = 4, PartAll = 7 };
-    /// What the page showed when it was drawn last: what changed since says how it moves on.
-    struct Shown {
-        QString page;
-        int row{-1};
-        QString theme, fuzz, notice;
-        int layer{};
-        bool running{};
-    };
-    /// A piece of the frame drawn over the scene (the clock, the cursor, the gliding bar):
-    /// the screen's pixels of `area` on the sheet, fuzzed as the scene is.
-    struct Piece {
-        QImage image;
-        QRect area; ///< Where it goes, in the scene's pixels
-    };
-    /// What the card above the list shows of the chosen row.
-    struct Card;
-    /// The theme's values, read once when it is chosen (home_window.cpp).
-    struct Look;
-    /// The chosen row's title, drawn over the scene with the cursor's orbs round it.
-    struct Label {
-        bool shown{};
-        QRectF box; ///< The title's line on the sheet
-        QString text;
-        QFont font;
-        QColor colour;
-        QList<Shadow> shadows;
-        double baseline{};
-    };
-
     void Reload();
     /// Reads the apps' files again and keeps the choice on what it was on (the same console,
     /// page and game), wherever the new order has put them.
@@ -721,75 +692,28 @@ private:
     [[nodiscard]] QList<Game> GamesOf(const QString& system) const;
     [[nodiscard]] QStringList Systems() const;
     [[nodiscard]] const App* AppOf(const QString& app) const;
-    /// The reader apps that are programs of their own (the READERS page): not Furoshiki's own
-    /// file of each console it plays (apps/reader-home-<key>.json), whose games are listed on
-    /// the consoles' pages.
-    [[nodiscard]] QList<App> ReaderApps() const;
     [[nodiscard]] QPixmap Cover(const QString& path);
     /// A slider of the settings moved by so many steps (0: only read), and its value.
     double Slide(int row, int steps);
     void SetSlide(int row, double value);
     [[nodiscard]] QPointF ToSheet(const QPointF& point) const;
 
-    // The look (themes/*.json): which theme, how much fuzz, whether the cursor moves.
-    void SetTheme(int index, bool keep);
-    void SetFuzz(const QString& level, bool keep);
-    void SetMotion(bool on, bool keep);
     /// How large the menus' small text is (menu_text.h), and whether nothing glides or turns.
     void SetMenuText(int size, bool keep);
     [[nodiscard]] QFont FloorFont(const QString& file) const;
     void SetReducedMotion(bool on, bool keep);
-    [[nodiscard]] QString FuzzLevel() const;
-    /// Something shown changed: the scene (or only those parts of it) is drawn again at the
-    /// next paint.
+    /// Something shown changed: the page is drawn again.
     void Changed();
-    void Changed(int parts);
-    /// The scene: everything but the chosen title, the orbs and the clock, at the screen's pixels.
-    void DrawScene(double scale);
-    /// Only some parts of the scene drawn again on its ground, and fuzzed again there.
-    void DrawParts(int parts);
-    [[nodiscard]] static QRectF PartArea(int part);
-    /// The pieces over the scene for this moment.
-    [[nodiscard]] Piece MakePiece(const QImage& base, const QRectF& area, const std::function<void(QPainter&)>& draw) const;
-    /// The clock: where it stands on the sheet for a time, and the time drawn there.
-    [[nodiscard]] QRectF ClockArea(const QString& time) const;
-    void DrawClock(QPainter& p, const QString& time) const;
-    /// The frame as it is shown: the scene, its pieces, a fading picture of what was before.
-    void Compose(QPainter& p) const;
-    [[nodiscard]] Shown Now() const;
-    /// The bar bumps at the first or last row, and goes back.
-    void Bump(int direction);
-    /// The cards and lists next to the shown one, drawn once unseen, so that their covers and
-    /// type are ready when they are chosen.
-    void Prewarm(int generation, int step);
-    void Hover(const QPointF& at, bool lights = true);
-    /// The row or tab under the pointer is no longer lit (a key was pressed, the pointer left).
-    void HoverNone();
     /// How often a frame is asked for: as often as the screen shows one, if a frame is drawn in time.
     void Pace(double frame_ms);
-    void DrawGround(double scale);
-    void DrawCard(QPainter& p, const Item& item, const QList<Row>& rows, int chosen);
-    /// The list's rows; with `bar` (a row's place, not whole while it glides) the theme's bar, if it has one, there and
-    /// every title drawn, the chosen one's colours where the bar is.
-    void DrawList(QPainter& p, const Item& item, const QList<Row>& rows, int chosen, double bar = -1);
-    /// The chosen row's title as DrawList leaves it to be drawn over the scene.
-    [[nodiscard]] Label ListLabel(const QList<Row>& rows, int chosen) const;
-    void DrawTabs(QPainter& p, const QList<Item>& items);
-    /// The orbs, behind the title (`front` false) or in front of it, at this moment.
-    void DrawOrbs(QPainter& p, bool front, double seconds, const QRectF& box) const;
-    /// The theme's glow behind the chosen title (`cursor-glow`), at this moment.
-    void DrawGlow(QPainter& p, double seconds, const QRectF& box) const;
-    static void PaintGlow(QPainter& p, const QColor& colour, double strength, const QRectF& box);
 
-    // Furoshiki 3's page, the shelf (shelf_page.inc): every title a spine,
-    // the one in hand open. Shown instead of the save menu while `shelf_on`.
+    // The library, the shelf (shelf_page.inc): every title a spine, the one in hand open.
     struct ShelfLook;
     struct ShelfTitle {
         Game game;
         QString system;
     };
     void ShelfLoad();
-    void SetShelf(bool on, bool keep);
     void SetShelfTheme(const QString& key, bool keep);
     [[nodiscard]] const QList<ShelfTitle>& ShelfTitles();
     [[nodiscard]] QStringList ShelfSections() const;
@@ -797,9 +721,29 @@ private:
     /// that something reads (HowRead).
     [[nodiscard]] bool ShelfShows(const Game& game) const;
     bool all_games{true}; ///< Settings › Library › Show games (`library/all_games`)
+    /// The games with a published script that are not in the library (Library::MissingGames), for
+    /// the consoles there is a core for; none while the setting is off. Each has a path of its own
+    /// that is no file (IsMissing), so nothing can start it or keep a save for it.
+    [[nodiscard]] const QList<Game>& MissingGames() const;
+    [[nodiscard]] static bool IsMissing(const Game& game);
+    /// How solid a game's box is drawn: a missing game's lets the page through, less of it the
+    /// nearer it is to being in hand (`lift`, 0 to 1).
+    [[nodiscard]] static double BoxAlpha(const Game& game, double lift);
+    /// A console's games as the shelf shows them, the missing ones last.
+    [[nodiscard]] QList<Game> ShelfGames(const QString& system) const;
+    /// The games on the shelf that are in the library.
+    [[nodiscard]] int ShelfOwned();
+    /// What a game's main key says: PlayWord, or for a missing game where games are added.
+    [[nodiscard]] static QString KeyWord(const Game& game, qint64 read);
+    void ShowMissingGames(bool on);
+    /// The lists or the library changed: the missing games are worked out again.
+    void ForgetMissing();
+    bool missing_on{}; ///< Settings › Library (`library/missing_games`)
+    mutable std::optional<QList<Game>> missing_games;
     bool find_folders{true};  ///< Settings › Library › Find game folders (`library/find_folders`)
     QStringList found_folders; ///< The places for games found by themselves at the last search
-    void PaintShelf();
+    /// `part`: what of the window is drawn again.
+    void PaintShelf(const QRect& part);
     void PaintShelfBody(QPainter& p);
     /// The stage: the title in hand as a page of its own (down from the shelf, up to go back).
     void PaintStage(QPainter& p);
@@ -823,8 +767,7 @@ private:
     [[nodiscard]] QString CoreShown(const Game& game) const;
     /// A game's system as its page says it, with the core of a PC game ("PC · XSYSTEM4").
     [[nodiscard]] QString SystemShown(const Game& game, const QString& system) const;
-    /// The pages: statistics, the readers, the consoles' settings and the program's, up from the
-    /// shelf; the save menu's own rows, set as this page sets things.
+    /// The settings pages: the program's, and the consoles' settings.
     void PaintPages(QPainter& p);
     void SetPages(bool on);
     /// The settings a search for `text` finds: rows of the table, by their names and pages.
@@ -979,9 +922,10 @@ private:
     [[nodiscard]] int SortFirst() const;
     void SortFirstStep(int steps);
     void PaintSortLine(QPainter& p, double baseline);
-    // Adding a title (wizard_page.inc): the doors, a window and its text's area, its name.
+    // Adding a title (wizard_page.inc): the wall of windows, and the steps opened from it.
     struct Wizard;
-    /// `only` 1: the step that chooses the OCR engine alone; 2: the OCR service's.
+    /// `only` 1: the step that chooses the OCR engine alone; 2: the OCR service's; 3: a texthooker
+    /// or the clipboard; 4: a console game's text hook.
     void OpenWizard(int only = 0);
     void CloseWizard();
     void WizardGo(int step);
@@ -991,6 +935,52 @@ private:
     void WizardArea(const QRectF& area);
     /// The chosen window is read by OCR: the engine is chosen first where none can read.
     void WizardOcr();
+    void WizardOcrReady();
+    // The wall, the automatic check and its answer (wizard_wall.inc).
+    struct WallSteps;
+    [[nodiscard]] bool WallOn() const;
+    void WallOpen();
+    void WallClose();
+    void WallGrow(const QRectF& from);
+    [[nodiscard]] bool WallHas(const Windows::Entry& window, const Hooks::Program& program) const;
+    /// The ID of the game with a Furoshiki script that the program is or plays; empty for none.
+    [[nodiscard]] QString WallScript(const Hooks::Program& program) const;
+    void WallList();
+    void WallChoose(int row);
+    /// Looks for a hook script made for the game: found, it is the answer; else the choice.
+    void WallLook();
+    void WallKnown();
+    /// Loads the script in the game and takes it if it finds its text there; else the choice.
+    void WallProve(const Hooks::Agent::Script& script);
+    void WallChoice();
+    /// Downloads what is missing of `keys` (hook kits, "ocr"), then goes on with `then`.
+    void WallGet(const QStringList& keys, std::function<void()> then, bool testing = false);
+    void WallFetch();
+    void WallTest();
+    void WallCheck();
+    void WallStartOcr();
+    [[nodiscard]] bool WallHooking() const;
+    void WallRead(bool ok, const QString& text, const QList<QRectF>& boxes);
+    void WallHooked(const QString& thread);
+    void WallAnswer(int kind);
+    void WallFront();
+    void WallAdd();
+    void WallByHand();
+    void WallDo(int what);
+    void WallAccept();
+    void WallBack();
+    void WallKey(int key);
+    /// A row of the clean-up list, or a field of the replacement being written, is pressed.
+    void WallRow(int row);
+    /// Writes the replacement at `at` of the title's own; -1: a new one.
+    void WallEdit(int at);
+    void WallStep();
+    /// The pointer over a window chooses it; true when it was over one.
+    bool WallHover(int kind, int index);
+    [[nodiscard]] QString WallHeading() const;
+    void PaintWall(QPainter& p);
+    void PaintChoice(QPainter& p, double y);
+    void PaintClean(QPainter& p, double y, double low);
     /// The OCR engines the wizard's engine step offers on this computer (OcrEngines ids).
     [[nodiscard]] QStringList WizardEngines() const;
     /// What an engine needs, as the engine step says it: "DOWNLOADED", "DOWNLOAD · 59 MB"...
@@ -998,7 +988,7 @@ private:
     /// The engine in hand chosen, downloaded or copied where it must be, then the wizard goes on.
     void WizardUseEngine();
     void WizardNextDownload(std::function<void()> then);
-    /// Door A's list of PC games a Furoshiki script reads: a PC core's games.
+    /// The PC games a Furoshiki script reads: a PC core's games.
     struct PcGame {
         QString name;
         QString side; ///< Its core ("XSYSTEM4 · RANCE X"), else "PC"
@@ -1006,7 +996,7 @@ private:
         bool in_library{};
     };
     [[nodiscard]] QList<PcGame> PcGames();
-    /// Door A: a folder of `console`'s games ("all": every console's) chosen and added, then
+    /// A folder of `console`'s games ("all": every console's) chosen and added, then
     /// what it holds shown (Found) before it is kept.
     void WizardFolder(const QString& console, const QString& title);
     /// Leaves the Found step: the folder kept, or taken back out of the console's folders.
@@ -1022,7 +1012,7 @@ private:
     bool WizardPress(const QPointF& at);
     void WizardDrag(const QPointF& at, bool done);
     void PaintWizard(QPainter& p);
-    // The wizard's door C, a text hook (wizard_hooks.inc): how it is hooked, an Agent script,
+    // A text hook (wizard_hooks.inc): how it is hooked, an Agent script,
     // the program, its threads.
 public:
     struct HookSteps;
@@ -1044,6 +1034,8 @@ public:
     QString AddHookTitle(const QString& title, const Lines::Title& hook, const QString& record = {});
 private:
     [[nodiscard]] bool HookStepOn() const;
+    /// The hook in hand as a title's fields.
+    [[nodiscard]] Lines::Title HookFields() const;
     void HookOpen();
     void HookClose();
     void HookGo(int step);
@@ -1057,38 +1049,9 @@ private:
     [[nodiscard]] QString HookReadBy() const;
     /// Target executable name for a Furoshiki-managed hook, or empty for an external texthooker.
     [[nodiscard]] QString HookProgram() const;
-    [[nodiscard]] int HookStepCount() const;
     void PaintHook(QPainter& p);
     void ShelfStep();
-    [[nodiscard]] Card CardOf(const Item& item, const QList<Row>& rows, int chosen);
 
-    QList<Theme> themes;
-    int theme_index{};
-    std::unique_ptr<Look> look;
-    QString fuzz_choice;   ///< "off", "light", "heavy", or empty: the theme's own
-    bool motion{true};     ///< The orbs turn, drift and spring to a new row (off: they stand still)
-    QImage ground;         ///< The background and the panels' boxes, for this theme and size
-    QString ground_key;
-    QImage scene;          ///< The ground with everything that changes on it but the cursor
-    QImage scene_fuzzed;   ///< The scene with the fuzz on it
-    bool scene_dirty{true};
-    int dirty_parts{};     ///< Parts to draw again without the rest
-    Shown shown;
-    Piece clock_piece, cursor_piece;
-    QString clock_text;    ///< What the clock's piece shows
-    bool pieces_stale{true}; ///< The scene under the pieces changed
-    bool list_waits{};       ///< The scene's list is drawn again once the cursor stops gliding
-    // The bar glides to the chosen row (a row's place, its title's width for the orbs).
-    double bar_at{}, bar_to{}, width_at{}, width_to{};
-    bool gliding{};
-    QElapsedTimer frame_clock;
-    // What was shown fades out over what is shown now.
-    QImage fade_from;
-    QRect fade_area;
-    double fade_length{};
-    QElapsedTimer fade_clock;
-    int prewarm_generation{};
-    bool shelf_on{};       ///< The shelf is the page (look/shape: "shelf")
     std::shared_ptr<ShelfLook> shelf_look;
     QStringList shelf_themes; ///< Their keys, in order
     QList<ShelfTitle> shelf_titles;
@@ -1258,7 +1221,10 @@ private:
     void NeoSelectShelf(int idx, bool play_sound);
     void NeoPrepareStageBlur();
     bool NeoStep(double dt);
-    bool NeoMoving() const;
+    /// Something travels: the whole page is drawn again on every frame.
+    bool NeoMoving();
+    /// The page rests and only the case in front (or the info card) sways, in neo_sway_area.
+    bool NeoSwaying();
     QPixmap NeoSpineRefl(const Game& game, QSizeF device_size);
     struct NeoPullState {
         double pull{};
@@ -1279,6 +1245,8 @@ private:
     double neo_pop_alpha{};
     bool neo_side{false};  // Shelf Neo with few games: the shelf in the left half, the game beside it
     double neo_breathe{};
+    QRectF neo_sway_area;       ///< On the sheet; set as the page is drawn
+    qint64 neo_sway_last_ms{};
     double neo_list_pos{};
     double neo_list_from{};
     double neo_list_to{};
@@ -1390,6 +1358,7 @@ private:
     [[nodiscard]] bool RowChanged(int index) const;
     bool ResetRow(int index);
     [[nodiscard]] QString ShelfThemeKey() const;
+    [[nodiscard]] QString ShelfThemeName() const; ///< As the theme calls itself
     void SetLayout(int layout);
     void ShowJapaneseTitles(bool japanese);
     void ShowAllGames(bool all);
@@ -1496,18 +1465,9 @@ private:
     QHash<int, QString> shelf_kept; ///< The title in hand on each shelf (its file), kept while away
     QHash<QString, QColor> shelf_tints; ///< A cover's own colour, for its spine's band
     QString shelf_minute;
-    int dragging{-1};      ///< A slider held with the pointer
-    int hover_row{-1};     ///< The row under the pointer (not the chosen one), lit a little
-    int hover_tab{-1};     ///< The tab along the foot under the pointer
     double frame_cost{6};  ///< What a frame takes to draw, ms, evened out
     int frame_skip{1};     ///< A frame every so many of the screen's own
-    double wheel_side{};   ///< A sideways swipe not yet a whole step
-    double scene_scale{};
-    Label label;
-    QString chosen_key;    ///< Which row of which page the orbs are on (they spring to another)
-    QElapsedTimer orb_clock; ///< Since the row changed
-    double orb_from{1};    ///< How far out the orbs were then (1: at the title's sides)
-    QElapsedTimer spin_clock; ///< The rings' turning, never started again
+    double wheel_side{};   ///< A wheel's turn not yet a whole step (1/8 degree)
 
     Library library;
     mutable QHash<QString, QList<Game>> games_of; ///< GamesOf's answers, until the library is read again
@@ -1516,8 +1476,6 @@ private:
     SteamPad pad;         ///< The Steam Controller, played here as the reader apps play it
     int axis_choice{};
     QHash<QString, int> row_choice; ///< By an item's label
-    qint64 last_second{-1};
-    QList<Hit> hits;
     /// A picture file as it was when it was read; no file has the empty one.
     using PictureStamp = std::pair<qint64, qint64>;
     [[nodiscard]] static PictureStamp StampOf(const QString& path);
@@ -1529,6 +1487,7 @@ private:
     QHash<QString, QPixmap> spine_cache;
     QHash<QString, QPixmap> made_spines;
     std::function<QString(const QString&, const QString&)> core_name; ///< SetCoreName
+    std::function<QString()> read_keys;                               ///< SetReadKeys
     std::function<QString()> ds_saves;                                ///< SetDsSaves
     QPixmap SpineOf(const QString& key, const QString& game_id);
     QTimer ticker;
@@ -1547,7 +1506,7 @@ private:
     bool playing_game{}; ///< A game plays over this page (SetPlaying)
     bool pc_game_in_front{}; ///< SetPcGameInFront
     bool window_forced{};  ///< --window: never full screen
-    int wheel_rest{};      ///< A wheel's turn not yet a whole step (1/8 degree)
+    bool was_maximized{};  ///< The window was maximized before it went full screen
     /// The CONSOLES page: the settings shown for the layer chosen (all consoles, or one).
     [[nodiscard]] QList<PlaySetting> LayerSettings() const;
     /// The settings of the console chosen, those of its cards among them.
@@ -1583,6 +1542,9 @@ private:
     QString script_choice; ///< A test script's answer to the next folder chooser
     QList<UnreadGame> unread_games;
     QSet<QString> ocr_games;
+    /// PC games read by OCR for which text hooks can be tried (again).
+    QSet<QString> hooks_to_try;
+    void TryHooksOf(const QString& id);
     /// The resume notes found at the last Reload: a game's ID and file (cleaned) to when it was quit.
     QHash<QString, qint64> resume_notes;
     /// The disc each game on several discs starts with next (ResumeNote::KeptDiscKey to its file,
@@ -1602,7 +1564,7 @@ private:
     std::function<void()> lines_changed;
     /// Reading mode was switched (Settings › Library).
     std::function<void()> reading_changed;
-    std::function<void(const QString&, const QString&)> hook_stop;
+    std::function<void(const QString&)> hook_stop, title_removed;
     std::function<bool(const QString&, const QString&)> script_commands;
     std::function<int()> pad_style;
     std::function<void()> keyboard_used;
@@ -1615,7 +1577,7 @@ private:
     /// own: the Consoles page is left off the sections. The Cores list's Default settings shows
     /// the layer of every core.
     [[nodiscard]] bool CoreOptionsMode() const {
-        return shelf_on && cores != nullptr;
+        return cores != nullptr;
     }
     /// Whether the Statistics tab is in the top bar: as set, and only with Reading mode on.
     [[nodiscard]] bool StatsTab() const;
@@ -1646,7 +1608,6 @@ private:
     std::function<ConsoleSetup(const QString&)> console_setup;
     AnkiDecks anki_decks;
     std::function<void(const QString&)> console_folders_changed;
-    std::function<void(const QString&)> console_scripts;
     std::function<QString()> save_sync_state;
     std::function<void()> save_sync_open;
     std::function<void(const QString&)> open_settings;
@@ -1688,7 +1649,7 @@ private:
     void ScreenScraperAccount();
     void DictionaryImportFrom(int index); ///< 0 files, 1 a folder
     [[nodiscard]] bool DictionariesShown() const;
-    void PlaceDictionaries(bool there);
+    void PlaceDictionaries();
     DictionaryShelf* dictionaries{};
     QPointer<DictionaryPanel> dictionary_panel;
     /// The Game scripts page (home_dictionaries.inc), placed and dressed as the Dictionaries one.
@@ -1697,6 +1658,9 @@ private:
     /// Queues every library game with no cover for a search (script_art), each at most once a
     /// week; run a few seconds after the library is read (missing_art_timer).
     void FetchMissingArt();
+    /// Fetches what tells which games are missing: the published script lists, and the catalogue of
+    /// cores where none is kept.
+    void FetchMissingLists();
     ScriptShelf* scripts{};
     QPointer<ScriptsPanel> scripts_panel;
     CoreShelf* cores{};

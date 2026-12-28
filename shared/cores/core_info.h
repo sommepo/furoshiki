@@ -61,6 +61,9 @@ struct CoreManifest {
 /// Reads core.json's text. False, with `error`, when it is not one or is of a newer format.
 [[nodiscard]] bool ParseCoreJson(std::string_view text, CoreManifest& manifest, std::string& error);
 
+/// Empty when a script for `script_api` can run on `core`; else what to tell the user.
+[[nodiscard]] std::string ScriptApiProblem(int script_api, const CoreManifest& core);
+
 /// What the core.json of a downloaded core says: the core's own description, and what
 /// home/tools/core-zip.py adds when it packs one.
 struct PackedCore {

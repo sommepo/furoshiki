@@ -14,7 +14,8 @@ FOLDER holds what the core runs with: its file (reader_core_<id>.dll or .so, or 
 libreader_core_<id>.so), and on Linux its lib/ and data folders (tools/core-folder-linux.sh makes
 one). FILE is the core's core.json as the program writes it (the core-json tool, or a kept
 program/core-info/<id>.json, whose "core" is taken). The zip gets:
-  core.json   the core's, with its revision, versions, licence and source added
+  core.json   the core's, with its revision, versions, licence and source added, and the version
+              of the script interface it offers ("script_api", 1 where FILE does not say)
   COPYING.txt the licence the core is distributed under: the fork's own file (tools/licences.py's
               FORKS), or the GPL version 3's text where the core is GPL-3.0 and the fork's file
               is version 2's (that file is then in licenses/), or --copying
@@ -107,6 +108,7 @@ def main() -> int:
         "source_tag": tag,
     })
     core.pop("source", None)
+    core.setdefault("script_api", 1)  # a core.json kept by a program from before the field
 
     members: dict[str, bytes | pathlib.Path] = {}
     for path in sorted(folder.rglob("*")):

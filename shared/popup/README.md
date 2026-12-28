@@ -151,11 +151,14 @@ hard), made to need no setting up. All three are the page's; the apps only pass 
   word only; the next word shows it expanded again.
   A collapsed dictionary's senses are not built until expanded. Expanding uses the same growth
   animation and controller button as "more" (`Reader.toggleMore`, marked on the first collapsed
-  dictionary). With a controller (since 2026-12-05), D-pad left and right move between
-  dictionaries of the chosen word outside the Kanji tab (`Reader.kanjiStep` falls back to
-  `stepDictionary`; `.dictionary-name.pad-at` tints the selected header with the east button
-  mark): pressing east expands or collapses that dictionary, while up and down still move between
-  words. On Android without a controller, each dictionary header is at least 40px tall for touch.
+  dictionary). With a controller (since 2026-12-05), D-pad left and right move
+  through the chosen word outside the Kanji tab (`Reader.kanjiStep` falls back to
+  `stepDictionary`), in reading order: its dictionaries, where it has several, and the links to
+  other words in them (`isStop`: not web addresses, nor links cut off behind "more").
+  `.dictionary-name.pad-at` tints the selected header with the east button mark, and east expands
+  or collapses that dictionary. A link has the word marker with the east mark on it (`markLink`),
+  and east looks it up; going back from that word marks the same link again (`goLinkBack`). Up and
+  down still move between words. On Android without a controller, each dictionary header is at least 40px tall for touch.
 - **`look.frequency`**: `"auto"` (default) combines two or more ranked lists into a single
   `Rank N` tag using the harmonic mean of their ranks (each frequency's `rank`, supplied by the
   apps for non-occurrence frequency lists). Tapping the tag expands every list beside it.
@@ -246,6 +249,11 @@ compound there is a word); else words.
   U+27F6 at different heights.
   `Reader.morePress()` and `Reader.moreRelease()` are the same button held: a tap is `toggleMore`, a
   hold opens an inflected word's parts. `"partLeft"` and `"partRight"` name the buttons between them.
+- **In the popup or on the text.** `Reader.setInside(on)`, and `inside` in the model, outline the
+  popup (`.popup.pad.inside`) while a controller in Lookup mode is in it (R3) and not on the
+  game's text.
+- **The mouse pointer.** `Reader.setPointerHidden(on)`, and `pointerHidden` in the model, hide it over
+  the popup after a controller's button, until the mouse moves.
 - **An entry chosen by the d-pad** (2026-11-19, Furoshiki on a computer; `"choose": true` in the
   model): the first entry of the tab is chosen as it is drawn, `Reader.entry(±1)` goes to the next
   or the one before and brings it into view (past the last, down scrolls on), and
@@ -436,7 +444,9 @@ motion itself only on a device.
   `{type:"lookup", text, whole}`: up to 24 characters from the tapped character to the end of its
   block (or the full selection or cross-reference text when present). The app looks it up and
   updates the popup with `trail` (previous words, starting with the game's word) and `here` (the
-  current word), drawn as a breadcrumb row at the top. Clicking a breadcrumb or the back arrow
+  current word), drawn as a breadcrumb row at the top. The page shows its own names there: the entry
+  that each word was looked up from, and the first entry on screen, because the app's first result
+  can be a kanji entry that no tab shows. Clicking a breadcrumb or the back arrow
   posts `{type:"back", to}` (without `to`: one step back). A lookup with no matches leaves the
   popup unchanged. Mining a word looked up inside a meaning keeps the game's sentence and marks
   the original word. `look.inside: "off"` disables this; plain-text clicks are ignored while a

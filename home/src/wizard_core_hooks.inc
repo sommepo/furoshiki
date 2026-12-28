@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Add game wizard door B (TEXT HOOK) for emulated console games without a dedicated script
-// (docs/core-hooks.md). From the console step, Enter lists unscripted games found in that
+// Settings › Library › Console text hooks: a text hook for emulated console games without a
+// dedicated script (docs/core-hooks.md). From the console step, Enter lists unscripted games found in that
 // console's folders along with matching LunaHook and Agent hook definitions. Pressing Enter on a
 // game installs its hook profile into the local profiles directory (core_hooks.h, Install) so it
 // runs like a scripted game. The final row re-fetches and converts LunaHook tables and Agent
@@ -165,10 +165,7 @@ void HomeWindow::PaintCoreHook(QPainter& p) {
     x += Put(p, small, x, 49, QStringLiteral("‹  LIBRARY"), l.muted);
     x += Put(p, small, x, 49, QStringLiteral(" · "), l.muted);
     Put(p, small, x, 49, QStringLiteral("ADD GAME"), l.ink);
-    double right = ShelfRight;
-    right -= Put(p, small, right, 49, shelf_minute, l.ink, 1);
-    right -= Put(p, small, right, 49, QStringLiteral("STEP 4 OF 4 · "), l.muted, 1);
-    Put(p, small, right, 49, QStringLiteral("%1 · %2 · ").arg(QLatin1String(DoorLetters[1]), QLatin1String(DoorNames[1])), l.muted, 1);
+    Put(p, small, ShelfRight, 49, shelf_minute, l.ink, 1);
     p.fillRect(QRectF(ShelfLeft, 64, ShelfRight - ShelfLeft, 1), l.rule);
     shelf_hits.append({QRectF(ShelfLeft, 30, 140, 30), 20, 0});
 

@@ -44,7 +44,7 @@ class GpuDriversTest {
 
     @Test
     fun `the recommended source is the one ARMSX2 names`() {
-        fun pick(name: String) = GpuDrivers.recommended(gpu(name))?.id
+        fun pick(name: String) = GpuDrivers.recommended(gpu(name), GpuDrivers.PS2)?.id
         assertEquals("armsx2-turnip", pick("Adreno (TM) 650"))
         assertEquals("armsx2-turnip", pick("Adreno (TM) 750"))
         assertEquals("armsx2-turnip", pick("Adreno (TM) 830"))
@@ -58,12 +58,23 @@ class GpuDriversTest {
 
     @Test
     fun `only drivers for the GPU's maker are offered`() {
-        assertEquals("armsx2-turnip", GpuDrivers.sourcesFor(gpu("Adreno (TM) 750")).first().id)
-        assertTrue(GpuDrivers.sourcesFor(gpu("Adreno (TM) 750")).all { it.family == GpuDrivers.Family.ADRENO })
-        assertEquals(listOf("malisx2"), GpuDrivers.sourcesFor(gpu("Mali-G57 MC2")).map { it.id })
-        assertTrue(GpuDrivers.sourcesFor(gpu("Mali-G72 MP3")).isEmpty())
-        assertEquals(listOf("exynostools", "mdiex"), GpuDrivers.sourcesFor(gpu("Samsung Xclipse 940")).map { it.id })
-        assertTrue(GpuDrivers.sourcesFor(gpu("PowerVR")).isEmpty())
+        assertEquals("armsx2-turnip", GpuDrivers.sourcesFor(gpu("Adreno (TM) 750"), GpuDrivers.PS2).first().id)
+        assertTrue(GpuDrivers.sourcesFor(gpu("Adreno (TM) 750"), GpuDrivers.PS2).all { it.family == GpuDrivers.Family.ADRENO })
+        assertEquals(listOf("malisx2"), GpuDrivers.sourcesFor(gpu("Mali-G57 MC2"), GpuDrivers.PS2).map { it.id })
+        assertTrue(GpuDrivers.sourcesFor(gpu("Mali-G72 MP3"), GpuDrivers.PS2).isEmpty())
+        assertEquals(listOf("exynostools", "mdiex"), GpuDrivers.sourcesFor(gpu("Samsung Xclipse 940"), GpuDrivers.PS2).map { it.id })
+        assertTrue(GpuDrivers.sourcesFor(gpu("PowerVR"), GpuDrivers.PS2).isEmpty())
+    }
+
+    @Test
+    fun `the Vita has Vita3K's own source first and none on a Mali`() {
+        val sources = GpuDrivers.sourcesFor(gpu("Adreno (TM) 750"), GpuDrivers.VITA)
+        assertEquals("kimchi", sources.first().id)
+        assertEquals(sources.toSet(), GpuDrivers.sourcesFor(gpu("Adreno (TM) 750"), GpuDrivers.PS2).toSet())
+        assertTrue(GpuDrivers.sourcesFor(gpu("Mali-G610 MC4"), GpuDrivers.VITA).isEmpty())
+        assertFalse(GpuDrivers.opens(gpu("Mali-G610 MC4"), GpuDrivers.VITA))
+        assertTrue(GpuDrivers.opens(gpu("Mali-G610 MC4"), GpuDrivers.PS2))
+        assertTrue(GpuDrivers.opens(gpu("Samsung Xclipse 940"), GpuDrivers.VITA))
     }
 
     private fun release(tag: String, name: String, vararg assets: String) =

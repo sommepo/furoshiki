@@ -55,7 +55,9 @@ QString ShortConsole(const QString& key, const QString& name) {
         {QStringLiteral("dc"), QStringLiteral("DC")}, {QStringLiteral("psvita"), QStringLiteral("VITA")}, {QStringLiteral("switch"), QStringLiteral("SWITCH")},
         {QStringLiteral("system4"), QStringLiteral("SYSTEM 4")}, {QStringLiteral("bgi"), QStringLiteral("BGI")},
         {QStringLiteral("lucifen"), QStringLiteral("LUCIFEN")}, {QStringLiteral("kirikiri"), QStringLiteral("KIRIKIRI")},
-        {QStringLiteral("nscripter"), QStringLiteral("NSCRIPTER")}, {QStringLiteral("catsystem2"), QStringLiteral("CATSYSTEM2")}};
+        {QStringLiteral("nscripter"), QStringLiteral("NSCRIPTER")}, {QStringLiteral("catsystem2"), QStringLiteral("CATSYSTEM2")},
+        {QStringLiteral("siglus"), QStringLiteral("SIGLUS")},
+        {QStringLiteral("saturn"), QStringLiteral("SATURN")}, {QStringLiteral("pc98"), QStringLiteral("PC-98")}};
     return short_names.value(key, name.isEmpty() ? (key.isEmpty() ? QStringLiteral("OTHER") : key.toUpper()) : name.toUpper());
 }
 

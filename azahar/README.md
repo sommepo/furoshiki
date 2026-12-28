@@ -1,7 +1,7 @@
-> **Azahar Reader** — this is a personal fork of Azahar that shows a game's text as real
-> text for reading, dictionary lookups, sentence mining and reading statistics. It is
-> not an Azahar release and is not supported by the Azahar project. Start with
-> [docs/reader/README.md](docs/reader/README.md). Everything below is upstream's README.
+> This folder builds Azahar as a Nintendo 3DS core for [Furoshiki](https://github.com/sommepo/furoshiki), which
+> shows Japanese game text as words you can look up. There is no separate app here: download
+> Furoshiki to play. This is not an Azahar release and the Azahar project does not support it.
+> Start with [docs/reader/README.md](docs/reader/README.md). Everything below is Azahar's own README.
 
 ![Azahar Emulator](https://azahar-emu.org/resources/images/logo/azahar-name-and-logo.svg)
 

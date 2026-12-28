@@ -17,8 +17,12 @@
 // Exports and signatures match LunaTranslator v12.1.3.9
 // (src/NativeImpl/LunaHook/LunaHost/LunaHostDll.cpp). Windows only.
 
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 #include <fcntl.h>
@@ -156,6 +160,77 @@ void OnEmuGame(const wchar_t* id, const wchar_t* title, const wchar_t* version) 
     Say("said", "emulated game " + Utf8(id) + " " + Utf8(title) + " " + Utf8(version));
 }
 
+// When a game is hooked, LunaHost64.dll lists the game's working folder and the folders in it
+// with std::filesystem, in a thread where nothing catches its exceptions. One folder or file that
+// the user may not read then ends this process. A game started without a folder of its own works
+// in Windows\System32, which has several. The three calls that the listing makes are answered here:
+// what cannot be read is an empty folder, or a file that is not there.
+
+/// Any reason a file was refused becomes "not there", which std::filesystem does not throw for.
+void RefusedIsMissing() {
+    const DWORD why = GetLastError();
+    if (why != ERROR_PATH_NOT_FOUND && why != ERROR_INVALID_NAME) {
+        SetLastError(ERROR_FILE_NOT_FOUND);
+    }
+}
+
+HANDLE WINAPI ListFolder(LPCWSTR name, FINDEX_INFO_LEVELS level, LPVOID data, FINDEX_SEARCH_OPS search, LPVOID filter, DWORD flags) {
+    const HANDLE found = FindFirstFileExW(name, level, data, search, filter, flags);
+    if (found == INVALID_HANDLE_VALUE) {
+        SetLastError(ERROR_NO_MORE_FILES); // an empty folder
+    }
+    return found;
+}
+
+HANDLE WINAPI OpenFile2(LPCWSTR name, DWORD access, DWORD share, DWORD how, LPCREATEFILE2_EXTENDED_PARAMETERS more) {
+    const HANDLE file = CreateFile2(name, access, share, how, more);
+    if (file == INVALID_HANDLE_VALUE) {
+        RefusedIsMissing();
+    }
+    return file;
+}
+
+BOOL WINAPI AttributesOf(LPCWSTR name, GET_FILEEX_INFO_LEVELS level, LPVOID data) {
+    const BOOL ok = GetFileAttributesExW(name, level, data);
+    if (!ok) {
+        RefusedIsMissing();
+    }
+    return ok;
+}
+
+/// Puts `with` in the place of a function that `module` imports from Windows. False when the
+/// module does not import it by that name.
+bool ReplaceImport(HMODULE module, const char* function, void* with) {
+    auto* const base = reinterpret_cast<BYTE*>(module);
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    const IMAGE_DATA_DIRECTORY& imports = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (imports.VirtualAddress == 0) {
+        return false;
+    }
+    for (auto* from = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR*>(base + imports.VirtualAddress); from->Name != 0; ++from) {
+        if (from->OriginalFirstThunk == 0) {
+            continue;
+        }
+        const auto* name = reinterpret_cast<const IMAGE_THUNK_DATA*>(base + from->OriginalFirstThunk);
+        auto* place = reinterpret_cast<IMAGE_THUNK_DATA*>(base + from->FirstThunk);
+        for (; name->u1.AddressOfData != 0; ++name, ++place) {
+            if (IMAGE_SNAP_BY_ORDINAL(name->u1.Ordinal) ||
+                strcmp(reinterpret_cast<const char*>(reinterpret_cast<const IMAGE_IMPORT_BY_NAME*>(base + name->u1.AddressOfData)->Name), function) != 0) {
+                continue;
+            }
+            DWORD before = 0;
+            if (!VirtualProtect(&place->u1.Function, sizeof(place->u1.Function), PAGE_READWRITE, &before)) {
+                return false;
+            }
+            place->u1.Function = reinterpret_cast<ULONG_PTR>(with);
+            VirtualProtect(&place->u1.Function, sizeof(place->u1.Function), before, &before);
+            return true;
+        }
+    }
+    return false;
+}
+
 /// LunaTranslator's own injector, of the game's size: LunaSubprocessNN.exe dllinject <pid> <dll>.
 bool Inject(const std::wstring& folder, DWORD pid, bool is32) {
     const std::wstring size = is32 ? L"32" : L"64";
@@ -219,6 +294,12 @@ int wmain(int argc, wchar_t** argv) {
     if (start == nullptr || settings == nullptr || connect == nullptr || detach == nullptr || needs_inject == nullptr || insert_hook_code == nullptr) {
         Say("fault", "This LunaHost64.dll is not the one Furoshiki's host was written for: an export is missing");
         return 4;
+    }
+    const bool listed = ReplaceImport(host, "FindFirstFileExW", reinterpret_cast<void*>(&ListFolder));
+    const bool opened = ReplaceImport(host, "CreateFile2", reinterpret_cast<void*>(&OpenFile2));
+    const bool looked = ReplaceImport(host, "GetFileAttributesExW", reinterpret_cast<void*>(&AttributesOf));
+    if (!listed || !opened || !looked) {
+        Say("said", "LunaHost64.dll lists folders another way: one that may not be read can end this helper");
     }
     const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, target);
     if (process == nullptr) {

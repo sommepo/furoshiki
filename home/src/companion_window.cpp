@@ -230,7 +230,7 @@ CompanionWindow::CompanionWindow(QWidget* parent)
     tab = static_cast<Tab>(std::clamp(settings.value(QStringLiteral("companion/tab"), 0).toInt(), 0, 4));
     openness = open ? 1 : 0;
     setWindowFlag(Qt::WindowStaysOnTopHint, on_top);
-    resize(open_width, open ? open_height : Bar());
+    resize(open_width, open ? open_height : Head());
 
     // The line in the bar is read as the game's text is: a word under the pointer is looked up.
     lookups = std::make_unique<ReaderUi::LookupFlow>(this);
@@ -266,7 +266,7 @@ void CompanionWindow::SetLook(const Look& look_) {
 void CompanionWindow::Begin(const QString& name_, const QPixmap& read, const QString& source_, const Actions& actions_) {
     // The same reading taken up again while this shows (its title chosen in the library, its
     // script reloaded): what was read, the cards and the time stay.
-    const bool same = isVisible() && !actions_.title_id.isEmpty() && actions_.title_id == actions.title_id && source_ == source;
+    const bool same = isVisible() && !actions_.title_id.isEmpty() && actions_.title_id == actions.title_id;
     name = name_;
     source = source_;
     actions = actions_;
@@ -307,7 +307,7 @@ void CompanionWindow::Begin(const QString& name_, const QPixmap& read, const QSt
     if (backlog_view == nullptr) {
         MakeBacklog();
     }
-    info = actions.info ? actions.info() : Info{};
+    TakeInfo();
     count_from = count_to = info.characters;
     if (tab == Guide) {
         AskGuide();
@@ -337,8 +337,22 @@ int CompanionWindow::Bar() const {
     return std::max(BarHeight, static_cast<int>(std::lround(Pad + 24 + 6 + line_rows * 28 * text + Pad + 2)));
 }
 
+int CompanionWindow::Head() const {
+    return Bar() + (info.notice.isEmpty() ? 0 : NoticeHeight);
+}
+
+void CompanionWindow::TakeInfo() {
+    const int before = Head();
+    info = actions.info ? actions.info() : Info{};
+    if (Head() != before) {
+        open_height = std::max(open_height, MinOpenHeight());
+        Resize(openness);
+        update();
+    }
+}
+
 int CompanionWindow::MinOpenHeight() const {
-    return Bar() + FiguresHeight + TabsHeight + FootHeight + 160;
+    return Head() + FiguresHeight + TabsHeight + FootHeight + 160;
 }
 
 void CompanionWindow::StepText(int step) {
@@ -364,7 +378,7 @@ void CompanionWindow::showEvent(QShowEvent*) {
 }
 
 QRectF CompanionWindow::ContentArea() const {
-    const double top = Bar() + FiguresHeight + TabsHeight + 1;
+    const double top = Head() + FiguresHeight + TabsHeight + 1;
     return QRectF(18, top, width() - 36, open_height - FootHeight - top);
 }
 
@@ -489,7 +503,7 @@ void CompanionWindow::SetOpen(bool open_, bool animate) {
 
 void CompanionWindow::Resize(double openness_) {
     openness = openness_;
-    const int height = static_cast<int>(std::lround(Bar() + (open_height - Bar()) * openness));
+    const int height = static_cast<int>(std::lround(Head() + (open_height - Head()) * openness));
     // The bar stays where it is: the window grows and shrinks below it. Where the screen ends
     // before the unfolded window does (the bar left low, under a game's text), it rises by what
     // is missing, and comes back down to the bar's own place as it folds.
@@ -528,13 +542,13 @@ void CompanionWindow::SetTab(Tab tab_) {
 void CompanionWindow::Place() {
     const QSettings settings;
     const QPoint kept(settings.value(QStringLiteral("companion/x"), INT_MIN).toInt(), settings.value(QStringLiteral("companion/y"), INT_MIN).toInt());
-    const int height = static_cast<int>(std::lround(Bar() + (open_height - Bar()) * openness));
+    const int height = static_cast<int>(std::lround(Head() + (open_height - Head()) * openness));
     if (kept.x() != INT_MIN) {
         // Where it was left, if that is still on a screen (the bar at least).
         for (const QScreen* screen : QGuiApplication::screens()) {
-            if (screen->availableGeometry().intersects(QRect(kept, QSize(open_width, Bar())).adjusted(40, 20, -40, -20))) {
+            if (screen->availableGeometry().intersects(QRect(kept, QSize(open_width, Head())).adjusted(40, 20, -40, -20))) {
                 bar_y = kept.y();
-                setGeometry(QRect(kept, QSize(open_width, Bar())));
+                setGeometry(QRect(kept, QSize(open_width, Head())));
                 Resize(openness);
                 return;
             }
@@ -613,7 +627,7 @@ void CompanionWindow::Tick() {
         return;
     }
     if (actions.info) {
-        info = actions.info();
+        TakeInfo();
     }
     if (!changing.isEmpty() && tab == Source) {
         AskOptions(); // a window opened or closed meanwhile
@@ -753,9 +767,12 @@ void CompanionWindow::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::TextAntialiasing);
     p.fillRect(rect(), look.ground);
     const double shown = std::clamp((openness - 0.25) / 0.75, 0.0, 1.0);
-    if (height() > Bar()) {
+    if (!info.notice.isEmpty()) {
+        PaintNotice(p, QRectF(0, Bar(), width(), NoticeHeight));
+    }
+    if (height() > Head()) {
         p.save();
-        p.setClipRect(QRect(0, Bar(), width(), height() - Bar()));
+        p.setClipRect(QRect(0, Head(), width(), height() - Head()));
         PaintBody(p, shown);
         p.restore();
     }
@@ -779,7 +796,7 @@ void CompanionWindow::PaintBar(QPainter& p) {
         p.fillRect(QRect(0, Bar() - 1, width(), 1), look.rule);
     }
 
-    // The cover, else the title on the accent's dark.
+    // The cover, else the title in its place.
     const QRectF art(Pad, Pad, CoverW, CoverH);
     if (!cover.isNull()) {
         const QSizeF size = QSizeF(cover.size()) / cover.devicePixelRatio();
@@ -788,10 +805,7 @@ void CompanionWindow::PaintBar(QPainter& p) {
         p.drawPixmap(QPointF(art.center().x() - size.width() / 2, art.center().y() - size.height() / 2), cover);
         p.restore();
     } else {
-        QLinearGradient ground(art.topLeft(), art.bottomRight());
-        ground.setColorAt(0, look.accent.darker(260));
-        ground.setColorAt(1, look.raised);
-        p.fillRect(art, ground);
+        p.fillRect(art, look.raised);
         QFont small = look.line;
         small.setPixelSize(12);
         small.setWeight(QFont::Bold);
@@ -1073,8 +1087,8 @@ void CompanionWindow::PaintBody(QPainter& p, double shown) {
     }
     p.setOpacity(shown);
     p.translate(0, -24 * (1 - shown));
-    PaintFigures(p, QRectF(0, Bar(), width(), FiguresHeight));
-    const QRectF tabs(0, Bar() + FiguresHeight, width(), TabsHeight);
+    PaintFigures(p, QRectF(0, Head(), width(), FiguresHeight));
+    const QRectF tabs(0, Head() + FiguresHeight, width(), TabsHeight);
     double x = Pad;
     QRectF chosen_tab;
     p.setFont(look.font(2, 11, 0.16));
@@ -1326,15 +1340,82 @@ void CompanionWindow::PaintCards(QPainter& p, const QRectF& area) {
     scroll_max = std::max(0.0, undo.bottom() + 14 + scroll - area.bottom());
 }
 
+void CompanionWindow::PaintNotice(QPainter& p, const QRectF& area) {
+    p.fillRect(area, look.ink);
+    p.setFont(look.font(2, 15, 0.03));
+    p.setPen(look.ground);
+    p.drawText(QRectF(18, area.top() + 12, area.width() - 36, 24), Qt::AlignLeft | Qt::AlignVCenter, info.notice);
+    const QFont face = look.font(2, 11, 0.14);
+    double x = 18;
+    for (const bool yes : {true, false}) {
+        const QString& label = yes ? info.notice_yes : info.notice_no;
+        const QString hit = yes ? QStringLiteral("notice:yes") : QStringLiteral("notice:no");
+        const QRectF button(x, area.top() + 48, QFontMetricsF(face).horizontalAdvance(label) + 32, 36);
+        const bool on = hovered == hit;
+        if (yes) {
+            p.fillRect(button, on ? Faint(look.ground, 0.86) : look.ground);
+        } else {
+            p.setBrush(on ? QBrush(Faint(look.ground, 0.12)) : QBrush(Qt::NoBrush));
+            p.setPen(QPen(look.ground, 1));
+            p.drawRect(button.adjusted(0.5, 0.5, -0.5, -0.5));
+        }
+        p.setFont(face);
+        p.setPen(yes ? look.ink : look.ground);
+        p.drawText(button, Qt::AlignCenter, label);
+        hits.push_back({button, hit, [this, yes] {
+                            if (actions.answer) {
+                                actions.answer(yes);
+                            }
+                        }});
+        x = button.right() + 10;
+    }
+}
+
 void CompanionWindow::PaintSource(QPainter& p, const QRectF& area) {
     double y = area.top() + 12 - scroll;
+    if (info.way != Info::OneWay && actions.read_by) {
+        // OCR or a text hook: two halves of one frame, the one in use filled.
+        const QRectF both(area.left(), y, area.width(), 42);
+        p.setFont(look.font(2, 12, 0.12));
+        for (const bool hook : {false, true}) {
+            const QRectF half(both.left() + (hook ? both.width() / 2 : 0), y, both.width() / 2, both.height());
+            const bool on = (info.way == Info::ByHook) == hook;
+            const QString hit = hook ? QStringLiteral("way:hook") : QStringLiteral("way:ocr");
+            if (on || hovered == hit) {
+                p.fillRect(half, on ? look.ink : Faint(look.ink, 0.08));
+            }
+            p.setPen(on ? look.ground : look.ink);
+            p.drawText(half, Qt::AlignCenter, hook ? QStringLiteral("TEXT HOOK") : QStringLiteral("OCR"));
+            hits.push_back({half.intersected(area), hit, [this, hook, on] {
+                                if (!on) {
+                                    actions.read_by(hook);
+                                }
+                            }});
+        }
+        p.setPen(QPen(look.muted, 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(both.adjusted(0.5, 0.5, -0.5, -0.5));
+        y += both.height() + 14;
+    }
     const QFont body = look.font(2, 13, 0.02);
     const QFontMetricsF fm(body);
     p.setFont(body);
     const QFont button_font = look.font(2, 11, 0.14);
     for (const auto& [label, value] : info.rows) {
         const auto change = std::find_if(actions.changes.cbegin(), actions.changes.cend(), [&](const Actions::Change& one) { return one.row == label; });
+        const auto press_now = std::find_if(info.presses.cbegin(), info.presses.cend(), [&](const Info::Press& one) { return one.row == label; });
         const bool can = change != actions.changes.cend();
+        if (!can && press_now != info.presses.cend()) {
+            const double span = QFontMetricsF(button_font).horizontalAdvance(press_now->button) + 28, left_room = area.width() - 134 - span;
+            p.setFont(body);
+            p.setPen(look.muted);
+            p.drawText(QRectF(area.left(), y, 120, 30), Qt::AlignLeft | Qt::AlignVCenter, value.isEmpty() ? QString() : label);
+            p.setPen(look.ink);
+            p.drawText(QRectF(area.left() + 120, y, left_room, 30), Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(value, Qt::ElideMiddle, left_room));
+            Button(p, QRectF(area.right() - span, y, span, 30), press_now->button, QStringLiteral("press:") + press_now->button.toLower(), press_now->act);
+            y += 40;
+            continue;
+        }
         const double tall = can ? 30 : 22;
         const bool wanted = can && info.state == Info::Waiting && !change->waiting.isEmpty();
         const QString press = !can ? QString() : wanted ? change->waiting : change->button;
@@ -1376,22 +1457,42 @@ void CompanionWindow::PaintSource(QPainter& p, const QRectF& area) {
             if (hovered == hit) {
                 p.fillRect(r, Faint(look.ink, 0.06));
             }
-            if (option.chosen) {
+            const double inset = option.tick ? 28 : 0;
+            if (option.tick) {
+                const QRectF box(r.left() + 14.5, r.center().y() - 7.5, 15, 15);
+                p.setPen(QPen(option.chosen ? look.ink : look.muted, 1));
+                p.setBrush(option.chosen ? QBrush(look.ink) : QBrush(Qt::NoBrush));
+                p.drawRect(box);
+                if (option.chosen) {
+                    p.save();
+                    p.setRenderHint(QPainter::Antialiasing);
+                    p.setPen(QPen(look.ground, 2));
+                    p.setBrush(Qt::NoBrush);
+                    p.drawPolyline(QPolygonF{{box.left() + 3.4, box.top() + 7.8}, {box.left() + 6.3, box.top() + 10.7}, {box.left() + 11.6, box.top() + 4.6}});
+                    p.restore();
+                }
+                p.setBrush(Qt::NoBrush);
+            } else if (option.chosen) {
                 p.fillRect(QRectF(r.left(), r.top() + 6, 3, r.height() - 12), look.accent);
             }
             p.setFont(body);
             const double side = option.side.isEmpty() ? 0 : std::min(fm.horizontalAdvance(option.side) + 2, r.width() * 0.5);
-            const double left = r.width() - 28 - (side > 0 ? side + 14 : 0);
+            const double left = r.width() - 28 - inset - (side > 0 ? side + 14 : 0);
             p.setPen(look.muted);
             p.drawText(QRectF(r.right() - 14 - side, r.top(), side, RowH), Qt::AlignRight | Qt::AlignVCenter, fm.elidedText(option.side, Qt::ElideMiddle, side));
             p.setPen(look.ink);
-            p.drawText(QRectF(r.left() + 14, r.top(), left, RowH), Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(option.label, Qt::ElideMiddle, left));
+            p.drawText(QRectF(r.left() + 14 + inset, r.top(), left, RowH), Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(option.label, Qt::ElideMiddle, left));
             p.fillRect(QRectF(r.left(), r.bottom() - 1, r.width(), 1), Faint(look.rule, 0.55));
-            hits.push_back({r.intersected(area), hit, [this, act = option.act] {
-                changing.clear();
+            hits.push_back({r.intersected(area), hit, [this, act = option.act, stays = option.tick] {
+                if (!stays) {
+                    changing.clear();
+                }
                 update();
                 if (act) {
                     act();
+                }
+                if (stays) {
+                    AskOptions();
                 }
             }});
             y += RowH;
@@ -1740,7 +1841,7 @@ void CompanionWindow::wheelEvent(QWheelEvent* event) {
         }
         return;
     }
-    if (openness < 1 || event->position().y() < Bar() + FiguresHeight + TabsHeight) {
+    if (openness < 1 || event->position().y() < Head() + FiguresHeight + TabsHeight) {
         return;
     }
     wheel_at = clock.elapsed();
@@ -1796,7 +1897,7 @@ QString CompanionWindow::Describe() const {
                                       .arg(std::llround(info.per_hour))
                                       .arg(info.paused ? QStringLiteral(", paused") : QString()))
         .arg(on_top ? QStringLiteral("yes") : QStringLiteral("no"))
-        .arg(actions.explain ? QStringLiteral(", explain") : QString())
+        .arg((actions.explain ? QStringLiteral(", explain") : QString()) + (info.notice.isEmpty() ? QString() : QStringLiteral(", notice \"%1\"").arg(info.notice)))
         .arg(std::lround(text * 100));
 }
 
@@ -1816,13 +1917,15 @@ bool CompanionWindow::Press(const QString& wanted) {
                          key == QStringLiteral("pause") || key == QStringLiteral("library") || key == QStringLiteral("stop") ||
                          key == QStringLiteral("restart") || key.startsWith(QStringLiteral("step:")) ||
                          key.startsWith(QStringLiteral("menu:")) || key.startsWith(QStringLiteral("text-")) ||
-                         key.startsWith(QStringLiteral("change:")) || key.startsWith(QStringLiteral("option:"));
+                         key.startsWith(QStringLiteral("change:")) || key.startsWith(QStringLiteral("option:")) ||
+                         key.startsWith(QStringLiteral("press:")) || key.startsWith(QStringLiteral("way:"));
     if (in_body && !open) {
         SetOpen(true, false);
     }
     if (key == QStringLiteral("undo")) {
         SetTab(Cards);
-    } else if (key == QStringLiteral("stop") || key == QStringLiteral("restart") || key.startsWith(QStringLiteral("change:"))) {
+    } else if (key == QStringLiteral("stop") || key == QStringLiteral("restart") || key.startsWith(QStringLiteral("change:")) ||
+               key.startsWith(QStringLiteral("press:")) || key.startsWith(QStringLiteral("way:"))) {
         SetTab(Source);
     } else if (key.startsWith(QStringLiteral("menu:"))) {
         SetTab(Menu);

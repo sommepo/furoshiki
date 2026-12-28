@@ -1,0 +1,278 @@
+{
+ "source": {
+  "vndb": "v49",
+  "fetched": "2026-12-26",
+  "vndb_also": [
+   "v7"
+  ]
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c72",
+   "kind": "person",
+   "name": "遠野 志貴",
+   "family": "遠野",
+   "given": "志貴",
+   "reading": "とおの しき",
+   "family_reading": "とおの",
+   "given_reading": "しき",
+   "romaji": "Toono Shiki",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c86",
+   "kind": "person",
+   "name": "瀬尾 晶",
+   "family": "瀬尾",
+   "given": "晶",
+   "reading": "せお あきら",
+   "family_reading": "せお",
+   "given_reading": "あきら",
+   "romaji": "Seo Akira",
+   "aliases": [],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c74",
+   "kind": "person",
+   "name": "アルクェイド・ブリュンスタッド",
+   "reading": "アルクェイド・ブリュンスタッド",
+   "romaji": "Arcueid Brunestud",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c75",
+   "kind": "person",
+   "name": "シエル",
+   "reading": "シエル",
+   "romaji": "Ciel",
+   "aliases": [
+    {
+     "text": "エレイシア",
+     "reading": "エレイシア"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c78",
+   "kind": "person",
+   "name": "遠野 秋葉",
+   "family": "遠野",
+   "given": "秋葉",
+   "reading": "とおの あきは",
+   "family_reading": "とおの",
+   "given_reading": "あきは",
+   "romaji": "Toono Akiha",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c80",
+   "kind": "person",
+   "name": "琥珀",
+   "reading": "こはく",
+   "romaji": "Kohaku",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c81",
+   "kind": "person",
+   "name": "翡翠",
+   "reading": "ひすい",
+   "romaji": "Hisui",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c85",
+   "kind": "person",
+   "name": "遠野 志貴",
+   "family": "遠野",
+   "given": "志貴",
+   "reading": "とおの しき",
+   "family_reading": "とおの",
+   "given_reading": "しき",
+   "romaji": "Toono Shiki",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c11277",
+   "kind": "person",
+   "name": "ミハイル・ロア・バルダムヨォン",
+   "reading": "ミハイル・ロア・バルダムヨォン",
+   "romaji": "Michael Roa Valdamjong",
+   "aliases": [
+    {
+     "text": "アカシャの蛇",
+     "reading": "アカシャのへび"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "アカシャの蛇"
+    ]
+   }
+  },
+  {
+   "id": "c34173",
+   "kind": "person",
+   "name": "遠野 四季",
+   "family": "遠野",
+   "given": "四季",
+   "reading": "とおの しき",
+   "family_reading": "とおの",
+   "given_reading": "しき",
+   "romaji": "Toono Shiki",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c39258",
+   "kind": "person",
+   "name": "ネコアルク",
+   "reading": "ネコアルク",
+   "romaji": "Neco-Arc",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": [],
+   "hand": {
+    "not_aliases": [
+     "猫 アルク"
+    ]
+   }
+  },
+  {
+   "id": "c88",
+   "kind": "person",
+   "name": "乾 有彦",
+   "family": "乾",
+   "given": "有彦",
+   "reading": "いぬい ありひこ",
+   "family_reading": "いぬい",
+   "given_reading": "ありひこ",
+   "romaji": "Inui Arihiko",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c89",
+   "kind": "person",
+   "name": "弓塚 さつき",
+   "family": "弓塚",
+   "given": "さつき",
+   "reading": "ゆみづか さつき",
+   "family_reading": "ゆみづか",
+   "given_reading": "さつき",
+   "romaji": "Yumizuka Satsuki",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading"
+    ]
+   }
+  },
+  {
+   "id": "c91",
+   "kind": "person",
+   "name": "ネロ・カオス",
+   "reading": "ネロ・カオス",
+   "romaji": "Nero Chaos",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c39263",
+   "kind": "person",
+   "name": "七夜 志貴",
+   "family": "七夜",
+   "given": "志貴",
+   "reading": "ななや しき",
+   "family_reading": "ななや",
+   "given_reading": "しき",
+   "romaji": "Nanaya Shiki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c87",
+   "kind": "person",
+   "name": "レン",
+   "reading": "レン",
+   "romaji": "Len",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c90",
+   "kind": "person",
+   "name": "蒼崎 青子",
+   "family": "蒼崎",
+   "given": "青子",
+   "reading": "あおざき あおこ",
+   "family_reading": "あおざき",
+   "given_reading": "あおこ",
+   "romaji": "Aozaki Aoko",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  }
+ ]
+}

@@ -72,7 +72,8 @@ QString PlatformOfConsole(const QString& key) {
         {QStringLiteral("ps1"), QStringLiteral("ps1")}, {QStringLiteral("ps2"), QStringLiteral("ps2")},
         {QStringLiteral("psp"), QStringLiteral("psp")}, {QStringLiteral("dc"), QStringLiteral("drc")},
         {QStringLiteral("nds"), QStringLiteral("nds")}, {QStringLiteral("3ds"), QStringLiteral("n3d")},
-        {QStringLiteral("psvita"), QStringLiteral("psv")}, {QStringLiteral("switch"), QStringLiteral("swi")}};
+        {QStringLiteral("psvita"), QStringLiteral("psv")}, {QStringLiteral("switch"), QStringLiteral("swi")},
+        {QStringLiteral("saturn"), QStringLiteral("sat")}, {QStringLiteral("pc98"), QStringLiteral("p98")}};
     return known.value(key, QStringLiteral("win"));
 }
 

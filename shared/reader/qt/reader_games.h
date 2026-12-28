@@ -36,11 +36,4 @@ void Forget();
 [[nodiscard]] QPixmap Badged(const QPixmap& picture, const QString& game_id);
 } // namespace Games
 
-/**
- * Opens the game scripts manager dialog for viewing installed and published scripts (title,
- * coverage, target version, ID, and status), installing, updating, or removing scripts, and
- * importing custom script files.
- */
-void RunGameScriptsDialog(QWidget* parent);
-
 } // namespace ReaderUi

@@ -26,6 +26,8 @@ enum class Engine { Agent, Luna, Textractor };
 [[nodiscard]] std::optional<Engine> EngineOf(const QString& key);
 /// For the page: "AGENT", "LUNAHOOK", "TEXTRACTOR".
 [[nodiscard]] QString LabelOf(Engine engine);
+/// Its name in a sentence: "Agent", "LunaHook", "Textractor".
+[[nodiscard]] QString NameOf(Engine engine);
 
 /// The one thread of an Agent script.
 inline const QString AgentThread = QStringLiteral("script");

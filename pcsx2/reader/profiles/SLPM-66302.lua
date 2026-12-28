@@ -5,9 +5,10 @@
 -- reader: version SLPM-66302, disc version 1.01
 -- reader: touch press
 -- reader: buttons start square up down circle cross
--- Touch controls: START on the title screen (○ is ignored there) and for auto mode, Up/Down for
--- title and menu lists, ○ to confirm (a dedicated button avoids accidental taps), × to cancel,
--- □ for the system menu (save/load/config), and SELECT for the backlog (△ is unused).
+-- Touch controls: START confirms on the title screen (○ does nothing there) and toggles auto
+-- mode, Up/Down navigate title and menu lists, ○ confirms (tapping the screen also sends ○,
+-- but the button is explicit), × cancels, □ opens the menu (save/load/config), SELECT opens
+-- the backlog, and △ is unused.
 --
 -- CLANNAD (Interchannel, PS2, 2005), SLPM-66302. Program 7800DC84. HuneX's engine.
 --
@@ -100,8 +101,8 @@ local function characters(raw)
     return out
 end
 
--- Opening quote/parenthesis brackets: wrapped continuation lines indent to align under the first
--- character after the bracket (e.g. after 朋也「, line 2 starts at column 3).
+-- Opening dialogue brackets: continuation lines indent to align under the first character
+-- after the bracket (e.g. after 朋也「, the second row is indented three characters).
 local OPENS = { ["「"] = true, ["『"] = true, ["（"] = true }
 
 -- Cells for drawn characters, from row `row` and column `col` on, as the game breaks rows;

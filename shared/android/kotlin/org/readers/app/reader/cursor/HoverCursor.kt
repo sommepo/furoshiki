@@ -36,6 +36,9 @@ object HoverCursor {
         /** Whether the cursor is in use, or where it is, changed. */
         fun onCursorChanged()
 
+        /** The cursor went out of the way ([hidden]): it is to be drawn no more. */
+        fun onCursorHidden() {}
+
         /** The trackpad was tapped: a click where the cursor is. For the main screen to act on. */
         fun onCursorClick() {}
 
@@ -166,6 +169,20 @@ object HoverCursor {
         }
     }
 
+    /**
+     * A trackpad's cursor is out of the way: a button of the controller was pressed, or Lookup mode
+     * started, since the trackpad last moved it. What it rests on stays as it is.
+     */
+    var hidden = false
+        private set
+
+    /** A button of the controller went down, or Lookup mode started. A cursor the sticks steer stays. */
+    fun hide() {
+        if (hidden || !active || takesSticks) return
+        hidden = true
+        surfaces.forEach { it.onCursorHidden() }
+    }
+
     /** Where the cursor is, in pixels of the main screen's overlay. */
     var x = 0f
         private set
@@ -258,9 +275,11 @@ object HoverCursor {
 
     /** Moves the cursor by a distance in pixels of the main screen's overlay. */
     fun moveBy(dx: Float, dy: Float) {
+        val back = hidden && (dx != 0f || dy != 0f)
+        if (back) hidden = false
         val nextX = (x + dx).coerceIn(0f, maxX())
         val nextY = (y + dy).coerceIn(0f, maxY())
-        if (nextX == x && nextY == y) return
+        if (nextX == x && nextY == y && !back) return
         x = nextX
         y = nextY
         changed()
@@ -276,11 +295,13 @@ object HoverCursor {
 
     /** A tap on the trackpad. */
     fun click() {
+        hidden = false
         if (active) surfaces.forEach { it.onCursorClick() }
     }
 
     /** A tap with two fingers on the trackpad. */
     fun rightClick() {
+        hidden = false
         if (active) surfaces.forEach { it.onCursorRightClick() }
     }
 
@@ -312,6 +333,7 @@ object HoverCursor {
             holdSticks(sticksTaken)
         }
         if (active == was) return
+        hidden = false
         if (active) {
             everywhere = surfaces.none { it.hasTrackpad() }
             changed()

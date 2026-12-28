@@ -10,8 +10,7 @@
 
 // Icon with lowest ID value placed first to ensure application icon
 // remains consistent on all systems.
-// Reader fork: the app's own icon (reader/icon).
-IDI_ICON1               ICON                    "../../reader/icon/app.ico"
+IDI_ICON1               ICON                    "flycast.ico"
 
 /////////////////////////////////////////////////////////////////////////////
 

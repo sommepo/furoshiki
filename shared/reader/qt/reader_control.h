@@ -27,7 +27,7 @@ class ReaderController;
  * the same commands without a test run's ways): lets a script drive the desktop app on a machine without a display (clicks in the
  * game's picture, key presses, pictures of what the reader's windows show) and ask what the
  * reader holds. This is how the desktop reader layer is tried against a real game on the
- * development machine (tools/reader/desktop.sh, tools/reader/dc.py); the Android app has the
+ * development machine (home/tools/desktop.sh, home/tools/control.py); the Android app has the
  * device for that.
  *
  * One command per line; a connection gets "OK ..." or "ERR ..." for each, in order.
@@ -65,7 +65,8 @@ private:
     QImage Compose(const QImage& frame, bool pointer) const;
     /// Where the channel last put the pointer, in the render window.
     QPointF pointer_at{-1, -1};
-    void SendPointer(const QPointF& position, int kind, Qt::KeyboardModifiers modifiers);
+    void SendPointer(const QPointF& position, int kind, Qt::KeyboardModifiers modifiers,
+                     Qt::MouseButton with = Qt::LeftButton);
 
     QLocalServer* server{};
     QMainWindow* main_window;

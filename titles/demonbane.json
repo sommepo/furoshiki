@@ -1,0 +1,25 @@
+{
+ "title": "機神咆吼デモンベイン",
+ "english": "Demonbane",
+ "aliases": [
+  "Kishin Houkou Demonbane",
+  "斬魔大聖デモンベイン"
+ ],
+ "ids": [
+  "SLPM-65491"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v231",
+ "jiten": 114125,
+ "anilist": null,
+ "guide": null,
+ "jiten_figures": {
+  "difficulty": 3.84,
+  "words": 507166,
+  "decks": [
+   114125
+  ],
+  "fetched": "2026-12-28"
+ }
+}

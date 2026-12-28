@@ -1,0 +1,80 @@
+"cdfadeout N" is added: a CD track that "playstop" ends fades out over N milliseconds. Upstream does
+not know the command and cut the music off. The script goes on during the fade; music that starts
+meanwhile ends it. Whether the original waits for the fade was not seen, as it needs Windows.
+Music now starts at the volume that "mp3vol" and the fade use (of 128, where upstream gave the
+percentage itself), or it would grow louder as the fade begins. Applied after sound-1.
+Differs from upstream: YuriSizuku/OnscripterYuri c8d053c. Kept here, not sent upstream; test the
+games again at each update.
+Games: Tsukihime, Kagetsu Tohya, Kanwa Tsukihime (TYPE-MOON; "cdfadeout 2000" in their settings).
+
+--- a/src/onsyuri/ONScripter_command.cpp
++++ b/src/onsyuri/ONScripter_command.cpp
+@@ -1254,8 +1254,29 @@
+     return RET_CONTINUE;
+ }
+ 
++int ONScripter::cdfadeoutCommand()
++{
++    cdfadeout_duration = script_h.readInt();
++
++    return RET_CONTINUE;
++}
++
+ int ONScripter::playstopCommand()
+ {
++    if (Mix_PlayingMusic() == 1 && timer_bgmfade_id && mp3fadeout_duration_internal > 0) // already in fadeout
++        return RET_CONTINUE;
++
++    if (Mix_PlayingMusic() == 1 && current_cd_track > 0 && cdfadeout_duration > 0){
++        // The script goes on while the track fades. A save made meanwhile has no music.
++        Mix_HookMusicFinished( NULL );
++        current_cd_track = -1;
++        setStr( &fadeout_music_file_name, NULL );
++        mp3fadeout_duration_internal = cdfadeout_duration;
++        mp3fade_start = SDL_GetTicks();
++        timer_bgmfade_id = SDL_AddTimer(20, bgmfadeCallback, 0);
++        return RET_CONTINUE;
++    }
++
+     stopBGM( false );
+ 
+     return RET_CONTINUE;
+--- a/src/onsyuri/ONScripter.h
++++ b/src/onsyuri/ONScripter.h
+@@ -200,6 +200,7 @@
+     int prnumCommand();
+     int printCommand();
+     int playstopCommand();
++    int cdfadeoutCommand();
+     int playonceCommand();
+     int playCommand();
+     int okcancelboxCommand();
+@@ -737,6 +738,7 @@
+     Uint32 mp3fadeout_duration_internal;
+     Uint32 mp3fadein_duration_internal;
+     char *fadeout_music_file_name;
++    Uint32 cdfadeout_duration = 0; // of a CD track that playstop ends
+     Mix_Music *music_info;
+     char *loop_bgm_name[2];
+     
+--- a/src/onsyuri/ONScripter_lut.cpp
++++ b/src/onsyuri/ONScripter_lut.cpp
+@@ -137,6 +137,7 @@
+     {"playstop",		&ONScripter::playstopCommand},
+     {"playonce",		&ONScripter::playCommand},
+     {"play",			&ONScripter::playCommand},
++    {"cdfadeout",		&ONScripter::cdfadeoutCommand},
+     {"pagetag",			&ONScripter::pagetagCommand},
+ 
+     {"okcancelbox",		&ONScripter::yesnoboxCommand},
+--- a/src/onsyuri/ONScripter_sound.cpp
++++ b/src/onsyuri/ONScripter_sound.cpp
+@@ -106,7 +106,7 @@
+         if (music_info == NULL) {
+             utils::printError("can't load music \"%s\": %s\n", filename, Mix_GetError());
+         }
+-        Mix_VolumeMusic( music_volume );
++        Mix_VolumeMusic( music_volume * MIX_MAX_VOLUME / 100 );
+         // Set before the music starts: a CD track repeats when the callback says that it ended.
+         Mix_HookMusicFinished(musicFinishCallback);
+         if ( music_info && Mix_PlayMusic( music_info, (music_play_loop_flag&&music_loopback_offset==0.0)?-1:0 ) == 0 ){

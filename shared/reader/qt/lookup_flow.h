@@ -67,6 +67,15 @@ public:
     std::function<void(qint64 backlog_id, int first, int last)> mark;
     /// Callback for brief status notifications (for example, card creation outcomes).
     std::function<void(const QString&)> notify;
+    /// The popup lies over the window its words are in (the anchor's owner), not over the game: a
+    /// see-through one has that window's own picture under it, blurred, where the system blurs
+    /// nothing behind a window. The owner calls RefreshBehind when what it draws changes.
+    bool over_owner{};
+    void RefreshBehind();
+    /// True while the owner is painted for that picture, and not for the screen.
+    [[nodiscard]] bool IsPaintingBehind() const {
+        return painting_behind;
+    }
     /// The popup's "open the dictionaries" was pressed.
     std::function<void()> open_dictionaries;
 
@@ -257,6 +266,10 @@ private:
     /// Puts `text` of the popup on the clipboard, and says so.
     void Copied(const QString& text);
     void Position();
+    /// The same where the page places its own box (LookupPopup::InLayer).
+    void PlaceInLayer(bool with_results);
+    bool painting_behind{};
+    int behind_asked{}; ///< The picture asked for last (RefreshBehind); one made for an earlier call is dropped
     void Ask(const MediaCapture::Clip& clip, Miner::AudioAnswer answer);
     void ShowQuestion();
     void PlaceQuestion();
@@ -299,6 +312,7 @@ private:
     /// Counts lookups: only the latest one's result is shown, and one that is no longer the
     /// latest when its turn on the worker comes is not made (read there).
     std::atomic<int> asked{};
+    int answered{}; ///< The last request whose words are shown, or that needs no other place
     /// Whole lookups kept by the dictionaries' state, the game and the text (48 MB of their
     /// definitions at the most): a word hovered again is not looked up again. Used on the worker.
     QMutex hover_mutex;

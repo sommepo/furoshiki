@@ -38,6 +38,16 @@ object NativeLogic {
     /** How many saves it added, replaced and left as older, and how many could not be copied. */
     @JvmStatic external fun repairPspStick(stick: String): IntArray
 
+    // controllers/game_marks.h
+
+    /**
+     * The marks over a game of [console] for the controller's buttons at [places], whose own marks are
+     * [own]. [moved]: the console's buttons put elsewhere, each followed by the input that presses it.
+     */
+    @JvmStatic external fun marksInGame(console: String, places: Array<String>, own: Array<String>, moved: Array<String>): Array<String>
+    /** The console a setup shows as its example, by whether the controller has the PlayStation's marks. */
+    @JvmStatic external fun marksExample(playStation: Boolean): String
+
     // library/discs.h
 
     /** 0 for a game on one disc. */
@@ -62,6 +72,25 @@ object NativeLogic {
 
     /** The name of a console or PC engine for {console}, or empty. */
     @JvmStatic external fun consoleName(console: String): String
+    /**
+     * The look of a console's drawn spine (library/spine_styles.h), or null: the width in thousandths
+     * of the height, spine, title, head band, its text, the band's share in thousandths, the divider
+     * under it, foot, its text, and 1 where the serial is printed. Colours are ARGB.
+     */
+    @JvmStatic external fun spineStyle(console: String): IntArray?
+    /** The name in a drawn spine's head band. */
+    @JvmStatic external fun spineName(console: String): String
+
+    // library/missing_games.h
+
+    /**
+     * Of the published scripts' games (the first four, one of each a game), the positions of those
+     * not in the library, one for each game. The last three are the games in it.
+     */
+    @JvmStatic external fun missingGames(
+        places: Array<String>, ids: Array<String>, titles: Array<String>, records: Array<String>,
+        heldPlaces: Array<String>, heldIds: Array<String>, heldRecords: Array<String>,
+    ): IntArray
 
     // popup_rules/popup_custom.h: a style's stylesheet and what was changed on it, "" for what was not
 
@@ -76,6 +105,29 @@ object NativeLogic {
     /** Of the decks [set] for consoles and games, those that a search in the [usual] one leaves out, each once. */
     @JvmStatic external fun otherDecks(usual: String, set: Array<String>): Array<String>
 
+    // anki/field_style.h: a field's style, "" for the default
+
+    /** Whether a field with this template has text to style: not an empty one, or one of a sound or a picture alone. */
+    @JvmStatic external fun takesStyle(fieldTemplate: String): Boolean
+    /** Whether [mark] (bold, italic, underline, yellow, green, blue or pink) is on for the looked-up word, or for the whole field. */
+    @JvmStatic external fun hasFieldMark(style: String, word: Boolean, mark: String): Boolean
+    /** The style with [mark] turned over. */
+    @JvmStatic external fun toggleFieldMark(style: String, word: Boolean, mark: String): String
+    /** The CSS colour of the highlight [name]: rgba(r, g, b, a). */
+    @JvmStatic external fun highlightColour(name: String): String
+    /** The value of {sentence} with its word as the style has it. */
+    @JvmStatic external fun styleWord(sentence: String, style: String): String
+    /** A field's whole value as the style has it. */
+    @JvmStatic external fun styleField(value: String, style: String): String
+
+    // anki/card_template.h: [fields] holds each field's name and value in turn
+
+    /** One side of a card as a page that loads nothing and runs nothing. */
+    @JvmStatic external fun cardPage(front: String, back: String, name: String, css: String, fields: Array<String>, backSide: Boolean): String
+    /** The fields with what goes in each, as a page. */
+    @JvmStatic external fun fieldsPage(fields: Array<String>): String
+    @JvmStatic external fun cardHasScript(front: String, back: String): Boolean
+
     // anki/refusals.h
 
     /** What Anki's refusal [said] is about: a digit (0 other, 1 deck, 2 note type, 3 first field empty), then the name. */
@@ -85,6 +137,12 @@ object NativeLogic {
 
     /** The position in [names] of the dictionary that a marker's [wanted] means, or -1. */
     @JvmStatic external fun namedDictionary(wanted: String, names: Array<String>): Int
+
+    /** The kind of dictionary a [title] is for: "grammar", "name", "kanji", or empty for words. */
+    @JvmStatic external fun kindOfTitle(title: String): String
+
+    /** "bilingual" or "monolingual" by a dictionary's [title], or empty. */
+    @JvmStatic external fun categoryOfTitle(title: String): String
 
     // stats/reading_time.h
 
@@ -137,6 +195,13 @@ object NativeLogic {
     // reader/lookup/word_forms.h
 
     @JvmStatic external fun wordForms(expression: String, reading: String): Array<String>
+    /** The spellings in one definition of a "forms" entry, without the dictionary's signs. */
+    @JvmStatic external fun listedSpellings(definition: String): Array<String>
+
+    // reader/lookup/frequency.h
+
+    /** The reading, the number (empty: none) and what to show; null when [json] has no figure. */
+    @JvmStatic external fun readFrequency(json: String): Array<String>?
 
     // reader/lookup/word_split.h
 
@@ -148,6 +213,8 @@ object NativeLogic {
     @JvmStatic external fun orderMatches(text: String, numbers: LongArray, words: String): IntArray
     /** What goes in and comes out: DictionaryLookup.Matches and lineWords. [tokens]: with the tokenizer's advice. */
     @JvmStatic external fun splitWords(text: String, readable: BooleanArray, from: Int, numbers: LongArray, words: String, tokens: Boolean): IntArray
+    /** The first unit of the match from [first] to [last] when its start moves a character back ([by] -1) or on (1). */
+    @JvmStatic external fun movedStart(text: String, readable: BooleanArray, first: Int, last: Int, by: Int, longest: Int): Int
 
     // reader/lookup/function_words.h
 
@@ -175,6 +242,8 @@ object NativeLogic {
     /** Null for a file that is no game's script. */
     @JvmStatic external fun scriptTitleId(fileName: String, pattern: String): String?
     @JvmStatic external fun scriptDescription(source: String): Array<String>
+    /** The console an engine script reads every game of, or "". */
+    @JvmStatic external fun scriptConsoleRead(source: String): String
     /** Null, with [problem] filled in, for a list this app cannot read. */
     @JvmStatic external fun scriptList(json: ByteArray, pattern: String, engines: Boolean, problem: Array<String?>): Array<Array<String>>?
     @JvmStatic external fun scriptState(api: Int, sha256: String, user: ByteArray?, bundled: ByteArray?, recorded: String): Int

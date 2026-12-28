@@ -4,8 +4,10 @@
 #include <utility>
 #include <algorithm>
 #include <cmath>
+#include <QApplication>
 #include <QRegularExpression>
 #include <QPainterPath>
+#include <QBuffer>
 #include <QMouseEvent>
 #include <QDateTime>
 #include <QTimer>
@@ -82,10 +84,19 @@ bool IsFormsList(const TermEntry& entry) {
 // Where the layer over the game is kept out of the window manager's hands
 // (READER_OVERLAY_UNMANAGED=1), so is the popup: a window manager places a window whose
 // parent it does not manage where it likes.
+static bool Unmanaged() {
+    return qEnvironmentVariableIntValue("READER_OVERLAY_UNMANAGED") != 0;
+}
+
+/// The popup belongs to a window that floats over another program's (OcrOverlay, CompanionWindow).
+static bool OverFloating(const QWidget* parent) {
+    return parent != nullptr && parent->window() != nullptr &&
+           (parent->window()->windowFlags() & Qt::WindowStaysOnTopHint);
+}
+
 static Qt::WindowFlags PopupFlags(QWidget* parent) {
     Qt::WindowFlags flags = Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint;
-    const bool over_floating = parent != nullptr && parent->window() != nullptr &&
-                               (parent->window()->windowFlags() & Qt::WindowStaysOnTopHint);
+    const bool over_floating = OverFloating(parent);
     if (over_floating) {
         flags |= Qt::WindowStaysOnTopHint;
     }
@@ -99,13 +110,14 @@ static Qt::WindowFlags PopupFlags(QWidget* parent) {
 #else
     flags |= Qt::WindowDoesNotAcceptFocus;
 #endif
-    if (qEnvironmentVariableIntValue("READER_OVERLAY_UNMANAGED") != 0) {
+    if (Unmanaged()) {
         flags |= Qt::X11BypassWindowManagerHint;
     }
     return flags;
 }
 
-LookupPopup::LookupPopup(QWidget* parent) : QWidget(parent, PopupFlags(parent)) {
+LookupPopup::LookupPopup(QWidget* parent)
+    : QWidget(parent, PopupFlags(parent)), may_cover{Unmanaged() || !OverFloating(parent)} {
     setAttribute(Qt::WA_ShowWithoutActivating);
     if (windowFlags() & Qt::WindowDoesNotAcceptFocus) {
         setFocusPolicy(Qt::NoFocus);
@@ -421,7 +433,7 @@ void LookupPopup::ShowResults(const QList<LookupResult>& results,
             if (!chars.isEmpty()) {
                 auto& dictionaries = ReaderSession::Instance().Dictionaries();
                 auto& kanji_terms = KanjiTermCache();
-                if (!isVisible() || kanji_terms.size() > 512) {
+                if (!IsOpen() || kanji_terms.size() > 512) {
                     kanji_terms.clear();
                 }
                 QSet<QString> covered_term_kanji;
@@ -524,6 +536,7 @@ void LookupPopup::SetTheme(const QString& theme) {
     theme_name = theme;
     if (theme == QStringLiteral("classic") || web_failed) {
         if (web) {
+            LeaveLayer();
             web->deleteLater();
             web = nullptr;
             update();
@@ -539,6 +552,12 @@ void LookupPopup::SetTheme(const QString& theme) {
         if (!web) {
             web_failed = true;
             return;
+        }
+        if (InLayer() && !Unmanaged()) {
+            // A window manager would give a window of the game's size a place, a frame or the
+            // pointer of its own. What takes it away when another program comes to the front is
+            // ReaderController.
+            setWindowFlag(Qt::X11BypassWindowManagerHint);
         }
         web->setGeometry(rect());
         web->show();
@@ -576,6 +595,9 @@ bool LookupPopup::WantsBackdrop() const {
 }
 
 void LookupPopup::SetBackdrop(const QImage& picture) {
+    if (picture.isNull()) {
+        SetPictureBehind({}, {});
+    }
     if (picture.isNull() && backdrop.isNull()) {
         return;
     }
@@ -781,6 +803,14 @@ bool& PadInUseHeld() {
     static bool in_use = false;
     return in_use;
 }
+bool& PadInsideHeld() {
+    static bool inside = false;
+    return inside;
+}
+bool& PointerHiddenHeld() {
+    static bool hidden = false;
+    return hidden;
+}
 QJsonObject& PadKeysHeld() {
     static QJsonObject keys;
     return keys;
@@ -810,6 +840,23 @@ bool LookupPopup::PadInUse() {
     return PadInUseHeld();
 }
 
+void LookupPopup::SetPadInside(bool on) {
+    PadInsideHeld() = on;
+}
+
+void LookupPopup::SetPointerHidden(bool on) {
+    if (PointerHiddenHeld() == on) {
+        return;
+    }
+    PointerHiddenHeld() = on;
+    // Every popup there is: a game's, the strip's, the companion's.
+    for (QWidget* const widget : QApplication::allWidgets()) {
+        if (auto* const popup = qobject_cast<LookupPopup*>(widget)) {
+            popup->ShowPad();
+        }
+    }
+}
+
 void LookupPopup::SetPadKeys(const QJsonObject& keys) {
     if (PadKeysHeld() != keys) {
         PadKeysHeld() = keys;
@@ -818,6 +865,14 @@ void LookupPopup::SetPadKeys(const QJsonObject& keys) {
 }
 
 void LookupPopup::ShowPad() {
+    if (web && pointer_hidden_shown != PointerHiddenHeld()) {
+        pointer_hidden_shown = PointerHiddenHeld();
+        web->Call(QStringLiteral("Reader.setPointerHidden(%1)").arg(pointer_hidden_shown ? "true" : "false"));
+    }
+    if (web && inside_shown != PadInsideHeld()) {
+        inside_shown = PadInsideHeld();
+        web->Call(QStringLiteral("Reader.setInside(%1)").arg(inside_shown ? "true" : "false"));
+    }
     if (web && (pad_shown != PadInUse() || pad_keys_shown != PadKeysCount())) {
         pad_shown = PadInUse();
         pad_keys_shown = PadKeysCount();
@@ -1001,6 +1056,8 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
         {QStringLiteral("copy"), true},
         {QStringLiteral("links"), true},
         {QStringLiteral("pad"), PadInUse()},
+        {QStringLiteral("inside"), PadInsideHeld()},
+        {QStringLiteral("pointerHidden"), PointerHiddenHeld()},
         {QStringLiteral("keys"), PadKeysHeld()},
         {QStringLiteral("labels"),
          QJsonObject{{QStringLiteral("add"), tr("Add to Anki")},
@@ -1021,6 +1078,9 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
                      {QStringLiteral("drop"), tr("Without audio")}}}};
     if (!message.isEmpty()) {
         model.insert(QStringLiteral("message"), message);
+    }
+    if (InLayer()) {
+        model.insert(QStringLiteral("stage"), LayerModel());
     }
     if (!trail.isEmpty()) {
         model.insert(QStringLiteral("trail"), QJsonArray::fromStringList(trail));
@@ -1047,6 +1107,8 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
         web_styles_sent = true;
     }
     pad_shown = PadInUse();
+    inside_shown = PadInsideHeld();
+    pointer_hidden_shown = PointerHiddenHeld();
     web_layout = false;
     web_part_before = web_part_after = false;
     web_add.clear();
@@ -1082,7 +1144,8 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         web_styles_sent = false;
         web_part_before = web_part_after = false;
         web_opened = false;
-        if (web && !EaseHeight()) {
+        picture_behind.clear();
+        if (web && !EaseHeight() && !InLayer()) {
             web->Call(QStringLiteral("Reader.easeInPage(true, %1)").arg(fit_entry ? QStringLiteral("true") : QStringLiteral("false")));
             web->Call(QStringLiteral("Reader.anchor('%1')").arg(anchor_bottom ? QStringLiteral("bottom") : QStringLiteral("top")));
         }
@@ -1120,7 +1183,7 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         // height: a taller window at once; a shorter one only once the page has eased ("eased",
         // or a moment later), the old height held meanwhile; what is behind the window not drawn
         // while the window is larger than the box.
-        const bool page_eases = !EaseHeight() && message.value(QStringLiteral("pageEase")).toBool() && web_layout &&
+        const bool page_eases = !EaseHeight() && !InLayer() && message.value(QStringLiteral("pageEase")).toBool() && web_layout &&
                                 isVisible();
         if (page_eases) {
             HoldBackdrop(300);
@@ -1181,8 +1244,16 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
             }
         }
         web_layout = true;
+        const QRect prev_box = layer_box;
+        if (const QJsonArray at = message.value(QStringLiteral("at")).toArray(); at.size() == 4) {
+            layer_box = QRectF(at[0].toDouble(), at[1].toDouble(), at[2].toDouble(), at[3].toDouble()).toAlignedRect();
+            if (layer_box != prev_box) {
+                NoteGeometry();
+                ShapeInput();
+            }
+        }
         if (!was_layout || web_height != prev_height || web_fit != prev_fit || web_need != prev_need ||
-            ease_hold != prev_hold) {
+            ease_hold != prev_hold || layer_box != prev_box) {
             emit LayoutChanged();
         }
     } else if (type == QStringLiteral("add")) {
@@ -1222,6 +1293,7 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
     } else if (type == QStringLiteral("failed")) {
         // No engine after all: drawn here from now on.
         web_failed = true;
+        LeaveLayer();
         web->deleteLater();
         web = nullptr;
         ShowAgain();
@@ -1232,6 +1304,7 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         // a minute gives the engine up. The caches go first: what is shown again is sent whole.
         web_failed = web_ended.isValid() && web_ended.elapsed() < 60000;
         web_ended.start();
+        LeaveLayer();
         web->hide();
         web->deleteLater();
         web = nullptr;
@@ -1248,11 +1321,157 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
     }
 }
 
+// ---- Where the popup is ----
+
+bool LookupPopup::InLayer() const {
+    return web != nullptr && may_cover && web->CanCoverGame();
+}
+
+bool LookupPopup::IsOpen() const {
+    return isVisible() && (layer_open || !InLayer());
+}
+
+void LookupPopup::Open() {
+    if (!InLayer()) {
+        show();
+        update();
+        return;
+    }
+    layer_open = true;
+    if (!isVisible()) {
+        show();
+    }
+    raise(); // over what was shown over the game in the meantime
+    ShapeInput();
+    update();
+}
+
+void LookupPopup::Dismiss() {
+    if (!InLayer()) {
+        hide();
+        return;
+    }
+    if (!layer_open) {
+        return;
+    }
+    layer_open = false;
+    ShapeInput();
+    web->Call(QStringLiteral("Reader.close()"));
+    if (!keeps_window) {
+        // Once the page has drawn itself closed, so that the window does not come up again with
+        // the words before on it.
+        QTimer::singleShot(100, this, [this] {
+            if (!layer_open && InLayer()) {
+                hide();
+            }
+        });
+    }
+}
+
+void LookupPopup::PutAway() {
+    Dismiss();
+    hide();
+}
+
+void LookupPopup::OverOthers(bool shown) {
+    if (!isVisible() || !InLayer()) {
+        return;
+    }
+    if (!shown) {
+        update();
+    } else if (underlay) {
+        // gamescope shows the window that came up last, whatever lies above the others.
+        hide();
+        show();
+    } else {
+        raise();
+    }
+}
+
+QRect LookupPopup::BoxInWindow() const {
+    return InLayer() ? layer_box : rect();
+}
+
+QRect LookupPopup::Box() const {
+    return BoxInWindow().translated(geometry().topLeft());
+}
+
+QJsonObject LookupPopup::LayerModel() const {
+    return QJsonObject{{QStringLiteral("w"), layer.window.width()}, {QStringLiteral("h"), layer.window.height()},
+                       {QStringLiteral("keepTop"), layer.keep_top}, {QStringLiteral("keepBottom"), layer.keep_bottom},
+                       {QStringLiteral("near"), layer.near_x},      {QStringLiteral("wide"), layer.width},
+                       {QStringLiteral("share"), layer.share},      {QStringLiteral("entry"), layer.to_entry},
+                       {QStringLiteral("margin"), layer.margin},    {QStringLiteral("rate"), web->FrameRate()}};
+}
+
+void LookupPopup::PlaceInLayer(const Layer& place, bool with_results) {
+    if (geometry() != place.window) {
+        setGeometry(place.window);
+    }
+    if (with_results) {
+        layer = place; // ShowOnPage hands it over with the words
+    } else if (!(place == layer)) {
+        layer = place;
+        web->Call(QStringLiteral("Reader.stage(%1)")
+                      .arg(QString::fromUtf8(QJsonDocument(LayerModel()).toJson(QJsonDocument::Compact))));
+    }
+}
+
+void LookupPopup::ShapeInput() {
+    if (InLayer() && testAttribute(Qt::WA_WState_Created)) {
+        web->SetInputArea(this, layer_open ? layer_box : QRect());
+    }
+}
+
+void LookupPopup::LeaveLayer() {
+    if (!InLayer()) {
+        return;
+    }
+    if (testAttribute(Qt::WA_WState_Created)) {
+        web->SetInputArea(this, QRect(0, 0, 32767, 32767));
+    }
+    if (!Unmanaged()) {
+        setWindowFlag(Qt::X11BypassWindowManagerHint, false); // hides it
+        if (layer_open) {
+            show();
+        }
+    } else if (!layer_open) {
+        hide();
+    }
+}
+
+QByteArray LookupPopup::EncodePicture(const QImage& picture) {
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    picture.save(&buffer, "JPG", 85);
+    return bytes;
+}
+
+void LookupPopup::SetPictureBehind(const QByteArray& picture, const QRectF& place) {
+    if (!InLayer() || (picture == picture_behind && (picture.isEmpty() || place == picture_place))) {
+        return;
+    }
+    picture_behind = picture;
+    picture_place = place;
+    if (picture.isEmpty()) {
+        web->Call(QStringLiteral("Reader.behind(\"\")"));
+        return;
+    }
+    web->Call(QStringLiteral("Reader.behind(\"data:image/jpeg;base64,%1\", %2, %3, %4, %5)")
+                  .arg(QString::fromLatin1(picture.toBase64()))
+                  .arg(place.x() - geometry().x())
+                  .arg(place.y() - geometry().y())
+                  .arg(place.width())
+                  .arg(place.height()));
+}
+
 void LookupPopup::HoldBackdrop(int hold_ms) {
-    if (!WantsBackdrop()) {
+    if (!WantsBackdrop() || InLayer()) {
         return;
     }
     backdrop_held_until = QDateTime::currentMSecsSinceEpoch() + hold_ms;
+    update(); // gone from now on: it would stand at the old height while the box eases to the new one
     QTimer::singleShot(hold_ms + 5, this, [this] { update(); });
 }
 
@@ -1276,7 +1495,7 @@ void LookupPopup::SetFitEntry(bool on) {
         return;
     }
     fit_entry = on;
-    if (web && !EaseHeight()) {
+    if (web && !EaseHeight() && !InLayer()) {
         web->Call(QStringLiteral("Reader.easeInPage(true, %1)").arg(on ? QStringLiteral("true") : QStringLiteral("false")));
     }
 }
@@ -1286,7 +1505,7 @@ void LookupPopup::SetAnchorBottom(bool bottom) {
         return;
     }
     anchor_bottom = bottom;
-    if (web && !EaseHeight()) {
+    if (web && !EaseHeight() && !InLayer()) {
         web->Call(QStringLiteral("Reader.anchor('%1')").arg(bottom ? QStringLiteral("bottom") : QStringLiteral("top")));
     }
 }
@@ -1308,8 +1527,8 @@ void LookupPopup::moveEvent(QMoveEvent* event) {
 }
 
 void LookupPopup::NoteGeometry() {
-    const QRect now = geometry();
-    if (isVisible() && last_geometry.isValid() && now != last_geometry) {
+    const QRect now = Box();
+    if (IsOpen() && last_geometry.isValid() && now != last_geometry) {
         const QPoint at = PointerPosition();
         if (now.contains(at)) {
             kept = QRect();
@@ -1323,10 +1542,10 @@ void LookupPopup::NoteGeometry() {
 }
 
 bool LookupPopup::Covers(const QPoint& global) const {
-    if (!isVisible()) {
+    if (!IsOpen()) {
         return false;
     }
-    if (geometry().contains(global)) {
+    if (Box().contains(global)) {
         kept = QRect();
         return true;
     }
@@ -1340,7 +1559,8 @@ bool LookupPopup::Covers(const QPoint& global) const {
 void LookupPopup::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
     kept = QRect();
-    last_geometry = geometry();
+    last_geometry = Box();
+    ShapeInput();
     UpdateBackdropBlur();
     HoldBackdrop();
 }
@@ -1627,6 +1847,14 @@ void LookupPopup::paintEvent(QPaintEvent*) {
         // the clicks on the popup, not on the game under it.
         QPainter painter(this);
         painter.setCompositionMode(QPainter::CompositionMode_Source);
+        if (InLayer()) {
+            painter.fillRect(rect(), Qt::transparent);
+            if (underlay) {
+                painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+                underlay(painter);
+            }
+            return;
+        }
         painter.fillRect(rect(), QColor(0, 0, 0, 1));
         if (!backdrop.isNull() && QDateTime::currentMSecsSinceEpoch() >= backdrop_held_until) {
             // What is behind the popup, blurred, inside the page's own corners: the see-through

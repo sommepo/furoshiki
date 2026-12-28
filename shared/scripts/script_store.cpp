@@ -197,6 +197,12 @@ Description Describe(std::string_view source) {
     return out;
 }
 
+std::string ConsoleReadBy(std::string_view source) {
+    const auto said = [source](std::string_view key) { return Text::Lower(Text::Trimmed(Reader::Header::Value(source, key))); };
+    const std::string console = said("console");
+    return !said("engine").empty() && said("modules") == console ? console : std::string();
+}
+
 int ApiOf(std::string_view source) {
     return Reader::Header::Version(source, "api");
 }

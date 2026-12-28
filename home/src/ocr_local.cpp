@@ -283,11 +283,11 @@ void LocalOcr::Reset() {
 }
 
 void LocalOcr::ReadNow(QObject* context, const QImage& picture_, const QList<QRectF>& areas,
-                       std::function<void(bool, const QString&, const QList<QRectF>&, const QString&)> then) {
+                       std::function<void(bool, const QString&, const QList<QRectF>&, const QString&, const QString&)> then) {
     const QImage picture = picture_.convertToFormat(QImage::Format_RGB32);
     QPointer<QObject> back(context);
     EngineThread::Instance().Run([picture, areas, back, then](Ocr::Engine* engine, const QString& error) {
-        QString text;
+        QString text, speaker;
         QList<QRectF> boxes;
         QString failed = error;
         if (engine && !picture.isNull()) {
@@ -308,7 +308,10 @@ void LocalOcr::ReadNow(QObject* context, const QImage& picture_, const QList<QRe
                     failed = QString::fromStdString(why);
                     break;
                 }
-                const Ocr::Text clean = Ocr::Clean(lines, cut.width(), cut.height());
+                Ocr::Text clean = Ocr::Clean(lines, cut.width(), cut.height());
+                if (const std::u32string name = clean.TakeName(); text.isEmpty() && speaker.isEmpty()) {
+                    speaker = QString::fromStdU32String(name);
+                }
                 const std::u32string joined = clean.Joined();
                 text += QString::fromStdU32String(joined);
                 const auto places = clean.Boxes();
@@ -330,9 +333,9 @@ void LocalOcr::ReadNow(QObject* context, const QImage& picture_, const QList<QRe
         const bool ok = engine && failed.isEmpty();
         QMetaObject::invokeMethod(
             QCoreApplication::instance(),
-            [back, then, ok, text, boxes, failed] {
+            [back, then, ok, text, speaker, boxes, failed] {
                 if (back) {
-                    then(ok, text, boxes, failed);
+                    then(ok, text, boxes, failed, speaker);
                 }
             },
             Qt::QueuedConnection);
@@ -417,8 +420,8 @@ QList<QRectF> LocalOcr::Always() const {
     return out;
 }
 
-QList<QRectF> LocalOcr::Everything() const {
-    QList<QRectF> out = Always();
+QList<QRectF> LocalOcr::OnRequest() const {
+    QList<QRectF> out;
     for (const Lines::Box& box : more) {
         if (box.ask && box.rect.isValid()) {
             out.append(box.rect);
@@ -442,6 +445,12 @@ bool LocalOcr::Push(const QImage& picture) {
     Ocr::Signature seen = Look();
     switch (watch.See(seen, QDateTime::currentMSecsSinceEpoch())) {
     case Ocr::Watch::Verdict::Wait:
+        if (shown && watch.ChangingSince() >= 0 && !watch.StillThere(seen, last_cells)) {
+            // The change that began beside the text has reached it.
+            shown = false;
+            left = true;
+            emit OnScreen(-1);
+        }
         if (left && watch.ChangingSince() < 0) {
             // It looks as it did when it was read: only a symbol moved, or something passed over it.
             left = false;
@@ -450,7 +459,7 @@ bool LocalOcr::Push(const QImage& picture) {
         }
         break;
     case Ocr::Watch::Verdict::Changed:
-        if (shown) {
+        if (shown && !watch.StillThere(seen, last_cells)) {
             // What was read there is no longer what stands there.
             shown = false;
             left = true;
@@ -469,7 +478,7 @@ bool LocalOcr::Push(const QImage& picture) {
             ahead->due = true;
             if (ahead->done) {
                 const std::shared_ptr<Ahead> read = std::exchange(ahead, nullptr);
-                Present(read->text, read->boxes, false, nullptr);
+                Present(read->text, read->speaker, read->boxes, By::Watch, nullptr);
             }
             break;
         }
@@ -477,7 +486,7 @@ bool LocalOcr::Push(const QImage& picture) {
         if (reading) {
             again = true;
         } else {
-            Read(last, areas, false, nullptr);
+            Read(last, areas, By::Watch, nullptr);
         }
         break;
     }
@@ -500,7 +509,7 @@ void LocalOcr::ReadAhead(Ocr::Signature seen) {
     ahead->seen = std::move(seen);
     reading = true;
     again = false;
-    ReadNow(this, last, Always(), [this, mine = generation, read = ahead](bool ok, const QString& text, const QList<QRectF>& boxes, const QString&) {
+    ReadNow(this, last, Always(), [this, mine = generation, read = ahead](bool ok, const QString& text, const QList<QRectF>& boxes, const QString&, const QString& speaker) {
         if (mine != generation) {
             return;
         }
@@ -514,24 +523,26 @@ void LocalOcr::ReadAhead(Ocr::Signature seen) {
                 Say(QStringLiteral("reading"), QString());
                 read->done = true;
                 read->text = text;
+                read->speaker = speaker;
                 read->boxes = boxes;
                 if (read->due) {
                     ahead.reset();
-                    Present(text, boxes, false, nullptr);
+                    Present(text, speaker, boxes, By::Watch, nullptr);
                 }
             }
         }
         if (again && following) {
-            Read(last, Always(), false, nullptr);
+            Read(last, Always(), By::Watch, nullptr);
         }
     });
 }
 
-void LocalOcr::Read(const QImage& picture, const QList<QRectF>& areas, bool asked, std::function<void(bool, const QString&)> then) {
+void LocalOcr::Read(const QImage& picture, const QList<QRectF>& areas, By by, std::function<void(bool, const QString&)> then) {
+    // A read that is due in the other areas stays due.
+    again = by == By::AskedApart && (again || reading);
     reading = true;
-    again = false;
     const int mine = generation;
-    ReadNow(this, picture, areas, [this, mine, asked, then](bool ok, const QString& text, const QList<QRectF>& boxes, const QString& why) {
+    ReadNow(this, picture, areas, [this, mine, by, then](bool ok, const QString& text, const QList<QRectF>& boxes, const QString& why, const QString& speaker) {
         reading = false;
         if (mine != generation) {
             return;
@@ -546,18 +557,44 @@ void LocalOcr::Read(const QImage& picture, const QList<QRectF>& areas, bool aske
             return;
         }
         Say(QStringLiteral("reading"), QString());
-        Present(text, boxes, asked, then);
+        Present(text, speaker, boxes, by, then);
         if (again && following) {
-            Read(last, Always(), false, nullptr);
+            Read(last, Always(), By::Watch, nullptr);
         }
     });
 }
 
-void LocalOcr::Present(const QString& text_, const QList<QRectF>& boxes, bool asked, std::function<void(bool, const QString&)> then) {
+std::vector<bool> LocalOcr::CellsOf(const QList<QRectF>& boxes) const {
+    using Ocr::Signature;
+    std::vector<bool> out;
+    for (const QRectF& one : InOrder(Always())) {
+        const QRectF part = Clipped(one);
+        std::vector<bool> cells(static_cast<size_t>(Signature::Columns * Signature::Rows), false);
+        for (const QRectF& box : boxes) {
+            const QRectF in = box.intersected(part);
+            if (in.isEmpty() || part.isEmpty()) {
+                continue;
+            }
+            const auto cell = [](double at, int count) { return std::clamp(static_cast<int>(at * count), 0, count - 1); };
+            const int x0 = cell((in.left() - part.left()) / part.width(), Signature::Columns), x1 = cell((in.right() - part.left()) / part.width(), Signature::Columns);
+            const int y0 = cell((in.top() - part.top()) / part.height(), Signature::Rows), y1 = cell((in.bottom() - part.top()) / part.height(), Signature::Rows);
+            for (int y = y0; y <= y1; ++y) {
+                for (int x = x0; x <= x1; ++x) {
+                    cells[static_cast<size_t>(y * Signature::Columns + x)] = true;
+                }
+            }
+        }
+        out.insert(out.end(), cells.begin(), cells.end());
+    }
+    return out;
+}
+
+void LocalOcr::Present(const QString& text_, const QString& speaker, const QList<QRectF>& boxes, By by, std::function<void(bool, const QString&)> then) {
     const QString text = text_.trimmed();
-    left = false;
+    const bool apart = by == By::AskedApart;
+    left = left && apart;
     if (text.isEmpty() || !Ocr::HasJapanese(text.toStdU32String())) {
-        if (shown) {
+        if (shown && !apart) {
             shown = false;
             last_text.clear();
             emit OnScreen(-1);
@@ -569,7 +606,9 @@ void LocalOcr::Present(const QString& text_, const QList<QRectF>& boxes, bool as
     }
     // The same text again (a window shut and opened on it, a character read a little otherwise):
     // not a new line.
-    if (!asked && Ocr::SameText(text.toStdU32String(), last_text.toStdU32String())) {
+    const std::u32string points = text.toStdU32String(), before = last_text.toStdU32String();
+    const bool stands = shown && !last_text.isEmpty();
+    if (by == By::Watch && speaker == last_speaker && (stands ? Ocr::SameStanding(points, before) && !Ocr::WrittenOn(before, points) : Ocr::SameText(points, before))) {
         shown = true;
         emit OnScreen(last_id);
         if (then) {
@@ -580,17 +619,24 @@ void LocalOcr::Present(const QString& text_, const QList<QRectF>& boxes, bool as
     // A line the game was still writing when it was read last: this one takes its place.
     QList<qint64> replaced;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    if (last_id >= 0 && !last_text.isEmpty() && text.startsWith(last_text) && now - last_at < 8000) {
+    if (!apart && last_id >= 0 && !last_text.isEmpty() && now - last_at < 8000 &&
+        (Ocr::WrittenOn(before, points) || (last_speaker.isEmpty() && last_text == speaker))) {
         replaced.append(last_id);
     }
     OcrClient::Read read;
     read.id = ++next_id;
     read.text = text;
+    read.speaker = speaker;
     read.boxes = boxes.size() == text.toStdU32String().size() ? boxes : QList<QRectF>();
-    last_id = read.id;
-    last_at = now;
-    last_text = text;
-    shown = true;
+    read.apart = apart;
+    if (!apart) {
+        last_id = read.id;
+        last_at = now;
+        last_text = text;
+        last_speaker = speaker;
+        last_cells = CellsOf(boxes);
+        shown = true;
+    }
     emit Line(read, replaced);
     emit OnScreen(read.id);
     if (then) {
@@ -605,19 +651,21 @@ void LocalOcr::ReadAsked(std::function<void(bool ok, const QString& what)> then)
         }
         return;
     }
-    const QList<QRectF> areas = Everything();
+    // The areas read only on request; all of them where there is none.
+    const QList<QRectF> asked = OnRequest();
+    const QList<QRectF> areas = asked.isEmpty() ? Always() : asked;
     if (areas.isEmpty()) {
         if (then) {
             then(false, QStringLiteral("no text area"));
         }
         return;
     }
-    // Read once on request: not read again until it changes.
-    if (!Always().isEmpty()) {
+    if (asked.isEmpty()) {
+        // Read once on request: not read again until it changes.
         watch.MarkRead(Look());
         ahead.reset();
     }
-    Read(last, areas, true, std::move(then));
+    Read(last, areas, asked.isEmpty() ? By::Asked : By::AskedApart, std::move(then));
 }
 
 void LocalOcr::Test(const QRectF& test_area) {
@@ -626,7 +674,7 @@ void LocalOcr::Test(const QRectF& test_area) {
         emit Placed(false, QStringLiteral("no picture yet"), {});
         return;
     }
-    ReadNow(this, last, {test_area}, [this](bool ok, const QString& text, const QList<QRectF>& boxes, const QString& why) {
+    ReadNow(this, last, {test_area}, [this](bool ok, const QString& text, const QList<QRectF>& boxes, const QString& why, const QString&) {
         emit Tested(ok, ok ? text : why);
         emit Placed(ok, ok ? text : why, boxes);
     });

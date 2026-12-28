@@ -43,9 +43,13 @@ public:
     struct Read {
         qint64 id{};
         QString text;
+        QString speaker; ///< the name over the text, where there is one
         /// Each character's place (one a code point of the text), 0-1 of the picture; an empty
         /// rectangle where it has none.
         QList<QRectF> boxes;
+        /// Read on request from areas that are read no other way: the line that the areas read by
+        /// themselves show stands beside it.
+        bool apart{};
     };
 
     explicit OcrClient(QObject* parent = nullptr);

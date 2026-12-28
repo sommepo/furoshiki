@@ -37,6 +37,9 @@ struct DriverFingerprint {
     }
 };
 
+/// Set by set_hook_library_dir; empty for the app's native library folder.
+fs::path hook_library_dir;
+
 std::string jni_string_to_utf8(JNIEnv *env, jstring str) {
     const char *utf = env->GetStringUTFChars(str, nullptr);
     if (!utf)
@@ -198,15 +201,24 @@ PFN_vkGetInstanceProcAddr load_system_vk_get_instance_proc_addr() {
     return vk_get_instance_proc_addr;
 }
 
-std::optional<fs::path> resolve_custom_driver_library_path(JNIEnv *env, const std::string &driver_name) {
-    const auto files_dir = get_android_files_dir(env);
+/// A driver's folder: the absolute path it is named by, or the one of that name among the app's files.
+std::optional<fs::path> resolve_custom_driver_path(const std::string &driver_name) {
+    if (fs::path(driver_name).is_absolute())
+        return fs::path(driver_name);
+
+    const auto files_dir = get_android_files_dir(reinterpret_cast<JNIEnv *>(SDL_GetAndroidJNIEnv()));
     if (!files_dir)
         return std::nullopt;
 
-    const fs::path driver_path = *files_dir / "driver" / driver_name;
-    if (!fs::exists(driver_path))
+    return *files_dir / "driver" / driver_name;
+}
+
+std::optional<fs::path> resolve_custom_driver_library_path(const std::string &driver_name) {
+    const auto driver_folder = resolve_custom_driver_path(driver_name);
+    if (!driver_folder || !fs::exists(*driver_folder))
         return std::nullopt;
 
+    const fs::path driver_path = *driver_folder;
     const auto main_so_name = android_driver::resolve_custom_driver_library_name(driver_path);
     if (!main_so_name)
         return std::nullopt;
@@ -326,6 +338,10 @@ std::optional<DriverFingerprint> get_default_driver_fingerprint() {
 
 namespace android_driver {
 
+void set_hook_library_dir(const fs::path &folder) {
+    hook_library_dir = folder;
+}
+
 bool is_safe_driver_relative_path(const fs::path &relative_path) {
     if (relative_path.empty() || relative_path == "." || relative_path.is_absolute())
         return false;
@@ -402,8 +418,7 @@ bool is_custom_driver_loaded(const std::string &driver_name, uint32_t vendor_id,
             return true;
     }
 
-    JNIEnv *env = reinterpret_cast<JNIEnv *>(SDL_GetAndroidJNIEnv());
-    const auto library_path = resolve_custom_driver_library_path(env, driver_name);
+    const auto library_path = resolve_custom_driver_library_path(driver_name);
     return library_path && is_library_mapped(*library_path);
 }
 
@@ -411,12 +426,11 @@ bool is_custom_driver_loaded(const std::string &driver_name, uint32_t vendor_id,
 
 #ifdef USE_ADRENO_TOOLS
 void *open_custom_vulkan_driver(const std::string &driver_name) {
-    JNIEnv *env = reinterpret_cast<JNIEnv *>(SDL_GetAndroidJNIEnv());
-    const auto files_dir = get_android_files_dir(env);
-    if (!files_dir)
+    const auto driver_folder = resolve_custom_driver_path(driver_name);
+    if (!driver_folder)
         return nullptr;
 
-    const fs::path driver_path = *files_dir / "driver" / driver_name;
+    const fs::path driver_path = *driver_folder;
     if (!fs::exists(driver_path)) {
         LOG_ERROR("Could not find driver {}", driver_name);
         return nullptr;
@@ -442,7 +456,9 @@ void *open_custom_vulkan_driver(const std::string &driver_name) {
         temp_dir = temp_dir_path.c_str();
     }
 
-    const auto lib_dir = get_android_native_library_dir(env);
+    const auto lib_dir = hook_library_dir.empty()
+        ? get_android_native_library_dir(reinterpret_cast<JNIEnv *>(SDL_GetAndroidJNIEnv()))
+        : std::optional<fs::path>(hook_library_dir);
     if (!lib_dir)
         return nullptr;
 
@@ -482,6 +498,9 @@ PFN_vkGetInstanceProcAddr resolve_vk_get_instance_proc_addr(const std::string &d
             auto vk_get_instance_proc_addr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(vulkan_handle, "vkGetInstanceProcAddr"));
             if (!vk_get_instance_proc_addr) {
                 LOG_WARN("Custom driver {} loaded without vkGetInstanceProcAddr; falling back to the system Vulkan loader", driver_name);
+            } else if (!probe_driver_fingerprint(vk_get_instance_proc_addr)) {
+                // A driver for another GPU opens and then has no device.
+                LOG_WARN("Custom driver {} finds no GPU; falling back to the system Vulkan loader", driver_name);
             } else {
                 return vk_get_instance_proc_addr;
             }

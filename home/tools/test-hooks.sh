@@ -53,15 +53,13 @@ cat > "$home/hooks.script" <<X
 wait 400
 shelf-theme $theme
 wizard
-key Right
-wait 200
-grab $home/01-doors.png
-key Enter
 wait 400
 wizard-window 雨の山道
 wait 200
 grab $home/02-games.png
 key Enter
+wait 600
+wizard-hook
 wait 3500
 grab $home/03-how.png
 key Down
@@ -73,10 +71,13 @@ wait 4500
 grab $home/08-agent-says.png
 key Enter
 wait 300
-grab $home/09-name.png
+grab $home/09-answer.png
 key Enter
+wait 400
 wait 9000
 hook-say
+companion-press layer
+wait 300
 screen $home/10-strip.png
 strip-say
 strip-lookup 0
@@ -95,21 +96,13 @@ strip-say
 screen $home/11-lookup-c.png
 lines-stop
 wait 700
-key Enter
-wait 400
-grab $home/12-stage.png
-key Down
-wait 400
-grab $home/13-log.png
-key Escape
-key Up
 wizard
-key Right
-key Enter
 wait 400
 wizard-window 怪盗の夜
 wait 200
 key Enter
+wait 600
+wizard-hook
 wait 600
 grab $home/14-textractor-how.png
 key Down
@@ -124,21 +117,21 @@ wait 100
 grab $home/16-thread-chosen.png
 key Enter
 wait 300
-type 怪盗の夜
-grab $home/17-textractor-name.png
+grab $home/17-textractor-answer.png
 key Enter
+wait 400
 wait 6500
 hook-say
 screen $home/18-textractor-strip.png
 lines-stop
 wait 600
 wizard
-key Right
-key Enter
 wait 400
 wizard-window 月の怪盗
 wait 200
 key Enter
+wait 600
+wizard-hook
 wait 600
 key Down
 key Down
@@ -154,8 +147,8 @@ grab $home/19-luna-threads.png
 key Space
 key Enter
 wait 300
-type 月の怪盗
 key Enter
+wait 400
 wait 6500
 hook-say
 lines-stop

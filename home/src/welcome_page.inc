@@ -4,7 +4,7 @@
 // First-run setup flow: on first launch with nothing configured, opens a 4-step setup flow styled
 // like the Add game wizard (each step skippable with Escape): 1) game folders, 2) cores,
 // 3) dictionaries, and 4) optional Anki setup. Reuses the wizard container (Wizard::welcome) for
-// input and transitions, replacing the shared layer's legacy first-start prompts.
+// input and transitions.
 // Can be reopened from Settings › About › Run setup again.
 // Included by home_window.cpp after wizard_page.inc, inside namespace Home.
 
@@ -19,14 +19,6 @@ struct WelcomeCorePlan {
     bool offline{};
     QString problem;
 };
-
-QString WelcomeMegabytes(qint64 bytes) {
-    if (bytes <= 0) {
-        return {};
-    }
-    const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
-    return mb < 10.0 ? QStringLiteral("%1 MB").arg(mb, 0, 'f', 1) : QStringLiteral("%1 MB").arg(qRound(mb));
-}
 
 bool HasSavedConsoleData(const QString& shared_folder) {
     const QDir consoles_dir(shared_folder + QStringLiteral("/program/consoles"));
@@ -49,25 +41,16 @@ WelcomeCorePlan PlanWelcomeCores(const Library& library, CoreShelf* cores, QSet<
     }
     plan.offline = cores->Offline();
     plan.problem = cores->IndexProblem();
-    const QString prefix = QStringLiteral("reader-home-");
-    for (const Game& game : library.games) {
-        if (game.app.startsWith(prefix)) {
-            needed_consoles.insert(game.app.mid(prefix.size()));
-        }
+    needed_consoles.unite(ConsolesIn(library));
+    const QList<CoreRow> rows = cores->Cores();
+    for (const CoreRow& row : rows) {
+        plan.installed += row.installed ? 1 : 0;
+        plan.available += row.listed && row.download_size > 0 && row.needs_program.isEmpty() ? 1 : 0;
     }
-    for (const CoreRow& row : cores->Cores()) {
-        if (row.installed) {
-            ++plan.installed;
-        }
-        if (row.listed && row.download_size > 0 && row.needs_program.isEmpty()) {
-            ++plan.available;
-            if (row.Suggest() && needed_consoles.remove(row.console)) {
-                plan.ids.append(row.id);
-                plan.systems.append(row.system.isEmpty() ? row.id : row.system);
-                plan.bytes += row.download_size;
-            }
-        }
-    }
+    const MissingCores missing = MissingFor(rows, needed_consoles);
+    plan.ids = missing.ids;
+    plan.systems = missing.systems;
+    plan.bytes = missing.bytes;
     return plan;
 }
 
@@ -78,9 +61,6 @@ void HomeWindow::OpenWelcome() {
 }
 
 void HomeWindow::OpenWelcomeAt(int step) {
-    if (!shelf_on) {
-        SetShelf(true, false);
-    }
     OpenWizard();
     Wizard& w = *wizard;
     w.welcome = true;
@@ -222,18 +202,9 @@ void HomeWindow::WelcomeAccept() {
         return;
     }
     if (w.welcome_step == 2) {
-        if (!setting_step) {
+        if (dictionaries == nullptr) {
             sounds.Play(Sound::Refuse);
             Say(QStringLiteral("Dictionaries aren't available here yet."));
-            return;
-        }
-        if (dictionaries == nullptr) {
-            // No page of its own for them: the reader's windows.
-            setting_step(w.row == 0 ? QStringLiteral("Download dictionary") : QStringLiteral("Dictionaries"), 0);
-            if (setting_value && !setting_value(QStringLiteral("Dictionaries")).startsWith(QStringLiteral("NONE"))) {
-                WelcomeNext();
-            }
-            update();
             return;
         }
         if (dictionaries->Work().busy) {
@@ -354,7 +325,7 @@ void HomeWindow::PaintWelcome(QPainter& p) {
                                                       : all_folders == 1 ? QStringLiteral("1 FOLDER")
                                                                          : QStringLiteral("%1 FOLDERS").arg(all_folders);
         list = {{QStringLiteral("Add game folder…"), folder_badge},
-                {QStringLiteral("Add game another way"), QStringLiteral("ONE GAME · A WINDOW · A TEXTHOOKER")},
+                {QStringLiteral("Add game another way"), QStringLiteral("GAME WINDOW · SINGLE FILE")},
                 {any_folder ? QStringLiteral("Continue") : QStringLiteral("Not now"), QString()}};
         facts = {{QStringLiteral("GAMES IN THE LIBRARY"), QString::number(library.games.size())}};
         if (library.games.isEmpty()) {
@@ -372,7 +343,7 @@ void HomeWindow::PaintWelcome(QPainter& p) {
                                                                                   : QStringLiteral("%1 INSTALLED").arg(plan.installed);
         facts = {{QStringLiteral("CORES"), installed_label}};
         if (!plan.ids.isEmpty()) {
-            const QString size = WelcomeMegabytes(plan.bytes);
+            const QString size = SizeSaid(plan.bytes);
             const QString get_title = plan.ids.size() == 1
                 ? QStringLiteral("Get %1 · %2").arg(plan.systems.first(), size)
                 : QStringLiteral("Get %1 cores · %2").arg(plan.ids.size()).arg(size);

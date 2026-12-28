@@ -152,6 +152,7 @@ object LogReport {
     private val CONSOLE_WORDS = setOf(
         "ps1", "psx", "ps", "psone", "playstation", "playstation1", "ps2", "playstation2", "psp", "vita", "psvita", "psv",
         "dc", "dreamcast", "3ds", "n3ds", "nintendo3ds", "ds", "nds", "nintendods", "switch", "ns", "nintendoswitch",
+        "saturn", "segasaturn", "pc98", "necpc98",
         "roms", "games", "isos",
     )
 

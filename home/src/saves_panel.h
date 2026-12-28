@@ -98,6 +98,9 @@ public:
     std::function<bool(const QString& file)> to_trash;
     /// Shows a file or folder in the system's file manager.
     std::function<void(const QString& path)> reveal;
+    /// What the scenes that cards link to take on the disk, and the most they may. Asked on a worker thread.
+    std::function<qint64()> scene_bytes;
+    qint64 scene_limit{};
     /// Chooses the folder a console's games keep their saves in (the foot's SAVE FOLDER…).
     std::function<void(const QString& console)> choose_folder;
 
@@ -195,6 +198,7 @@ private:
     /// What the consoles' folders hold: read on a worker thread (Reload), nothing of the page touched.
     struct Read {
         QList<Row> states, saves;
+        qint64 scenes{};
     };
     [[nodiscard]] static Read ReadFolders(const QList<Console>& known, const GameIndex& index);
     void Apply(Read read);
@@ -205,6 +209,7 @@ private:
     bool active{};
     int tab{States};
     QList<Row> states, saves, synced;
+    qint64 scenes{}; ///< what the scenes of cards take, 0 without any
     QList<int> shown;
     QSet<QString> marked;
     QString current;

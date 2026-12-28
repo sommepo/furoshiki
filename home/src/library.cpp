@@ -191,6 +191,17 @@ int PutBack(const QString& folder, const QString& path) {
     return static_cast<int>(back);
 }
 
+QSet<QString> ConsolesIn(const Library& library) {
+    static const QString prefix = QStringLiteral("reader-home-");
+    QSet<QString> out;
+    for (const Game& game : library.games) {
+        if (game.app.startsWith(prefix)) {
+            out.insert(game.app.mid(prefix.size()));
+        }
+    }
+    return out;
+}
+
 Library Load(const QString& folder) {
     Library library;
     const QList<RemovedGame> removed = Removed(folder);
@@ -224,7 +235,6 @@ Library Load(const QString& folder) {
         if (app.game_args.isEmpty()) {
             app.game_args = {QStringLiteral("%ROM%")};
         }
-        app.menu_args = Strings(root.value(QStringLiteral("menu_args")));
         app.fullscreen_args = Strings(root.value(QStringLiteral("fullscreen_args")));
         app.short_name = root.value(QStringLiteral("short")).toString();
         app.order = root.value(QStringLiteral("order")).toInt(-1);
@@ -437,6 +447,7 @@ QString ConsoleFull(const QString& key, const QString& otherwise) {
         {QStringLiteral("psp"), QStringLiteral("PSP")},           {QStringLiteral("psvita"), QStringLiteral("PS Vita")},
         {QStringLiteral("3ds"), QStringLiteral("Nintendo 3DS")},  {QStringLiteral("nds"), QStringLiteral("Nintendo DS")},
         {QStringLiteral("dc"), QStringLiteral("Dreamcast")},      {QStringLiteral("switch"), QStringLiteral("Nintendo Switch")},
+        {QStringLiteral("saturn"), QStringLiteral("Sega Saturn")},  {QStringLiteral("pc98"), QStringLiteral("PC-98")},
         {QStringLiteral("wii"), QStringLiteral("Nintendo Wii")},
         {QStringLiteral("gc"), QStringLiteral("Nintendo GameCube")},
         {QStringLiteral("xbox"), QStringLiteral("Xbox")},
@@ -453,30 +464,6 @@ QString ConsoleFull(const QString& key, const QString& otherwise) {
         }
     }
     return otherwise;
-}
-
-QList<Game> DistinctGames(const QList<Game>& games) {
-    QList<Game> out;
-    QSet<QString> seen;
-    for (const Game& game : games) {
-        const QString key = game.app + QLatin1Char('\n') + game.id;
-        if (!seen.contains(key)) {
-            seen.insert(key);
-            out.append(game);
-        }
-    }
-    return out;
-}
-
-QString TimeText(qint64 active_ms) {
-    const qint64 minutes = active_ms / 60000;
-    if (minutes < 1) {
-        return active_ms > 0 ? QStringLiteral("under a minute") : QStringLiteral("not yet");
-    }
-    if (minutes < 60) {
-        return QStringLiteral("%1m").arg(minutes);
-    }
-    return QStringLiteral("%1h %2m").arg(minutes / 60).arg(minutes % 60, 2, 10, QLatin1Char('0'));
 }
 
 QString CountText(qint64 count) {

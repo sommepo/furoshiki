@@ -114,6 +114,7 @@ bool See(SqliteDb& db, const QString& game, const QString& source_id, qint64 tim
 /// A line that repeats the one just before it (ClearDuplicateLines).
 struct RepeatedLine {
     qint64 id{};
+    qint64 kept{}; ///< The line of its run that stays
     std::optional<qint64> session_id;
     qint64 ts{};
     bool choice{};
@@ -142,6 +143,7 @@ QList<RepeatedLine> RepeatedLines(SqliteDb& db, const QString& game) {
             }
             for (qsizetype i = 0; i < run.size(); ++i) {
                 if (i != keep) {
+                    run[i].kept = run[keep].id;
                     out.append(run[i]);
                 }
             }
@@ -253,6 +255,9 @@ ReaderDatabase::ReaderDatabase(const QString& path) {
         db.Exec("ALTER TABLE daily ADD COLUMN before_recalc_ms INTEGER");
         db.SetUserVersion(5);
     }
+    // The lines of one session (SessionSources), which every return to a game and every line counted
+    // by hand asks for. An older program keeps it up without knowing it.
+    db.Exec("CREATE INDEX IF NOT EXISTS lines_session ON lines(session_id, source_id)");
     // Reading that was deleted, with its session (DeleteReading). A table of its own that nothing
     // older reads, so the version stays and an older program still opens the file.
     db.Exec(
@@ -274,6 +279,8 @@ ReaderDatabase::ReaderDatabase(const QString& path) {
             "raw_active_ms INTEGER,"
             "before_recalc_ms INTEGER,"
             "PRIMARY KEY (deletion, session_id, day)) WITHOUT ROWID");
+    // The lines with a star, by their id, in a table of its own for the same reason.
+    db.Exec("CREATE TABLE IF NOT EXISTS starred_lines (line INTEGER PRIMARY KEY)");
 }
 
 void ReaderDatabase::CountLookup(const QString& expression, const QString& reading,
@@ -372,21 +379,26 @@ qint64 ReaderDatabase::InsertLine(const QString& game, const TextLine& line,
 }
 
 QList<BacklogEntry> ReaderDatabase::RecentLines(const QString& game, int limit,
-                                                std::optional<qint64> before_id) {
+                                                std::optional<qint64> before_id, bool starred) {
     QMutexLocker lock(&mutex);
     if (!before_id) {
-        return QueryLines("game = ?", {game}, limit);
+        return QueryLines("game = ?", {game}, limit, false, starred);
     }
-    return QueryLines("game = ? AND id < ?", {game, QString::number(*before_id)}, limit);
+    return QueryLines("game = ? AND id < ?", {game, QString::number(*before_id)}, limit, false, starred);
 }
 
-QList<BacklogEntry> ReaderDatabase::LinesAfter(const QString& game, qint64 after_id, int limit) {
+QList<BacklogEntry> ReaderDatabase::LatestLines(int limit, qint64 before_id) {
     QMutexLocker lock(&mutex);
-    return QueryLines("game = ? AND id > ?", {game, QString::number(after_id)}, limit, true);
+    return before_id < 0 ? QueryLines("1", {}, limit) : QueryLines("id < CAST(? AS INTEGER)", {QString::number(before_id)}, limit);
+}
+
+QList<BacklogEntry> ReaderDatabase::LinesAfter(const QString& game, qint64 after_id, int limit, bool starred) {
+    QMutexLocker lock(&mutex);
+    return QueryLines("game = ? AND id > ?", {game, QString::number(after_id)}, limit, true, starred);
 }
 
 QList<BacklogEntry> ReaderDatabase::SearchLines(const QString& game, const QString& query,
-                                                int limit) {
+                                                int limit, bool starred) {
     QString escaped = query;
     escaped.replace(u'\\', QStringLiteral("\\\\"));
     escaped.replace(u'%', QStringLiteral("\\%"));
@@ -394,7 +406,14 @@ QList<BacklogEntry> ReaderDatabase::SearchLines(const QString& game, const QStri
     const QString pattern = u'%' + escaped + u'%';
     QMutexLocker lock(&mutex);
     return QueryLines("game = ? AND (text LIKE ? ESCAPE '\\' OR speaker LIKE ? ESCAPE '\\')",
-                      {game, pattern, pattern}, limit);
+                      {game, pattern, pattern}, limit, false, starred);
+}
+
+void ReaderDatabase::SetLineStarred(qint64 id, bool starred) {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Statement(db, starred ? "INSERT OR IGNORE INTO starred_lines(line) VALUES(?)" : "DELETE FROM starred_lines WHERE line = ?")
+        .Bind(1, id)
+        .Run();
 }
 
 qint64 ReaderDatabase::LineCount(const QString& game) {
@@ -404,11 +423,11 @@ qint64 ReaderDatabase::LineCount(const QString& game) {
 }
 
 QList<BacklogEntry> ReaderDatabase::QueryLines(const char* where, const QList<QString>& arguments,
-                                               int limit, bool oldest_first) {
+                                               int limit, bool oldest_first, bool starred) {
     const std::string sql =
         std::string("SELECT id, game, ts, channel, speaker, text, ruby, source_id, meta, chars, "
-                    "reread, session_id FROM lines WHERE ") +
-        where + (oldest_first ? " ORDER BY id ASC LIMIT " : " ORDER BY id DESC LIMIT ") + std::to_string(limit);
+                    "reread, session_id, id IN (SELECT line FROM starred_lines) FROM lines WHERE ") +
+        where + (starred ? " AND id IN (SELECT line FROM starred_lines)" : "") + (oldest_first ? " ORDER BY id ASC LIMIT " : " ORDER BY id DESC LIMIT ") + std::to_string(limit);
     SqliteDb::Statement statement(db, sql.c_str());
     BindAll(statement, arguments);
     QList<BacklogEntry> out;
@@ -431,6 +450,7 @@ QList<BacklogEntry> ReaderDatabase::QueryLines(const char* where, const QList<QS
         entry.characters = static_cast<int>(statement.Int(9));
         entry.reread = statement.Int(10) != 0;
         entry.counted = !statement.IsNull(11) && entry.characters > 0;
+        entry.starred = statement.Int(12) != 0;
         out.append(entry);
     }
     return out;
@@ -850,6 +870,16 @@ std::optional<BacklogEntry> ReaderDatabase::UncountedLineOf(const QString& game,
     return found.isEmpty() ? std::nullopt : std::make_optional(found.first());
 }
 
+void ReaderDatabase::RemoveUncounted(const QString& game, const QString& text) {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Statement(db, "DELETE FROM lines WHERE id = (SELECT id FROM lines WHERE game = ? AND text = ? "
+                            "AND session_id IS NULL ORDER BY id DESC LIMIT 1) "
+                            "AND id NOT IN (SELECT line FROM starred_lines)")
+        .Bind(1, game)
+        .Bind(2, text)
+        .Run();
+}
+
 void ReaderDatabase::SetLineCounted(qint64 id, const LineAccounting& accounting) {
     QMutexLocker lock(&mutex);
     SqliteDb::Statement statement(
@@ -978,6 +1008,8 @@ int ReaderDatabase::ClearDuplicateLines(const QString& game) {
     SqliteDb::Transaction transaction(db);
     for (const RepeatedLine& r : to_delete) {
         SqliteDb::Statement(db, "DELETE FROM lines WHERE id = ?").Bind(1, r.id).Run();
+        SqliteDb::Statement(db, "UPDATE OR IGNORE starred_lines SET line = ? WHERE line = ?").Bind(1, r.kept).Bind(2, r.id).Run();
+        SqliteDb::Statement(db, "DELETE FROM starred_lines WHERE line = ?").Bind(1, r.id).Run();
         if (r.session_id.has_value() && r.chars > 0) {
             TakeOutOfDaily(db, *r.session_id, ReadingRules::ReadingDay(r.ts), r.chars, r.choice,
                            r.reread);

@@ -135,6 +135,7 @@ public:
     [[nodiscard]] ReadingSource::About Source() const;
     /// A line already presented turned out to be the beginning of the next one (text that was
     /// still being written when it was handed over): it is taken back out of what was counted.
+    /// It leaves the backlog too, unless it is starred.
     void TakeBack(const ReaderApp::TextLine& line);
     /**
      * Counts a backlog line, or takes it out of what was counted, by hand
@@ -144,6 +145,9 @@ public:
      * for the session's worker; a database error is thrown here.
      */
     bool SetLineCounted(qint64 id, bool counted);
+    /// The same without waiting for the database's thread: `then` is called on the main thread,
+    /// unless `owner` is gone by then, with whether the line changed, or nothing when it failed.
+    void SetLineCountedLater(qint64 id, bool counted, QObject* owner, std::function<void(std::optional<bool>)> then);
     /// Removes the lines of `game` that repeat the line just before them
     /// (ReaderDatabase::ClearDuplicateLines) the same way: how many were removed.
     int ClearDuplicateLines(const QString& game);
@@ -310,6 +314,8 @@ private:
     void Heartbeat();
     /// Runs `task` on the worker thread, after everything queued before it.
     void OnWorker(std::function<void()> task);
+    /// SetLineCounted's work, on the worker's thread.
+    bool CountStored(qint64 id, bool counted);
     /// The same, and waits for it; what it throws is thrown here. Main thread.
     void OnWorkerAndWait(const std::function<void()>& task);
 
@@ -333,6 +339,7 @@ private:
     QList<QPointer<ReadingSource>> sources;
     QPointer<ReadingSource> active_source;
     QString title_id;
+    QString paused_in; ///< the game read last: a pause of the reading clock lasts while it is read
     QString console_name;
     QHash<QString, QString> names_of;
     QString title;

@@ -11,14 +11,19 @@
 #include <optional>
 #include <type_traits>
 #include "anki/decks.h"
+#include "anki/card_template.h"
+#include "anki/field_style.h"
 #include "anki/refusals.h"
+#include "controllers/game_marks.h"
 #include "cores/core_folder.h"
 #include "cores/core_index.h"
 #include "cores/ed25519.h"
 #include "jni_text.h"
 #include "library/console_rules.h"
 #include "library/discs.h"
+#include "library/missing_games.h"
 #include "library/scan_rules.h"
+#include "library/spine_styles.h"
 #include "logs/log_rules.h"
 #include "ocr/ocr_text.h"
 #include "ocr/ocr_watch.h"
@@ -26,6 +31,7 @@
 #include "reader/desktop/steam_bridge.h"
 #include "reader/lookup/deinflector.h"
 #include "reader/lookup/dictionary_titles.h"
+#include "reader/lookup/frequency.h"
 #include "reader/lookup/function_words.h"
 #include "reader/lookup/word_forms.h"
 #include "reader/lookup/word_split.h"
@@ -115,6 +121,16 @@ std::vector<std::string> Strings(const ScriptStore::Entry& entry) {
     files.insert(files.end(), entry.data.begin(), entry.data.end());
     for (const ScriptStore::File& file : files) {
         out.insert(out.end(), {file.file, file.sha256, std::to_string(file.size)});
+    }
+    return out;
+}
+
+/// Each field's name and value in turn.
+Anki::NoteFields NoteFieldsFrom(JNIEnv* env, jobjectArray strings) {
+    const std::vector<std::string> from = FromJava(env, strings);
+    Anki::NoteFields out;
+    for (std::size_t at = 0; at + 1 < from.size(); at += 2) {
+        out.emplace_back(from[at], from[at + 1]);
     }
     return out;
 }
@@ -227,6 +243,27 @@ jobjectArray CoreOr(JNIEnv* env, const Cores::PackedCore& core, const std::strin
 
 extern "C" {
 
+// ---- controllers/game_marks.h ----
+
+JNIEXPORT jobjectArray JNICALL LOGIC(marksInGame)(JNIEnv* env, jclass, jstring console, jobjectArray places, jobjectArray own,
+                                                  jobjectArray moved) {
+    const std::string key = FromJava(env, console);
+    const std::vector<std::string> at = FromJava(env, places), marks = FromJava(env, own), pairs = FromJava(env, moved);
+    Controllers::Moved map;
+    for (std::size_t i = 0; i + 1 < pairs.size(); i += 2) {
+        map.emplace_back(pairs[i], pairs[i + 1]);
+    }
+    std::vector<std::string> out;
+    for (std::size_t i = 0; i < at.size() && i < marks.size(); ++i) {
+        out.push_back(Controllers::MarkInGame(key, at[i], Controllers::App::Android, map, marks[i]));
+    }
+    return ToJava(env, out);
+}
+
+JNIEXPORT jstring JNICALL LOGIC(marksExample)(JNIEnv* env, jclass, jboolean playstation) {
+    return ToJava(env, Controllers::ExampleConsole(playstation != JNI_FALSE));
+}
+
 // ---- saves/psp_stick.h ----
 
 JNIEXPORT jstring JNICALL LOGIC(pspFolder)(JNIEnv* env, jclass, jstring stick) {
@@ -305,10 +342,96 @@ JNIEXPORT jstring JNICALL LOGIC(consoleName)(JNIEnv* env, jclass, jstring consol
     return ToJava(env, Library::ConsoleName(FromJava(env, console)));
 }
 
+// ---- library/spine_styles.h ----
+
+/// Null for a console whose games get no drawn spine. NativeLogic.kt says what the numbers are.
+JNIEXPORT jintArray JNICALL LOGIC(spineStyle)(JNIEnv* env, jclass, jstring console) {
+    const Library::SpineStyle* style = Library::SpineStyleOf(Library::SpinePlatformOf(FromJava(env, console)));
+    if (style == nullptr) {
+        return nullptr;
+    }
+    const auto thousandths = [](double value) { return static_cast<jint>(value * 1000 + 0.5); };
+    const jint numbers[] = {thousandths(style->shape), static_cast<jint>(style->body), static_cast<jint>(style->ink),
+                            static_cast<jint>(style->band), static_cast<jint>(style->band_ink), thousandths(style->band_share),
+                            static_cast<jint>(style->rule), static_cast<jint>(style->foot), static_cast<jint>(style->foot_ink),
+                            style->serial ? 1 : 0};
+    const jintArray out = env->NewIntArray(static_cast<jsize>(std::size(numbers)));
+    if (out != nullptr) {
+        env->SetIntArrayRegion(out, 0, static_cast<jsize>(std::size(numbers)), numbers);
+    }
+    return out;
+}
+
+JNIEXPORT jstring JNICALL LOGIC(spineName)(JNIEnv* env, jclass, jstring console) {
+    const Library::SpineStyle* style = Library::SpineStyleOf(Library::SpinePlatformOf(FromJava(env, console)));
+    return ToJava(env, std::string(style != nullptr ? style->name : ""));
+}
+
+// ---- library/missing_games.h ----
+
+/// The positions, in the published games given, of those to show as missing.
+JNIEXPORT jintArray JNICALL LOGIC(missingGames)(JNIEnv* env, jclass, jobjectArray places, jobjectArray ids, jobjectArray titles, jobjectArray records,
+                                                jobjectArray heldPlaces, jobjectArray heldIds, jobjectArray heldRecords) {
+    return Guarded(env, [&]() -> jintArray {
+        const std::vector<std::string> place = FromJava(env, places), id = FromJava(env, ids), title = FromJava(env, titles), record = FromJava(env, records);
+        const std::vector<std::string> held_place = FromJava(env, heldPlaces), held_id = FromJava(env, heldIds), held_record = FromJava(env, heldRecords);
+        std::vector<Library::PublishedGame> published;
+        for (std::size_t i = 0; i < id.size(); ++i) {
+            published.push_back({place.at(i), id[i], title.at(i), record.at(i)});
+        }
+        std::vector<Library::HeldGame> held;
+        for (std::size_t i = 0; i < held_id.size(); ++i) {
+            held.push_back({held_place.at(i), held_id[i], held_record.at(i)});
+        }
+        const std::vector<std::size_t> missing = Library::MissingGames(published, held);
+        const std::vector<jint> at(missing.begin(), missing.end());
+        const jintArray out = env->NewIntArray(static_cast<jsize>(at.size()));
+        if (out != nullptr) {
+            env->SetIntArrayRegion(out, 0, static_cast<jsize>(at.size()), at.data());
+        }
+        return out;
+    });
+}
+
 // ---- anki/decks.h ----
 
 JNIEXPORT jobjectArray JNICALL LOGIC(otherDecks)(JNIEnv* env, jclass, jstring usual, jobjectArray set) {
     return ToJava(env, Anki::OtherDecks(FromJava(env, usual), FromJava(env, set)));
+}
+
+// ---- anki/field_style.h ----
+
+JNIEXPORT jboolean JNICALL LOGIC(takesStyle)(JNIEnv* env, jclass, jstring field_template) {
+    return Anki::TakesStyle(FromJava(env, field_template));
+}
+JNIEXPORT jboolean JNICALL LOGIC(hasFieldMark)(JNIEnv* env, jclass, jstring style, jboolean word, jstring mark) {
+    return Anki::HasMark(FromJava(env, style), word, FromJava(env, mark));
+}
+JNIEXPORT jstring JNICALL LOGIC(toggleFieldMark)(JNIEnv* env, jclass, jstring style, jboolean word, jstring mark) {
+    return ToJava(env, Anki::ToggleMark(FromJava(env, style), word, FromJava(env, mark)));
+}
+JNIEXPORT jstring JNICALL LOGIC(highlightColour)(JNIEnv* env, jclass, jstring name) {
+    return ToJava(env, std::string(Anki::HighlightColour(FromJava(env, name))));
+}
+JNIEXPORT jstring JNICALL LOGIC(styleWord)(JNIEnv* env, jclass, jstring sentence, jstring style) {
+    return ToJava(env, Anki::StyleWord(FromJava(env, sentence), FromJava(env, style)));
+}
+JNIEXPORT jstring JNICALL LOGIC(styleField)(JNIEnv* env, jclass, jstring value, jstring style) {
+    return ToJava(env, Anki::StyleField(FromJava(env, value), FromJava(env, style)));
+}
+
+// ---- anki/card_template.h ----
+
+JNIEXPORT jstring JNICALL LOGIC(cardPage)(JNIEnv* env, jclass, jstring front, jstring back, jstring name, jstring css, jobjectArray fields,
+                                          jboolean back_side) {
+    const Anki::CardType type{FromJava(env, name), FromJava(env, front), FromJava(env, back)};
+    return ToJava(env, Anki::CardPage(type, FromJava(env, css), NoteFieldsFrom(env, fields), back_side));
+}
+JNIEXPORT jstring JNICALL LOGIC(fieldsPage)(JNIEnv* env, jclass, jobjectArray fields) {
+    return ToJava(env, Anki::FieldsPage(NoteFieldsFrom(env, fields)));
+}
+JNIEXPORT jboolean JNICALL LOGIC(cardHasScript)(JNIEnv* env, jclass, jstring front, jstring back) {
+    return Anki::HasScript({{}, FromJava(env, front), FromJava(env, back)});
 }
 
 // ---- anki/refusals.h ----
@@ -323,6 +446,14 @@ JNIEXPORT jstring JNICALL LOGIC(ankiRefusal)(JNIEnv* env, jclass, jstring said, 
 
 JNIEXPORT jint JNICALL LOGIC(namedDictionary)(JNIEnv* env, jclass, jstring wanted, jobjectArray names) {
     return ReaderLookup::NamedDictionary(FromJava(env, wanted), FromJava(env, names));
+}
+
+JNIEXPORT jstring JNICALL LOGIC(kindOfTitle)(JNIEnv* env, jclass, jstring title) {
+    return ToJava(env, ReaderLookup::KindOfTitle(FromJava(env, title)));
+}
+
+JNIEXPORT jstring JNICALL LOGIC(categoryOfTitle)(JNIEnv* env, jclass, jstring title) {
+    return ToJava(env, ReaderLookup::CategoryOfTitle(FromJava(env, title)));
 }
 
 // ---- library/console_rules.h ----
@@ -460,6 +591,21 @@ JNIEXPORT jint JNICALL LOGIC(wordClass)(JNIEnv* env, jclass, jstring rules) {
     return ReaderLookup::WordClass::Parse(FromJava(env, rules));
 }
 
+JNIEXPORT jobjectArray JNICALL LOGIC(listedSpellings)(JNIEnv* env, jclass, jstring definition) {
+    return Guarded(env, [&] { return ToJava(env, ReaderLookup::ListedSpellings(FromJava(env, definition))); });
+}
+
+JNIEXPORT jobjectArray JNICALL LOGIC(readFrequency)(JNIEnv* env, jclass, jstring json) {
+    return Guarded(env, [&]() -> jobjectArray {
+        const auto entry = ReaderLookup::ReadFrequency(FromJava(env, json));
+        if (!entry) {
+            return nullptr;
+        }
+        return ToJava(env, std::vector<std::string>{entry->reading, entry->number ? ReaderLookup::FrequencyNumber(*entry->number) : std::string(),
+                                                    entry->display});
+    });
+}
+
 JNIEXPORT jobjectArray JNICALL LOGIC(wordForms)(JNIEnv* env, jclass, jstring expression, jstring reading) {
     return Guarded(env, [&]() -> jobjectArray {
         const auto forms = ReaderLookup::WordForms(Jni::Units(env, expression), Jni::Units(env, reading));
@@ -571,6 +717,15 @@ JNIEXPORT jintArray JNICALL LOGIC(splitWords)(JNIEnv* env, jclass, jstring text,
             out.insert(out.end(), {span.first, span.last});
         }
         return Ints(env, out);
+    });
+}
+
+JNIEXPORT jint JNICALL LOGIC(movedStart)(JNIEnv* env, jclass, jstring text, jbooleanArray readable, jint first, jint last, jint by,
+                                         jint longest) {
+    return Guarded(env, [&]() -> jint {
+        std::vector<jboolean> units(static_cast<std::size_t>(env->GetArrayLength(readable)));
+        env->GetBooleanArrayRegion(readable, 0, static_cast<jsize>(units.size()), units.data());
+        return ReaderLookup::MovedStart(Jni::Units(env, text), std::vector<bool>(units.begin(), units.end()), first, last, by, longest);
     });
 }
 
@@ -715,6 +870,10 @@ JNIEXPORT jstring JNICALL LOGIC(scriptTitleId)(JNIEnv* env, jclass, jstring file
 JNIEXPORT jobjectArray JNICALL LOGIC(scriptDescription)(JNIEnv* env, jclass, jstring source) {
     const auto said = ScriptStore::Describe(FromJava(env, source));
     return ToJava(env, std::vector{said.title, said.reads, said.version, said.audio, said.touch, said.buttons, said.console});
+}
+
+JNIEXPORT jstring JNICALL LOGIC(scriptConsoleRead)(JNIEnv* env, jclass, jstring source) {
+    return ToJava(env, ScriptStore::ConsoleReadBy(FromJava(env, source)));
 }
 
 JNIEXPORT jobjectArray JNICALL LOGIC(scriptList)(JNIEnv* env, jclass, jbyteArray json, jstring pattern, jboolean engines,

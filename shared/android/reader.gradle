@@ -43,10 +43,12 @@ readerAdd(android.sourceSets.test.kotlin, new File(readerOut, "test"))
 tasks.named("preBuild") { dependsOn readerSources }
 
 // libreader_logic.so, the rules every app shares (native/). An app with a native build of its own
-// takes the folder in there; one without has it built from here.
-if (android.externalNativeBuild.cmake.path == null) {
+// takes the folder in there; one without has it built from here, with the dictionary engine in it.
+def readerOwnNative = android.externalNativeBuild.cmake.path != null
+if (!readerOwnNative) {
     android.externalNativeBuild.cmake.path = new File(readerShared, "native/CMakeLists.txt")
-    android.defaultConfig.externalNativeBuild.cmake.arguments("-DREADER_LOGIC_PACKAGE=" + android.namespace)
+    android.defaultConfig.externalNativeBuild.cmake.arguments(
+        "-DREADER_LOGIC_PACKAGE=" + android.namespace, "-DREADER_LOGIC_DICT=ON")
     android.defaultConfig.externalNativeBuild.cmake.targets("reader_logic_jni")
 }
 
@@ -87,7 +89,7 @@ def readerLogicHost = tasks.register("readerLogicHost") {
         def bin = sdkCmake()
         run([bin + "cmake", "-S", native_.path, "-B", readerLogicBuild.path, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
              "-DCMAKE_MAKE_PROGRAM=" + (bin ? bin + "ninja" : "ninja"), "-DCMAKE_CXX_COMPILER=" + compiler,
-             "-DREADER_LOGIC_PACKAGE=" + app])
+             "-DREADER_LOGIC_PACKAGE=" + app, "-DREADER_LOGIC_DICT=" + (readerOwnNative ? "OFF" : "ON")])
         run([bin + "cmake", "--build", readerLogicBuild.path, "--target", "reader_logic_jni", "-j", System.getenv("READER_JOBS") ?: "4"])
     }
 }

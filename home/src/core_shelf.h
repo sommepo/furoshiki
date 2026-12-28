@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -77,6 +78,48 @@ struct CoreRow {
     [[nodiscard]] bool Update() const { return installed && !built_in && listed && !local && latest > revision && pending.isEmpty(); }
 };
 
+/// A size as the pages say it: "9.4 MB", "84 MB", "1.2 GB"; nothing for none.
+inline QString SizeSaid(qint64 bytes) {
+    if (bytes <= 0) {
+        return {};
+    }
+    const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
+    return mb < 10     ? QStringLiteral("%1 MB").arg(mb, 0, 'f', 1)
+           : mb < 1000 ? QStringLiteral("%1 MB").arg(qRound(mb))
+                       : QStringLiteral("%1 GB").arg(mb / 1024.0, 0, 'f', 1);
+}
+
+/// The cores to offer for `consoles`, the systems of the library's games: one that can be
+/// downloaded for each system, in the page's order. Never one that is installed, that waits for a
+/// restart, or that the user removed.
+struct MissingCores {
+    QStringList ids, systems;
+    qint64 bytes{}; ///< Their downloads together
+};
+inline MissingCores MissingFor(const QList<CoreRow>& rows, QSet<QString> consoles) {
+    MissingCores out;
+    for (const CoreRow& row : rows) {
+        if (row.installed) {
+            consoles.remove(row.console); // its games have a core, whichever others are offered
+        }
+    }
+    for (const CoreRow& row : rows) {
+        if (row.Suggest() && consoles.remove(row.console)) {
+            out.ids.append(row.id);
+            out.systems.append(row.system.isEmpty() ? row.id : row.system);
+            out.bytes += row.download_size;
+        }
+    }
+    return out;
+}
+
+/// The room that installing some cores takes, all of them together.
+struct CoreSpace {
+    qint64 needed{};
+    qint64 free{-1}; ///< -1 when not known
+    [[nodiscard]] bool Enough() const { return free < 0 || needed <= free; }
+};
+
 /// What the Cores page shows while a download runs.
 struct CoreWork {
     bool busy{};
@@ -101,7 +144,10 @@ public:
     [[nodiscard]] virtual QString IndexProblem() const = 0;
     [[nodiscard]] virtual CoreWork Work() const = 0;
 
-    /// Installs or updates the given cores from the index, one after another.
+    /// The room for installing the given cores beside those already on their way.
+    [[nodiscard]] virtual CoreSpace SpaceFor(const QStringList& ids) const = 0;
+    /// Installs or updates the given cores from the index, one after another. Where they do not
+    /// all fit, none is started and `say` hears why.
     virtual void Install(const QStringList& ids) = 0;
     /// What a core's zip from a file is: its system, name and revision for the question asked
     /// before it is installed. False, with `error` for the user, when it is no core.

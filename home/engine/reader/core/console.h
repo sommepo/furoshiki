@@ -16,7 +16,7 @@
 // `case`, a `constexpr`) does not build here and is changed to take the value at run time.
 //
 // The program builds the shared engine from its source (shared/reader/core) with this file
-// and registers.h before the fork's on the include path (CMakeLists.txt, HOME_CORES).
+// and registers.h before the fork's on the include path (CMakeLists.txt).
 
 namespace Reader::ConsoleTraits {
 

@@ -20,6 +20,7 @@
 #include <QRegularExpression>
 #include "anki/refusals.h"
 #include "reader/desktop/anki.h"
+#include "reader/desktop/anki_index.h"
 #include "reader/desktop/card_builder.h"
 #include "reader/desktop/word_audio.h"
 #include "reader/desktop/text_line.h"
@@ -209,7 +210,7 @@ Added AddNote(const std::function<qint64(const QMap<QString, QString>&)>& add,
               const QString& known) {
     const QMap<QString, QString> first = known.isEmpty() ? fields : With(fields, known, url, title);
     try {
-        return {add(first), first == fields ? QString() : known};
+        return {add(first), first == fields ? QString() : known, first};
     } catch (const AnkiError& error) {
         const QString field = AskedFor(error.Message());
         if (field.isEmpty()) {
@@ -219,7 +220,7 @@ Added AddNote(const std::function<qint64(const QMap<QString, QString>&)>& add,
         if (second == first) {
             throw; // nothing to give, or it has one and is refused all the same
         }
-        return {add(second), field};
+        return {add(second), field, second};
     }
 }
 
@@ -246,6 +247,46 @@ QStringList AnkiConnectClient::ModelNames() {
 QStringList AnkiConnectClient::FieldNames(const QString& model) {
     const QJsonObject params{{QStringLiteral("modelName"), model}};
     return Strings(Invoke(QStringLiteral("modelFieldNames"), &params));
+}
+
+QList<Anki::CardType> AnkiConnectClient::CardTypes(const QString& model) {
+    QList<Anki::CardType> out;
+    const auto add = [&out](const QString& name, const QJsonValue& front, const QJsonValue& back) {
+        out.append({name.toStdString(), front.toString().toStdString(), back.toString().toStdString()});
+    };
+    try {
+        // The whole note type, whose card types are a list in Anki's order.
+        const QJsonObject params{{QStringLiteral("modelNames"), QJsonArray{model}}};
+        const QJsonValue found = Invoke(QStringLiteral("findModelsByName"), &params);
+        for (const QJsonValue& type : found.toArray().at(0).toObject().value(QStringLiteral("tmpls")).toArray()) {
+            add(type[QStringLiteral("name")].toString(), type[QStringLiteral("qfmt")], type[QStringLiteral("afmt")]);
+        }
+    } catch (const AnkiRefused&) {
+        // An older AnkiConnect, which knows only the action below.
+    }
+    if (!out.isEmpty()) {
+        return out;
+    }
+    const QJsonObject params{{QStringLiteral("modelName"), model}};
+    const QJsonObject types = Invoke(QStringLiteral("modelTemplates"), &params).toObject();
+    // Qt keeps no order of an answer's names: Card 2 goes before Card 10.
+    QStringList names = types.keys();
+    const auto place = [](const QString& name) {
+        static const QRegularExpression Last(QStringLiteral("^(.*?)(\\d*)$"));
+        const QRegularExpressionMatch parts = Last.match(name);
+        return std::pair(parts.captured(1), parts.captured(2).toInt());
+    };
+    std::ranges::stable_sort(names, {}, place);
+    for (const QString& name : names) {
+        const QJsonObject sides = types.value(name).toObject();
+        add(name, sides.value(QStringLiteral("Front")), sides.value(QStringLiteral("Back")));
+    }
+    return out;
+}
+
+QString AnkiConnectClient::Styling(const QString& model) {
+    const QJsonObject params{{QStringLiteral("modelName"), model}};
+    return Invoke(QStringLiteral("modelStyling"), &params).toObject().value(QStringLiteral("css")).toString();
 }
 
 QString AnkiConnectClient::StoreMedia(const QByteArray& data, const QString& preferred_name) {
@@ -794,6 +835,44 @@ QString CardJob::Title() const {
 
 namespace CardDelivery {
 
+namespace {
+/// A field's value as two are compared in TakeBack: markup counts, since a picture or a style put in
+/// by hand is a change too. Anki stores text in its composed form.
+QString Same(const QString& value) {
+    return value.normalized(QString::NormalizationForm_C).trimmed();
+}
+
+/// Whether the note holds what it was sent with and nothing else. A field the note type does not
+/// have was left out by Anki.
+bool AsSent(const QMap<QString, QString>& held, const QMap<QString, QString>& sent) {
+    bool any = false;
+    for (auto it = held.constBegin(); it != held.constEnd(); ++it) {
+        const QString now = Same(*it);
+        if (now != Same(sent.value(it.key()))) {
+            return false;
+        }
+        any = any || !now.isEmpty();
+    }
+    return any;
+}
+} // namespace
+
+Taken TakeBack(AnkiConnectClient& client, const Delivered& delivered) {
+    if (delivered.kind != Delivered::Kind::Added || delivered.guessed || delivered.note == 0) {
+        return Taken::Changed;
+    }
+    for (const AnkiConnectClient::NoteFields& note : client.NotesInfo({delivered.note})) {
+        if (note.id != delivered.note) {
+            continue; // an empty entry: the note is gone
+        }
+        if (!AsSent(note.fields, delivered.fields)) {
+            return Taken::Changed;
+        }
+        client.DeleteNotes({delivered.note});
+    }
+    return Taken::Removed;
+}
+
 Delivered Deliver(AnkiConnectClient& client, CardJob& job, const Media& media, const Options& options,
                   const std::function<void(const CardJob&)>& record) {
     const bool look = ShouldFindExisting(job.duplicates, job.update_existing);
@@ -898,6 +977,7 @@ Delivered Deliver(AnkiConnectClient& client, CardJob& job, const Media& media, c
             if (arrived != 0) {
                 delivered.kind = Delivered::Kind::Added;
                 delivered.note = arrived;
+                delivered.guessed = true;
                 return delivered;
             }
         }
@@ -913,6 +993,7 @@ Delivered Deliver(AnkiConnectClient& client, CardJob& job, const Media& media, c
             fields, job.game_url, job.game_title, options.address_field);
         delivered.kind = Delivered::Kind::Added;
         delivered.note = added.id;
+        delivered.fields = added.fields;
         if (added.field != options.address_field) {
             delivered.address_field = added.field;
         }

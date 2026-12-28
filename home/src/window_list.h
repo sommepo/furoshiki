@@ -54,6 +54,13 @@ struct Candidate {
 /// Its picture as it is now (its inside, without the frame); null when it cannot be had
 /// (closed, minimized).
 [[nodiscard]] QImage Grab(const Entry& window);
+/// Grab for a window that another program draws: it waits for that program, for as long as the game
+/// hangs, so it is done beside the window's thread. `done` is called on this thread, with a null
+/// picture when the game has not answered after five seconds. One picture of a window at a time:
+/// whoever asks meanwhile is handed that one.
+void GrabAside(const Entry& window, QObject* owner, std::function<void(const QImage&)> done);
+/// Whether a picture of the window is being taken that way now.
+[[nodiscard]] bool Grabbing(const Entry& window);
 /// The window's picture as the screen shows it, handed to `done` on this thread a moment later
 /// (null where none could be had). Where Grab sees only black (a game that draws through Vulkan
 /// on Linux), it is taken by the compositor: gamescopectl under gamescope, Spectacle on KDE's
@@ -76,6 +83,8 @@ struct Shot {
 /// Where its picture is on the screen, in Qt's own coordinates; empty where that is not known
 /// (a stand-in, unless READER_HOME_FAKE_WINDOW_PLACE says "x,y,w,h"; a window gone or hidden).
 [[nodiscard]] QRect Place(const Entry& window);
+/// Brings another program's window to the front, out of the task bar too. Nothing for a stand-in.
+void Raise(const Entry& window);
 /// The program's own window, for the stand-in list: its title, and how it is pictured.
 void SetOwn(const QString& title, std::function<QImage()> grab);
 

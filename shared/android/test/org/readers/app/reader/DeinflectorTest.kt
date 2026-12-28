@@ -32,6 +32,18 @@ class DeinflectorTest {
         }
     }
 
+    /** The spellings in a "forms" entry: shared/testdata/spellings.json. */
+    @Test
+    fun theSpellingsInAFormsEntryHaveNoSigns() {
+        val cases = TestData.read("spellings").getJSONArray("cases")
+        assertTrue(cases.length() > 0)
+        for (i in 0 until cases.length()) {
+            val definition = cases.getJSONArray(i).getString(0)
+            val expected = cases.getJSONArray(i).getJSONArray(1).let { list -> List(list.length()) { list.getString(it) } }
+            assertEquals(definition, expected, NativeLogic.listedSpellings(definition).toList())
+        }
+    }
+
     /** What a list of words to learn leaves out: shared/testdata/function_words.json. */
     @Test
     fun particlesAndNamesAndTheMostCommonWordsAreNotListed() {

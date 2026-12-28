@@ -13,6 +13,7 @@
 #include <QWidget>
 #include "controller_map.h"
 #include "pad_names.h"
+#include "pad_picture.h"
 #include "page_theme.h"
 
 namespace Home {
@@ -20,8 +21,8 @@ namespace Home {
 /**
  * The controller map: over the whole window, in the shelf's look, every action with the button
  * it is on and a Learn for each; a tab for all consoles and one for each console, whose own
- * mapping wins while its games play; the console's controller drawn beside, the action's
- * button lit on it, a button pressed glowing a moment. The controller works it (the window
+ * mapping wins while its games play; the tab's controller drawn beside (the console's own, or
+ * the one in the hand), the row's button lit on it, a button pressed glowing a moment. The controller works it (the window
  * hands it the buttons, ControllerScreen::Pressed), as do the mouse and the keys.
  */
 class ControllerScreen : public QWidget {
@@ -63,6 +64,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override; ///< Follows the window's size
 
 private:
     [[nodiscard]] double Scale() const;
@@ -87,6 +89,9 @@ private:
     void Say(const QString& text);
     void ShowRow(int row);
     void PaintPad(QPainter& p, const QRectF& area);
+    /// The consoles along one line, as many as there are: the line moves to keep the tab in hand
+    /// in the middle, by the wheel, and by the arrow at an end that has more.
+    void PaintTabs(QPainter& p, bool asking);
 
     Look look;
     ControllerMap::Store store;
@@ -116,10 +121,14 @@ private:
     [[nodiscard]] QString GameName(const QString& id) const;
     void Build();
     [[nodiscard]] QString HandName(const QString& input) const;
-    /// The pad every tab draws: the controller in the hand.
-    [[nodiscard]] const ControllerMap::Pad& ShownPad() const;
-    /// The console's own pad (its buttons and their names), else the controller in the hand.
+    /// The controller in the hand.
+    [[nodiscard]] const ControllerMap::Pad& HandPad() const;
+    /// The tab is a console's whose own controller is known.
+    [[nodiscard]] bool HasConsolePad() const;
+    /// The pad the tab draws and lists: the console's own, else the controller in the hand.
     [[nodiscard]] const ControllerMap::Pad& ConsolePad() const;
+    /// Where the tab's drawing has a button of the list: the console's A, wherever it is printed.
+    [[nodiscard]] QString SpotOf(const QString& id) const;
     /// A button's name on a drawn pad (the common gamepad's by the pad in the hand).
     [[nodiscard]] QString LabelIn(const ControllerMap::Pad& pad, const QString& id) const;
     QString hand_name;
@@ -136,18 +145,23 @@ private:
     int combos_hover{-1};
     int learning{-1};
     double top{0};
+    double strip{0};        ///< How far the line of consoles is moved to the left
+    double strip_to{0};     ///< Where it is going
+    int strip_tab{-1};      ///< The tab it was last moved for
+    qint64 strip_at{0};
     qint64 learn_since{0};
     QSet<QString> lit;
     QHash<QString, qint64> lit_at; ///< When a button last went down, for its glow
     QString notice;
     qint64 notice_at{0};
     QElapsedTimer clock;
+    PadPicture picture;
     QTimer frames;
     bool leaving{};
     qint64 left_at{0};
     struct Hit {
         QRectF area;
-        int kind; ///< 0 a tab, 1 a row, 2 a row's button, 3 Same as all consoles, 7 a row's Combo, 8 a combo list's entry, 9 a row's ×
+        int kind; ///< 0 a tab, 1 a row, 2 a row's button, 3 Same as all consoles, 7 a row's Combo, 8 a combo list's entry, 9 a row's ×, 10 the tabs' arrow (-1, 1)
         int index;
     };
     QList<Hit> hits;

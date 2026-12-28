@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <span>
 #include <format>
+#include <utility>
 #include "reader/core/audio_tap.h"
 #include "reader/core/engine.h"
 #include "reader/core/lua_api.h"
@@ -315,6 +316,7 @@ bool Engine::WantsHooks(const std::string& game_id_) const {
 
 void Engine::OnGameLoading(Host& host_) {
     std::scoped_lock lock{mutex};
+    EndTraceLocked();
     UnloadProfileLocked();
     host = &host_;
     modules.clear();
@@ -357,6 +359,8 @@ std::string Engine::GameId() const {
 void Engine::OnShutdown() {
     {
         std::scoped_lock lock{mutex};
+        // Before the profile goes: the layouts closed with it are not the script's doing.
+        EndTraceLocked();
         UnloadProfileLocked();
         host = nullptr;
         modules.clear();
@@ -701,7 +705,14 @@ std::string Engine::ReadMemory(u64 address, std::size_t size) const {
 
 void Engine::SetTrace(std::shared_ptr<ScriptTrace> trace_) {
     std::scoped_lock lock{mutex};
+    EndTraceLocked();
     trace = std::move(trace_);
+}
+
+void Engine::EndTraceLocked() {
+    if (const auto ended = std::exchange(trace, nullptr)) {
+        ended->Ended(frame);
+    }
 }
 
 void Engine::SetFrame(u64 frame_) {

@@ -11,6 +11,7 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QResource>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QThread>
 #include <quazip.h>
@@ -597,6 +598,17 @@ TEST_CASE("Dictionary: the words of a line, each with its entry", "[reader][dict
     REQUIRE(popup(Q(u"受けるなど"), 0) == QStringList{Q(u"受ける=受ける"), Q(u"受けるな=受ける")});
     REQUIRE(popup(Q(u"受けるなど"), 0, 4).first() == Q(u"受けるな=受ける"));
     REQUIRE(popup(Q(u"。"), 0).isEmpty());
+    // Kana in the middle of a word are looked up from its beginning; a kanji from itself.
+    const auto begins = [](const QString& line_text, const QString& at) {
+        TextLine line;
+        line.text = line_text;
+        return line_text.mid(DictionaryLookup::WordStart(line, static_cast<int>(line_text.indexOf(at))));
+    };
+    REQUIRE(begins(Q(u"ご注目ください。"), Q(u"ださい")) == Q(u"ください。"));
+    REQUIRE(begins(Q(u"でございます。"), Q(u"ざいます")) == Q(u"ございます。"));
+    REQUIRE(begins(Q(u"本などを読む"), Q(u"どを")) == Q(u"などを読む"));
+    REQUIRE(begins(Q(u"ご注目ください。"), Q(u"目く")) == Q(u"目ください。"));
+    REQUIRE(begins(Q(u"。"), Q(u"。")) == Q(u"。"));
 }
 
 TEST_CASE("Dictionary: a change to the dictionaries is counted", "[reader][dictionary]") {
@@ -702,6 +714,19 @@ TEST_CASE("Dictionary: frequencies and pitch are those of the right reading",
                  Frequency{QStringLiteral("b"), QStringLiteral("1500"), 1500.0, true},
                  Frequency{QStringLiteral("c"), QStringLiteral("high"), std::nullopt, false}}) == 1043);
     REQUIRE_FALSE(DictionaryLookup::ShownRank(kau.frequencies).has_value());
+}
+
+TEST_CASE("Dictionary: a frequency list may write its numbers as text", "[reader][dictionary]") {
+    Fixture f;
+    REQUIRE(f.importer.Import(f.Main()).ok);
+    REQUIRE(f.importer.Import(f.Archive(QStringLiteral("text-numbers.zip"),
+                                        {{QStringLiteral("index.json"),
+                                          Q(uR"({"title":"Texts","revision":"1","format":3,"frequencyMode":"rank-based"})")},
+                                         {QStringLiteral("term_meta_bank_1.json"), Q(uR"([["食べる","freq",{"value":"150"}]])")}})).ok);
+    const LookupResult taberu = f.lookup.Lookup(Q(u"食べる")).at(0);
+    REQUIRE(taberu.frequencies.size() == 1);
+    REQUIRE(taberu.frequencies.at(0).display == QStringLiteral("150"));
+    REQUIRE(taberu.frequencies.at(0).value == 150.0);
 }
 
 TEST_CASE("Dictionary: of two words of the same length, the more common comes first",
@@ -1350,6 +1375,22 @@ TEST_CASE("DictionaryLookup: whole-link filtering keeps exact matches and falls 
     // Falls back to prefix matches when the full string has no exact entry.
     const QList<LookupResult> fallback = DictionaryLookup::FilterWholeMatch(both, Q(u"天気予報を"));
     REQUIRE(fallback.size() == 2);
+}
+
+TEST_CASE("Settings: the popup stays open unless a time was chosen", "[reader][settings]") {
+    QTemporaryDir folder;
+    const QString file = folder.filePath(QStringLiteral("reader.ini"));
+    const QString key = QStringLiteral("reader_popup_autohide");
+    const auto with = [&](int stored) {
+        QFile::remove(file);
+        QSettings(file, QSettings::IniFormat).setValue(key, stored);
+        return ReaderSettings(file).PopupAutoHideSeconds();
+    };
+    REQUIRE(ReaderSettings(folder.filePath(QStringLiteral("new.ini"))).PopupAutoHideSeconds() == 0);
+    REQUIRE(with(15) == 0);  // the former default, which a settings page may have stored
+    REQUIRE(with(30) == 30); // chosen
+    QSettings(file, QSettings::IniFormat).setValue(key, 15);
+    REQUIRE(ReaderSettings(file).PopupAutoHideSeconds() == 15); // chosen again later
 }
 
 TEST_CASE("Settings: ignored words are kept, once each, and can be taken back", "[reader][settings]") {

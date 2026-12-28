@@ -3115,6 +3115,7 @@ const reader_core_api* MakeApi(const Glue& glue) {
     g_api.grab = &GrabPicture;
     g_api.identify = &Identify;
     g_api.save_locations = glue.save_locations != nullptr ? &SaveLocations : nullptr;
+    g_api.development = glue.development;
     g_api.disc_count = &DiscCount;
     g_api.disc_current = &DiscCurrent;
     g_api.disc_label = &DiscLabel;

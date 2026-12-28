@@ -9,6 +9,8 @@
     "nds": {"lines": 192, "square": true},
     "n3d": {"lines": 240, "square": true},
     "psv": {"lines": 544, "square": true, "url": "https://t.vndb.org/sf/44/112044.jpg"},
+    "sat": {"lines": 224, "square": false},
+    "p98": {"lines": 400, "square": true},
     "swi": {"lines": 720, "square": true, "url": "https://t.vndb.org/sf/11/153211.jpg"},
     "win": {"lines": 480, "square": true, "url": "https://t.vndb.org/sf/60/1360.jpg"}
   }

@@ -82,6 +82,10 @@ class ReadModeTest {
         assertEquals(WordWalk.Span(0, 2), WordWalk.resized(text, spans[0], 1, 16))
         assertEquals(WordWalk.Span(0, 0), WordWalk.resized(text, spans[0], -1, 16))
         assertEquals(WordWalk.Span(0, 0), WordWalk.resized(text, WordWalk.Span(0, 0), -1, 16))
+        // Begun a character later and earlier.
+        assertEquals(WordWalk.Span(1, 1), WordWalk.startMoved(text, WordWalk.Span(0, 1), 1, 16))
+        assertEquals(WordWalk.Span(0, 1), WordWalk.startMoved(text, WordWalk.Span(1, 1), -1, 16))
+        assertEquals(WordWalk.Span(0, 0), WordWalk.startMoved(text, WordWalk.Span(0, 0), 1, 16))
     }
 
     @Test
@@ -163,6 +167,25 @@ class ReadModeTest {
             assertTrue(ReadMode.onKey(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT), inGame = true))
             assertEquals(listOf(ReadMode.Key.RIGHT), seen)
             assertTrue(ReadMode.onKey(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_RIGHT), inGame = true))
+            assertTrue("the controller is the text's", ReadMode.hasController)
+
+            // The left stick: once a push, and only after it has been in the middle.
+            seen.clear()
+            fun left(x: Float, y: Float) {
+                val at = android.view.MotionEvent.PointerCoords().apply {
+                    setAxisValue(android.view.MotionEvent.AXIS_X, x)
+                    setAxisValue(android.view.MotionEvent.AXIS_Y, y)
+                }
+                val pointer = android.view.MotionEvent.PointerProperties().apply { id = 0 }
+                val event = android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_MOVE, 1, arrayOf(pointer), arrayOf(at),
+                    0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_JOYSTICK, 0)
+                ReadMode.onMotion(event, inGame = true)
+                event.recycle()
+            }
+            left(-1f, 0f)
+            assertEquals("held since before", emptyList<ReadMode.Key>(), seen)
+            for ((x, y) in listOf(0f to 0f, -1f to 0f, -0.9f to 0.2f, 0f to 0f, 1f to 0f, 0f to 0f, 0f to 1f, 0f to 0f, 0f to -1f)) left(x, y)
+            assertEquals(listOf(ReadMode.Key.START_BEFORE, ReadMode.Key.START_AFTER, ReadMode.Key.ENTRY_NEXT, ReadMode.Key.ENTRY_PREV), seen)
         } finally {
             ReadMode.detach(host)
         }

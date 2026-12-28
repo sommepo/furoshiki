@@ -27,6 +27,10 @@ struct Text {
     std::vector<TextLine> lines;
     [[nodiscard]] std::u32string Joined() const;
     [[nodiscard]] std::vector<std::array<float, 4>> Boxes() const;
+    /// Takes the speaker's name off the text and returns it; empty where the first row is none. A name
+    /// is a short row without punctuation above a longer text, and set apart from it: it begins
+    /// at another place, or its characters have another size.
+    std::u32string TakeName();
 };
 
 [[nodiscard]] bool IsJapanese(char32_t c);
@@ -41,6 +45,12 @@ struct Text {
 /// Whether `a` and `b` are one text read twice: the same, or (8 characters and more) apart by one
 /// character in twenty at most.
 [[nodiscard]] bool SameText(const std::u32string& a, const std::u32string& b);
+/// The same where the picture says that the line still stands (Watch::StillThere), so that only a
+/// pointer or a moving background can have changed what was read: one character in five at most.
+[[nodiscard]] bool SameStanding(const std::u32string& a, const std::u32string& b);
+/// Whether `whole` is the line `part` written further. The last two characters of `part` may
+/// have been half drawn when it was read, and others a little misread.
+[[nodiscard]] bool WrittenOn(const std::u32string& part, const std::u32string& whole);
 /// A stable name for a text: "ocr:" and its 64-bit FNV-1a of the UTF-8, in hex.
 [[nodiscard]] std::string SourceId(const std::string& utf8);
 

@@ -148,10 +148,11 @@ data class TermMeta(
 /**
  * Dictionaries imported from Yomitan-format archives, stored for lookup by expression or reading.
  *
- * In Furoshiki (whose native library has the dictionary engine) they
+ * In Furoshiki and Furochibi (whose native libraries have the dictionary engine) they
  * are in the engine's library, [library]: each dictionary's files, mapped, and one index of them
- * all, and no SQLite file is opened. Without the native library (another app, tests on a computer,
- * a named database) they are in SQLite, with glossaries kept compressed.
+ * all, and no SQLite file is opened. Without the engine (Furoshiki's tests on a computer) or
+ * without a [library] (a test's own database, Furochibi reading its earlier file) they are in
+ * SQLite, with glossaries kept compressed.
  */
 class DictionaryDatabase(
     context: Context,

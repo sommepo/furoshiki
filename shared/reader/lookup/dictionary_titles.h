@@ -3,7 +3,8 @@
 
 #pragma once
 
-// Which installed dictionary a card marker means ({single-glossary-NAME}). Cases for both apps'
+// What a dictionary's title says: which installed dictionary a card marker means
+// ({single-glossary-NAME}), and what kind of dictionary it is. Cases for both apps'
 // tests: testdata/dictionary_titles.json.
 
 #include <string>
@@ -23,5 +24,17 @@ namespace ReaderLookup {
  * same name but for that date, the latest where there are several.
  */
 [[nodiscard]] int NamedDictionary(std::string_view wanted, const std::vector<std::string>& names);
+
+/**
+ * The kind of dictionary a title is for: "grammar", "name", "kanji", or empty for words. Yomitan's
+ * format has no field for it.
+ */
+[[nodiscard]] std::string KindOfTitle(std::string_view title);
+
+/**
+ * Whether a title is of a "bilingual" or a "monolingual" dictionary, for the card markers of those
+ * names; empty where it does not say, and for a grammar, names or kanji dictionary.
+ */
+[[nodiscard]] std::string CategoryOfTitle(std::string_view title);
 
 } // namespace ReaderLookup

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <thread>
 #include <utility>
 #if defined(__linux__)
@@ -13,13 +14,17 @@
 #include <unistd.h>
 #endif
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QSignalBlocker>
+#include <QPointer>
 #include <QStandardPaths>
+#include "aside.h"
 #include "hook_fetch.h"
 #include "hook_scripts.h"
 
@@ -32,13 +37,15 @@ QString ShellWord(const QString& word) {
 }
 } // namespace
 
-int EndMarkedHooks(qint64 game_pid, const QString& proc) {
+namespace {
 #if defined(__linux__)
+/// The processes that carry the game's mark.
+QList<pid_t> MarkedHooks(qint64 game_pid, const QString& proc) {
+    QList<pid_t> marked;
     if (game_pid <= 0) {
-        return 0;
+        return marked;
     }
     const QByteArray mark = "FUROSHIKI_GAME_PID=" + QByteArray::number(game_pid);
-    QList<pid_t> marked;
     const QStringList entries = QDir(proc).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     for (const QString& entry : entries) {
         bool number = false;
@@ -50,11 +57,163 @@ int EndMarkedHooks(qint64 game_pid, const QString& proc) {
         if (!environ.open(QIODevice::ReadOnly)) {
             continue; // another user's, or gone
         }
-        const QList<QByteArray> words = environ.readAll().split('\0');
-        if (words.contains(mark)) {
+        if (environ.readAll().split('\0').contains(mark)) {
             marked.append(static_cast<pid_t>(pid));
         }
     }
+    return marked;
+}
+#endif
+
+/// The engines that were stopped, until their processes are gone. A process is asked to end,
+/// killed when it has not after a while, and under Wine what it started is ended too. All of it
+/// goes by the event loop; only Finish waits.
+class Stopped : public QObject {
+public:
+    static Stopped& Instance() {
+        static QPointer<Stopped> one;
+        if (!one) {
+            one = new Stopped;
+            one->setParent(QCoreApplication::instance());
+        }
+        return *one;
+    }
+
+    /// `ask`: the process can be asked to end; else it is killed at once.
+    void Take(std::unique_ptr<QProcess> process, qint64 game, bool ask, bool under_wine) {
+        const int id = ++last;
+        QProcess* const raw = process.release();
+        raw->setParent(this);
+        entries.append({id, raw, game, under_wine});
+        connect(raw, &QProcess::finished, this, [this, id] { Ended(id); });
+        if (raw->state() == QProcess::NotRunning) {
+            Ended(id);
+            return;
+        }
+        if (!ask) {
+            raw->kill();
+        } else if (raw->bytesToWrite() == 0) {
+            raw->terminate();
+        } else {
+            // What was written last (Textractor's "detach") is given a moment to reach it.
+            connect(raw, &QProcess::bytesWritten, raw, [raw] {
+                if (raw->bytesToWrite() == 0) {
+                    raw->terminate();
+                }
+            });
+            QTimer::singleShot(WriteMs, raw, [raw] { raw->terminate(); });
+        }
+        QTimer::singleShot(EndMs, raw, [raw] { raw->kill(); });
+        QTimer::singleShot(2 * EndMs, raw, [this, id] {
+            qWarning("hook: an engine's process does not end; left behind");
+            Ended(id);
+        });
+    }
+
+    /// Ends what an earlier run of the program left hooked in the game.
+    void Sweep(qint64 game) {
+        const int id = ++last;
+        entries.append({id, nullptr, game, true});
+        Ended(id);
+    }
+
+    [[nodiscard]] bool Holds(qint64 game) const {
+        return std::any_of(entries.begin(), entries.end(), [&](const Entry& one) { return one.game == game; });
+    }
+    [[nodiscard]] int Count() const {
+        return static_cast<int>(entries.size());
+    }
+    /// Calls `then` once nothing holds the game, unless `owner` is gone by then.
+    void Await(qint64 game, QObject* owner, std::function<void()> then) {
+        waiting.append({game, owner, std::move(then)});
+    }
+
+    void Finish() {
+        waiting.clear();
+        const QList<Entry> left = std::exchange(entries, {});
+        for (const Entry& one : left) {
+            if (one.process != nullptr) {
+                one.process->disconnect(this);
+                if (one.process->state() != QProcess::NotRunning && !one.process->waitForFinished(EndMs)) {
+                    one.process->kill();
+                    one.process->waitForFinished(EndMs);
+                }
+            }
+            if (one.under_wine) {
+                EndMarkedHooks(one.game);
+            }
+            delete one.process;
+        }
+    }
+
+private:
+    static constexpr int WriteMs = 200, EndMs = 1500;
+    struct Entry {
+        int id{};
+        QProcess* process{};
+        qint64 game{};
+        bool under_wine{};
+    };
+    struct Waiting {
+        qint64 game{};
+        QPointer<QObject> owner;
+        std::function<void()> then;
+    };
+
+    void Ended(int id) {
+        const auto one = std::find_if(entries.begin(), entries.end(), [&](const Entry& entry) { return entry.id == id; });
+        if (one == entries.end()) {
+            return;
+        }
+        if (QProcess* const process = std::exchange(one->process, nullptr)) {
+            process->disconnect(this);
+            if (process->state() == QProcess::NotRunning) {
+                process->deleteLater();
+            } else {
+                process->setParent(nullptr); // deleting it would wait for its end
+            }
+        }
+        if (one->under_wine) {
+            // Under Wine the child is script(1); start.exe and frida-inject.exe are Wine's processes.
+            one->under_wine = false;
+            Aside(this, [game = one->game] { return EndMarkedHooks(game); }, [this, id](int found) {
+                if (found > 0) {
+                    qInfo("hook: ended %d process(es) of a hook", found);
+                }
+                Gone(id);
+            });
+            return;
+        }
+        Gone(id);
+    }
+
+    void Gone(int id) {
+        entries.removeIf([&](const Entry& entry) { return entry.id == id; });
+        QList<Waiting> due;
+        for (auto it = waiting.begin(); it != waiting.end();) {
+            if (Holds(it->game)) {
+                ++it;
+            } else {
+                due.append(*it);
+                it = waiting.erase(it);
+            }
+        }
+        for (const Waiting& one : std::as_const(due)) {
+            if (one.owner) {
+                one.then();
+            }
+        }
+    }
+
+    QList<Entry> entries;
+    QList<Waiting> waiting;
+    int last{};
+};
+} // namespace
+
+int EndMarkedHooks(qint64 game_pid, const QString& proc) {
+#if defined(__linux__)
+    QList<pid_t> marked = MarkedHooks(game_pid, proc);
     const int found = static_cast<int>(marked.size());
     for (const pid_t pid : std::as_const(marked)) {
         ::kill(pid, SIGTERM);
@@ -72,6 +231,14 @@ int EndMarkedHooks(qint64 game_pid, const QString& proc) {
     Q_UNUSED(proc);
     return 0;
 #endif
+}
+
+void FinishStopped() {
+    Stopped::Instance().Finish();
+}
+
+int StillStopping() {
+    return Stopped::Instance().Count();
 }
 
 WineStart InjectUnderWine(const WineProcess& wine, qint64 pid, const QString& inject, const QString& script, const QString& wrapper, const QString& terminal) {
@@ -114,10 +281,11 @@ WineStart InjectUnderWine(const WineProcess& wine, qint64 pid, const QString& in
     return start;
 }
 
-Runner::Runner(QObject* parent) : QObject(parent) {
-    connect(&process, &QProcess::readyReadStandardOutput, this, [this] { Read(false); });
-    connect(&process, &QProcess::readyReadStandardError, this, [this] { Read(true); });
-    connect(&process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
+void Runner::MakeProcess() {
+    process = std::make_unique<QProcess>();
+    connect(process.get(), &QProcess::readyReadStandardOutput, this, [this] { Read(false); });
+    connect(process.get(), &QProcess::readyReadStandardError, this, [this] { Read(true); });
+    connect(process.get(), &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         Read(false);
         Read(true);
         if (const auto event = textractor.Rest()) {
@@ -128,17 +296,22 @@ Runner::Runner(QObject* parent) : QObject(parent) {
             storage_dirty = false;
         }
         attached = false;
-        if (stopping) {
-            return;
+        // A program that Windows ended for a fault has an exception's number for its exit code.
+        const bool crashed = status == QProcess::CrashExit || static_cast<quint32>(code) >= 0xC0000000U;
+        if (crashed) {
+            qWarning("hook: %s crashed (code %08X)", qPrintable(QFileInfo(process->program()).fileName()), static_cast<quint32>(code));
         }
-        const QString why = !fault.isEmpty() ? fault : code != 0 && !said.isEmpty() ? said.last() : QStringLiteral("the game closed");
+        const QString why = !fault.isEmpty()                 ? fault
+                            : crashed                        ? QStringLiteral("%1 crashed").arg(NameOf(plan.engine))
+                            : code != 0 && !said.isEmpty()   ? said.last()
+                                                             : QStringLiteral("the game closed");
         fault = why;
         emit Changed();
         emit Ended(why);
     });
-    connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart && !stopping) {
-            const QString program = QFileInfo(process.program()).fileName();
+    connect(process.get(), &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            const QString program = QFileInfo(process->program()).fileName();
 #ifdef _WIN32
             fault = QStringLiteral("Windows didn't let %1 start. Check your antivirus").arg(program);
 #else
@@ -148,6 +321,9 @@ Runner::Runner(QObject* parent) : QObject(parent) {
             emit Ended(fault);
         }
     });
+}
+
+Runner::Runner(QObject* parent) : QObject(parent) {
     // A sentence of Textractor's is whole once nothing more of it came for a moment.
     rest.setSingleShot(true);
     rest.setInterval(80);
@@ -169,6 +345,32 @@ Runner::~Runner() {
     Stop();
 }
 
+namespace {
+
+/// What keeps a plan's engine from being started at all, for the user; empty with nothing in the way.
+QString Missing(const Plan& plan) {
+    if (plan.engine == Engine::Textractor) {
+        return TextractorCommand(plan.shared, plan.is32).isEmpty() ? QStringLiteral("Textractor isn't downloaded yet. Add the game again to download it") : QString();
+    }
+    if (plan.engine == Engine::Luna) {
+        return LunaCommand(plan.shared).isEmpty() ? QStringLiteral("LunaHook isn't downloaded yet. Add the game again to download it") : QString();
+    }
+    if (const QString removed = Agent::RemovedModule(plan.script); !removed.isEmpty()) {
+        return removed;
+    }
+    if (!WineOf(plan.pid)) {
+        return FridaInject(plan.shared).isEmpty() ? QStringLiteral("Couldn't attach to this game: a required hook tool (frida-inject) is missing. Extract Furoshiki again, or use OCR instead") : QString();
+    }
+    if (QStandardPaths::findExecutable(QStringLiteral("script")).isEmpty()) {
+        return QStringLiteral("Couldn't attach to this Windows game because \"script\" (part of util-linux) is missing. Install util-linux, or use OCR for this game.");
+    }
+    return FridaInjectForWine(plan.shared).isEmpty() ? QStringLiteral("Couldn't attach to this Windows game under Wine or Proton: Windows' frida-inject.exe is missing from %1/frida-%2. Put it there, or use OCR instead")
+                                                           .arg(HooksFolder(plan.shared), FridaVersion)
+                                                     : QString();
+}
+
+} // namespace
+
 bool Runner::Start(const Plan& plan_, QString& error) {
     Stop();
     plan = plan_;
@@ -179,31 +381,60 @@ bool Runner::Start(const Plan& plan_, QString& error) {
     joined.Clear();
     said.clear();
     fault.clear();
+    heard = false;
+    hooks = named = missing = 0;
     attached = false;
-    stopping = false;
+    if (error = Missing(plan); !error.isEmpty()) {
+        return false;
+    }
+    bool held = Stopped::Instance().Holds(plan.pid);
+#if defined(__linux__)
+    if (!held && plan.engine == Engine::Agent && WineOf(plan.pid) && !MarkedHooks(plan.pid, QStringLiteral("/proc")).isEmpty()) {
+        // A hook of this game left by a Furoshiki that was ended at once: never two copies of a script.
+        qInfo("hook: a hook of this game is left from before; it is ended first");
+        Stopped::Instance().Sweep(plan.pid);
+        held = true;
+    }
+#endif
+    if (held) {
+        queued = true;
+        Stopped::Instance().Await(plan.pid, this, [this] { BeginQueued(); });
+        emit Changed();
+        return true;
+    }
+    return Begin(error);
+}
+
+void Runner::BeginQueued() {
+    if (!queued) {
+        return; // stopped while it waited
+    }
+    if (Stopped::Instance().Holds(plan.pid)) {
+        Stopped::Instance().Await(plan.pid, this, [this] { BeginQueued(); });
+        return;
+    }
+    queued = false;
+    QString error;
+    if (!Begin(error)) {
+        fault = error;
+        emit Changed();
+        emit Ended(error);
+    }
+}
+
+bool Runner::Begin(QString& error) {
+    if (error = Missing(plan); !error.isEmpty()) {
+        return false; // It may have gone while the start waited
+    }
     QStringList command;
     QByteArray input;
     QString folder;
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     if (plan.engine == Engine::Agent) {
-        if (const QString removed = Agent::RemovedModule(plan.script); !removed.isEmpty()) {
-            error = removed;
-            return false;
-        }
         // A Windows game on Linux (Wine, Proton) is met from inside its Wine, by Windows' engine.
         const std::optional<WineProcess> wine = WineOf(plan.pid);
         const QString inject = wine ? FridaInjectForWine(plan.shared) : FridaInject(plan.shared);
         const QString terminal = wine ? QStandardPaths::findExecutable(QStringLiteral("script")) : QString();
-        if (wine && terminal.isEmpty()) {
-            error = QStringLiteral("Couldn't attach to this Windows game because \"script\" (part of util-linux) is missing. Install util-linux, or use OCR for this game.");
-            return false;
-        }
-        if (inject.isEmpty()) {
-            error = wine ? QStringLiteral("Couldn't attach to this Windows game under Wine or Proton: Windows' frida-inject.exe is missing from %1/frida-%2. Put it there, or use OCR instead")
-                               .arg(HooksFolder(plan.shared), FridaVersion)
-                         : QStringLiteral("Couldn't attach to this game: a required hook tool (frida-inject) is missing. Extract Furoshiki again, or use OCR instead");
-            return false;
-        }
         QFile host(QStringLiteral(":/hooks/agent_host.js"));
         if (!host.open(QIODevice::ReadOnly)) {
             error = QStringLiteral("This build of Furoshiki can't run hook scripts. Use OCR for this game");
@@ -238,10 +469,6 @@ bool Runner::Start(const Plan& plan_, QString& error) {
         }
         // QuickJS, as Agent runs its scripts.
         if (wine) {
-            // A hook of this game left by a Furoshiki that was ended at once: never two copies of a script.
-            if (const int left = EndMarkedHooks(plan.pid)) {
-                qInfo("hook: ended %d process(es) of a hook of this game left from before", left);
-            }
             wine_game = plan.pid;
             const WineStart start = InjectUnderWine(*wine, plan.pid, inject, file, qEnvironmentVariable("READER_HOME_WINE_INJECT"), terminal);
             command = start.command;
@@ -257,17 +484,9 @@ bool Runner::Start(const Plan& plan_, QString& error) {
         keep.start();
     } else if (plan.engine == Engine::Textractor) {
         command = TextractorCommand(plan.shared, plan.is32);
-        if (command.isEmpty()) {
-            error = QStringLiteral("Textractor isn't downloaded yet. Add the game again to download it");
-            return false;
-        }
         input = TextractorCommands(plan.pid, plan.codes);
     } else {
         command = LunaCommand(plan.shared);
-        if (command.isEmpty()) {
-            error = QStringLiteral("LunaHook isn't downloaded yet. Add the game again to download it");
-            return false;
-        }
         command << QString::number(plan.pid) << (plan.is32 ? QStringLiteral("32") : QStringLiteral("64"));
         for (const QString& code : plan.codes) {
             if (LooksLikeHookCode(code)) {
@@ -275,13 +494,14 @@ bool Runner::Start(const Plan& plan_, QString& error) {
             }
         }
     }
-    process.setProgram(command.first());
-    process.setArguments(command.mid(1));
-    process.setWorkingDirectory(!folder.isEmpty() ? folder : QFileInfo(command.first()).isAbsolute() ? QFileInfo(command.first()).path() : QString());
-    process.setProcessEnvironment(environment);
-    process.start();
+    MakeProcess();
+    process->setProgram(command.first());
+    process->setArguments(command.mid(1));
+    process->setWorkingDirectory(!folder.isEmpty() ? folder : QFileInfo(command.first()).isAbsolute() ? QFileInfo(command.first()).path() : QString());
+    process->setProcessEnvironment(environment);
+    process->start();
     if (!input.isEmpty()) {
-        process.write(input);
+        process->write(input);
     }
     emit Changed();
     return true;
@@ -332,36 +552,50 @@ void Runner::Stop() {
     ClosePadFile();
     keep.stop();
     rest.stop();
-    const qint64 under_wine = std::exchange(wine_game, 0);
-    if (process.state() == QProcess::NotRunning) {
-        EndMarkedHooks(under_wine);
+    const bool under_wine = std::exchange(wine_game, 0) != 0;
+    if (std::exchange(queued, false)) {
+        emit Changed();
         return;
     }
-    stopping = true;
-    if (plan.engine == Engine::Textractor) {
-        const QString detach = QStringLiteral("detach -P%1\n").arg(plan.pid);
-        process.write(QByteArray(reinterpret_cast<const char*>(detach.utf16()), detach.size() * 2));
-        process.waitForBytesWritten(200);
+    if (!process) {
+        return;
     }
-    process.closeWriteChannel();
+    // Nothing more is heard of it: what it said until now is read first, for its storage's sake.
+    const bool ran = process->state() != QProcess::NotRunning;
+    process->disconnect(this);
+    if (ran) {
+        const QSignalBlocker quiet(this);
+        Read(false);
+        Read(true);
+    }
+    if (storage_dirty) {
+        Agent::SaveStorage(plan.shared, plan.title, plan.pid, storage);
+        storage_dirty = false;
+    }
+    if (ran && plan.engine == Engine::Textractor) {
+        const QString detach = QStringLiteral("detach -P%1\n").arg(plan.pid);
+        process->write(QByteArray(reinterpret_cast<const char*>(detach.utf16()), detach.size() * 2));
+    }
+    if (ran) {
+        process->closeWriteChannel();
+    }
     // frida-inject takes its script out of the game when it is asked to end; a console program
     // on Windows cannot be asked, and Frida lets go of the game by itself when its host is gone.
 #ifdef _WIN32
-    const bool asked = plan.engine != Engine::Agent;
+    const bool ask = plan.engine != Engine::Agent;
 #else
-    const bool asked = true;
+    const bool ask = true;
 #endif
-    if (asked) {
-        process.terminate();
+    if (ran || under_wine) {
+        Stopped::Instance().Take(std::move(process), plan.pid, ask, under_wine);
     }
-    if (!asked || !process.waitForFinished(1500)) {
-        process.kill();
-        process.waitForFinished(1500);
+    if (process) {
+        process.release()->deleteLater(); // it may be one of its own signals that led here
     }
-    // Under Wine the child is script(1); start.exe and frida-inject.exe are Wine's processes.
-    EndMarkedHooks(under_wine);
     attached = false;
-    emit Changed();
+    if (ran) {
+        emit Changed();
+    }
 }
 
 QString Runner::Status() const {
@@ -393,7 +627,7 @@ QString Runner::Sentence() const {
 }
 
 void Runner::Read(bool errors) {
-    const QByteArray bytes = errors ? process.readAllStandardError() : process.readAllStandardOutput();
+    const QByteArray bytes = errors ? process->readAllStandardError() : process->readAllStandardOutput();
     if (bytes.isEmpty()) {
         return;
     }
@@ -443,12 +677,22 @@ void Runner::Take(const Event& event) {
         const QString text = CleanText(event.text);
         const Thread thread = threads.Note(event);
         if (!text.isEmpty()) {
+            heard = true;
             emit Line(thread, text);
         }
         break;
     }
     case Event::Said:
         Say(event.text);
+        if (plan.engine == Engine::Agent) {
+            if (const QString counted = QStringLiteral("[furoshiki] hooks: "); event.text.startsWith(counted)) {
+                hooks = QStringView(event.text).mid(counted.size()).trimmed().toInt();
+            } else if (event.text.startsWith(QStringLiteral("Hook not found!"))) {
+                ++missing;
+            } else if (event.text.startsWith(QStringLiteral("Attach: "))) {
+                ++named;
+            }
+        }
         // Agent's runtime says so once the script has run to its end.
         if (plan.engine == Engine::Agent && event.text.startsWith(QStringLiteral("[+] Agent loaded"))) {
             attached = true;

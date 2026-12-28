@@ -1,0 +1,46 @@
+A CD track that "play" started repeats until something stops it. Upstream sets SDL_mixer's
+"music finished" callback only after the music failed to start, so no track ever repeated: the music
+played once and then stayed silent. The callback is set before the music starts, and taken off
+before music is stopped, or the stop itself would start the music again. The CD flag now counts
+only while a CD track is the music, so that a file played once after a CD track is not repeated.
+Differs from upstream: YuriSizuku/OnscripterYuri c8d053c. Kept here, not sent upstream; test the
+games again at each update.
+Games: Tsukihime, Kagetsu Tohya (TYPE-MOON; "play" with CD tracks of two to four minutes).
+
+--- a/src/onsyuri/ONScripter_event.cpp
++++ b/src/onsyuri/ONScripter_event.cpp
+@@ -167,7 +167,7 @@
+ {
+     if ( event.type == ONS_MUSIC_EVENT ){
+         if ( music_play_loop_flag ||
+-             (cd_play_loop_flag && !cdaudio_flag ) ){
++             (cd_play_loop_flag && !cdaudio_flag && current_cd_track > 0) ){
+             stopBGM( true );
+             if (music_file_name){
+                 playSound(music_file_name, SOUND_MUSIC, true);
+--- a/src/onsyuri/ONScripter_sound.cpp
++++ b/src/onsyuri/ONScripter_sound.cpp
+@@ -107,12 +107,13 @@
+             utils::printError("can't load music \"%s\": %s\n", filename, Mix_GetError());
+         }
+         Mix_VolumeMusic( music_volume );
++        // Set before the music starts: a CD track repeats when the callback says that it ended.
++        Mix_HookMusicFinished(musicFinishCallback);
+         if ( music_info && Mix_PlayMusic( music_info, (music_play_loop_flag&&music_loopback_offset==0.0)?-1:0 ) == 0 ){
+             music_buffer = buffer;
+             music_buffer_length = length;
+             return SOUND_MUSIC;
+         }
+-        Mix_HookMusicFinished(musicFinishCallback);
+     }
+     
+     if (format & SOUND_CHUNK){
+@@ -425,6 +426,8 @@
+ 
+ void ONScripter::stopBGM( bool continue_flag )
+ {
++    // Music that is stopped here has not ended by itself: it must not start again.
++    Mix_HookMusicFinished( NULL );
+     removeBGMFadeEvent();
+     if (timer_bgmfade_id) SDL_RemoveTimer( timer_bgmfade_id );
+     timer_bgmfade_id = 0;

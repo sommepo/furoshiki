@@ -107,6 +107,8 @@ struct Glue {
     int32_t (*patches)(const char* game_id, reader_core_patch_fn each, void* context) = nullptr;
     /// Why the emulator refused a savestate, in words for the user; empty when it is not known.
     std::string (*state_problem)(const std::vector<uint8_t>& state) = nullptr;
+    /// reader_core_api's, any thread; null when the core has none.
+    int32_t (*development)(const char* command, char* reply, size_t reply_size) = nullptr;
 };
 
 /// The table reader_core_get hands over, made once from the glue (which must stay alive).

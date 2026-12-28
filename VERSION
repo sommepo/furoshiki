@@ -1,0 +1,5 @@
+# Furoshiki's version, for the desktop program and the Android app (Gradle and CMake read it).
+# Raise both before a build that goes to a device: Android installs only a higher android_code
+# over the app. A release is named by its tag instead (tools/publish/furoshiki-release.sh).
+version=0.8.117
+android_code=309

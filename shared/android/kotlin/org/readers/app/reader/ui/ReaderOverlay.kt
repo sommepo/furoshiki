@@ -178,6 +178,9 @@ class ReaderOverlay(
             screenText.surface = value
         }
 
+    /** The game has a mouse: a tap beside a text's words is its click, unless it puts a popup away. */
+    var gameHasMouse = false
+
     /**
      * Where the app draws something of its own over the game that takes touches (its settings
      * button), in this view's coordinates: no touch there is taken for the game's text or touch
@@ -705,6 +708,7 @@ class ReaderOverlay(
         // The second display of a device with two is the trackpad, never played on.
         screenText.touchPlay = settings.touchPlay && !secondary
         screenText.touchMode = { ReaderCatalog.touch(context, ReaderSession.gameKey) }
+        screenText.besideWordsIsGames = { gameHasMouse && !lookups.isOpen }
         showTouchButtons()
         screenText.outline = settings.screenTextOutline
         screenText.markStyle = settings.wordMark
@@ -922,7 +926,7 @@ class ReaderOverlay(
         get() = !secondary && (lookups.isOpen || cursorDrawn)
 
     private val cursorDrawn: Boolean
-        get() = cursorOn && (!HoverCursor.always || SystemClock.uptimeMillis() - cursorMoved < CURSOR_IDLE_MS)
+        get() = cursorOn && !HoverCursor.hidden && (!HoverCursor.always || SystemClock.uptimeMillis() - cursorMoved < CURSOR_IDLE_MS)
 
     /** Whether the popup is open now. */
     val popupOpen: Boolean get() = lookups.isOpen
@@ -1024,6 +1028,10 @@ class ReaderOverlay(
             hover()
             HoverCursor.gameMouse?.moveTo(HoverCursor.x, HoverCursor.y)
         }
+    }
+
+    override fun onCursorHidden() {
+        if (!secondary) invalidate()
     }
 
     override fun onCursorClick() {
@@ -1271,7 +1279,7 @@ class ReaderOverlay(
             }
         }
         super.dispatchDraw(canvas)
-        if (cursorOn && !secondary) {
+        if (cursorOn && !HoverCursor.hidden && !secondary) {
             // A cursor that is there all the time is shown while it is being used, and for a
             // while after: left alone it would lie on the game's picture for hours.
             val idle = SystemClock.uptimeMillis() - cursorMoved
@@ -1458,13 +1466,24 @@ class ReaderOverlay(
                 selectReadWord(next)
                 return true
             }
-            ReadMode.Key.SHORTER, ReadMode.Key.LONGER -> {
+            ReadMode.Key.ENTRY_PREV, ReadMode.Key.ENTRY_NEXT -> {
+                val by = if (key == ReadMode.Key.ENTRY_NEXT) 1 else -1
+                lookups.entry(by, by * ENTRY_SCROLL)
+                return true
+            }
+            ReadMode.Key.SHORTER, ReadMode.Key.LONGER, ReadMode.Key.START_BEFORE, ReadMode.Key.START_AFTER -> {
                 val word = readWords.getOrNull(readIndex) ?: return false
                 val line = readTexts.getOrNull(word.text)?.presented?.line ?: return false
                 // In a choice a word grows no further than the end of its answer.
                 val text = line.text.substring(0, org.readers.app.reader.dict.ScanText.lookupEnd(line, word.span.first))
                 val currentSpan = readResizedSpan ?: word.span
-                val resized = WordWalk.resized(text, currentSpan, if (key == ReadMode.Key.LONGER) 1 else -1, 16)
+                val resized = when (key) {
+                    ReadMode.Key.START_BEFORE -> WordWalk.startMoved(text, currentSpan, -1, 16)
+                        // Nor does it begin in the answer before.
+                        .takeIf { org.readers.app.reader.dict.ScanText.lookupEnd(line, it.first) == text.length } ?: currentSpan
+                    ReadMode.Key.START_AFTER -> WordWalk.startMoved(text, currentSpan, 1, 16)
+                    else -> WordWalk.resized(text, currentSpan, if (key == ReadMode.Key.LONGER) 1 else -1, 16)
+                }
                 if (resized != currentSpan) {
                     readResizedSpan = resized
                     scheduleReadLookup()
@@ -1500,12 +1519,12 @@ class ReaderOverlay(
         post(readLookup) // Coalesce steps in one event loop without a pointer dwell.
     }
 
-    /** The words of [placed], text [index] on screen, from [from] on. On the worker. */
+    /** The words of [placed], text [index] on screen, from [from] on, up to [until]. On the worker. */
     private fun readWordsOf(
         index: Int, placed: PlacedText, from: Int, store: DictionaryStore, game: String,
         knownNow: (PresentedLine, org.readers.app.reader.dict.LookupResult, IntRange?) -> Miner.Known,
-        ignored: Set<String>, keepGoing: () -> Boolean
-    ): List<WordWalk.Word> = store.lookup.lineWords(placed.presented.line, from, game, readMetas, keepGoing).map { word ->
+        ignored: Set<String>, until: Int = placed.presented.line.text.length, keepGoing: () -> Boolean
+    ): List<WordWalk.Word> = store.lookup.lineWords(placed.presented.line.let { it.copy(text = it.text.substring(0, until)) }, from, game, readMetas, keepGoing).map { word ->
         val span = WordWalk.Span(word.first, word.last)
         val head = word.head
         // Not in Anki, or with the reviews threshold on, not reviewed that often.
@@ -1520,8 +1539,9 @@ class ReaderOverlay(
     }
 
     /**
-     * After the word at [span] of text [index] was made shorter or longer by hand: the words after it
-     * are found again from its new end. Those before it and in other texts stay.
+     * After the word at [span] of text [index] was resized by hand: the words after it are found
+     * again from its new end, and what lies between it and the last whole word before it is
+     * divided again. The others stay.
      */
     private fun splitAfterResized(index: Int, span: WordWalk.Span) {
         val build = readBuildToken
@@ -1533,16 +1553,21 @@ class ReaderOverlay(
         readWorker.execute {
             val wanted = { build == readBuildToken && token == readSplitToken }
             if (!wanted()) return@execute
-            val after = readWordsOf(index, placed, span.last + 1, store, game, miner.knownNow(), ReaderSettings(context).ignoredWords, wanted)
+            val ignored = ReaderSettings(context).ignoredWords
+            val after = readWordsOf(index, placed, span.last + 1, store, game, miner.knownNow(), ignored, keepGoing = wanted)
+            val kept = words.filter { it.text == index && it.span.last < span.first }
+            val from = (kept.lastOrNull()?.span?.last ?: -1) + 1
+            val before = if ((from until span.first).none { Character.isLetterOrDigit(placed.presented.line.text.codePointAt(it)) }) emptyList()
+            else readWordsOf(index, placed, from, store, game, miner.knownNow(), ignored, span.first, wanted)
             val resized = WordWalk.Word(index, span, placed.marks(span.first..span.last).firstOrNull())
             post {
                 if (!wanted() || !ReadMode.active) return@post
                 // The cursor may have gone on to a word that is divided another way now.
                 val held = readWords.getOrNull(readIndex) ?: return@post
                 val shown = readResizedSpan ?: held.span
-                readWords = words.filter { it.text < index || it.text == index && it.span.last < span.first } +
-                    resized + after + words.filter { it.text > index }
-                readIndex = readWords.indexOfFirst { it.text == held.text && held.span.first in it.span.first..it.span.last }
+                readWords = words.filter { it.text < index } + kept + before + resized + after + words.filter { it.text > index }
+                readIndex = if (readResizedSpan == span) readWords.indexOf(resized)
+                else readWords.indexOfFirst { it.text == held.text && held.span.first in it.span.first..it.span.last }
                     .takeIf { it >= 0 } ?: readWords.indexOf(resized)
                 readResizedSpan = null
                 if (readWords[readIndex].span != shown) scheduleReadLookup()
@@ -1707,11 +1732,12 @@ class ReaderOverlay(
         }
         // Bottom controller hints.
         if (ReadMode.showHints && !choices) {
-            val names = PadNames.current(context)
+            val names = PadNames.overGame(context)
+            val close = names.at(PadNames.placeOf("south"))
             // The button that steps into the popup and out: R3, or L3 where R3 turns lookup mode on.
             val into = if (ReadMode.intoPopupButton == android.view.KeyEvent.KEYCODE_BUTTON_THUMBL) names.l3 else names.r3
-            val hint = if (ReadMode.inPopup) "D-PAD ENTRY  ·  ${names.l1}/${names.r1} TAB  ·  $into BACK TO TEXT  ·  ${names.south} CLOSE"
-            else "D-PAD WORD  ·  ${names.l1}/${names.r1} NEXT NEW WORD  ·  ${names.l2}/${names.r2} TAB  ·  R-STICK RESIZE/SCROLL  ·  $into POPUP"
+            val hint = if (ReadMode.inPopup) "D-PAD ENTRY  ·  ${names.l1}/${names.r1} TAB  ·  $into BACK TO TEXT  ·  $close CLOSE"
+            else "D-PAD WORD  ·  ${names.l1}/${names.r1} NEXT NEW WORD  ·  ${names.l2}/${names.r2} TAB  ·  STICKS RESIZE/SCROLL  ·  $into POPUP"
             val tw = readHudText.measureText(hint)
             val padX = dp(12f).toFloat()
             val padY = dp(6f).toFloat()
@@ -1842,6 +1868,8 @@ class ReaderOverlay(
     private companion object {
         /** Spellings kept while Lookup mode is on, a few megabytes. */
         private const val MAX_READ_METAS = 6000
+        /** How far a push of the left stick scrolls a popup whose page has no entries to go between. */
+        private const val ENTRY_SCROLL = 104
 
         /** How much larger a line read from the picture is drawn on a second display. */
         private const val FROM_PICTURE_SCALE = 1.4f

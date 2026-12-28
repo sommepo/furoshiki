@@ -1,0 +1,23 @@
+{
+ "title": "月姫 PLUS-DISC",
+ "ids": [
+  "NS_28F7FA67"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v49",
+ "vndb_also": [
+  "v7"
+ ],
+ "anilist": null,
+ "guide": null,
+ "jiten": 106844,
+ "jiten_figures": {
+  "difficulty": 2.45,
+  "words": 18199,
+  "decks": [
+   106844
+  ],
+  "fetched": "2026-12-26"
+ }
+}

@@ -3,17 +3,25 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <numbers>
 #include <QApplication>
 #include <QClipboard>
 #include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QFontDatabase>
 #include <QFontMetricsF>
 #include <QKeyEvent>
+#include <QLineF>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
 #include <QThreadPool>
 #include <QWheelEvent>
+#include "backlog/backlog_export.h"
+#include "downloads.h"
 #include "game_overlays.h"
 #include "reader/qt/install.h"
 #include "reader/qt/reader_dialogs.h"
@@ -32,11 +40,19 @@ constexpr qint64 OpenTime = 190, CloseTime = 120;
 constexpr int CountAllKey = -100;
 /// The Search button, and the companion's Deselect.
 constexpr int SearchKey = -101, DeselectKey = -102;
+/// The names of its keys as MORE shows them.
+const QString MoreLabel = QStringLiteral("R3  MORE");
 /// How many lines are read at a time, and how many a search shows, its newest.
 constexpr int PageLines = 200, SearchLines = 500;
 const QString ClearLabel = QStringLiteral("SELECT  CLEAR DUPLICATES");
 /// How long after the list was scrolled no word under the pointer is looked up (ms).
 constexpr qint64 ScrollPause = 450;
+/// A pointer that comes this many letters' widths from where it was in one step may be a finger's
+/// tap: its hover lookup waits this long (ms) for the press.
+constexpr double JumpLetters = 3.0;
+constexpr int JumpWait = 60;
+/// How often the picture under the popup is made again while the list moves (ms).
+constexpr int BehindEvery = 60;
 
 QColor WithAlpha(QColor colour, double alpha) {
     colour.setAlphaF(std::clamp(alpha, 0.0, 1.0) * colour.alphaF());
@@ -136,6 +152,17 @@ GameBacklogOverlay::GameBacklogOverlay(QWidget* over, const ChoicePicker::Colour
         update();
     };
     lookups->notify = [this](const QString& text) { Notify(text); };
+    lookups->over_owner = true;
+    popup_behind.setSingleShot(true);
+    popup_behind.setInterval(BehindEvery);
+    connect(&popup_behind, &QTimer::timeout, this, [this] {
+        if (PopupOpen()) {
+            lookups->RefreshBehind();
+        }
+    });
+    hover_later.setSingleShot(true);
+    hover_later.setInterval(JumpWait);
+    connect(&hover_later, &QTimer::timeout, this, [this] { HoverLookup(pointer_at); });
     // Do not grab the underlying widget because widget grabs miss core rendering; the caller
     // supplies the game frame via SetGamePicture.
     frames.setInterval(16);
@@ -190,6 +217,10 @@ void GameBacklogOverlay::SetGamePicture(const QImage& frame, const QRectF& where
 
 bool GameBacklogOverlay::PopupOpen() const {
     return lookups && lookups->IsOpen();
+}
+
+GameBacklogOverlay::Drawn GameBacklogOverlay::DrawnNow() const {
+    return {scroll_y, mark_id, mark_first, mark_last, chosen, hover, entries.size(), marked.size(), size()};
 }
 
 void GameBacklogOverlay::PadMore(bool down) {
@@ -253,15 +284,15 @@ void GameBacklogOverlay::LoadLines(qint64 keep_id, bool glide) {
     if (!game.isEmpty()) {
         try {
             auto& database = session.Database();
-            QList<ReaderApp::BacklogEntry> found = found_for.isEmpty() ? database.RecentLines(game, PageLines)
-                                                                       : database.SearchLines(game, found_for, SearchLines);
+            QList<ReaderApp::BacklogEntry> found = found_for.isEmpty() ? database.RecentLines(game, PageLines, {}, starred_only)
+                                                                       : database.SearchLines(game, found_for, SearchLines, starred_only);
             older_left = found_for.isEmpty() && found.size() >= PageLines;
             QList<ReaderApp::BacklogEntry> after;
             if (older_left && keep_id > 0 && keep_id < found.last().id) {
                 // An older line: it and those around it.
-                found = database.RecentLines(game, PageLines / 2, keep_id + 1);
+                found = database.RecentLines(game, PageLines / 2, keep_id + 1, starred_only);
                 older_left = found.size() >= PageLines / 2;
-                after = database.LinesAfter(game, keep_id, PageLines / 2);
+                after = database.LinesAfter(game, keep_id, PageLines / 2, starred_only);
                 newer_left = after.size() >= PageLines / 2;
             }
             // Oldest at the top and newest at the bottom.
@@ -348,10 +379,10 @@ void GameBacklogOverlay::LoadMore() {
     auto& session = ReaderUi::ReaderSession::Instance();
     try {
         if (older_left && scroll_target < view) {
-            Prepend(session.Database().RecentLines(GameKey(), PageLines, entries.first().id));
+            Prepend(session.Database().RecentLines(GameKey(), PageLines, entries.first().id, starred_only));
         }
         if (newer_left && scroll_target + view > total_height - view) {
-            Append(session.Database().LinesAfter(GameKey(), entries.last().id, PageLines));
+            Append(session.Database().LinesAfter(GameKey(), entries.last().id, PageLines, starred_only));
         }
     } catch (...) {
         older_left = false;
@@ -365,8 +396,9 @@ void GameBacklogOverlay::PlaceSearch() {
     }
     const double s = colours.scale > 0 ? colours.scale : 1.0;
     const QRectF c = Card();
-    const double clear_w = QFontMetricsF(meta_font).horizontalAdvance(ClearLabel) + 18 * s;
-    const double w = std::min(300.0 * s, c.width() * 0.32);
+    const QFontMetricsF metrics(meta_font);
+    const double clear_w = metrics.horizontalAdvance(ClearLabel) + metrics.horizontalAdvance(MoreLabel) + (18 + 10 + 18) * s;
+    const double w = std::min(300.0 * s, c.width() * 0.28);
     search->setGeometry(QRectF(c.right() - 24 * s - clear_w - 10 * s - w, c.top() + 15 * s, w, 32 * s).toAlignedRect());
 }
 
@@ -410,6 +442,14 @@ void GameBacklogOverlay::Search(const QString& text) {
     search->show();
     search->setFocus();
     update();
+}
+
+void GameBacklogOverlay::hideEvent(QHideEvent* event) {
+    // Its popup is a window of its own, and would stay on the screen without the list.
+    if (!event->spontaneous() && lookups) {
+        lookups->Close();
+    }
+    QWidget::hideEvent(event);
 }
 
 void GameBacklogOverlay::CloseSearch() {
@@ -530,6 +570,9 @@ QStringList BacklogFamilies(const QString& choice) {
         families = {QStringLiteral("Yu Mincho"),         QStringLiteral("Noto Serif JP"), QStringLiteral("Noto Serif CJK JP"),
                     QStringLiteral("Hiragino Mincho ProN"), QStringLiteral("IPAexMincho"),   QStringLiteral("MS Mincho")};
     } else if (choice == QStringLiteral("dot")) {
+        // The program's own font, taken in when it is first chosen.
+        static const int bundled = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/DotGothic16-Regular.ttf"));
+        Q_UNUSED(bundled);
         families = {QStringLiteral("DotGothic16")};
     }
     return families + ReaderUi::Style::JapaneseFamilies();
@@ -679,6 +722,7 @@ void GameBacklogOverlay::LookupAt(int index, int offset, bool scroll, int longes
         return;
     }
     chosen = index;
+    by_pointer = false;
     if (scroll) {
         EnsureVisible(chosen);
         scroll_y = scroll_target;
@@ -702,22 +746,111 @@ void GameBacklogOverlay::ToggleCounted(int index) {
         return;
     }
     auto& session = ReaderUi::ReaderSession::Instance();
-    auto& e = entries[index];
-    const bool next = !e.counted;
-    try {
-        // Through the session, which puts the tracker and its own figures right too.
-        if (session.SetLineCounted(e.id, next)) {
-            e.counted = next;
-            e.characters = next ? ReaderApp::ReadingRules::CountCharacters(e.line.text) : 0;
-            Notify(next ? QStringLiteral("Line marked as counted for stats")
-                        : QStringLiteral("Line marked as uncounted for stats"));
+    const qint64 id = entries[index].id;
+    const bool next = !entries[index].counted;
+    // Through the session, which puts the tracker and its own figures right too.
+    session.SetLineCountedLater(id, next, this, [this, id, next](std::optional<bool> changed) {
+        if (changed.value_or(false)) {
+            for (auto& e : entries) {
+                if (e.id == id) {
+                    e.counted = next;
+                    e.characters = next ? ReaderApp::ReadingRules::CountCharacters(e.line.text) : 0;
+                }
+            }
             update();
-        } else {
-            Notify(QStringLiteral("No countable characters in this line"));
         }
-    } catch (...) {
-        Notify(QStringLiteral("Couldn't update line stats"));
+        Notify(LineCountedSaid(changed, next));
+    });
+}
+
+QString LineCountedSaid(std::optional<bool> changed, bool counted) {
+    return !changed  ? QStringLiteral("Couldn't update line stats")
+           : !*changed ? QStringLiteral("No countable characters in this line")
+           : counted ? QStringLiteral("Line marked as counted for stats")
+                     : QStringLiteral("Line marked as uncounted for stats");
+}
+
+void GameBacklogOverlay::ToggleStarred(int index) {
+    if (index < 0 || index >= entries.size()) {
+        return;
     }
+    ReaderApp::BacklogEntry& entry = entries[index];
+    try {
+        ReaderUi::ReaderSession::Instance().Database().SetLineStarred(entry.id, !entry.starred);
+        entry.starred = !entry.starred; // among starred lines it stays in the list until that is read again
+    } catch (...) {
+        Notify(QStringLiteral("Couldn't update star"));
+    }
+    update();
+}
+
+void GameBacklogOverlay::OpenMore() {
+    if (embedded || GameKey().isEmpty()) {
+        return;
+    }
+    more = ChoicePicker::Open(this, QStringLiteral("Backlog"),
+                              {starred_only ? QStringLiteral("Show all lines") : QStringLiteral("Show starred lines"),
+                               QStringLiteral("Export all lines as text"), QStringLiteral("Export all lines as CSV"),
+                               QStringLiteral("Export starred lines as text"), QStringLiteral("Export starred lines as CSV")},
+                              -1, colours, [self = QPointer(this)](int index) {
+                                  if (!self) {
+                                      return;
+                                  }
+                                  if (index == 0) {
+                                      self->starred_only = !self->starred_only;
+                                      self->marked.clear();
+                                      self->LoadLines();
+                                      self->update();
+                                  } else {
+                                      self->Export(index > 2, index % 2 == 0);
+                                  }
+                              });
+}
+
+void GameBacklogOverlay::Export(bool starred, bool table) {
+    const QString game = GameKey();
+    if (game.isEmpty() || exporting) {
+        return;
+    }
+    exporting = true;
+    ReaderApp::ReaderDatabase* database = &ReaderUi::ReaderSession::Instance().Database();
+    // Off the window's thread: a long backlog takes a while to read.
+    QThreadPool::globalInstance()->start([self = QPointer(this), database, game, title = game_title, starred, table] {
+        QString path;
+        bool none = false;
+        try {
+            const auto entries = database->LinesAfter(game, 0, std::numeric_limits<int>::max(), starred);
+            std::vector<BacklogExport::Line> lines;
+            lines.reserve(static_cast<std::size_t>(entries.size()));
+            for (const ReaderApp::BacklogEntry& entry : entries) {
+                const QDateTime when = QDateTime::fromMSecsSinceEpoch(entry.line.timestamp);
+                lines.push_back({when.toString(QStringLiteral("yyyy-MM-dd")).toStdString(), when.toString(QStringLiteral("HH:mm:ss")).toStdString(),
+                                 entry.line.speaker.toStdString(), entry.line.text.toStdString(), entry.characters, entry.counted, entry.starred});
+            }
+            none = lines.empty();
+            if (!none) {
+                const std::string name = BacklogExport::FileName((title.isEmpty() ? game : title).toStdString());
+                const std::string out = table ? BacklogExport::Csv(lines) : BacklogExport::Text(title.toStdString(), lines);
+                path = SaveToDownloads(QString::fromStdString(name) + (starred ? QStringLiteral(" starred lines") : QStringLiteral(" backlog")) +
+                                           (table ? QStringLiteral(".csv") : QStringLiteral(".txt")),
+                                       QByteArray::fromStdString(out));
+            }
+        } catch (...) {
+        }
+        QMetaObject::invokeMethod(
+            qApp,
+            [self, path, none, starred] {
+                if (!self) {
+                    return;
+                }
+                self->exporting = false;
+                self->Notify(none ? (starred ? QStringLiteral("No starred lines") : QStringLiteral("No lines recorded yet"))
+                             : path.isEmpty()
+                                 ? QStringLiteral("Couldn't save the file")
+                                 : QStringLiteral("Saved in %1").arg(QFileInfo(path).absoluteDir().dirName()));
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void GameBacklogOverlay::ClearDuplicates() {
@@ -799,7 +932,7 @@ void GameBacklogOverlay::Follow(bool line_came) {
                 newer_left = true;
                 while (newer_left) {
                     try {
-                        Append(session.Database().LinesAfter(GameKey(), entries.last().id, PageLines));
+                        Append(session.Database().LinesAfter(GameKey(), entries.last().id, PageLines, starred_only));
                     } catch (...) {
                         break;
                     }
@@ -844,7 +977,7 @@ void GameBacklogOverlay::CountAll() {
         count_all_until = clock.elapsed() + 4000;
         return;
     }
-    // A few at a time, so the window keeps drawing through a long list.
+    // One after another beside the window's thread, so the window keeps drawing through a long list.
     QPointer<GameBacklogOverlay> self(this);
     auto left = std::make_shared<QList<qint64>>(ids);
     auto done = std::make_shared<int>(0);
@@ -853,15 +986,11 @@ void GameBacklogOverlay::CountAll() {
         if (!self) {
             return;
         }
-        auto& session = ReaderUi::ReaderSession::Instance();
-        for (int n = 0; n < 10 && !left->isEmpty(); ++n) {
-            try {
-                *done += session.SetLineCounted(left->takeFirst(), true) ? 1 : 0;
-            } catch (...) {
-            }
-        }
         if (!left->isEmpty()) {
-            QTimer::singleShot(0, self, *step);
+            ReaderUi::ReaderSession::Instance().SetLineCountedLater(left->takeFirst(), true, self, [done, step](std::optional<bool> changed) {
+                *done += changed.value_or(false) ? 1 : 0;
+                (*step)();
+            });
             return;
         }
         const qint64 keep = self->chosen >= 0 && self->chosen < self->entries.size() ? self->entries[self->chosen].id : -1;
@@ -996,6 +1125,9 @@ bool GameBacklogOverlay::Key(int key) {
     if (leaving) {
         return true;
     }
+    if (more && !more->Leaving()) {
+        return more->Key(key);
+    }
     // While the "Clear duplicates" confirmation is active, any other key cancels it.
     if (key != Qt::Key_Delete && CancelClear()) {
         return true;
@@ -1073,6 +1205,10 @@ bool GameBacklogOverlay::Key(int key) {
             update();
         } else if (searching) {
             CloseSearch();
+        } else if (starred_only) {
+            starred_only = false;
+            LoadLines(chosen >= 0 && chosen < entries.size() ? entries[chosen].id : -1);
+            update();
         } else {
             Leave();
         }
@@ -1154,6 +1290,12 @@ bool GameBacklogOverlay::Key(int key) {
     case Qt::Key_C:
         ToggleCounted(chosen);
         return true;
+    case Qt::Key_S:
+        ToggleStarred(chosen);
+        return true;
+    case Qt::Key_O:
+        OpenMore();
+        return true;
     case Qt::Key_Delete:
         ClearDuplicates();
         return true;
@@ -1184,12 +1326,18 @@ void GameBacklogOverlay::paintEvent(QPaintEvent*) {
     if (UseFontChoice()) {
         LayoutRows(); // the setting changed while it was open: other letters, other heights
     }
+    if (lookups && lookups->IsPaintingBehind()) {
+        behind_popup = DrawnNow();
+    } else if (PopupOpen() && !popup_behind.isActive() && !(behind_popup == DrawnNow())) {
+        popup_behind.start();
+    }
     QPainter p(this);
     p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
     p.setOpacity(alpha);
     const QRectF c = Card();
     btn_hits.clear();
     count_hits.clear();
+    star_hits.clear();
     mark_hits.clear();
     const QFontMetricsF mfm(meta_font);
     const QString card_label = marked.size() > 1 ? QStringLiteral("ADD CARD (%1 LINES)").arg(marked.size()) : QStringLiteral("ADD CARD");
@@ -1240,17 +1388,24 @@ void GameBacklogOverlay::paintEvent(QPaintEvent*) {
     // Header
     p.setFont(colours.title);
     p.setPen(colours.txt);
-    const QString head = game_title.isEmpty() ? QStringLiteral("BACKLOG")
-                                              : QStringLiteral("BACKLOG  ·  ") + game_title.toUpper();
+    const QString page = starred_only ? QStringLiteral("STARRED LINES") : QStringLiteral("BACKLOG");
+    const QString head = game_title.isEmpty() ? page : page + QStringLiteral("  ·  ") + game_title.toUpper();
     const double clear_w = mfm.horizontalAdvance(ClearLabel) + 18 * s;
     const double search_w = searching ? search->width() : mfm.horizontalAdvance(QStringLiteral("SEARCH")) + 18 * s;
-    const double head_w = c.width() - (24 + 24 + 10 + 120 + 8) * s - clear_w - search_w;
+    const double more_w = mfm.horizontalAdvance(MoreLabel) + 18 * s;
+    const double head_w = c.width() - (24 + 24 + 10 + 10 + 120 + 8) * s - clear_w - more_w - search_w;
     p.drawText(QRectF(c.left() + 24 * s, c.top() + 14 * s, head_w, 34 * s), Qt::AlignLeft | Qt::AlignVCenter,
                QFontMetricsF(colours.title).elidedText(head, Qt::ElideRight, head_w));
 
     p.setFont(meta_font);
-    // Clear duplicates and Search in the header
-    const QRectF clear_r(c.right() - 24 * s - clear_w, c.top() + 17 * s, clear_w, 28 * s);
+    // Search, Clear duplicates and More in the header
+    const QRectF more_r(c.right() - 24 * s - more_w, c.top() + 17 * s, more_w, 28 * s);
+    p.setPen(QPen(colours.rule, 1));
+    p.drawRoundedRect(more_r, 6.0 * s, 6.0 * s);
+    p.setPen(colours.txt);
+    p.drawText(more_r, Qt::AlignCenter, MoreLabel);
+    btn_hits.append({more_r, Qt::Key_O});
+    const QRectF clear_r(more_r.left() - 10 * s - clear_w, more_r.top(), clear_w, more_r.height());
     p.setPen(QPen(colours.rule, 1));
     p.drawRoundedRect(clear_r, 6.0 * s, 6.0 * s);
     p.setPen(colours.txt);
@@ -1285,7 +1440,8 @@ void GameBacklogOverlay::paintEvent(QPaintEvent*) {
     if (entries.isEmpty()) {
         p.setFont(jp_font);
         p.setPen(colours.dim);
-        p.drawText(lr, Qt::AlignCenter, found_for.isEmpty() ? QStringLiteral("No lines recorded yet") : QStringLiteral("No lines found"));
+        p.drawText(lr, Qt::AlignCenter, !found_for.isEmpty() ? QStringLiteral("No lines found")
+                                            : starred_only ? QStringLiteral("No starred lines") : QStringLiteral("No lines recorded yet"));
     } else {
         for (int i = 0; i < entries.size(); ++i) {
             const double ry = lr.top() + row_tops[i] - scroll_y;
@@ -1332,6 +1488,21 @@ void GameBacklogOverlay::paintEvent(QPaintEvent*) {
                 }
                 mark_hits.append({box.adjusted(-8 * s, -8 * s, 8 * s, 8 * s), i});
             }
+            if (e.starred || is_hover || is_chosen) {
+                // The star: filled on a line that has one.
+                const QPointF at(lr.left() + meta_col - 52 * s, ry + 18 * s);
+                QPolygonF star;
+                for (int k = 0; k < 10; ++k) {
+                    const double r = (k % 2 == 0 ? 9.0 : 3.9) * s;
+                    const double turn = (k * 36.0 - 90.0) * std::numbers::pi / 180.0;
+                    star.append(at + QPointF(r * std::cos(turn), r * std::sin(turn)));
+                }
+                p.setPen(QPen(e.starred ? colours.accent : colours.dim, 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                p.setBrush(e.starred ? colours.accent : QColor(Qt::transparent));
+                p.drawPolygon(star);
+                p.setBrush(Qt::NoBrush);
+                star_hits.append({QRectF(at - QPointF(10, 16) * s, QSizeF(20, 32) * s), i});
+            }
             const QString when = QDateTime::fromMSecsSinceEpoch(e.line.timestamp).toString(QStringLiteral("HH:mm"));
             p.setFont(meta_font);
             p.setPen(is_chosen ? colours.txt : colours.dim);
@@ -1346,30 +1517,27 @@ void GameBacklogOverlay::paintEvent(QPaintEvent*) {
                            Qt::AlignLeft | Qt::AlignTop, sp);
                 badge_y = ry + 52 * s;
             }
-            // Counted / Uncounted status badge (clickable + toggleable with Y)
-            const QString badge = e.counted ? QStringLiteral("COUNTED") : QStringLiteral("UNCOUNTED");
-            p.setFont(meta_font);
-            const double bw = mfm.horizontalAdvance(badge) + 12 * s;
-            const QRectF br(lr.left() + 14 * s, badge_y, bw, 19 * s);
-            if (e.counted) {
-                p.setBrush(WithAlpha(colours.accent, 0.18));
-                p.setPen(QPen(WithAlpha(colours.accent, 0.65), 1));
-                p.drawRoundedRect(br, 4.0 * s, 4.0 * s);
-                p.setBrush(Qt::NoBrush);
-                p.setPen(colours.accent);
-            } else if (marked_uncounted) {
-                p.setBrush(Qt::NoBrush);
-                p.setPen(QPen(WithAlpha(uncounted_ink, 0.7), 1));
-                p.drawRoundedRect(br, 4.0 * s, 4.0 * s);
-                p.setPen(uncounted_ink);
-            } else {
-                p.setBrush(Qt::NoBrush);
-                p.setPen(QPen(WithAlpha(colours.dim, 0.5), 1));
-                p.drawRoundedRect(br, 4.0 * s, 4.0 * s);
-                p.setPen(colours.dim);
+            // A line left out of the statistics says so. A counted one, the usual case, has the same
+            // switch (a click, or Y) only while it is chosen or under the pointer.
+            if (!e.counted || is_chosen || is_hover) {
+                const QString badge = e.counted ? QStringLiteral("COUNTED") : QStringLiteral("UNCOUNTED");
+                p.setFont(meta_font);
+                const double bw = mfm.horizontalAdvance(badge) + 12 * s;
+                const QRectF br(lr.left() + 14 * s, badge_y, bw, 19 * s);
+                if (marked_uncounted) {
+                    p.setBrush(Qt::NoBrush);
+                    p.setPen(QPen(WithAlpha(uncounted_ink, 0.7), 1));
+                    p.drawRoundedRect(br, 4.0 * s, 4.0 * s);
+                    p.setPen(uncounted_ink);
+                } else {
+                    p.setBrush(Qt::NoBrush);
+                    p.setPen(QPen(WithAlpha(colours.dim, 0.5), 1));
+                    p.drawRoundedRect(br, 4.0 * s, 4.0 * s);
+                    p.setPen(colours.dim);
+                }
+                p.drawText(br, Qt::AlignCenter, badge);
+                count_hits.append({br, i});
             }
-            p.drawText(br, Qt::AlignCenter, badge);
-            count_hits.append({br, i});
 
             // Japanese text via QTextLayout with optional word highlight
             QTextLayout layout;
@@ -1429,11 +1597,14 @@ void GameBacklogOverlay::paintEvent(QPaintEvent*) {
     if (on_explain) {
         hints.append({QStringLiteral("X  EXPLAIN"), Qt::Key_X});
     }
+    const bool sel_starred = chosen >= 0 && chosen < entries.size() && entries[chosen].starred;
+    hints.append({sel_starred ? QStringLiteral("L3  UNSTAR") : QStringLiteral("L3  STAR"), Qt::Key_S});
     const bool sel_marked = chosen >= 0 && chosen < entries.size() && marked.contains(entries[chosen].id);
     hints.append({sel_marked ? QStringLiteral("L2  DESELECT") : QStringLiteral("L2  SELECT"), Qt::Key_M});
     hints.append({QStringLiteral("R2  ") + card_label, Qt::Key_D});
     hints.append({!marked.isEmpty() ? QStringLiteral("B  DESELECT ALL")
                   : searching       ? QStringLiteral("B  END SEARCH")
+                  : starred_only    ? QStringLiteral("B  ALL LINES")
                                     : QStringLiteral("B  CLOSE"),
                   Qt::Key_Escape});
     p.setFont(meta_font);
@@ -1478,18 +1649,14 @@ void GameBacklogOverlay::mouseMoveEvent(QMouseEvent* event) {
         update(); // the tools' hover
     }
     const int prev_hover = hover;
-    const QRectF lr = ListRect();
-    hover = -1;
-    int offset = -1;
-    if (lr.contains(event->position())) {
-        const double y = event->position().y() - lr.top() + scroll_y;
-        for (int i = 0; i < row_tops.size(); ++i) {
-            if (y >= row_tops[i] && y < row_tops[i] + row_heights[i]) {
-                hover = i;
-                offset = CharOffsetAt(i, event->position(), lr.top() + row_tops[i] - scroll_y, lr.left() + MetaColWidth(), TextWidth());
-                break;
-            }
-        }
+    const auto [row, offset] = RowAndCharacterAt(event->position());
+    hover = row;
+    const double letter = jp_font.pixelSize();
+    const bool jumped = QLineF(pointer_at, event->position()).length() > JumpLetters * letter;
+    pointer_at = event->position();
+    hover_later.stop();
+    if (tapped_out && QLineF(*tapped_out, pointer_at).length() > letter) {
+        tapped_out.reset();
     }
     // Look up the word under the pointer on hover, matching in-game behavior according to the
     // reader's hover lookup setting: always, with Shift held, or on click only.
@@ -1497,13 +1664,13 @@ void GameBacklogOverlay::mouseMoveEvent(QMouseEvent* event) {
     // Not while the list is being scrolled, nor for a moment after: the words passing under the
     // pointer are not the ones wanted.
     const bool scrolling = clock.elapsed() - wheel_at < ScrollPause;
-    const bool wanted = !scrolling && (hover_lookup == QStringLiteral("always") ||
+    const bool wanted = !scrolling && !tapped_out && (hover_lookup == QStringLiteral("always") ||
                                        (hover_lookup == QStringLiteral("shift") && (event->modifiers() & Qt::ShiftModifier) != 0));
     if (lookups && wanted && hover >= 0 && offset >= 0 && event->buttons() == Qt::NoButton) {
-        if (!lookups->IsAbout(entries[hover].id, offset)) {
-            words_row = -1;
-            word_at = -1;
-            LookupAt(hover, offset, false);
+        if (jumped && !embedded) {
+            hover_later.start();
+        } else {
+            HoverLookup(pointer_at);
         }
         lookups->PointerMoved(true);
     } else if (lookups && lookups->IsOpen()) {
@@ -1515,11 +1682,55 @@ void GameBacklogOverlay::mouseMoveEvent(QMouseEvent* event) {
     }
 }
 
+std::pair<int, int> GameBacklogOverlay::RowAndCharacterAt(const QPointF& at) const {
+    const QRectF lr = ListRect();
+    if (lr.contains(at)) {
+        const double y = at.y() - lr.top() + scroll_y;
+        for (int i = 0; i < row_tops.size(); ++i) {
+            if (y >= row_tops[i] && y < row_tops[i] + row_heights[i]) {
+                return {i, CharOffsetAt(i, at, lr.top() + row_tops[i] - scroll_y, lr.left() + MetaColWidth(), TextWidth())};
+            }
+        }
+    }
+    return {-1, -1};
+}
+
+bool GameBacklogOverlay::OnPopupsWord(const QPointF& at) const {
+    const auto [row, offset] = RowAndCharacterAt(at);
+    return row >= 0 && offset >= 0 && lookups && lookups->IsAbout(entries[row].id, offset);
+}
+
+void GameBacklogOverlay::HoverLookup(const QPointF& at) {
+    const auto [row, offset] = RowAndCharacterAt(at);
+    if (leaving || !lookups || row < 0 || offset < 0 || lookups->IsAbout(entries[row].id, offset)) {
+        return;
+    }
+    words_row = -1;
+    word_at = -1;
+    LookupAt(row, offset, false);
+    by_pointer = true;
+}
+
 void GameBacklogOverlay::mousePressEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton) {
         return;
     }
     const QPointF pt = event->position();
+    hover_later.stop();
+    pointer_at = pt;
+    if (!embedded && PopupOpen() && (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) == 0) {
+        // Beside the open popup: the press closes it and does nothing to what lies beneath, a line's
+        // words among them. The word it came up for under a resting pointer keeps it, once.
+        if (by_pointer && OnPopupsWord(pt)) {
+            by_pointer = false;
+            return;
+        }
+        lookups->Close();
+        tapped_out = pt;
+        update();
+        return;
+    }
+    tapped_out.reset();
     // While the "Clear duplicates" confirmation is active, clicking outside its button cancels it.
     const bool on_clear = std::any_of(btn_hits.cbegin(), btn_hits.cend(), [&pt](const BtnHit& b) {
         return b.key == Qt::Key_Delete && b.rect.contains(pt);
@@ -1528,11 +1739,6 @@ void GameBacklogOverlay::mousePressEvent(QMouseEvent* event) {
         return;
     }
     if (!Card().contains(pt)) {
-        if (lookups && lookups->IsOpen()) {
-            lookups->Close();
-            update();
-            return;
-        }
         Leave();
         return;
     }
@@ -1559,6 +1765,13 @@ void GameBacklogOverlay::mousePressEvent(QMouseEvent* event) {
         }
     }
     const QRectF lr = ListRect();
+    for (const auto& star : star_hits) {
+        if (star.rect.contains(pt) && lr.contains(pt)) {
+            chosen = star.row;
+            ToggleStarred(star.row);
+            return;
+        }
+    }
     for (const auto& mh : mark_hits) {
         if (mh.rect.contains(pt) && lr.contains(pt)) {
             if ((event->modifiers() & Qt::ShiftModifier) != 0) {
@@ -1647,6 +1860,7 @@ void GameBacklogOverlay::keyPressEvent(QKeyEvent* event) {
 }
 
 void GameBacklogOverlay::leaveEvent(QEvent*) {
+    hover_later.stop();
     if (hover >= 0) {
         hover = -1;
         update();

@@ -37,6 +37,13 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
 /* The popup above its word (Reader.anchor("bottom")): the box keeps to the window's bottom edge,
    next to the word, while its height eases (Reader.easeInPage). */
 html.anchor-bottom body { display: flex; flex-direction: column; justify-content: flex-end; height: 100vh; }
+/* The page in a window that covers the game and never moves (Reader.stage): the box is placed in it
+   by the page, cut at its edges as a window would cut it. */
+.stage { position: absolute; left: 0; top: 0; overflow: clip; }
+.stage-box { position: absolute; overflow: clip; isolation: isolate; }
+.staged .popup { max-height: var(--room, 100vh); }
+.behind { position: absolute; inset: 0; z-index: -1; }
+.closed .stage { display: none; }
 body { font-family: var(--font); color: var(--text); -webkit-user-select: none; user-select: none; }
 .popup {
   box-sizing: border-box;
@@ -48,6 +55,14 @@ body { font-family: var(--font); color: var(--text); -webkit-user-select: none; 
   padding: calc(5px * var(--scale)) calc(5px * var(--scale)) calc(4px * var(--scale)) calc(7px * var(--scale));
   font-size: calc(13px * var(--scale));
   line-height: 1.35;
+}
+/* No mouse pointer over the popup until the mouse moves (Reader.setPointerHidden). */
+.pointer-hidden, .pointer-hidden * { cursor: none !important; }
+/* The controller is in the popup, no longer on the game's text (Reader.setInside). Inside the edge,
+   because the popup fills its window. */
+.popup.pad.inside {
+  outline: calc(2px * var(--scale)) solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: calc(-2px * var(--scale));
 }
 /* A one-pixel outline in the look's own ground round all the popup's text, as subtitles have: on a
    see-through popup over a light scene the text keeps its contrast. Invisible on a solid popup.
@@ -577,6 +592,13 @@ html.android .popup:not(.pad) .dictionary-name.on-card + .senses > .sense:not(:o
 .word-mark { position: absolute; z-index: 1; pointer-events: none; border-radius: 3px;
   background: color-mix(in srgb, var(--accent) 24%, transparent);
   box-shadow: 0 0 0 calc(2px * var(--scale)) color-mix(in srgb, var(--accent) 24%, transparent); }
+/* A link's: east's mark on its corner, and none where east would otherwise act. */
+.popup.pad .word-mark > .key-mark {
+  position: absolute; right: calc(-9px * var(--scale)); bottom: calc(-8px * var(--scale));
+  box-shadow: 0 0 0 calc(1.5px * var(--scale)) var(--ground, #000);
+}
+.popup.pad.at-word .dictionary-name > .key-mark, .popup.pad.at-word .more > .key-mark,
+.popup.pad.at-word .key-mark.lead-key { display: none; }
 
 /* A dictionary folded to its name and the start of its first meaning (look.fold, look.folds): a
    tap on the name opens it, a tap on an open one's name folds it. Only a folded one has the mark. */
@@ -626,6 +648,7 @@ html.android .popup:not(.pad) .dictionary-name[data-fold]:active { background: c
 .trail-back { all: unset; cursor: pointer; flex: none; width: calc(22px * var(--scale)); height: calc(22px * var(--scale));
   line-height: calc(20px * var(--scale)); text-align: center; font-size: calc(17px * var(--scale)); color: var(--accent);
   border: 1px solid currentColor; border-radius: 50%; box-sizing: border-box; }
+.trail-back svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .trail-step { cursor: pointer; flex: 0 1 auto; min-width: 1.5em; overflow: hidden; text-overflow: ellipsis; color: var(--accent); }
 .trail-gap { flex: none; opacity: .6; }
 .trail-here { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; color: var(--text, inherit); }
@@ -850,6 +873,65 @@ window.ReaderInflections = {
   let pressed = { index: -1, kind: "" };
 
   /** Plays an animation class on a node once, from its start even when it was just played. */
+  // ---- The page's own clock (Reader.stage's rate) ----
+  // Qt's engine draws at 60 frames a second whatever the screen does, unless its limit is taken
+  // away; then it draws as often as it can. The app takes it away for a faster screen and gives
+  // the screen's rate, and everything that moves is stepped here at that rate: one even step for
+  // each picture of the screen, and nothing drawn in between.
+  const pace = { rate: 0, at: 0, timer: 0, waiting: new Map(), next: 1, moves: new WeakMap() };
+  /** As requestAnimationFrame, for what moves from frame to frame. */
+  function onFrame(callback) {
+    if (!pace.rate) return requestAnimationFrame(callback);
+    const id = pace.next++;
+    pace.waiting.set(id, callback);
+    paceOn();
+    return id;
+  }
+  function offFrame(id) {
+    if (!pace.waiting.delete(id)) cancelAnimationFrame(id);
+  }
+  function paceOn() {
+    if (pace.timer || !pace.rate) return;
+    const step = 1000 / pace.rate, now = performance.now();
+    if (now - pace.at > 2 * step) pace.at = now; // at rest until now
+    pace.at += step * Math.max(1, Math.ceil((now - pace.at) / step));
+    pace.timer = setTimeout(paceStep, pace.at - now);
+  }
+  function paceStep() {
+    pace.timer = 0;
+    const due = Array.from(pace.waiting.values());
+    pace.waiting.clear();
+    due.forEach((callback) => callback(pace.at));
+    if (paceMoves() || pace.waiting.size) paceOn();
+  }
+  /** The animations of the styles and the script, taken off the engine's clock and set to this one's time. */
+  function paceMoves() {
+    if (!pace.rate) return false;
+    let going = false;
+    document.getAnimations().forEach((move) => {
+      if (move.playState === "finished" || move.playState === "idle") return;
+      let from = pace.moves.get(move);
+      if (from === undefined) {
+        move.pause();
+        // Begun just now: its first step is the next one.
+        from = Math.max(pace.at, performance.now()) - (move.currentTime || 0);
+        pace.moves.set(move, from);
+      } else {
+        const time = pace.at - from;
+        if (time >= move.effect.getComputedTiming().endTime) { move.finish(); return; }
+        move.currentTime = Math.max(0, time);
+      }
+      going = true;
+    });
+    return going;
+  }
+  /** Something began to move. */
+  function paceNew() {
+    if (pace.rate && paceMoves()) paceOn();
+  }
+  document.addEventListener("animationstart", paceNew);
+  document.addEventListener("transitionrun", paceNew);
+
   function play(node, name) {
     if (!node) return;
     if (node.classList.contains(name)) {
@@ -858,6 +940,7 @@ window.ReaderInflections = {
     }
     node.classList.add(name);
     node.addEventListener("animationend", () => node.classList.remove(name), { once: true });
+    paceNew();
   }
   /** A button gives under its press and a ring goes out from it. */
   function press(node) { play(node, "pressing"); }
@@ -1103,7 +1186,8 @@ window.ReaderInflections = {
    * The dictionary of the chosen entry that the d-pad's left and right are on (Words and Names;
    * on the Kanji tab they go from character to character): { index, fold }, the entry and the
    * dictionary's key, or null. East (○) opens or collapses that one; with none it opens the
-   * entry's first collapsed dictionary, as before.
+   * entry's first collapsed dictionary, as before. The links to other words are stops between
+   * the dictionaries (wordAt with its link).
    */
   let dictCursor = null;
   function dictionaryLines(section) {
@@ -1134,19 +1218,66 @@ window.ReaderInflections = {
     if (box.top < top) glide(Math.max(0, popup.scrollTop - (top - box.top)));
     else if (box.bottom > view.bottom - 6) glide(popup.scrollTop + Math.min(box.bottom - view.bottom + 6 + box.height * 2, box.top - top));
   }
-  /** Left (-1) or right (1) to the dictionary before or after of the chosen entry; false at an end. */
+  /** The first text of [node] that is not a reading over it; null where it has none. */
+  function firstText(node) {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === 3) {
+        if (child.nodeValue.trim()) return child;
+      } else if (child.nodeType === 1 && !/^R[TP]$/.test(child.tagName)) {
+        const found = firstText(child);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+  /** Whether [link] leads to another word and is in sight: not a web address, nor cut off behind "more". */
+  function isStop(link) {
+    if (link.dataset.address || link.offsetParent === null || !insideArea(link)) return false;
+    if (!JAPANESE.test(linkText(link)) || !firstText(link)) return false;
+    const sense = link.closest(".sense");
+    if (!sense) return true;
+    const box = link.getClientRects()[0] || link.getBoundingClientRect();
+    return box.top + box.height / 2 <= sense.getBoundingClientRect().bottom;
+  }
+  function linksOf(section) {
+    if (!section || (model.look || {}).inside === "off" || section.classList.contains("recall")) return [];
+    return Array.from(section.querySelectorAll(".link")).filter(isStop);
+  }
+  function markLink(link) {
+    const node = firstText(link);
+    markWord({ node: node, start: 0, end: node.nodeValue.length, link: link });
+  }
+  /**
+   * Left (-1) or right (1) to the stop before or after in the chosen entry, in the order they are
+   * read: its dictionaries (where it has several) and the links to other words. False at an end.
+   */
   function stepDictionary(step) {
     const section = activeRoot().querySelector('.entry[data-index="' + chosen + '"]') || shownEntries()[0];
-    const lines = dictionaryLines(section);
-    if (lines.length < 2) return false;
-    const now = cursorLine(section);
-    const at = now ? lines.indexOf(now) + (step < 0 ? -1 : 1) : (step < 0 ? lines.length - 1 : 0);
-    if (at < 0 || at >= lines.length) return false;
+    const lines = dictionaryLines(section), links = linksOf(section);
+    const stops = !links.length ? lines : Array.from(section.querySelectorAll(".dictionary-name, .link"))
+      .filter((one) => links.includes(one) || (lines.length > 1 && lines.includes(one)));
+    if (stops.length < 2 && !links.length) return false;
+    const word = wordAt && wordAt.node.isConnected && section.contains(wordAt.node) ? wordAt : null;
+    let at = stops.indexOf(word ? word.node.parentElement.closest(".link") : cursorLine(section));
+    if (at >= 0) {
+      at += step < 0 ? -1 : 1;
+    } else if (word) {
+      // From a word that the right stick is on: the nearest stop that way.
+      const after = stops.findIndex((one) => word.node.compareDocumentPosition(one) & 4 /* following */);
+      at = step < 0 ? (after < 0 ? stops.length : after) - 1 : after;
+    } else {
+      at = step < 0 ? stops.length - 1 : 0;
+    }
+    if (at < 0 || at >= stops.length) return false;
     const index = Number(section.dataset.index);
     if (chosen !== index && model.choose) chooseEntry(index, false);
     letGoOfParts();
-    dictCursor = { index: index, fold: lines[at].dataset.fold };
-    markLine(section, lines[at]);
+    if (links.includes(stops[at])) {
+      markLink(stops[at]);
+    } else {
+      dictCursor = { index: index, fold: stops[at].dataset.fold };
+      markLine(section, stops[at]);
+    }
     post({ type: "feedback", kind: "step" });
     reportSoon();
     return true;
@@ -1220,7 +1351,7 @@ window.ReaderInflections = {
   // ---- A controller's place among the words of the meanings ----
   // The right stick goes from word to word (and line to line), east looks the word up. The page
   // does the repeating while the stick is held, so that both apps only pass on where it is.
-  let wordAt = null; // { node, start, end }: a word of a text node
+  let wordAt = null; // { node, start, end }: a word of a text node; with link, that whole link
   const segmenter = window.Intl && Intl.Segmenter ? new Intl.Segmenter("ja", { granularity: "word" }) : null;
   const RUNS = /[㐀-䶿一-鿿豈-﫿々]+[ぁ-ゖ]*|[ァ-ヺー]+|[ぁ-ゖ]+/g;
   /** The words of [text] worth stopping at, as [start, end]: no lone kana, which is mostly a particle. */
@@ -1245,6 +1376,7 @@ window.ReaderInflections = {
     return out;
   }
   function boxOf(word) {
+    if (word.link) return word.link.getClientRects()[0] || word.link.getBoundingClientRect();
     const range = document.createRange();
     range.setStart(word.node, word.start);
     range.setEnd(word.node, word.end);
@@ -1252,6 +1384,8 @@ window.ReaderInflections = {
   }
   function unmarkWord() {
     wordAt = null;
+    linkBack = null;
+    popup.classList.remove("at-word");
     popup.querySelectorAll(".word-mark").forEach((one) => one.remove());
     popup.querySelectorAll(".pad-sense").forEach((one) => one.classList.remove("pad-sense"));
   }
@@ -1269,7 +1403,9 @@ window.ReaderInflections = {
     mark.style.top = box.top - around.top - section.clientTop + "px";
     mark.style.width = box.width + "px";
     mark.style.height = box.height + "px";
+    if (word.link && keyOf("more")) mark.appendChild(keyMark(keyOf("more")));
     section.appendChild(mark);
+    popup.classList.add("at-word"); // east is the word's now: its other marks are not shown
     const sense = word.node.parentElement.closest(".sense[data-pick]");
     if (sense) sense.classList.add("pad-sense");
     bringIntoView(section, box);
@@ -1279,7 +1415,7 @@ window.ReaderInflections = {
     if ((model.look || {}).inside === "off" || asking >= 0) return false;
     const words = wordList();
     if (!words.length) return false;
-    const now = wordAt ? words.findIndex((one) => one.node === wordAt.node && one.start === wordAt.start) : -1;
+    const now = wordAt ? words.findIndex((one) => one.node === wordAt.node && one.start >= wordAt.start) : -1;
     let next = null;
     if (now < 0) {
       // The first one in view of the chosen entry, else of any.
@@ -1311,6 +1447,50 @@ window.ReaderInflections = {
     reportSoon();
     return true;
   }
+  // ---- Back to the link that was opened ----
+  // Going back from a word that a link led to puts the controller on that link again, so that the
+  // next one is a step away.
+  let linksOpened = []; // { depth, word, index, at, text }: one for each word of the trail
+  let linkBack = null;  // the one to be marked, until its entry is drawn
+
+  // The words of the trail, by depth: the entry that each word was looked up from. The host names
+  // a step by its first result, which can be on a tab that is not shown.
+  const trailWords = [];
+  function entryWord(entry) { return entry ? kanjiCharOf(entry) || entry.expression || "" : ""; }
+  /** Looks up [text] of a meaning; [node] is in the entry that it was found in. */
+  function lookInside(text, whole, node) {
+    const section = node && node.closest && node.closest(".entry");
+    const entries = model.entries || [];
+    trailWords[(model.trail || []).length] = entryWord(section ? entries[Number(section.dataset.index)] : entries.find(wanted));
+    post({ type: "lookup", text: text, whole: whole });
+  }
+  function linkPlace(link) {
+    const section = link.closest(".entry");
+    const first = (model.entries || [])[0];
+    return { depth: (model.trail || []).length, word: first ? first.expression : "",
+      index: Number(section.dataset.index), at: linksOf(section).indexOf(link), text: linkText(link) };
+  }
+  function rememberLink(link) {
+    const place = linkPlace(link);
+    linksOpened = linksOpened.filter((one) => one.depth < place.depth).concat(place);
+  }
+  /** A result is about to be drawn after one that was [before] words deep. */
+  function findLinkBack(before) {
+    const depth = (model.trail || []).length, first = (model.entries || [])[0];
+    const place = depth < before && pad ? linksOpened.find((one) => one.depth === depth) : null;
+    linkBack = place && first && place.word === first.expression ? place : null;
+    linksOpened = depth ? linksOpened.filter((one) => one.depth < depth) : [];
+  }
+  function goLinkBack() {
+    if (!linkBack) return;
+    const section = activeRoot().querySelector('.entry[data-index="' + linkBack.index + '"]');
+    const links = linksOf(section), same = links[linkBack.at];
+    const link = same && linkText(same) === linkBack.text ? same : links.find((one) => linkText(one) === linkBack.text);
+    if (!link) return;
+    linkBack = null;
+    markLink(link);
+  }
+
   const STICK_ON = 0.6, STICK_OFF = 0.4, STICK_WAIT_MS = 380, STICK_REPEAT_MS = 120;
   let stickWay = "", stickTimer = 0;
   function stopStick() { stickWay = ""; clearTimeout(stickTimer); }
@@ -1359,17 +1539,17 @@ window.ReaderInflections = {
   }
   setStill(false);
   function glide(to, done) {
-    cancelAnimationFrame(gliding);
+    offFrame(gliding);
     const from = popup.scrollTop;
     if (still || Math.abs(to - from) < 2) { popup.scrollTop = to; if (done) done(); return; }
     const began = performance.now(), time = 110;
     const frame = (now) => {
       const part = Math.min(1, (now - began) / time);
       popup.scrollTop = from + (to - from) * (1 - Math.pow(1 - part, 3));
-      if (part < 1) gliding = requestAnimationFrame(frame);
+      if (part < 1) gliding = onFrame(frame);
       else { if (done) done(); reportSoon(); }
     };
-    gliding = requestAnimationFrame(frame);
+    gliding = onFrame(frame);
   }
   /** A controller is the input (Reader.setPad, model.pad). */
   let pad = false;
@@ -1395,7 +1575,7 @@ window.ReaderInflections = {
     [a.z, a.k] = forward ? SLOW : QUICK;
     [b.z, b.k] = forward ? QUICK : SLOW;
     a.to = from; b.to = to;
-    if (!marking) { markLast = 0; marking = requestAnimationFrame(markFrame); }
+    if (!marking) { markLast = 0; marking = onFrame(markFrame); }
   }
   function stepSpring(s, dt) {
     // Substep integration at <= 4 ms per step so spring animations finish in the same wall-clock
@@ -1417,7 +1597,7 @@ window.ReaderInflections = {
     for (const edges of [marks.tab, marks.kanji, marks.entry]) for (const s of edges) if (!isNaN(s.x) && stepSpring(s, dt)) moving = true;
     paintMarks();
     if (moving) {
-      marking = requestAnimationFrame(markFrame);
+      marking = onFrame(markFrame);
     } else {
       marking = 0;
       scheduleLater(); // resume background entry filling once the spring settles
@@ -1547,9 +1727,9 @@ window.ReaderInflections = {
   function places(section) {
     const top = section.getBoundingClientRect().top;
     const at = new Map();
-    // Android's entries are not grown frame by frame: the ones below go along with the parts.
+    // An entry that is not grown frame by frame (inPlace): the ones below go along with the parts.
     const after = [];
-    for (let next = section.nextElementSibling; isAndroid && next && after.length < 6; next = next.nextElementSibling) after.push(next);
+    for (let next = section.nextElementSibling; inPlace() && next && after.length < 6; next = next.nextElementSibling) after.push(next);
     Array.from(section.children).concat(after).forEach((node) => at.set(node, node.getBoundingClientRect().top - top));
     const box = section.querySelector(":scope > .breakdown:not(.leaving)");
     const tags = section.querySelector(".head .tags.frequencies");
@@ -1593,6 +1773,7 @@ window.ReaderInflections = {
       run(leaving, [{ clipPath: "inset(0 -20px 0 -20px)", opacity: 1 }, { clipPath: "inset(0 -20px " + left + "px -20px)", opacity: 0 }],
         () => leaving.remove());
     }
+    paceNew();
     // The frequency lists opened: the added tags come in, and the first with them where the row
     // went to a line of its own.
     const tags = section.querySelector(".head .tags.frequencies");
@@ -1601,18 +1782,24 @@ window.ReaderInflections = {
       Array.from(tags.children).slice(stays ? 1 : 0).forEach((tag) => run(tag, [{ opacity: 0 }, { opacity: 1 }]));
     }
   }
+  /** After an entry grew or shrank in place: in the layer the box starts at once, along with the entry's parts. */
+  function reportGrown() {
+    if (!stage) { reportSoon(); return; }
+    boxMotion = [GROW_MS, GROW_EASE];
+    report(false);
+  }
   function grow(section, change, from, seen) {
     if (!section || still) { change(); reportSoon(); return; }
     const was = seen || places(section);
-    if (isAndroid) {
-      // On Android, skip the per-frame CSS height transition (which triggers full Blink relayout
+    if (inPlace()) {
+      // On Android and in the layer (setStage), skip the per-frame CSS height transition (which triggers full Blink relayout
       // every frame on WebView); the GPU-composited entry panel and host clip-eased height still
       // animate smoothly.
       change();
       slide(section, was);
       easeUntil = performance.now() + 600;
       aimEntry(false);
-      reportSoon();
+      reportGrown();
       return;
     }
     const before = from === undefined ? section.offsetHeight : from;
@@ -1655,9 +1842,9 @@ window.ReaderInflections = {
     const section = link && link.closest(".entry");
     if (!section || still) return;
     const was = places(section);
-    if (isAndroid) {
+    if (inPlace()) {
       easeUntil = performance.now() + 600;
-      requestAnimationFrame(() => { slide(section, was); aimEntry(false); reportSoon(); });
+      requestAnimationFrame(() => { slide(section, was); aimEntry(false); reportGrown(); });
       return;
     }
     const before = section.offsetHeight;
@@ -1821,7 +2008,7 @@ window.ReaderInflections = {
     if (!text || !JAPANESE.test(text)) text = textAt(event.clientX, event.clientY);
     if (!text) return;
     clearTimeout(hoverTimer);
-    post({ type: "lookup", text: text, whole: !!link });
+    lookInside(text, !!link, target);
     post({ type: "feedback", kind: "step" });
   });
 
@@ -1946,7 +2133,7 @@ window.ReaderInflections = {
       if (!text || text === hoverLast) return;
       hoverLast = text;
       hoverHeld = { x: x, y: y };
-      post({ type: "lookup", text: text, whole: false });
+      lookInside(text, false, target);
       post({ type: "feedback", kind: "step" });
     }, HOVER_REST_MS);
   });
@@ -1958,19 +2145,27 @@ window.ReaderInflections = {
   /** The words that led to this result, each a step back to it. */
   function trailRow() {
     const row = element("div", "trail");
-    const back = element("button", "trail-back", "‹");
+    const back = element("button", "trail-back");
+    // Drawn, because a font's "‹" does not stand in the middle of its line.
+    const mark = document.createElementNS(SVG, "svg");
+    mark.setAttribute("viewBox", "0 0 24 24");
+    mark.setAttribute("aria-hidden", "true");
+    const line = document.createElementNS(SVG, "path");
+    line.setAttribute("d", "M14.5 7 9.5 12 14.5 17");
+    mark.appendChild(line);
+    back.appendChild(mark);
     back.type = "button";
     back.setAttribute("aria-label", (model.labels && model.labels.back) || "Back");
     back.addEventListener("click", (event) => { event.stopPropagation(); post({ type: "back" }); });
     row.appendChild(back);
     if (keyOf("back")) row.appendChild(keyMark(keyOf("back")));
     model.trail.forEach((word, index) => {
-      const step = element("span", "trail-step", word);
+      const step = element("span", "trail-step", trailWords[index] || word);
       step.addEventListener("click", (event) => { event.stopPropagation(); post({ type: "back", to: index }); });
       row.appendChild(step);
       row.appendChild(element("span", "trail-gap", "›"));
     });
-    row.appendChild(element("span", "trail-here", model.here || ""));
+    row.appendChild(element("span", "trail-here", entryWord((model.entries || []).find(wanted)) || model.here || ""));
     return row;
   }
 
@@ -2074,7 +2269,7 @@ window.ReaderInflections = {
     if (tell) post({ type: "eased" });
   }
   function easeHeight(from) {
-    if (!pageEase || still || !(from > 0)) return;
+    if (!pageEase || stage || still || !(from > 0)) return;
     const before = heightEase;
     if (before) letGo(before);
     // A report held back by the ease before is owed by this one.
@@ -2112,6 +2307,125 @@ window.ReaderInflections = {
     } else {
       go();
     }
+  }
+
+  // ---- The layer (Reader.stage) ----
+  // Where the app gives the page a window that covers the whole game and never moves (Furoshiki on
+  // Linux), the page places the box in it. The box, its content, its height and the blurred game
+  // behind it are then drawn in one frame, and nothing waits for a window to be moved or resized.
+  let stage = null, stageBox = null, behind = null;
+  let boxEase = null;     // the height's animation, while it runs
+  let boxAt = null;       // where the box is at rest: { left, top, width, height, above }
+  let boxHeight = 0;      // how tall it is there
+  let boxFresh = true;    // the next placement is a new word's: at once, without an ease
+  let boxMotion = null;   // [milliseconds, curve] of the next ease, where it is not the usual one
+  /** A long way takes a little longer, up to 120 ms, so that its first steps are not leaps. */
+  const TAB_MOTION = [200, "cubic-bezier(0.2, 0.8, 0.3, 1)"];
+  /** Entries change their height at once and their parts slide there: the box's height is eased apart from them. */
+  const inPlace = () => isAndroid || !!stage;
+  function setStage(spec) {
+    if (!stageBox) {
+      const whole = element("div", "stage");
+      stageBox = element("div", "stage-box");
+      behind = element("div", "behind");
+      popup.parentNode.insertBefore(whole, popup);
+      whole.appendChild(stageBox);
+      stageBox.appendChild(behind);
+      stageBox.appendChild(popup);
+      document.documentElement.classList.add("staged");
+    }
+    stage = spec;
+    stageBox.parentNode.style.width = spec.w + "px";
+    stageBox.parentNode.style.height = spec.h + "px";
+    stageBox.style.width = spec.wide + "px";
+    pace.rate = spec.rate || 0;
+  }
+  /**
+   * Where the box goes for these measures, as LookupFlow::Position places a window: above what it
+   * keeps clear of where it fits there, else below, else on the side with more room and only as
+   * tall as that room.
+   */
+  function placeFor(measures) {
+    const s = stage, m = s.margin;
+    const want = Math.ceil(s.entry ? Math.min(measures.fit, measures.content) : measures.content);
+    const above = s.keepTop - 2 * m, below = s.h - s.keepBottom - 2 * m;
+    const within = (tallest) => Math.max(1, Math.min(want, Math.max(56, Math.floor(tallest))));
+    let height = within(Math.min(Math.max(s.h * s.share / 100, measures.need), Math.max(above, below)));
+    const goesAbove = height <= above || above >= below;
+    const room = goesAbove ? above : below;
+    if (height > room) height = within(room);
+    const left = Math.max(m, Math.min(s.near - 10, Math.max(m, s.w - 1 - m - s.wide)));
+    const top = goesAbove ? Math.max(s.keepTop - m - height, m)
+      : Math.min(s.keepBottom - 1 + m, Math.max(m, s.h - 1 - m - height));
+    return { left: left, top: top, width: s.wide, height: height, above: goesAbove };
+  }
+  function putBox(at) {
+    stageBox.style.left = at.left + "px";
+    // The edge next to the word stays where it is while the height eases.
+    stageBox.style.top = at.above ? "" : at.top + "px";
+    stageBox.style.bottom = at.above ? (stage.h - at.top - at.height) + "px" : "";
+    stageBox.style.setProperty("--room", at.height + "px");
+  }
+  /** Stops the box's ease, if one runs, and says how far it was. */
+  function stopBoxEase() {
+    const was = boxEase;
+    if (!was) return null;
+    boxEase = null;
+    was.now = popup.getBoundingClientRect().height;
+    was.time = was.move.currentTime || 0;
+    was.move.onfinish = null;
+    was.move.cancel();
+    popup.style.overflowY = "";
+    return was;
+  }
+  function easeBox(from, to, motion, time) {
+    // A bar that comes and goes with the height would lay the text out anew on the way.
+    popup.style.overflowY = popup.scrollHeight > popup.clientHeight + 1 ? "scroll" : "hidden";
+    const move = popup.animate([{ height: from + "px", maxHeight: from + "px" }, { height: to + "px", maxHeight: to + "px" }],
+      { duration: motion[0], easing: motion[1] });
+    if (time) move.currentTime = time;
+    paceNew();
+    const ease = { move: move, from: from, to: to, motion: motion };
+    boxEase = ease;
+    move.onfinish = () => {
+      if (boxEase !== ease) return;
+      boxEase = null;
+      popup.style.overflowY = "";
+    };
+  }
+  /**
+   * The box to its place for [measures], from the height it was drawn at (that of the ease [was],
+   * else the one it rested at): eased, or at once for a new word.
+   */
+  function settleBox(measures, was) {
+    const drawn = was ? was.now : boxHeight;
+    let at = placeFor(measures);
+    const moved = !boxAt || boxAt.height !== at.height;
+    putBox(at);
+    if (moved) {
+      // The bar at the side takes a little of the width: with it, or without it, the text can be another height.
+      const again = measureBox();
+      if (again.content !== measures.content || again.fit !== measures.fit) {
+        measures = again;
+        at = placeFor(measures);
+        putBox(at);
+      }
+    }
+    const same = boxAt && boxAt.above === at.above && boxAt.left === at.left &&
+      (at.above ? boxAt.top + boxAt.height === at.top + at.height : boxAt.top === at.top);
+    boxAt = at;
+    behind.style.borderRadius = getComputedStyle(popup).borderRadius;
+    const to = popup.getBoundingClientRect().height;
+    const easing = !still && !boxFresh && same && drawn > 0;
+    if (easing && was && Math.abs(was.to - to) < 1) {
+      easeBox(was.from, was.to, was.motion, was.time); // on its way there already
+    } else if (easing && Math.abs(drawn - to) >= 1 && (was || performance.now() < easeUntil)) {
+      easeBox(drawn, to, boxMotion || [TAB_MOTION[0] + Math.min(120, 0.3 * Math.abs(drawn - to)), TAB_MOTION[1]], 0);
+    }
+    boxHeight = to;
+    boxFresh = false;
+    boxMotion = null;
+    return measures;
   }
 
   /** Shows another kind's tab: [kind], or a step along the row (Reader.tab). Keeps built panes cached. */
@@ -2163,7 +2477,7 @@ window.ReaderInflections = {
     rise([state.pane]);
     // The same test as easeHeight's: this report is the only one the app gets before the ease
     // (report waits while one runs), so it has to say that one follows.
-    easeComing = pageEase && !still && heightBefore > 0;
+    easeComing = pageEase && !stage && !still && heightBefore > 0;
     report(true);
     easeComing = false;
     easeHeight(heightBefore);
@@ -2880,7 +3194,8 @@ window.ReaderInflections = {
     // A word of a meaning that the right stick is on: looked up.
     if (wordAt && wordAt.node.isConnected) return () => {
       const link = wordAt.node.parentElement.closest(".link");
-      post({ type: "lookup", text: link ? linkText(link) : textFrom(wordAt.node, wordAt.start), whole: !!link });
+      if (link) rememberLink(link);
+      lookInside(link ? linkText(link) : textFrom(wordAt.node, wordAt.start), !!link, section);
       step();
     };
     // The dictionary the d-pad's left and right are on: opened, or collapsed again.
@@ -2888,7 +3203,7 @@ window.ReaderInflections = {
     if (line && !section.classList.contains("recall")) return () => { line.click(); markLine(section, line); step(); reportSoon(); };
     // An entry that only leads to another word: that word.
     const lead = section.querySelector(".link.lead");
-    if (lead && !section.classList.contains("recall")) return () => { post({ type: "lookup", text: linkText(lead), whole: true }); step(); };
+    if (lead && !section.classList.contains("recall")) return () => { lookInside(linkText(lead), true, section); step(); };
     // Definitions first, then the tags and the frequency lists behind their "+N".
     const seen = (query) => Array.from(section.querySelectorAll(query)).find((node) => node.offsetParent !== null);
     const more = seen(".more, .sense-more, .dictionary-name.folded") || seen(".more-tags, .more-frequencies");
@@ -3667,6 +3982,7 @@ window.ReaderInflections = {
           if (paneState.firstJobsLeft === 0) ranFirst = true;
         }
       } while (paneState.later.length && performance.now() < until);
+      goLinkBack();
       if (!paneState.later.length || ranFirst) reportSoon();
       if (paneState.later.length) scheduleLater();
     }, 0);
@@ -3815,6 +4131,7 @@ window.ReaderInflections = {
     tabPanes.clear();
     currentPane = null;
     popup.textContent = "";
+    popup.classList.remove("at-word");
     popup.dataset.corner = model.corner || "top_right";
     popup.dataset.console = model.console || "";
     popup.dataset.game = model.game || "";
@@ -3879,26 +4196,41 @@ window.ReaderInflections = {
     scheduleLater();
   }
 
-  /** How tall the popup is, where its buttons are and what it says, for the app. */
-  const spent = { marks: 0, report: 0 };
-  function report(alreadyPrepared, positionOnly) {
-    if (!positionOnly) tellOpened();
-    // While the page eases the box (Reader.easeInPage) its height is held by the ease, and the
-    // content would be measured as the height in between: the report waits for the ease's end.
-    if (heightEase) { heightEase.owed = true; return; }
-    const reportFrom = performance.now();
-    if (!alreadyPrepared) {
-      // A scroll moves the content and changes none of it: the senses' heights are compared
-      // again only after something that can change them (content, width, fonts, pictures).
-      if (!positionOnly) clampSenses();
-      pin();
-      if (chosen >= 0) aimEntry(!marking); // an entry filled in later, or a sense opened, moved it
+  /** The content's height, the height that shows the entry in hand and the least that is of use. */
+  /**
+   * Where [node] is, as its getBoundingClientRect. In the layer the box is placed while a pane or an
+   * entry still rises to its place: the rise (a move and a scale) is taken out again, so that the
+   * box is as tall as the content at rest.
+   */
+  function placeOf(node) {
+    const drawn = node.getBoundingClientRect();
+    if (!stage) return drawn;
+    let { left, top, right, bottom } = drawn;
+    const undo = [];
+    for (let at = node; at && at !== popup; at = at.parentElement) {
+      const style = getComputedStyle(at);
+      if (style.transform === "none") continue;
+      const now = at.getBoundingClientRect(), move = new DOMMatrixReadOnly(style.transform);
+      const origin = style.transformOrigin.split(" ").map((one) => parseFloat(one) || 0);
+      undo.unshift({ x: { at: now.left, move: move.e, scale: move.a || 1, origin: origin[0] },
+                     y: { at: now.top, move: move.f, scale: move.d || 1, origin: origin[1] } });
     }
-    const boxes = [];
-    activeRoot().querySelectorAll(".card").forEach((node) => {
-      const r = node.getBoundingClientRect();
-      boxes.push({ index: Number(node.dataset.index), kind: node.dataset.kind, x: r.left, y: r.top, w: r.width, h: r.height });
+    // From the outermost in, for each axis: drawn = rest + origin + move + scale * (at rest - rest - origin).
+    undo.forEach((one, index) => {
+      const back = (axis, value) => {
+        const fixed = axis.at - axis.move + axis.scale * axis.origin; // where the origin rests
+        return fixed + (value - fixed - axis.move) / axis.scale;
+      };
+      left = back(one.x, left); right = back(one.x, right);
+      top = back(one.y, top); bottom = back(one.y, bottom);
+      undo.slice(index + 1).forEach((inner) => {
+        inner.x.at = back(one.x, inner.x.at);
+        inner.y.at = back(one.y, inner.y.at);
+      });
     });
+    return { left: left, top: top, right: right, bottom: bottom, width: right - left, height: bottom - top };
+  }
+  function measureBox() {
     const content = popup.scrollHeight + (popup.offsetHeight - popup.clientHeight);
     // fit: height needed to show the active entry in full (selected entry, or the first entry
     // including the tab row). need: minimum height showing at least two lines of the first
@@ -3914,11 +4246,11 @@ window.ReaderInflections = {
     let fit = content, need = 0;
     if (section) {
       const box = popupBox;
-      const place = section.getBoundingClientRect();
+      const place = placeOf(section);
       const card = section.closest(".kanji-card.on");
       const deck = card ? card.closest(".kanji-deck") : null;
       if (card && deck) {
-        const cardPlace = card.getBoundingClientRect();
+        const cardPlace = placeOf(card);
         const deckPad = parseFloat(getComputedStyle(deck).paddingBottom) || 0;
         fit = Math.ceil(cardPlace.bottom - box.top + popup.scrollTop + deckPad + under + frame);
       } else {
@@ -3930,7 +4262,7 @@ window.ReaderInflections = {
       const first = section.querySelector(".sense, .name-card, .kanji, .forms");
       if (first) {
         const line = parseFloat(getComputedStyle(first).lineHeight) || 20;
-        const firstRect = first.getBoundingClientRect();
+        const firstRect = placeOf(first);
         const startTop = section === entries[0] ? 0 : place.top - box.top + popup.scrollTop - padTop;
         const start = firstRect.top - box.top + popup.scrollTop - startTop;
         need = Math.ceil(Math.min(fit, start + Math.min(firstRect.height, line * 2) + under + frame));
@@ -3938,6 +4270,38 @@ window.ReaderInflections = {
     } else if (popup.firstElementChild) {
       need = content; // a message
     }
+    return { content: content, fit: fit, need: need, entries: entries };
+  }
+
+  /** How tall the popup is, where its buttons are and what it says, for the app. */
+  const spent = { marks: 0, report: 0 };
+  function report(alreadyPrepared, positionOnly) {
+    if (stage && document.documentElement.classList.contains("closed")) return; // nothing is laid out
+    if (!positionOnly) tellOpened();
+    // While the page eases the box (Reader.easeInPage) its height is held by the ease, and the
+    // content would be measured as the height in between: the report waits for the ease's end.
+    if (heightEase) { heightEase.owed = true; return; }
+    // In the layer the box is measured at rest, and an ease that ran goes on afterwards.
+    const was = stage ? stopBoxEase() : null;
+    const reportFrom = performance.now();
+    if (!alreadyPrepared) {
+      // A scroll moves the content and changes none of it: the senses' heights are compared
+      // again only after something that can change them (content, width, fonts, pictures).
+      if (!positionOnly) clampSenses();
+      pin();
+      if (chosen >= 0) aimEntry(!marking); // an entry filled in later, or a sense opened, moved it
+    }
+    let measures = measureBox();
+    if (stage) measures = settleBox(measures, was);
+    const boxes = [];
+    activeRoot().querySelectorAll(".card").forEach((node) => {
+      const r = placeOf(node);
+      // In the layer an ease of the box has just begun: where the button is once the box is at rest.
+      const down = stage && r.height > 0 ? boxAt.top - popup.getBoundingClientRect().top : 0;
+      boxes.push({ index: Number(node.dataset.index), kind: node.dataset.kind, x: r.left, y: r.top + down, w: r.width, h: r.height });
+    });
+    const { content, fit, need, entries } = measures;
+    const style = getComputedStyle(popup);
     // The corners and the height as drawn, for what an app draws behind the page (Android's blurred game).
     lastFit = fit;
     lastContent = content;
@@ -3946,7 +4310,8 @@ window.ReaderInflections = {
            scrolled: popup.scrollTop, boxes: boxes, ease: performance.now() < easeUntil,
            pageEase: easeComing,
            radius: parseFloat(style.borderTopLeftRadius) || 0,
-           box: popupBox.height });
+           box: popup.getBoundingClientRect().height,
+           at: stage ? [boxAt.left, boxAt.top, boxAt.width, boxAt.height] : undefined });
     spent.report = performance.now() - reportFrom;
   }
 
@@ -4252,19 +4617,27 @@ window.ReaderInflections = {
       clearTimeout(hoverTimer);
       if (hoverHeld === null && lastPointer) hoverHeld = { x: lastPointer.x, y: lastPointer.y };
       if (!next || !next.trail || !next.trail.length) hoverLast = "";
+      const depth = (model.trail || []).length;
       if (voice) { voice.pause(); voice = null; }
       clearTimeout(autoSay);
       voices.clear();
       model = next || { entries: [] };
       setStill(model.still);
       if (model.pad !== undefined) pad = !!model.pad;
+      if (model.inside !== undefined) this.setInside(model.inside);
+      if (model.pointerHidden !== undefined) this.setPointerHidden(model.pointerHidden);
+      findLinkBack(depth);
       if (model.styles !== undefined) dictionaryStyles(model.styles);
       if (model.forgetPictures) pictureStore.clear();
       if (model.pictures && typeof model.pictures === "object") {
         Object.keys(model.pictures).forEach((key) => pictureStore.set(key, model.pictures[key]));
       }
+      if (model.stage) setStage(model.stage);
+      boxFresh = true;
+      document.documentElement.classList.remove("closed");
       const began = performance.now();
       draw(true);
+      goLinkBack();
       // Said by itself once the popup has stood for a moment: a pointer passing over words asks for nothing.
       if ((model.look || {}).audio === "auto" && model.entries && model.entries[0] && speaks(model.entries[0])) {
         autoSay = setTimeout(() => say(0, true), 350);
@@ -4286,6 +4659,7 @@ window.ReaderInflections = {
         Object.keys(next.pictures).forEach((key) => pictureStore.set(key, next.pictures[key]));
       }
       const previous = model.entries || [];
+      const marked = wordAt && wordAt.link && wordAt.node.isConnected ? linkPlace(wordAt.link) : linkBack;
       const merged = next.entries.map((entry, index) => {
         const old = previous[index];
         if (!old || old.expression !== entry.expression || old.reading !== entry.reading) return entry;
@@ -4329,6 +4703,8 @@ window.ReaderInflections = {
       }
       if (asking >= 0) drawAsk(false);
       popup.scrollTop = scrolled;
+      linkBack = marked;
+      goLinkBack();
       follow = wasFollowed;
       restTop = wasRest;
       reportSoon();
@@ -4337,6 +4713,43 @@ window.ReaderInflections = {
     easeInPage(on, toEntry) {
       pageEase = !!on;
       easeToEntry = !!toEntry;
+    },
+    /**
+     * The layer the page places its box in, in the page's pixels: { w, h } its size, { keepTop,
+     * keepBottom } the rows to stay clear of, near: the word's left edge, wide: the box's width,
+     * share: the most of the height it takes in percent, entry: as tall as the entry in hand,
+     * margin, rate: the screen's pictures a second where the engine's own
+     * limit is off, else 0. A lookup brings its own (model.stage); this one moves the box that is shown.
+     */
+    stage(spec) {
+      setStage(spec);
+      boxFresh = true;
+      if (popup.firstElementChild) report(false);
+    },
+    /** The screen's pictures a second, where the engine draws without a limit of its own; else 0. */
+    pace(rate) {
+      pace.rate = rate || 0;
+      paceNew();
+    },
+    /** The popup is closed, in a window that stays: nothing is drawn until the next show. */
+    close() {
+      document.documentElement.classList.add("closed");
+      stopBoxEase();
+    },
+    /**
+     * The game behind the layer, blurred: a picture's address and its place in the layer; none
+     * takes it away. The picture is ready before the one before it goes.
+     */
+    behind(address, x, y, w, h) {
+      if (!behind) return;
+      const turn = behind.turn = (behind.turn || 0) + 1;
+      if (!address) { behind.style.background = ""; return; }
+      const picture = new Image();
+      picture.src = address;
+      picture.decode().then(() => {
+        if (behind.turn !== turn) return;
+        behind.style.background = "#000 url(" + address + ") " + x + "px " + y + "px / " + w + "px " + h + "px no-repeat fixed";
+      }, () => {});
     },
     /** Which edge of the window the box keeps to: "bottom" for a popup above its word. */
     anchor(side) {
@@ -4349,7 +4762,22 @@ window.ReaderInflections = {
       const at = Math.max(0, tabs.findIndex((one) => one.kind === tab));
       choose(tabs[(at + (step < 0 ? tabs.length - 1 : 1)) % tabs.length].kind);
     },
-    /** Cycles characters on the Kanji tab (d-pad Left / Right on a controller). */
+    /**
+     * The controller went into the popup from the game's text, or back to it: outlined while in it.
+     * Back on the text no word of the popup stays marked, or east would still look it up.
+     */
+    setInside(on) {
+      if (!on && popup.classList.contains("inside")) unmarkWord();
+      popup.classList.toggle("inside", !!on);
+    },
+    /** The mouse pointer is out of the way: a controller's button was pressed since it last moved. */
+    setPointerHidden(on) {
+      document.documentElement.classList.toggle("pointer-hidden", !!on);
+    },
+    /**
+     * The d-pad's left and right: from character to character on the Kanji tab, elsewhere through
+     * the chosen entry's dictionaries and links.
+     */
     kanjiStep(step) {
       stepKanji(step);
     },

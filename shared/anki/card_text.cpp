@@ -391,24 +391,4 @@ std::vector<Furigana> DistributeFurigana(const std::string& expression, const st
     return out;
 }
 
-std::string KindOfTitle(std::string_view title) {
-    const std::string lower = Text::Lower(title);
-    const auto has = [&lower](std::initializer_list<const char*> parts) {
-        return std::any_of(parts.begin(), parts.end(), [&lower](const char* part) { return lower.find(part) != lower.npos; });
-    };
-    if (has({"grammar", "文法", "文型", "語法", "dojg", "bunpro", "絵でわかる日本語", "日本語教師"})) {
-        return "grammar";
-    }
-    if (has({"jmnedict", "人名"})) {
-        return "name";
-    }
-    // "Kanjium" is a list of pitch accents, not of characters.
-    for (std::size_t at = 0; (at = lower.find("kanji", at)) != lower.npos; at += 5) {
-        if (lower.compare(at + 5, 2, "um") != 0) {
-            return "kanji";
-        }
-    }
-    return has({"漢字", "字典", "字源", "字通", "漢和"}) ? "kanji" : "";
-}
-
 } // namespace Anki

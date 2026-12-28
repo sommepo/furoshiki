@@ -289,6 +289,24 @@ TEST_CASE("WordWalk: a word wrapped onto the next row is one word", "[reader][sc
     const WordWalk::Span longer = WordWalk::Resized(text, {at, at}, 1, 16);
     REQUIRE(longer.first == at);
     REQUIRE(longer.last == at + 2);
+    // 宅 begun earlier takes the break and 住; without its first character it is 宅 again.
+    const WordWalk::Span earlier = WordWalk::StartMoved(text, {at + 2, at + 2}, -1, 16);
+    REQUIRE(earlier == WordWalk::Span{at, at + 2});
+    REQUIRE(WordWalk::StartMoved(text, earlier, 1, 16) == WordWalk::Span{at + 2, at + 2});
+}
+
+TEST_CASE("WordWalk: the start of a match moved by hand", "[reader][screen]") {
+    using WordWalk::Span;
+    const QString text = QStringLiteral("この事件と。𠮷だ");
+    REQUIRE(WordWalk::StartMoved(text, {3, 3}, -1, 16) == Span{2, 3});
+    REQUIRE(WordWalk::StartMoved(text, {2, 3}, 1, 16) == Span{3, 3});
+    REQUIRE(WordWalk::StartMoved(text, {3, 3}, 1, 16) == Span{3, 3}); // never empty
+    REQUIRE(WordWalk::StartMoved(text, {0, 1}, -1, 16) == Span{0, 1}); // the text's start
+    REQUIRE(WordWalk::StartMoved(text, {2, 3}, -1, 2) == Span{2, 3}); // the longest there is
+    REQUIRE(WordWalk::StartMoved(text, {6, 7}, -1, 16) == Span{6, 7}); // not over 。
+    REQUIRE(WordWalk::StartMoved(text, {4, 8}, 1, 16) == Span{6, 8}); // past it to the next character
+    REQUIRE(WordWalk::StartMoved(text, {8, 8}, -1, 16) == Span{6, 8}); // a pair is one character
+    REQUIRE(WordWalk::StartMoved(text, {6, 7}, 1, 16) == Span{6, 7});
 }
 
 TEST_CASE("PresentedLine::MenuId: each entry of a menu has its own, never a backlog line's", "[reader][screen]") {

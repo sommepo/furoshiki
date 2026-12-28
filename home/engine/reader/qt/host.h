@@ -14,7 +14,6 @@
 #include <QRectF>
 #include <optional>
 #include <QByteArray>
-#include <QUrl>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -71,10 +70,6 @@ void RequestSurfaceGrab(const QString& path);
 /// asks here for what it does not know itself). True when it was one; `reply` is then called,
 /// at once or later (`context` keeps a timer alive). Here: home-key NAME, home-click X Y,
 /// analog X Y [MS], dump PATH, state save|load SLOT.
-/// Fetches a file from the network (the script list and its scripts) as the emulator can: the
-/// caller's window waits, the app goes on drawing. Nothing, and `error` set, when it cannot.
-std::optional<QByteArray> HostFetch(const QUrl& url, QString* error);
-
 bool HostCommand(const QString& name, const QStringList& parts, const QString& rest,
                  const std::function<void(const QString&)>& reply, QObject* context);
 

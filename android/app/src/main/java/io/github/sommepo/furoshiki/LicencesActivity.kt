@@ -95,6 +95,9 @@ class LicencesActivity : Activity() {
         if ("japanese-summaries.txt" in assets.list("credits").orEmpty()) {
             found += Entry("Japanese game summaries: Wikipedia", "credits/japanese-summaries.txt")
         }
+        if ("controller-models.txt" in assets.list("credits").orEmpty()) {
+            found += Entry("Controller pictures", "credits/controller-models.txt")
+        }
         return found
     }
 

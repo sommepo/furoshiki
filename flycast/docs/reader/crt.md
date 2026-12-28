@@ -46,7 +46,7 @@ phosphor over them.
 
 ## How it is made
 
-One shader, one pass, the same text in every reader fork and for every graphics API:
+One shader, one pass, the same text for every core and for every graphics API:
 `reader/core/crt_shader.glsl`, written in what GLSL ES 1.00, GLSL 3.30, Vulkan GLSL and HLSL have
 in common. It was written here; what it does follows the CRT filters of
 [michadame](https://github.com/Morgawr/michadame) (its two tube filters, its glass and its
@@ -62,7 +62,7 @@ follow Timothy Lottes' public-domain CRT shader, as michadame's do.
 | `shared/reader/qt/reader_crt_frame.*` | The tube's frame around the picture on a computer. |
 | `shared/reader/core/crt_jni.h`, `shared/android/kotlin/org/readers/app/reader/ui/CrtSettings.kt` | The Android bridge, and the settings as they are kept. The page is `android/app/src/main/assets/front/crt.js`. |
 | `shared/reader/desktop/tests/crt_test.cpp` | Tests of the table, the kept text, the looks, what the shader is handed, the glass's bend. |
-| `reader/render/crt_gl.*`, `crt_vk.*`, `crt_dx11.*` | What ties it to this emulator's three renderers. |
+| `cores/libretro/libretro_core.cpp` | What draws the shader over this core's picture, and over the other libretro-made cores'. |
 | `tools/crt.py` (at the repository's top) | Makes `crt_shader.inc` from the shader, and the shader files the PPSSPP and Eden forks build theirs from. |
 
 **These files are in the repository's `shared/`, once for every fork** (the paths above are from
@@ -78,40 +78,18 @@ shader changed, and a build of each fork. Neither page names a row. The values a
 
 ## In this emulator
 
-The emulator draws a frame into a picture of its own and then puts that picture on the
-window as one quad. With the CRT picture on, that quad is drawn with the reader's shader:
+The libretro host (`cores/libretro/libretro_core.cpp`) takes the frame that Flycast drew and draws it
+at the window's size with the shader, after the steps of `Crt::GlowPlan`.
 
-- **OpenGL and OpenGL ES** (`reader/render/crt_gl.cpp`): `GlQuadDrawer::draw` takes the
-  reader's program in place of its own when `OpenGLRenderer::renderLastFrame` asks for it
-  (`core/rend/gles/quad.*`, `gldraw.cpp`). Also the renderer with per-pixel sorting, which
-  shows its frame the same way.
-- **Vulkan** (`reader/render/crt_vk.cpp`): a quad pipeline of its own with the reader's
-  fragment shader and its 128 bytes of push constants (`QuadPipeline` with `readerCrt`;
-  `core/rend/vulkan/quad.*`, `vulkan_context.*`).
-- **Direct3D 11** (`reader/render/crt_dx11.cpp`): the quad's pixel shader and constants are
-  the reader's (`core/rend/dx11/dx11_quad.h`, `dx11_renderer.cpp`, `dx11_shaders.h`).
-- **Direct3D 9** has no such shader: the picture is shown plain there.
+Flycast's own OpenGL renderer also has a place for the shader (`core/rend/gles/quad.*`, `gldraw.cpp`,
+`reader/render/crt_gl.h`). The core answers no there (`readerCrtGlUse` in
+`reader/core_library/flycast_core.cpp`), so that the filter is drawn once.
 
-A card's picture and `grab` are the frame before the shader (`GetLastFrame`): plain.
+A card's picture and `grab` are the frame before the shader: plain.
 
 ## How it was checked
 
-The checks below are of the shader before the screens (2026-12-19), tied to the emulator the same way.
-
-- **Tests** with made-up values: `crt_test.cpp`, part of `tools/reader/test-desktop.sh`.
+- **Tests** with made-up values: `crt_test.cpp`, part of `home/tools/test.sh desktop`.
 - **The shader by itself**, drawn off screen by Mesa's software OpenGL over still pictures at
   the console's resolution and at four times it, on a 1080-, 1440- and 2160-line screen, in
   both makes: looked at.
-- **In the app on Linux, OpenGL, drawn in software** (2026-10-13): Segagaga's title screen
-  with the game paused, the picture switched off and on over the development channel
-  (`set picture/crt enabled=1`) and seen to change at once; the settings page opened and
-  looked at.
-- **In the app on Linux, Vulkan, drawn in software**: the same screen in a picture of the
-  window; four places measured the same colours as under OpenGL.
-- **Direct3D 11**: the Windows package was built with it (`FlycastReader-windows.zip`, 2026-10-13). The shader's HLSL was only put through glslang's HLSL reader, not
-  Microsoft's compiler. **Never run.** This is what the Windows app uses unless told
-  otherwise: if the picture does not change there, *Settings, Video* has OpenGL and Vulkan.
-- **Android**: the APK was built with it and the 193 tests of the reading layer pass, the settings page's place among them; the page itself was drawn nowhere. On no device.
-- **Not looked at**: a rotated picture, the widescreen settings, how fast it is on any real
-  graphics card, and the sliders moved by hand (a slider's effect was seen through the
-  development channel only).

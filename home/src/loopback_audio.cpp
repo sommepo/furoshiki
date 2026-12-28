@@ -118,6 +118,9 @@ Loopback& Loopback::Instance() {
 
 Loopback::~Loopback() {
     Stop();
+    if (leaving.valid()) {
+        leaving.wait_for(std::chrono::seconds(1));
+    }
 }
 
 bool Loopback::Start() {
@@ -142,17 +145,11 @@ void Loopback::Stop() {
     if (!worker.joinable()) {
         return;
     }
+    // Not waited for: reading waits for sound without a limit, and a sound service that broke
+    // gives none. The thread keeps its state alive.
     state->stop = true;
-#ifndef _WIN32
-    // Reading waits for sound without a limit, and a sound service that broke gives none.
-    if (state->ended.get_future().wait_for(std::chrono::seconds(1)) != std::future_status::ready) {
-        qWarning("loopback: the sound service doesn't answer; its recording is left behind");
-        worker.detach();
-        state.reset();
-        return;
-    }
-#endif
-    worker.join();
+    leaving = state->ended.get_future();
+    worker.detach();
     state.reset();
 }
 
@@ -238,7 +235,7 @@ void Loopback::Run(State& state) {
             }
             at -= frames;
             output->capture->ReleaseBuffer(frames);
-            if (!out.empty()) {
+            if (!out.empty() && !state.stop.load()) {
                 Reader::AudioTap::Instance().Push(out.data(), out.size() / 2);
                 pushed += out.size() / 2;
             }

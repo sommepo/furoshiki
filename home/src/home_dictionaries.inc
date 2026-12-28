@@ -103,7 +103,7 @@ bool HomeWindow::ShowCoreOptions(const QString& console) {
                 row_choice.insert(item.label, 0);
             }
         }
-        Changed(PartCard | PartList);
+        Changed();
         return true;
     }
     for (int i = 0; i < consoles.size(); ++i) {
@@ -152,7 +152,7 @@ void HomeWindow::ShowGameSettings(const QString& console, const QString& game) {
             row_choice.insert(item.label, 0);
         }
     }
-    Changed(PartCard | PartList);
+    Changed();
 }
 
 namespace {
@@ -164,6 +164,7 @@ QString LibrarySystemOf(const QString& key) {
         {QStringLiteral("psp"), QStringLiteral("PlayStation Portable")}, {QStringLiteral("psvita"), QStringLiteral("PlayStation Vita")},
         {QStringLiteral("dc"), QStringLiteral("Dreamcast")},             {QStringLiteral("nds"), QStringLiteral("Nintendo DS")},
         {QStringLiteral("3ds"), QStringLiteral("Nintendo 3DS")},         {QStringLiteral("switch"), QStringLiteral("Nintendo Switch")},
+        {QStringLiteral("saturn"), QStringLiteral("Sega Saturn")},      {QStringLiteral("pc98"), QStringLiteral("NEC PC-98")},
         {QStringLiteral("lines"), QStringLiteral("PC")},
     };
     // A PC engine core's games are PC games, and their boxes are looked for as PC games.
@@ -174,6 +175,7 @@ QString LibrarySystemOf(const QString& key) {
 
 void HomeWindow::SetScripts(ScriptShelf* shelf) {
     scripts = shelf;
+    ForgetMissing();
     delete scripts_panel;
     if (scripts == nullptr) {
         Changed();
@@ -275,6 +277,9 @@ void HomeWindow::SetScripts(ScriptShelf* shelf) {
         return out;
     };
     scripts->changed = [this] {
+        if (!scripts->Work().busy) {
+            ForgetMissing(); // the lists may be new
+        }
         if (scripts_panel) {
             scripts_panel->Reload();
         }
@@ -286,6 +291,7 @@ void HomeWindow::SetScripts(ScriptShelf* shelf) {
 
 void HomeWindow::SetCores(CoreShelf* shelf) {
     cores = shelf;
+    ForgetMissing();
     delete cores_panel;
     if (cores == nullptr) {
         Changed();
@@ -304,6 +310,7 @@ void HomeWindow::SetCores(CoreShelf* shelf) {
         }
     };
     cores_panel->games = [this] { return scripts != nullptr ? scripts->Games() : QList<ScriptGame>(); };
+    cores_panel->needed = [this] { return core_hints + ConsolesIn(library); };
     cores_panel->program_licences = [this] { OpenLicences(); };
     cores_panel->options = [this](const QString& console) { return ShowCoreOptions(console); };
     cores_panel->open_library = [this](const QString& console, const QString& system) { ShowLibraryConsole(console, system); };
@@ -319,6 +326,9 @@ void HomeWindow::SetCores(CoreShelf* shelf) {
         }
     };
     cores->changed = [this] {
+        if (!cores->Work().busy) {
+            ForgetMissing(); // another console's games may be playable here now
+        }
         if (cores_panel && cores_panel->isVisible()) {
             cores_panel->Reload();
         }
@@ -347,7 +357,7 @@ void HomeWindow::ShowCores(const QString& id) {
 }
 
 bool HomeWindow::CoresShown() const {
-    if (!shelf_on || !shelf_pages || cores == nullptr || !find_text.isNull()) {
+    if (!shelf_pages || cores == nullptr || !find_text.isNull()) {
         return false;
     }
     const QList<Item> items = Items();
@@ -406,7 +416,23 @@ void HomeWindow::ScriptArtNext() {
     }
 }
 
+void HomeWindow::FetchMissingLists() {
+    if (scripts != nullptr) {
+        scripts->RefreshPublished();
+    }
+    // Without a catalogue only the installed cores' consoles are known, which may be none.
+    if (cores != nullptr && !cores->Fetched()) {
+        const QList<CoreRow> rows = cores->Cores();
+        if (std::none_of(rows.begin(), rows.end(), [](const CoreRow& row) { return row.listed; })) {
+            cores->Refresh();
+        }
+    }
+}
+
 void HomeWindow::FetchMissingArt() {
+    if (missing_on) {
+        FetchMissingLists();
+    }
     const Art::Sources sources = Art::LoadSources();
     if (!sources.vndb && !sources.collections && !sources.ScreenScraperReady()) {
         return;
@@ -421,7 +447,7 @@ void HomeWindow::FetchMissingArt() {
     const QString shared_folder = SharedFolder();
     const QDateTime week_ago = QDateTime::currentDateTime().addDays(-7);
     QList<ScriptGame> games;
-    for (const Game& game : library.games) {
+    for (const Game& game : library.games + MissingGames()) {
         // The consoles' games; a PC title looks for its box when it is added (FindArtOf), with
         // what only the wizard knows (its program's path).
         const QString key = game.app.startsWith(QStringLiteral("reader-home-")) ? game.app.mid(12) : QString();
@@ -618,9 +644,6 @@ OcrPanel* HomeWindow::EnableOcr() {
     ocr_panel->name_of = [this](const QString& id, const QString& title) { return ShelfNameOf(id, title); };
     // The wizard's step with the engines (1), or the service's address, source and token (2).
     ocr_panel->open_settings = [this](int which) {
-        if (!shelf_on) {
-            SetShelf(true, false);
-        }
         OpenWizard(which == 2 ? 2 : 1);
     };
     ocr_panel->changed = [this](bool titles) {
@@ -665,7 +688,7 @@ void HomeWindow::ShowOcr(int tab) {
 }
 
 bool HomeWindow::OcrShown() const {
-    if (!shelf_on || !shelf_pages || !ocr_panel || !find_text.isNull()) {
+    if (!shelf_pages || !ocr_panel || !find_text.isNull()) {
         return false;
     }
     const QList<Item> items = Items();
@@ -673,7 +696,7 @@ bool HomeWindow::OcrShown() const {
 }
 
 bool HomeWindow::SavesShown() const {
-    if (!shelf_on || !shelf_pages || !saves_panel || !find_text.isNull()) {
+    if (!shelf_pages || !saves_panel || !find_text.isNull()) {
         return false;
     }
     const QList<Item> items = Items();
@@ -681,7 +704,7 @@ bool HomeWindow::SavesShown() const {
 }
 
 bool HomeWindow::ScriptsShown() const {
-    if (!shelf_on || !shelf_pages || scripts == nullptr || !find_text.isNull()) {
+    if (!shelf_pages || scripts == nullptr || !find_text.isNull()) {
         return false;
     }
     const QList<Item> items = Items();
@@ -689,7 +712,7 @@ bool HomeWindow::ScriptsShown() const {
 }
 
 bool HomeWindow::DictionariesShown() const {
-    if (!shelf_on || !shelf_pages || dictionaries == nullptr || !find_text.isNull()) {
+    if (!shelf_pages || dictionaries == nullptr || !find_text.isNull()) {
         return false;
     }
     const QList<Item> items = Items();
@@ -730,7 +753,7 @@ DictionaryPanel::Style HomeWindow::PageStyle() const {
     return style;
 }
 
-void HomeWindow::PlaceDictionaries(bool there) {
+void HomeWindow::PlaceDictionaries() {
     // Over the page's place for rows, once the page is at rest; dressed in the page's look.
     if (!dictionary_panel && !scripts_panel && !cores_panel && !saves_panel && !ocr_panel) {
         return;
@@ -768,7 +791,7 @@ void HomeWindow::PlaceDictionaries(bool there) {
     }
     {
         // The Game scripts page's list, as the Dictionaries one below.
-        const bool scripts_there = there && scripts_panel && ScriptsShown() && pages_at > 0.98 && !wizard_on;
+        const bool scripts_there = scripts_panel && ScriptsShown() && pages_at > 0.98 && !wizard_on;
         if (scripts_panel && !scripts_there && scripts_panel->isVisible()) {
             if (scripts_panel->isAncestorOf(QApplication::focusWidget())) {
                 setFocus();
@@ -792,7 +815,7 @@ void HomeWindow::PlaceDictionaries(bool there) {
     }
     {
         // The Saves page's list, placed as the others.
-        const bool saves_there = there && saves_panel && SavesShown() && pages_at > 0.98 && !wizard_on;
+        const bool saves_there = saves_panel && SavesShown() && pages_at > 0.98 && !wizard_on;
         if (saves_panel && !saves_there && saves_panel->isVisible()) {
             if (saves_panel->isAncestorOf(QApplication::focusWidget())) {
                 setFocus();
@@ -816,7 +839,7 @@ void HomeWindow::PlaceDictionaries(bool there) {
     }
     {
         // The OCR page's list, placed as the others.
-        const bool ocr_there = there && ocr_panel && OcrShown() && pages_at > 0.98 && !wizard_on;
+        const bool ocr_there = ocr_panel && OcrShown() && pages_at > 0.98 && !wizard_on;
         if (ocr_panel && !ocr_there && ocr_panel->isVisible()) {
             if (ocr_panel->isAncestorOf(QApplication::focusWidget())) {
                 setFocus();
@@ -840,7 +863,7 @@ void HomeWindow::PlaceDictionaries(bool there) {
     }
     {
         // The Cores page's list, placed as the others.
-        const bool cores_there = there && cores_panel && CoresShown() && pages_at > 0.98 && !wizard_on;
+        const bool cores_there = cores_panel && CoresShown() && pages_at > 0.98 && !wizard_on;
         if (cores_panel && !cores_there && cores_panel->isVisible()) {
             if (cores_panel->isAncestorOf(QApplication::focusWidget())) {
                 setFocus();
@@ -865,7 +888,7 @@ void HomeWindow::PlaceDictionaries(bool there) {
     if (!dictionary_panel) {
         return;
     }
-    there = there && DictionariesShown() && pages_at > 0.98 && !wizard_on;
+    const bool there = DictionariesShown() && pages_at > 0.98 && !wizard_on;
     if (!there) {
         if (dictionary_panel->isVisible()) {
             if (dictionary_panel->isAncestorOf(QApplication::focusWidget())) {

@@ -511,6 +511,25 @@ class ScreenTextOverlayTest {
     }
 
     @Test
+    fun aGameWithAMouseGetsTheTapsBesideTheWordsAndAWordIsStillLookedUp() {
+        installDictionary()
+        showInGame()
+        tap(scaleX(300f), scaleY(201f)) // in the box, right of the first row
+        assertEquals("only for a game with a mouse", 0, gameTaps)
+        overlay.gameHasMouse = true
+        tap(scaleX(300f), scaleY(201f))
+        assertEquals(1, gameTaps)
+        val (x, y) = centreOf(0)
+        tap(x, y)
+        awaitPopup("今日")
+        assertEquals(1, gameTaps)
+        // With the popup open the tap puts it away, and only that.
+        tap(scaleX(300f), scaleY(201f))
+        assertEquals(View.GONE, popup().visibility)
+        assertEquals(1, gameTaps)
+    }
+
+    @Test
     fun touchPlayATapOnAnAnswerPicksItAndAHeldFingerLooksItUp() {
         installDictionary(""",["はい","はい","int","",5,["yes"],6,""]""")
         touchPlay()
@@ -562,7 +581,7 @@ class ScreenTextOverlayTest {
 
     @Test
     fun lookupModeMakesAnAnswersWordNoLongerThanTheAnswer() {
-        installDictionary(""",["はい","はい","int","",5,["yes"],6,""],["は","は","prt","",5,["topic"],8,""],["廃位","はいい","n","",9,["dethronement"],7,""]""")
+        installDictionary(""",["はい","はい","int","",5,["yes"],6,""],["は","は","prt","",5,["topic"],8,""],["い","い","n","",5,["stomach"],9,""],["廃位","はいい","n","",9,["dethronement"],7,""]""")
         showInGame()
         showChoice()
         val armedBefore = ReadMode.armed
@@ -582,6 +601,13 @@ class ScreenTextOverlayTest {
             overlay.onReadKey(ReadMode.Key.LONGER)
             overlay.onReadKey(ReadMode.Key.SHORTER)
             TestSupport.await("the mark on は alone") { layer.marks.singleOrNull()?.right == scaleX(166f) }
+            // Longer again and without its first character: い, and then はい once more. No further back
+            // than the answer's start.
+            overlay.onReadKey(ReadMode.Key.LONGER)
+            overlay.onReadKey(ReadMode.Key.START_AFTER)
+            TestSupport.await("the mark on い alone") { layer.marks.singleOrNull()?.left == scaleX(166f) }
+            repeat(2) { overlay.onReadKey(ReadMode.Key.START_BEFORE) }
+            TestSupport.await("the mark on はい") { layer.marks.singleOrNull()?.let { it.left < scaleX(151f) && it.right > scaleX(181f) } == true }
         } finally {
             ReadMode.stop()
             ReadMode.armed = armedBefore
@@ -1782,7 +1808,11 @@ class ScreenTextOverlayTest {
         assertEquals("今日は良い天気だ散歩に行こう", sentNote(stub).getString("Expression"))
         assertTrue(sentNote(stub).getString("SentenceAudio").startsWith("[sound:"))
 
-        // The card is taken back out of Anki, once.
+        // The card is taken back out of Anki, once. Anki has the note as it was sent.
+        val sent = sentNote(stub)
+        val note = 1496198395707L
+        stub.noteFields = mapOf(note to sent.keys().asSequence().associateWith { sent.getString(it) })
+        stub.find = { query -> if ("nid:" in query) listOf(note) else emptyList() }
         TestSupport.await("the card to be the last one made") { Miner.canUndo }
         val answers = ArrayList<Pair<Boolean, String?>>()
         Miner(activity).undo { undone, failure -> answers += undone to failure }

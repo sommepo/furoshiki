@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
-#include <atomic>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -18,11 +17,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileDialog>
-#include <QMenu>
-#include <QFileInfo>
-#include <QDirIterator>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHash>
@@ -36,19 +31,13 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
-#include <QProcess>
-#include <QProgressDialog>
 #include <QApplication>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
-#include <QSpinBox>
-#include <QStackedWidget>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QPalette>
-#include <QJsonArray>
-#include <QTimer>
 #include <QTextBrowser>
 #include <QTextLayout>
 #include <QThreadPool>
@@ -60,11 +49,8 @@
 #include "reader/desktop/anki.h"
 #include "reader/desktop/card_builder.h"
 #include "reader/desktop/explain.h"
-#include "reader/desktop/recommended_dictionaries.h"
 #include "reader/qt/lookup_flow.h"
-#include "reader/qt/reader_crt_page.h"
 #include "reader/qt/reader_dialogs.h"
-#include "reader/qt/choice_preview.h"
 #include "reader/qt/lookup_popup.h"
 #include "reader/desktop/popup_model.h"
 #include "reader/qt/popup_web.h"
@@ -410,6 +396,7 @@ void Backlog(QWidget* parent) {
 
     auto entries = std::make_shared<QList<ReaderApp::BacklogEntry>>();
     LookupFlow flow(&dialog);
+    flow.over_owner = true;
     flow.mark = [view, entries, list](qint64 backlog_id, int first, int last) {
         const int row = list->currentRow();
         if (first < 0 || (row >= 0 && row < entries->size() && entries->at(row).id == backlog_id)) {
@@ -417,7 +404,7 @@ void Backlog(QWidget* parent) {
         }
     };
     flow.notify = [status](const QString& text) { status->setText(text); };
-    flow.open_dictionaries = [&dialog] { RunDictionariesDialog(&dialog); };
+    flow.open_dictionaries = [&dialog] { DictionaryPages()(); };
 
     const auto game_key = [games] { return games->currentData().toString(); };
     const auto show_entries = [list, entries] {
@@ -757,227 +744,6 @@ void Statistics(QWidget* parent) {
 
     refresh();
     flush_and_refresh();
-    Style::DressDialog(&dialog);
-    dialog.exec();
-}
-
-// ---- Dictionaries ----
-
-void Dictionaries(QWidget* parent) {
-    auto& database = ReaderSession::Instance().Dictionaries();
-
-    QDialog dialog(parent);
-    dialog.setWindowTitle(Tr("Dictionaries"));
-    dialog.resize(640, 460);
-    auto* layout = new QVBoxLayout(&dialog);
-    auto* hint = new QLabel(
-        Tr("Words are looked up in these dictionaries, from the top. Import takes Yomitan dictionaries (.zip)."));
-    hint->setWordWrap(true);
-    layout->addWidget(hint);
-
-    auto* list = new QListWidget;
-    layout->addWidget(list, 1);
-    auto* buttons = new QHBoxLayout;
-    // One button for both: Windows' file picker takes files or a folder, never either.
-    auto* import = new QPushButton(Tr("Import…"));
-    auto* import_menu = new QMenu(import);
-    QAction* import_files_action = import_menu->addAction(Tr("Dictionary files (.zip)…"));
-    QAction* import_folder_action = import_menu->addAction(Tr("A folder of dictionaries, and the folders in it…"));
-    import->setMenu(import_menu);
-    const QString starter_name = QString::fromLatin1(ReaderApp::StarterDictionary().name);
-    auto* starter = new QPushButton(Tr("Download %1").arg(starter_name));
-    starter->setToolTip(Tr("A free Japanese-English dictionary (%1 MB)").arg(ReaderApp::StarterDictionary().megabytes));
-    auto* up = new QPushButton(Tr("Move up"));
-    auto* down_button = new QPushButton(Tr("Move down"));
-    auto* remove = new QPushButton(Tr("Delete"));
-    auto* close = new QPushButton(Tr("Close"));
-    buttons->addWidget(import);
-    buttons->addWidget(starter);
-    buttons->addWidget(up);
-    buttons->addWidget(down_button);
-    buttons->addWidget(remove);
-    buttons->addStretch(1);
-    buttons->addWidget(close);
-    layout->addLayout(buttons);
-
-    bool filling = false;
-    const auto refresh = [&](qint64 select) {
-        filling = true;
-        list->clear();
-        try {
-            for (const ReaderApp::DictionaryInfo& info : database.Dictionaries()) {
-                QString text = info.title;
-                QStringList details;
-                if (info.term_count > 0) {
-                    details.append(Tr("%1 entries").arg(Number(info.term_count)));
-                }
-                if (info.meta_count > 0) {
-                    details.append(Tr("%1 frequency/pitch entries").arg(Number(info.meta_count)));
-                }
-                if (!info.revision.isEmpty()) {
-                    details.append(info.revision);
-                }
-                text += QStringLiteral(" · ") + details.join(QStringLiteral(", "));
-                auto* item = new QListWidgetItem(text, list);
-                item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-                item->setCheckState(info.enabled ? Qt::Checked : Qt::Unchecked);
-                item->setData(Qt::UserRole, info.id);
-                if (info.id == select) {
-                    list->setCurrentItem(item);
-                }
-            }
-        } catch (const std::exception& error) {
-            QMessageBox::warning(&dialog, Tr("Dictionaries"), QString::fromUtf8(error.what()));
-        }
-        const bool none = list->count() == 0;
-        if (none) {
-            // Nothing installed: what to do about it, where the list would be.
-            auto* empty = new QListWidgetItem(Tr("No dictionaries yet. Download %1, or import Yomitan dictionaries (.zip).").arg(starter_name), list);
-            empty->setFlags(Qt::NoItemFlags);
-        }
-        for (QPushButton* button : {up, down_button, remove}) {
-            button->setEnabled(!none);
-        }
-        filling = false;
-    };
-    const auto ids = [list] {
-        QList<qint64> out;
-        for (int i = 0; i < list->count(); ++i) {
-            out.append(list->item(i)->data(Qt::UserRole).toLongLong());
-        }
-        return out;
-    };
-    const auto move = [&, ids](int by) {
-        const int row = list->currentRow();
-        const int target = row + by;
-        if (row < 0 || target < 0 || target >= list->count()) {
-            return;
-        }
-        QList<qint64> order = ids();
-        order.swapItemsAt(row, target);
-        database.SetOrder(order);
-        refresh(order.at(target));
-    };
-
-    QObject::connect(list, &QListWidget::itemChanged, &dialog, [&](QListWidgetItem* item) {
-        if (!filling) {
-            database.SetEnabled(item->data(Qt::UserRole).toLongLong(),
-                                item->checkState() == Qt::Checked);
-        }
-    });
-    QObject::connect(up, &QPushButton::clicked, &dialog, [move] { move(-1); });
-    QObject::connect(down_button, &QPushButton::clicked, &dialog, [move] { move(1); });
-    QObject::connect(remove, &QPushButton::clicked, &dialog, [&] {
-        QListWidgetItem* item = list->currentItem();
-        if (!item) {
-            return;
-        }
-        if (QMessageBox::question(&dialog, Tr("Delete dictionary"),
-                                  Tr("Delete this dictionary?")) != QMessageBox::Yes) {
-            return;
-        }
-        const qint64 id = item->data(Qt::UserRole).toLongLong();
-        QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-        RunBlocking([&database, id] {
-            try {
-                database.Delete(id);
-            } catch (const std::exception& error) {
-                LOG_ERROR(Frontend, "[Reader] Deleting a dictionary failed: {}", error.what());
-            }
-        });
-        QGuiApplication::restoreOverrideCursor();
-        refresh(-1);
-    });
-    const auto import_files = [&](const QStringList& files) {
-        QStringList problems;
-        for (const QString& file : files) {
-            QProgressDialog progress(Tr("Importing…"), Tr("Cancel"), 0, 100, &dialog);
-            progress.setWindowModality(Qt::WindowModal);
-            progress.setMinimumDuration(0);
-            progress.setAutoClose(false);
-            progress.setAutoReset(false);
-            progress.setValue(0);
-            std::atomic<bool> cancelled{false};
-            QObject::connect(&progress, &QProgressDialog::canceled, &progress,
-                             [&cancelled] { cancelled = true; });
-            ReaderApp::DictionaryImporter::Result result;
-            QEventLoop loop;
-            QThreadPool pool;
-            pool.start([&] {
-                ReaderApp::DictionaryImporter importer(database);
-                result = importer.Import(
-                    file,
-                    [&progress](int done, int total, const QString& title) {
-                        QMetaObject::invokeMethod(
-                            &progress,
-                            [&progress, done, total, title] {
-                                progress.setLabelText(Tr("Importing %1…").arg(title));
-                                progress.setMaximum(std::max(total, 1));
-                                progress.setValue(done);
-                            },
-                            Qt::QueuedConnection);
-                    },
-                    [&cancelled] { return !cancelled.load(); });
-                QMetaObject::invokeMethod(&loop, [&loop] { loop.quit(); }, Qt::QueuedConnection);
-            });
-            loop.exec();
-            pool.waitForDone();
-            // Asked before the dialog goes: closing it says "cancelled" too, and the next
-            // dictionaries of a folder were then left out.
-            const bool stop = cancelled.load();
-            progress.close();
-            // Each import's speed, in Furoshiki's log, for whoever looks into a slow one.
-            LOG_INFO(Frontend, "[Reader] Dictionary {} ({})", result.Summary().toStdString(),
-                     QFileInfo(file).fileName().toStdString());
-            if (!result.ok && !stop && !result.not_dictionary && !result.already_there) {
-                problems.append(result.error);
-            }
-            if (stop) {
-                break;
-            }
-        }
-        // The dictionary engine's index of the whole library, made again for what came in.
-        RunBlocking([&database] { database.Compact(); });
-        refresh(-1);
-        if (!problems.isEmpty()) {
-            QMessageBox::warning(&dialog, Tr("Import dictionaries"), problems.join(u'\n'));
-        }
-    };
-    QObject::connect(import_files_action, &QAction::triggered, &dialog, [&] {
-        import_files(QFileDialog::getOpenFileNames(&dialog, Tr("Import dictionaries"), QString(),
-                                                   Tr("Yomitan dictionaries (*.zip);;All files (*)")));
-    });
-    QObject::connect(import_folder_action, &QAction::triggered, &dialog, [&] {
-        const QString folder = QFileDialog::getExistingDirectory(&dialog, Tr("Import a folder of dictionaries"));
-        if (folder.isEmpty()) {
-            return;
-        }
-        // Every zip in this folder and the ones in it; a zip that is no dictionary (a
-        // dictionary's audio, a font) is passed by without a word (Result::not_dictionary).
-        QStringList found;
-        QDirIterator walk(folder, {QStringLiteral("*.zip"), QStringLiteral("*.ZIP")}, QDir::Files,
-                          QDirIterator::Subdirectories);
-        while (walk.hasNext()) {
-            found.append(walk.next());
-        }
-        found.sort();
-        if (found.isEmpty()) {
-            QMessageBox::information(&dialog, Tr("Import a folder of dictionaries"),
-                                     Tr("There are no Yomitan dictionaries (.zip) in that folder."));
-            return;
-        }
-        import_files(found);
-    });
-    QObject::connect(starter, &QPushButton::clicked, &dialog, [&] {
-        QString problem;
-        if (!FetchStarterDictionary(&dialog, &problem) && !problem.isEmpty()) {
-            QMessageBox::warning(&dialog, Tr("Dictionaries"), Tr("Couldn't install %1: %2").arg(starter_name, problem));
-        }
-        refresh(-1);
-    });
-    QObject::connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);
-
-    refresh(-1);
     Style::DressDialog(&dialog);
     dialog.exec();
 }
@@ -1334,431 +1100,7 @@ void AnkiSetup(QWidget* parent) {
     dialog.exec();
 }
 
-
-// ---- Settings ----
-
-void ReaderSettingsDialog(QWidget* parent) {
-    auto& session = ReaderSession::Instance();
-    auto& settings = session.Settings();
-    using Settings = ReaderApp::ReaderSettings;
-
-    // One page per section, the sections in a list beside them: each page is short.
-    QDialog dialog(parent);
-    dialog.setWindowTitle(Tr("Reader settings"));
-    auto* outer = new QVBoxLayout(&dialog);
-    auto* body = new QHBoxLayout;
-    auto* sections = new QListWidget;
-    sections->setFixedWidth(170);
-    auto* pages = new QStackedWidget;
-    body->addWidget(sections);
-    body->addWidget(pages, 1);
-    outer->addLayout(body, 1);
-    QObject::connect(sections, &QListWidget::currentRowChanged, pages,
-                     &QStackedWidget::setCurrentIndex);
-
-    QList<std::function<void()>> savers;
-    const auto section = [sections, pages](const QString& title) {
-        auto* page = new QWidget;
-        auto* layout = new QVBoxLayout(page);
-        auto* form = new QFormLayout;
-        layout->addLayout(form);
-        layout->addStretch(1);
-        pages->addWidget(page);
-        sections->addItem(title);
-        return form;
-    };
-    const auto check = [&](QFormLayout* form, const QString& label, const QString& key_name,
-                           bool value) {
-        auto* box = new QCheckBox(label);
-        box->setChecked(value);
-        form->addRow(box);
-        savers.append([&settings, box, key_name] { settings.SetValue(key_name, box->isChecked()); });
-        return box;
-    };
-    const auto spin = [&](QFormLayout* form, const QString& label, const QString& key_name,
-                          int value, int low, int high, const QString& suffix) {
-        auto* box = new QSpinBox;
-        box->setRange(low, high);
-        box->setValue(value);
-        box->setSuffix(suffix);
-        form->addRow(label, box);
-        savers.append([&settings, box, key_name] { settings.SetValue(key_name, box->value()); });
-        return box;
-    };
-    const auto choice = [&](QFormLayout* form, const QString& label, const QString& key_name,
-                            const QList<std::pair<QString, QString>>& options,
-                            const QString& value) {
-        auto* box = new QComboBox;
-        for (const auto& [text, data] : options) {
-            box->addItem(text, data);
-        }
-        box->setCurrentIndex(std::max(0, box->findData(value)));
-        form->addRow(label, box);
-        savers.append(
-            [&settings, box, key_name] { settings.SetValue(key_name, box->currentData()); });
-        return box;
-    };
-
-    // The controller's buttons the reader may have for its own, as the console names them
-    // (console.h); one no game is told of only for the menu's.
-    const auto buttons = [](bool for_menu) {
-        QList<std::pair<QString, QString>> options{{Tr("None"), QStringLiteral("-1")}};
-        for (const auto& button : Reader::ConsoleTraits::ReaderButtons) {
-            if (for_menu || !button.menu_only) {
-                options.append({Tr(button.name), QString::number(button.number)});
-            }
-        }
-        return options;
-    };
-
-    QFormLayout* text = section(Tr("Lookup"));
-    check(text, Tr("Click to look up"), Settings::KeyScreenText,
-          settings.ScreenText());
-    check(text, Tr("Tap to advance"),
-          Settings::KeyTouchPlay, settings.TouchPlay());
-    choice(text, Tr("Look up on hover"), Settings::KeyHoverLookup,
-           {{Tr("Off"), QStringLiteral("off")},
-            {Tr("While holding Shift"), QStringLiteral("shift")},
-            {Tr("Always"), QStringLiteral("always")}},
-           settings.HoverLookup());
-    spin(text, Tr("Pointer hover delay"), Settings::KeyPointerHoverDelay, settings.PointerHoverDelayMs(), 0, 700, Tr(" ms"));
-    spin(text, Tr("Maximum popup height"), Settings::KeyPopupHeight,
-         settings.PopupHeightPercent(), 10, 80, Tr(" % of screen"));
-    spin(text, Tr("Auto-close popup after"), Settings::KeyPopupAutoHide,
-         settings.PopupAutoHideSeconds(), 0, 120, Tr(" s (0: never)"));
-    check(text, Tr("Close popup when the mouse leaves"),
-          Settings::KeyPopupHideOnExit, settings.PopupHideOnExit());
-    choice(text, Tr("Highlight looked-up word"), Settings::KeyWordMark,
-           {{Tr("Outline"), QStringLiteral("outline")},
-            {Tr("Underline"), QStringLiteral("underline")},
-            {Tr("Highlight"), QStringLiteral("highlight")},
-            {Tr("Marker"), QStringLiteral("marker")},
-            {Tr("None"), QStringLiteral("none")}},
-           settings.WordMark());
-    choice(text, Tr("Highlight colour"), Settings::KeyWordMarkColour,
-           {{Tr("Theme colour"), QStringLiteral("default")},
-            {Tr("Yellow"), QStringLiteral("yellow")},
-            {Tr("Orange"), QStringLiteral("orange")},
-            {Tr("Red"), QStringLiteral("red")},
-            {Tr("Pink"), QStringLiteral("pink")},
-            {Tr("Violet"), QStringLiteral("violet")},
-            {Tr("Blue"), QStringLiteral("blue")},
-            {Tr("Cyan"), QStringLiteral("cyan")},
-            {Tr("Green"), QStringLiteral("green")},
-            {Tr("White"), QStringLiteral("white")}},
-           settings.WordMarkColour());
-    check(text, Tr("Outline clickable text"), Settings::KeyScreenTextOutline,
-          settings.ScreenTextOutline());
-
-    // Popup appearance settings alongside a live preview of the popup.
-    auto* popup_page = new QWidget;
-    auto* popup_row = new QHBoxLayout(popup_page);
-    auto* look = new QFormLayout;
-    auto* look_column = new QVBoxLayout;
-    look_column->addLayout(look);
-    look_column->addStretch(1);
-    popup_row->addLayout(look_column, 3);
-    pages->addWidget(popup_page);
-    sections->addItem(Tr("Popup"));
-    QSpinBox* scale_box = spin(look, Tr("Popup text size"), Settings::KeyPopupScale, settings.PopupScale(), 60, 200,
-         QStringLiteral(" %"));
-    QComboBox* theme_box = choice(look, Tr("Style"), Settings::KeyPopupTheme,
-           {{Tr("Match home theme"), QStringLiteral("auto")},
-            {Tr("Console colours"), QStringLiteral("console")},
-            {Tr("Yuka"), QStringLiteral("furoshiki")},
-            {Tr("Serif noir"), QStringLiteral("yomitan-dark")},
-            {Tr("Paper"), QStringLiteral("paper")},
-            {Tr("Paper dark"), QStringLiteral("paper-dark")},
-            {Tr("Solarized dark"), QStringLiteral("solarized-dark")},
-            {Tr("Solarized light"), QStringLiteral("solarized-light")},
-            {Tr("Glass"), QStringLiteral("glass")},
-            {Tr("Dense"), QStringLiteral("dense")},
-            {Tr("Kuro"), QStringLiteral("kuro")},
-            {Tr("Shoin"), QStringLiteral("shoin")},
-            {Tr("Ookii (large text)"), QStringLiteral("ookii")},
-            {Tr("Kumihan"), QStringLiteral("kumihan")},
-            {Tr("Kon (indigo)"), QStringLiteral("kon")},
-        },
-           // Preserve an explicit choice to follow the shelf.
-           [&settings] {
-               const QString chosen = Settings::CurrentPopupTheme(settings.Value(Settings::KeyPopupTheme).toString());
-               if (chosen.isEmpty()) return settings.PopupTheme();
-               return ReaderApp::ReaderSettings::ResolvePopupTheme(chosen) != chosen
-                          ? QStringLiteral("auto") : chosen;
-           }());
-    QSpinBox* opacity_box = spin(look, Tr("Popup opacity"), Settings::KeyPopupOpacity, settings.PopupOpacity(), 0, 100,
-         Tr(" % (0: default)"));
-    QSpinBox* radius_box = spin(look, Tr("Corner radius"), Settings::KeyPopupRadius, settings.PopupRadius(), -1, 28,
-         Tr(" px (-1: default)"));
-    spin(look, Tr("Maximum width"), Settings::KeyPopupWidth, settings.PopupWidth(), 0, 1000,
-         Tr(" px (0: default)"));
-    QComboBox* glossary_box = choice(look, Tr("Definition layout"), Settings::KeyPopupGlossary,
-           {{Tr("Dictionary layout"), QStringLiteral("full")},
-            {Tr("Compact"), QStringLiteral("compact")}},
-           settings.PopupGlossary());
-    QSpinBox* compact_box = spin(look, Tr("Definitions before \"more\""), Settings::KeyPopupCompact, settings.PopupCompact(), 0, 9,
-         Tr(" (0: all)"));
-    QComboBox* pitch_box = choice(look, Tr("Pitch accent"), Settings::KeyPopupPitch,
-           {{Tr("Line over reading"), QStringLiteral("over")},
-            {Tr("Graph"), QStringLiteral("graph")},
-            {Tr("Reading with drop"), QStringLiteral("text")},
-            {Tr("Number"), QStringLiteral("number")},
-            {Tr("Graph, reading & number"), QStringLiteral("all")},
-            {Tr("Off"), QStringLiteral("off")}},
-           settings.PopupPitch());
-    QCheckBox* tags_box = check(look, Tr("Hide grammar tags"), Settings::KeyPopupHideTags,
-          settings.PopupHideTags());
-    QComboBox* portrait_box = choice(look, Tr("Character portraits"), Settings::KeyPopupPortrait,
-           {{Tr("Small"), QStringLiteral("small")},
-            {Tr("Large"), QStringLiteral("large")},
-            {Tr("Off"), QStringLiteral("off")}},
-           settings.PopupPortrait());
-    QCheckBox* mark_box = check(look, Tr("Highlight words not in Anki"), Settings::KeyPopupMarkUnknown,
-          settings.PopupMarkUnknown());
-    QComboBox* lookups_box = choice(look, Tr("Lookup count"), Settings::KeyPopupLookups,
-           {{Tr("Count"), QStringLiteral("count")},
-            {Tr("Count and first seen"), QStringLiteral("where")},
-            {Tr("Off"), QStringLiteral("off")}},
-           settings.PopupLookups());
-    QComboBox* corner_box = choice(look, Tr("Add button position"), Settings::KeyCardCorner,
-           {{Tr("Bottom left"), QStringLiteral("bottom_left")},
-            {Tr("Bottom right"), QStringLiteral("bottom_right")},
-            {Tr("Top left"), QStringLiteral("top_left")},
-            {Tr("Top right"), QStringLiteral("top_right")}},
-           settings.CardCorner());
-    if (auto* demo = PopupWeb::Create(popup_page, ReaderSession::DataDirectory() + QStringLiteral("/webview2"))) {
-        demo->setMinimumSize(340, 320);
-        auto* side = new QVBoxLayout;
-        side->addWidget(new QLabel(Tr("Preview")));
-        side->addWidget(demo, 1);
-        if (PopupCustomiser()) {
-            auto* customise = new QPushButton(Tr("Customise…"));
-            side->addWidget(customise);
-            QObject::connect(customise, &QPushButton::clicked, &dialog, [&dialog] {
-                dialog.reject();
-                QTimer::singleShot(0, [] {
-                    if (PopupCustomiser()) {
-                        PopupCustomiser()();
-                    }
-                });
-            });
-        }
-        popup_row->addLayout(side, 2);
-        const auto js = [](const QString& text) {
-            return QString::fromUtf8(QJsonDocument(QJsonArray{text}).toJson(QJsonDocument::Compact)).mid(1).chopped(1);
-        };
-        // The theme the open list is on, shown before it is taken (choice_preview.h).
-        auto trying = std::make_shared<QString>();
-        const auto show = [=, &settings] {
-            QString theme = ReaderApp::ReaderSettings::ResolvePopupTheme(trying->isEmpty() ? theme_box->currentData().toString() : *trying);
-            if (theme == QStringLiteral("classic")) {
-                theme = QStringLiteral("console");
-            }
-            demo->Call(QStringLiteral("document.documentElement.style.background = %1").arg(js(demo->palette().color(QPalette::Window).name())));
-            demo->Call(QStringLiteral("Reader.setStyle(\"console\", %1)").arg(js(LookupPopup::ConsoleStyle())));
-            demo->Call(QStringLiteral("Reader.setStyle(\"theme\", %1)").arg(js(LookupPopup::ThemeStyle(theme))));
-            // The design drawn over the look in use (Furoshiki's customiser), while that look is chosen.
-            demo->SetUserStyle(theme == settings.PopupTheme() ? settings.PopupCss() : QString());
-            QJsonArray entries = ReaderApp::PopupModel::Sample();
-            const QString lookups = lookups_box->currentData().toString();
-            QJsonObject first = entries[0].toObject();
-            if (lookups == QStringLiteral("off")) {
-                first.remove(QStringLiteral("history"));
-            } else if (lookups != QStringLiteral("where")) {
-                first.insert(QStringLiteral("history"), QStringLiteral("Looked up 7 times"));
-            }
-            entries[0] = first;
-            const QJsonObject model{
-                {QStringLiteral("entries"), entries},
-                {QStringLiteral("corner"), corner_box->currentData().toString()},
-                {QStringLiteral("duplicates"), false},
-                {QStringLiteral("markUnknown"), mark_box->isChecked()},
-                {QStringLiteral("scale"), scale_box->value()},
-                {QStringLiteral("look"), QJsonObject{{QStringLiteral("opacity"), opacity_box->value()},
-                                                     {QStringLiteral("radius"), radius_box->value()},
-                                                     {QStringLiteral("compact"), compact_box->value()},
-                                                     {QStringLiteral("hideTags"), tags_box->isChecked()},
-                                                     {QStringLiteral("portrait"), portrait_box->currentData().toString()},
-                                                     {QStringLiteral("glossary"), glossary_box->currentData().toString()},
-                                                     {QStringLiteral("pitch"), pitch_box->currentData().toString()}}},
-                {QStringLiteral("labels"), QJsonObject{{QStringLiteral("forms"), Tr("forms")}, {QStringLiteral("more"), Tr("more")}}}};
-            demo->Call(QStringLiteral("Reader.show(%1)").arg(QString::fromUtf8(QJsonDocument(model).toJson(QJsonDocument::Compact))));
-        };
-        for (QComboBox* box : {theme_box, portrait_box, lookups_box, corner_box, glossary_box, pitch_box}) {
-            QObject::connect(box, &QComboBox::currentIndexChanged, demo, show);
-        }
-        for (QSpinBox* box : {scale_box, opacity_box, radius_box, compact_box}) {
-            QObject::connect(box, &QSpinBox::valueChanged, demo, show);
-        }
-        for (QCheckBox* box : {tags_box, mark_box}) {
-            QObject::connect(box, &QCheckBox::toggled, demo, show);
-        }
-        PreviewWhileOpen(theme_box, [=](int index) {
-            const QString value = index < 0 ? QString() : theme_box->itemData(index).toString();
-            if (*trying != value) {
-                *trying = value;
-                show();
-            }
-        });
-        QObject::connect(demo, &PopupWeb::Message, demo, [show](const QJsonObject& message) {
-            if (message.value(QStringLiteral("type")).toString() == QStringLiteral("ready")) {
-                show();
-            }
-        });
-        show();
-    }
-
-    QFormLayout* cursor = section(Tr("Cursor"));
-    choice(cursor, Tr("Button"), Settings::KeyCursorButton,
-           buttons(false),
-           QString::number(settings.CursorButton()));
-    check(cursor, Tr("Toggle instead of hold"), Settings::KeyCursorToggle,
-          settings.CursorToggle());
-    choice(cursor, Tr("Quick menu button"), Settings::KeyMenuButton, buttons(true),
-           QString::number(settings.MenuButton()));
-    spin(cursor, Tr("Speed"), Settings::KeyCursorSpeed, settings.CursorSpeed(), 25, 300,
-         QStringLiteral(" %"));
-    check(cursor, Tr("Highlight character under cursor"), Settings::KeyCursorFrame,
-          settings.CursorFrame());
-    check(cursor, Tr("Move to new lines"), Settings::KeyCursorHome,
-          settings.CursorHome());
-
-    QFormLayout* cards = section(Tr("Cards"));
-    choice(cards, Tr("Audio on cards"), Settings::KeyCardAudio,
-           {{Tr("Ask each time"), QStringLiteral("ask")},
-            {Tr("Always"), QStringLiteral("always")},
-            {Tr("Never"), QStringLiteral("never")}},
-           Settings::CardAudioValue(settings.CardAudioGeneral()));
-    check(cards, Tr("Record game audio"), Settings::KeyCaptureAudio,
-          settings.CaptureAudio());
-    spin(cards, Tr("Maximum clip length"), Settings::KeyAudioMax, settings.AudioClipMaxSeconds(),
-         3, 60, Tr(" s"));
-    spin(cards, Tr("Clip lead-in"), Settings::KeyAudioLead, settings.AudioLeadMs(), 0,
-         2000, Tr(" ms"));
-    check(cards, Tr("Trim audio to the voice"), Settings::KeyAudioVoiceTrim,
-          settings.AudioVoiceTrim());
-    spin(cards, Tr("Context lines"), Settings::KeyCardContextLines,
-         settings.CardContextLines(), 0, 5, Tr(" lines"));
-    spin(cards, Tr("Screenshots kept"), Settings::KeyScreenshotCache,
-         settings.ScreenshotCacheLines(), 0, 200, Tr(" lines"));
-    spin(cards, Tr("Maximum screenshot width"), Settings::KeyScreenshotWidth,
-         settings.ScreenshotMaxWidth(), 320, 3840, Tr(" px"));
-
-    // The buttons on a controller's back, which no game uses.
-    QFormLayout* back = section(Tr("Back buttons"));
-    {
-        QList<std::pair<QString, QString>> actions{
-            {Tr("Nothing"), QStringLiteral("none")},
-            {Tr("Pause game"), QStringLiteral("reader_pause_game")},
-            {Tr("Pause statistics"), QStringLiteral("reader_pause_stats")},
-            {Tr("Add sentence card"), QStringLiteral("reader_sentence_card")},
-            {Tr("Backlog"), QStringLiteral("reader_backlog")},
-            {Tr("Statistics"), QStringLiteral("reader_statistics")},
-            {Tr("Close popup"), QStringLiteral("reader_close_popup")},
-            {Tr("Quick menu"), QStringLiteral("reader_menu")}};
-        // Only where the emulator can go on to the next choice (console.h).
-        if (Reader::ConsoleTraits::HasNextChoice) {
-            actions.insert(3, {Tr("Skip to next choice"), QStringLiteral("reader_next_choice")});
-        }
-        const QStringList names{Tr("Grip 1"), Tr("Grip 2"), Tr("Grip 3"), Tr("Grip 4"), Tr("The \"...\" button")};
-        for (int button = 1; button <= names.size(); ++button) {
-            const QString now = settings.BackButtonAction(button);
-            choice(back, names.at(button - 1), Settings::KeyBackButton + QString::number(button), actions,
-                   now.isEmpty() ? QStringLiteral("none") : now);
-        }
-    }
-
-    QFormLayout* stats = section(Tr("Statistics"));
-    check(stats, Tr("Session stats overlay"), Settings::KeySessionHud,
-          settings.SessionHud());
-    {
-        // The popup's own style, then each of the styles as the list above names them.
-        QList<std::pair<QString, QString>> looks{{Tr("Same as popup"), QStringLiteral("popup")}};
-        for (int i = 0; i < theme_box->count(); ++i) {
-            const QString value = theme_box->itemData(i).toString();
-            if (value != QStringLiteral("auto") && value != QStringLiteral("classic")) {
-                looks.append({theme_box->itemText(i), value});
-            }
-        }
-        choice(stats, Tr("Overlay style"), Settings::KeyStatsStyle, looks, settings.StatsStyle());
-    }
-    check(stats, Tr("Pause statistics (Ctrl+T)"), Settings::KeyStatsPaused, settings.StatsPaused());
-    choice(stats, Tr("Pause statistics button"), Settings::KeyStatsButton,
-           buttons(false),
-           QString::number(settings.StatsButton()));
-    spin(stats, Tr("Idle timeout"), Settings::KeyIdleSeconds,
-         static_cast<int>(settings.IdleTimeoutMs() / 1000), Settings::IdleSecondsMin,
-         static_cast<int>(ReaderApp::ReadingRules::MaxIdleTimeoutMs / 1000), Tr(" s"));
-    check(stats, Tr("Show in Discord status"),
-          Settings::KeyDiscordEnabled, settings.DiscordEnabled());
-    {
-        auto* id = new QLineEdit(settings.DiscordApplicationId());
-        id->setPlaceholderText(Tr("17–20 digits"));
-        stats->addRow(Tr("Discord application ID"), id);
-        savers.append([&settings, id] {
-            settings.SetValue(Settings::KeyDiscordApplicationId, id->text().trimmed());
-        });
-        auto* about = new QLabel(
-            Tr("Create one at discord.com/developers/applications."));
-        about->setWordWrap(true);
-        stats->addRow(about);
-    }
-
-    QFormLayout* output = section(Tr("Text output"));
-#ifndef READER_NO_TEXT_SERVER
-    check(output, Tr("WebSocket text server"), Settings::KeyHookEnabled,
-          settings.TextHookEnabled());
-    spin(output, Tr("Port"), Settings::KeyHookPort, settings.TextHookPort(), 1024, 65535,
-         QString());
-    check(output, Tr("Allow other devices (no password)"), Settings::KeyHookLan,
-          settings.TextHookLan());
-    choice(output, Tr("Format"), Settings::KeyHookFormat,
-           {{Tr("Plain text"), QStringLiteral("plain")},
-            {QStringLiteral("{\"sentence\": …}"), QStringLiteral("sentence")},
-            {Tr("Full JSON event"), QStringLiteral("json")}},
-           settings.TextHookFormat());
-    check(output, Tr("Include speaker name"), Settings::KeyHookSpeaker,
-          settings.TextHookSpeaker());
-#endif
-    check(output, Tr("Copy lines to clipboard"), Settings::KeyClipboardAuto,
-          settings.ClipboardAuto());
-#ifndef READER_NO_TEXT_SERVER
-    const QString address = session.TextHookAddress();
-    if (!address.isEmpty()) {
-        output->addRow(new QLabel(Tr("Listening at %1").arg(address)));
-    }
-#endif
-
-    // The CRT picture: a page built from the table in reader/core/crt.h. What it changes shows in
-    // the game's picture at once, and is put back when the window is left unsaved.
-    const ReaderCrtPage::Page crt = ReaderCrtPage::Make(settings, &dialog);
-    pages->addWidget(crt.widget);
-    sections->addItem(Tr("CRT filter"));
-    savers.append(crt.save);
-    QObject::connect(&dialog, &QDialog::rejected, &dialog, crt.revert);
-
-    sections->setCurrentRow(0);
-    auto* box = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
-    outer->addWidget(box);
-    QObject::connect(box, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    QObject::connect(box, &QDialogButtonBox::accepted, &dialog, [&] {
-        for (const auto& save : std::as_const(savers)) {
-            save();
-        }
-        settings.Sync();
-        dialog.accept();
-    });
-    dialog.resize(640, 380);
-    Style::DressDialog(&dialog);
-    dialog.exec();
-}
-
 } // namespace
-
-std::function<void()>& PopupCustomiser() {
-    static std::function<void()> hook;
-    return hook;
-}
 
 std::function<QString()>& ExplainService() {
     static std::function<QString()> where;
@@ -1780,9 +1122,9 @@ std::function<QStringList()>& AnkiDecksOfGames() {
     return decks;
 }
 
-std::function<void()>& SettingsPages() {
-    static std::function<void()> open;
-    return open;
+CardScenes& ScenesOfCards() {
+    static CardScenes scenes;
+    return scenes;
 }
 
 std::function<void()>& DictionaryPages() {
@@ -1932,156 +1274,6 @@ void RunProgressDialog(QWidget* parent) {
     ProgressWindow(parent);
 }
 
-bool FetchStarterDictionary(QWidget* parent, QString* problem) {
-    const ReaderApp::RecommendedDictionary& starter = ReaderApp::StarterDictionary();
-    const QString name = QString::fromLatin1(starter.name);
-    const QString address = QString::fromLatin1(starter.address);
-    const QString file = ReaderSession::DataDirectory() + QLatin1Char('/') + QString::fromLatin1(starter.file);
-    QProgressDialog progress(Tr("Downloading %1 (%2 MB)…").arg(name).arg(starter.megabytes), Tr("Cancel"), 0, 0, parent);
-    progress.setWindowModality(Qt::WindowModal);
-    progress.setMinimumDuration(0);
-    progress.setAutoClose(false);
-    progress.setAutoReset(false);
-    progress.show();
-    bool cancelled = false;
-    {
-        QProcess curl;
-        QEventLoop loop;
-        QObject::connect(&curl, &QProcess::finished, &loop, &QEventLoop::quit);
-        QObject::connect(&curl, &QProcess::errorOccurred, &loop, &QEventLoop::quit);
-        QObject::connect(&progress, &QProgressDialog::canceled, &loop, [&] {
-            cancelled = true;
-            curl.kill();
-        });
-        curl.start(QStringLiteral("curl"),
-                   {QStringLiteral("-L"), QStringLiteral("--proto"), QStringLiteral("=https"),
-                    QStringLiteral("--proto-redir"), QStringLiteral("=https"), QStringLiteral("--connect-timeout"),
-                    QStringLiteral("30"), QStringLiteral("--fail"), QStringLiteral("--silent"),
-                    QStringLiteral("--show-error"), QStringLiteral("--max-time"), QStringLiteral("600"),
-                    QStringLiteral("-o"), file, address});
-        if (curl.state() != QProcess::NotRunning) {
-            loop.exec();
-        }
-        if (cancelled) {
-            QFile::remove(file);
-            return false;
-        }
-        if (curl.error() == QProcess::FailedToStart || curl.exitStatus() != QProcess::NormalExit || curl.exitCode() != 0) {
-            const QString said = QString::fromUtf8(curl.readAllStandardError()).trimmed();
-            if (problem != nullptr) {
-                *problem = said.isEmpty() ? Tr("Couldn't download %1. Check your connection and try again").arg(name)
-                                          : said;
-            }
-            QFile::remove(file);
-            return false;
-        }
-    }
-    // Installed as a file chosen by hand is.
-    std::atomic<bool> stopped{false};
-    QObject::connect(&progress, &QProgressDialog::canceled, &progress, [&stopped] { stopped = true; });
-    ReaderApp::DictionaryImporter::Result result;
-    QEventLoop loop;
-    QThreadPool pool;
-    auto& database = ReaderSession::Instance().Dictionaries();
-    pool.start([&] {
-        ReaderApp::DictionaryImporter importer(database);
-        result = importer.Import(
-            file,
-            [&progress, name](int done, int total, const QString& title) {
-                QMetaObject::invokeMethod(
-                    &progress,
-                    [&progress, done, total, title, name] {
-                        progress.setLabelText(Tr("Importing %1…").arg(title.isEmpty() ? name : title));
-                        progress.setMaximum(std::max(total, 1));
-                        progress.setValue(done);
-                    },
-                    Qt::QueuedConnection);
-            },
-            [&stopped] { return !stopped.load(); });
-        if (result.ok) {
-            database.Compact();
-        }
-        QMetaObject::invokeMethod(&loop, [&loop] { loop.quit(); }, Qt::QueuedConnection);
-    });
-    loop.exec();
-    pool.waitForDone();
-    LOG_INFO(Frontend, "[Reader] Dictionary {} (downloaded)", result.Summary().toStdString());
-    const bool was_stopped = stopped.load();
-    progress.close();
-    QFile::remove(file);
-    if (!result.ok && !was_stopped && problem != nullptr) {
-        *problem = result.error;
-    }
-    return result.ok;
-}
-
-QString SetUpAnkiByItself() {
-    using Settings = ReaderApp::ReaderSettings;
-    auto& settings = ReaderSession::Instance().Settings();
-    if (settings.AnkiTransport() != QStringLiteral("ankiconnect") || !settings.AnkiModel().isEmpty()) {
-        return {};
-    }
-    try {
-        ReaderApp::AnkiConnectClient client(settings.AnkiConnectUrl().trimmed(), settings.AnkiConnectKey(), 1200, 8000);
-        const QStringList decks = client.DeckNames();
-        QString deck;
-        for (const QString& each : decks) {
-            if (deck.isEmpty() && each.contains(QStringLiteral("mining"), Qt::CaseInsensitive)) {
-                deck = each;
-            }
-        }
-        for (const QString& each : decks) {
-            if (deck.isEmpty() && each != QStringLiteral("Default") && each != QStringLiteral("デフォルト")) {
-                deck = each;
-            }
-        }
-        if (deck.isEmpty()) {
-            return {};
-        }
-        // In it, the note type most of its notes are.
-        QString model;
-        qsizetype most = 0;
-        for (const QString& each : client.ModelNames()) {
-            const qsizetype count = client
-                                        .FindNotesWhere(QStringLiteral("\"deck:%1\" \"note:%2\"")
-                                                            .arg(ReaderApp::AnkiSearch::Escape(deck),
-                                                                 ReaderApp::AnkiSearch::Escape(each)))
-                                        .size();
-            if (count > most) {
-                most = count;
-                model = each;
-            }
-        }
-        if (model.isEmpty()) {
-            return {};
-        }
-        const QStringList fields = client.FieldNames(model);
-        const QMap<QString, QString> mapping =
-            ReaderApp::CardBuilder::OfferWordAudio(ReaderApp::CardBuilder::SuggestMapping(fields));
-        bool has_word = false;
-        QMap<QString, QString> kept;
-        for (auto it = mapping.constBegin(); it != mapping.constEnd(); ++it) {
-            has_word = has_word || it.value().contains(QStringLiteral("{expression}"));
-            if (!it.value().isEmpty()) {
-                kept.insert(it.key(), it.value());
-            }
-        }
-        if (!has_word || fields.isEmpty()) {
-            return {}; // not a note type whose fields say what they are: the window asks
-        }
-        settings.SetValue(Settings::KeyAnkiDeck, deck);
-        settings.SetValue(Settings::KeyAnkiModel, model);
-        settings.SetValue(Settings::KeyAnkiFields, ReaderApp::CardBuilder::MappingToJson(kept));
-        settings.SetValue(Settings::KeyAnkiKeyField, Settings::KeyFieldValue(model, fields.first()));
-        settings.Sync();
-        Miner::Forget();
-        return deck + QStringLiteral(" · ") + model;
-    } catch (const std::exception& error) {
-        LOG_INFO(Frontend, "[Reader] Anki was not set up by itself: {}", error.what());
-        return {};
-    }
-}
-
 void RunExplainDialog(QWidget* parent) {
     if (const auto& current = ReaderSession::Instance().Current()) {
         Explain(parent, *current);
@@ -2100,16 +1292,8 @@ void RunStatisticsDialog(QWidget* parent) {
     Statistics(parent);
 }
 
-void RunDictionariesDialog(QWidget* parent) {
-    Dictionaries(parent);
-}
-
 void RunAnkiSetupDialog(QWidget* parent) {
     AnkiSetup(parent);
-}
-
-void RunSettingsDialog(QWidget* parent) {
-    ReaderSettingsDialog(parent);
 }
 
 } // namespace ReaderUi

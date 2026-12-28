@@ -29,7 +29,4 @@ struct Furigana {
 /// `reading` given out over the kanji of `expression`: 食べる, たべる gives 食[た], べる.
 [[nodiscard]] std::vector<Furigana> DistributeFurigana(const std::string& expression, const std::string& reading);
 
-/// The kind of dictionary a title is for: "grammar", "name", "kanji", or nothing for words.
-[[nodiscard]] std::string KindOfTitle(std::string_view title);
-
 } // namespace Anki

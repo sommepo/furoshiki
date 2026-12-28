@@ -9,7 +9,6 @@
 #include <QHideEvent>
 #include <QResizeEvent>
 #include <QShowEvent>
-#include <QLinearGradient>
 #include <QRadialGradient>
 #include <QImage>
 #include <QPixmap>
@@ -136,14 +135,6 @@ QRectF DrawSessionLine(QPainter& painter, const QString& line, bool paused, cons
         painter.setPen(QPen(palette.rule, 1));
         painter.setBrush(bg);
         painter.drawRoundedRect(box, radius, radius);
-        // A faint sheen across the top half of the pill.
-        QLinearGradient sheen(box.topLeft(), QPointF(box.left(), box.center().y()));
-        sheen.setColorAt(0.0, QColor(255, 255, 255, 22));
-        sheen.setColorAt(1.0, QColor(255, 255, 255, 0));
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(sheen);
-        painter.drawRoundedRect(box.adjusted(1, 1, -1, -box.height() * 0.45), std::max<qreal>(0, radius - 1),
-                                std::max<qreal>(0, radius - 1));
         text_colour = palette.ink;
         unit_colour = palette.muted;
         sep_colour = palette.muted;
@@ -482,6 +473,12 @@ void ReaderOverlay::paintEvent(QPaintEvent*) {
     painter.setCompositionMode(QPainter::CompositionMode_Source);
     painter.fillRect(rect(), Qt::transparent);
     painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    Paint(painter);
+    painter.end();
+    emit Painted();
+}
+
+void ReaderOverlay::Paint(QPainter& painter) {
     if (!crt_frame.Image().isNull()) {
         painter.drawImage(QPointF(0, 0), crt_frame.Image());
     }

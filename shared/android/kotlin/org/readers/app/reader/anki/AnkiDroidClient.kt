@@ -44,6 +44,21 @@ class AnkiDroidClient(
         models().firstOrNull { it.name == model }?.fields
             ?: throw AnkiRefusal.missingNoteType(model)
 
+    override fun cardTypes(model: String): CardTypes {
+        val id = models().firstOrNull { it.name == model }?.id ?: throw AnkiRefusal.missingNoteType(model)
+        val noteType = Uri.withAppendedPath(modelsUri, id.toString())
+        val css = guard { resolver.query(noteType, arrayOf("css"), null, null, null) }
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
+        val templates = Uri.withAppendedPath(noteType, "templates")
+        val cursor = guard {
+            resolver.query(templates, arrayOf("card_template_name", "question_format", "answer_format"), null, null, null)
+        } ?: throw AnkiException("${app.label} did not give the note type's templates")
+        val types = cursor.use { c ->
+            buildList { while (c.moveToNext()) add(CardType(c.getString(0).orEmpty(), c.getString(1).orEmpty(), c.getString(2).orEmpty())) }
+        }
+        return CardTypes(types, css)
+    }
+
     override fun storeMedia(file: File, preferredName: String): String {
         val uri = FileProvider.getUriForFile(context, fileAuthority(context), file)
         context.grantUriPermission(app.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -161,6 +176,16 @@ class AnkiDroidClient(
             }
             out
         }
+    }
+
+    override fun fieldsOf(noteId: Long): Map<String, String>? {
+        val (typeId, held) = guard {
+            resolver.query(notesUri, arrayOf("mid", "flds"), AnkiSearch.notes(listOf(noteId)), null, null)
+        }?.use { c -> if (c.moveToFirst()) c.getLong(0) to c.getString(1).orEmpty() else null } ?: return null
+        val names = models().firstOrNull { it.id == typeId }?.fields
+            ?: throw AnkiException("${app.label} did not say what fields this note has")
+        val values = held.split(FIELD_SEPARATOR)
+        return names.withIndex().associate { (at, name) -> name to values.getOrNull(at).orEmpty() }
     }
 
     override fun updateNote(noteId: Long, fields: Map<String, String>, tags: List<String>) {

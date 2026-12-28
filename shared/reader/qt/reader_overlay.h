@@ -120,6 +120,9 @@ public:
     /// hint bar while reading with a controller): `paint` draws into this window. Nothing: none.
     void SetHud(std::function<void(QPainter& painter, const QRect& window)> paint);
 
+    /// Everything this window shows, for another one of the same size and place.
+    void Paint(QPainter& painter);
+
     /// True when there is anything to draw: the window is only shown then.
     [[nodiscard]] bool HasContent() const;
 
@@ -134,6 +137,8 @@ public:
     }
 
 signals:
+    /// Drawn anew: a window that shows the same (Paint) is out of date.
+    void Painted();
     /// HasContent may have changed.
     void ContentChanged();
 

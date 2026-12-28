@@ -50,9 +50,6 @@ struct InstalledCore {
 /// "-- reader: script_api N" (among the comment lines at its top), else DefaultScriptApi.
 [[nodiscard]] int ScriptApiOf(std::string_view script);
 
-/// Empty when a script for `script_api` can run on `core`; else what to tell the user.
-[[nodiscard]] std::string ScriptApiProblem(int script_api, const CoreManifest& core);
-
 /// The same for a script's text.
 [[nodiscard]] std::string CheckScript(std::string_view script, const CoreManifest& core);
 

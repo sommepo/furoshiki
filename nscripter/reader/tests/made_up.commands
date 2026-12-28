@@ -1,0 +1,82 @@
+# Title: buttons that are strings.
+run 60
+move 220 210
+run 3
+text
+click
+# A page in three pieces, with ruby.
+until 300
+text
+click 400 440
+until 300
+click 400 440
+until 300
+text
+# A new page: a tagged speaker.
+click 400 440
+until 300
+text
+# The engine's menu, and saving in the first place.
+rclick 400 440
+run 20
+text
+click 260 180
+run 30
+click 100 210
+run 20
+text
+click 230 265
+run 60
+rclick
+run 10
+rclick
+run 30
+# The backlog, a page back.
+click 400 440
+until 300
+text
+hold wheel_up 3
+run 20
+text
+rclick 400 440
+run 30
+# A choice under its question, answered with the keys.
+click 400 440
+run 60
+text
+hold down 3
+text
+hold confirm 3
+until 300
+text
+# Loading: the page that the save was made on.
+rclick 400 440
+run 20
+click 260 210
+run 20
+click 100 210
+run 20
+click 230 265
+until 200
+run 10
+text
+# On to the vertical page and the end.
+click 400 440
+run 20
+until 300
+click 400 440
+run 60
+click 50 105
+run 20
+until 300
+text
+click 400 440
+run 20
+until 300
+text
+click 400 440
+run 20
+until 300
+text
+click 400 440
+run 60

@@ -52,6 +52,10 @@ inline constexpr char16_t KanaRankMark = u'\u32D5'; // ㋕
  */
 [[nodiscard]] int ShorterEnd(const std::vector<Token>& tokens, int offset, int length);
 
+/// Where the word begins that the pointer is on: for kana inside a token, the token's first unit
+/// (だ of ください gives く). A kanji is looked up from itself, since it is often a word of its own.
+[[nodiscard]] int WordStart(const std::vector<Token>& tokens, std::u16string_view text, int offset);
+
 /// A place in the line to look up, and how much of the line from there on; 0: as far as a lookup goes.
 struct SplitPlace {
     int offset{};
@@ -91,5 +95,13 @@ struct SplitPlace {
 [[nodiscard]] std::vector<SplitSpan> SplitWords(std::u16string_view text, const std::vector<SplitMatch>& matches,
                                                 const std::vector<bool>& readable, int from = 0,
                                                 const std::vector<Token>& tokens = {});
+
+/**
+ * Where the match from `first` to `last` begins when its start is moved by hand: a character back
+ * (`by` -1), over a line break but not over punctuation or a space, and no longer than `longest`
+ * units; or without its first character (1), at the next one that can be read. `first` when it
+ * cannot go that way. `readable` as in SplitWords, for the whole text.
+ */
+[[nodiscard]] int MovedStart(std::u16string_view text, const std::vector<bool>& readable, int first, int last, int by, int longest);
 
 } // namespace ReaderLookup

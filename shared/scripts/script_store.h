@@ -62,6 +62,13 @@ struct Description {
 /// What is not said is empty.
 [[nodiscard]] Description Describe(std::string_view source);
 
+/// The console whose games an engine script reads every one of: the one it names, when the only
+/// module it asks for is the one that console's core gives to all its games ("console pc98" with
+/// "modules PC98"). Empty for a script that reads some of them (AliceSoft's SACT2 games) or that
+/// is a game's own. It tells which games are read before any was started; the script a running
+/// game gets is Reader::ChooseScript's to say.
+[[nodiscard]] std::string ConsoleReadBy(std::string_view source);
+
 /// The Api a script says it needs.
 [[nodiscard]] int ApiOf(std::string_view source);
 

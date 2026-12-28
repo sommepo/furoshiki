@@ -1,0 +1,13 @@
+-- reader: no hooks
+-- reader: console nscripter
+-- reader: title うみねこのなく頃に (Umineko When They Cry)
+-- reader: reads Dialogue and narration
+-- reader: version The free trial of the 2019 PC edition (Episode 1, saku_trial)
+-- reader: uses nscripter
+--
+-- Umineko no Naku Koro ni (07th Expansion), the trial of the PC edition of 2019, played by the
+-- core's second engine (Ponscripter). Read by the engine's script, engine-nscripter.lua, with
+-- nothing of its own. The game writes no speaker's name. Its title and its chapter, save and load
+-- screens are pictures, apart from the few words that the engine writes on them; its backlog, which
+-- the game's own script draws, is read as a menu. The rain and snow of the original come from
+-- Windows plugins and are left out.

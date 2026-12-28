@@ -394,9 +394,85 @@ object Console {
         touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right", "l", "a", "b", "start") } + R2,
     )
 
+    /**
+     * Siglus games (the Siglus core): a PC game, played by touch as with a mouse. Its
+     * buttons are libretro's bits: B (south) confirms, A (east) is the right mouse button, L and R are
+     * the mouse wheel (L opens the backlog), R2 skips.
+     */
+    private val SIGLUS = Info(
+        key = "siglus",
+        appName = "siglus",
+        appKey = "siglus",
+        mediaPrefix = "siglus_",
+        gameId = Regex("[A-Z0-9_]{2,32}"),
+        scriptExample = "MY_GAME.lua",
+        gamePage = { "" },
+        scriptIndexUrl = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/siglus/index.json",
+        yes = 0, no = 8, up = 4, down = 5, left = 6, right = 7,
+        pressMs = 80L,
+        pickStepMs = 220L,
+        touchAll = listOf("up", "down", "left", "right", "l", "b", "a", "start", "r2"),
+        touchLeft = setOf("up", "down", "left", "right"),
+        touchFace = listOf("l", "b", "a", "start"),
+        touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right", "l", "a", "b", "start") } + R2,
+    )
+
+    /** The Saturn (Ymir's core): its six face buttons are libretro's B, A, R and Y, X, L; its triggers L2 and R2. */
+    private val SATURN = Info(
+        key = "saturn",
+        appName = "Sega Saturn",
+        appKey = "saturn",
+        mediaPrefix = "saturn_",
+        gameId = Regex("(?=[A-Z-]*[0-9])[A-Z0-9][A-Z0-9-]{3,9}"),
+        scriptExample = "T-1234G.lua",
+        gamePage = { "" },
+        scriptIndexUrl = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/saturn/index.json",
+        yes = 0, no = 8, up = 4, down = 5, left = 6, right = 7,
+        pressMs = 80L,
+        pickStepMs = 220L,
+        touchAll = listOf("up", "down", "left", "right", "l", "x", "y", "z", "a", "b", "c", "start", "r"),
+        touchLeft = setOf("up", "down", "left", "right", "l"),
+        touchFace = listOf("y", "c", "b", "a"),
+        touchButtons = DREAMCAST.touchButtons + mapOf(
+            "a" to TouchButtons.Button(0, "A", 0xFFE8ECF2.toInt()),
+            "b" to TouchButtons.Button(8, "B", 0xFFE8ECF2.toInt()),
+            "c" to TouchButtons.Button(11, "C", 0xFFE8ECF2.toInt()),
+            "x" to TouchButtons.Button(1, "X", 0xFFE8ECF2.toInt()),
+            "y" to TouchButtons.Button(9, "Y", 0xFFE8ECF2.toInt()),
+            "z" to TouchButtons.Button(10, "Z", 0xFFE8ECF2.toInt()),
+        ),
+    )
+
+    /**
+     * The PC-98 (Neko Project II kai's core): its keys and mouse buttons on libretro's bits, as
+     * np2kai/reader/core/input.cpp has them. A finger on the picture is the mouse.
+     */
+    private val PC98 = Info(
+        key = "pc98",
+        appName = "PC-98",
+        appKey = "pc98",
+        mediaPrefix = "pc98_",
+        gameId = Regex("[A-Z0-9_]{2,40}"),
+        scriptExample = "MY_GAME.lua",
+        gamePage = { "" },
+        scriptIndexUrl = "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/pc98/index.json",
+        yes = 8, no = 0, up = 4, down = 5, left = 6, right = 7,
+        pressMs = 80L,
+        pickStepMs = 220L,
+        touchAll = listOf("up", "down", "left", "right", "return", "esc", "space", "right_click"),
+        touchLeft = setOf("up", "down", "left", "right"),
+        touchFace = listOf("return", "esc", "space", "right_click"),
+        touchButtons = THREE_DS.touchButtons.filterKeys { it in setOf("up", "down", "left", "right") } + mapOf(
+            "return" to TouchButtons.Button(8, "RETURN", 0xFFE8ECF2.toInt()),
+            "esc" to TouchButtons.Button(0, "ESC", 0xFFE8ECF2.toInt()),
+            "space" to TouchButtons.Button(9, "SPACE", 0xFFE8ECF2.toInt()),
+            "right_click" to TouchButtons.Button(10, "R CLICK", 0xFFE8ECF2.toInt()),
+        ),
+    )
+
     private val TABLE = listOf(
         PSP, DREAMCAST, THREE_DS, PLAYSTATION, PS2, VITA, DS,
-        SYSTEM4, BGI, LUCIFEN, KIRIKIRI, NSCRIPTER, CATSYSTEM2,
+        SYSTEM4, BGI, LUCIFEN, KIRIKIRI, NSCRIPTER, CATSYSTEM2, SIGLUS,
     ).associateBy { it.key }
 
     /** Before a game: any console's ID, so that the reader's screens list every game's script. */
@@ -427,6 +503,12 @@ object Console {
     /** The console of the game this process plays, by its core's key. */
     fun use(key: String) {
         chosen = TABLE[key] ?: Places.extraCore(key)?.let(::fromManifest) ?: PSP
+        ReaderCatalog.forget()
+    }
+
+    /** No console, as in a process that plays no game: every console's IDs are game IDs. For tests, which share a process. */
+    internal fun useNone() {
+        chosen = null
         ReaderCatalog.forget()
     }
 

@@ -199,10 +199,6 @@ if (ENABLE_TESTS)
 endif()
 
 if (ENABLE_QT)
-    # Reader fork: the desktop app's reader logic (dictionaries, lookups, cards, statistics),
-    # free of the emulator, and what it needs besides Qt.
-    add_subdirectory(${PROJECT_SOURCE_DIR}/externals/reader_desktop ${PROJECT_BINARY_DIR}/externals/reader_desktop EXCLUDE_FROM_ALL)
-    add_subdirectory(reader/desktop)
     add_subdirectory(citra_qt)
 endif()
 

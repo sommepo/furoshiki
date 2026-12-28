@@ -41,6 +41,7 @@
 #include "reader/core/emulator.h"
 #include "reader/core/engine.h"
 #include "reader/core/input_filter.h"
+#include "reader/core/recording_run.h"
 
 #include <cstdlib>
 #include <ctime>
@@ -365,27 +366,48 @@ std::vector<Reader::ScriptPlace> ScriptPlaces() {
             place(g_bundled_script, "bundledScript", g_bundled_script_names, "bundledScriptNames")};
 }
 
-/// The script interface version the open core offers (its core.json's "script_api", 1 without).
-std::atomic<int> g_script_api{1};
+/// What the open core says of itself: the core.json beside it, or its own description where there
+/// is none (a core packed with the app). Written by open() before the core's thread starts.
+::Cores::CoreManifest g_core_manifest;
 
-/// "script_api" of the core.json beside a core's file, 1 where there is none: a core packed
-/// with the app has no core.json and offers version 1, as on the desktop.
-int ScriptApiBeside(const std::string& core_path) {
-    std::ifstream in{core_path.substr(0, core_path.find_last_of('/') + 1) + "core.json", std::ios::binary};
+::Cores::CoreManifest ManifestOf(const Home::Core& core) {
+    const std::size_t name = core.path.find_last_of('/') + 1;
+    std::ifstream in{core.path.substr(0, name) + "core.json", std::ios::binary};
     const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     ::Cores::CoreManifest manifest;
     std::string why;
-    return ::Cores::ParseCoreJson(text, manifest, why) ? manifest.script_api : ::Cores::DefaultScriptApi;
+    if (!::Cores::ParseCoreJson(text, manifest, why)) {
+        (void)::Cores::ParseCoreJson(Home::CoreJson(core, ::Cores::CoreIdOfFile(core.path.substr(name))), manifest, why);
+    }
+    return manifest;
+}
+
+/// GameNative and its onSay, found by open() before a session is tied.
+jclass g_game_native = nullptr;
+jmethodID g_on_say = nullptr;
+
+/// Shows the player a message over the game, as a toast.
+void Say(const std::string& line) {
+    g_courier.Post([line](JNIEnv* env) {
+        const jbyteArray bytes = ToBytes(env, line);
+        env->CallStaticVoidMethod(g_game_native, g_on_say, bytes);
+        ClearException(env, "onSay");
+        env->DeleteLocalRef(bytes);
+    });
 }
 
 /// The game's script: its own, or its engine's (Reader::ChooseScript), for the interface
 /// version the open core offers, as the desktop chooses it (reader_session.cpp).
+/// With `say`, the player is told of a script passed over, as MainWindow::ScriptProblem does.
 std::optional<Reader::ScriptChoice> ChosenScript(const std::string& game_id, bool say = false) {
     std::optional<Reader::ScriptPassedOver> passed;
-    auto choice = Reader::ChooseScript(game_id, Reader::Engine::Instance().ModuleNames(), ScriptPlaces(), g_script_api.load(), &passed);
+    auto choice = Reader::ChooseScript(game_id, Reader::Engine::Instance().ModuleNames(), ScriptPlaces(),
+                                       g_core_manifest.script_api, &passed);
     if (say && passed) {
-        __android_log_print(ANDROID_LOG_WARN, "Furoshiki", "script %s is for script interface %d, this core offers %d: passed over",
-                            passed->name.c_str(), passed->script_api, g_script_api.load());
+        const std::string problem = ::Cores::ScriptApiProblem(passed->script_api, g_core_manifest);
+        __android_log_print(ANDROID_LOG_WARN, "Furoshiki", "script %s is for script interface %d, this core offers %d: %s",
+                            passed->name.c_str(), passed->script_api, g_core_manifest.script_api, problem.c_str());
+        Say("Playing without the game script. " + problem);
     }
     return choice;
 }
@@ -422,6 +444,11 @@ void LoadProfile(const std::string& game_id) {
     } else {
         ReportStatus(false, 0, engine.LastError());
     }
+}
+
+/// The running game's profile loaded again at the next frame, on the core's thread.
+void ReloadProfile() {
+    Reader::Engine::Instance().Post([] { LoadProfile(Reader::Engine::Instance().GameId()); });
 }
 
 void InstallEngineCallbacks() {
@@ -466,7 +493,7 @@ void SetEngineGames(std::string_view running_core = {}, std::string_view running
 /// The core's moments for save sync, as the desktop program's (MainWindow::StartSaveSync).
 void TieSaveSync(Home::CoreSession& session) {
     const std::string console = session.Info().key;
-    // A PC engine core's game (System 4, BGI, Lucifen) is synced as the PC game it is: the "pc" console's,
+    // A PC engine core's game (System 4, BGI, Lucifen, CatSystem2, NScripter) is synced as the PC game it is: the "pc" console's,
     // named by its title record.
     const bool engine = SaveSync::Pc::IsEngineCore(console);
     const std::string key = engine ? "pc" : console;
@@ -504,10 +531,6 @@ void TieSaveSync(Home::CoreSession& session) {
 }
 #endif
 
-/// GameNative and its onSay, found by open() before a session is tied.
-jclass g_game_native = nullptr;
-jmethodID g_on_say = nullptr;
-
 void TieSession() {
     Home::CoreSession& session = *g_session;
 #ifndef READER_NO_SAVE_SYNC
@@ -520,12 +543,7 @@ void TieSession() {
     });
     // A core's message for the player, as a toast.
     session.SetNotifyCallback([](const std::string& title, const std::string& text) {
-        g_courier.Post([line = title.empty() ? text : text.empty() ? title : title + " · " + text](JNIEnv* env) {
-            const jbyteArray bytes = ToBytes(env, line);
-            env->CallStaticVoidMethod(g_game_native, g_on_say, bytes);
-            ClearException(env, "onSay");
-            env->DeleteLocalRef(bytes);
-        });
+        Say(title.empty() ? text : text.empty() ? title : title + " · " + text);
     });
     session.SetPlaySink([](const int16_t* samples, size_t frames, uint32_t rate) { g_sound.Play(samples, frames, rate); });
     session.SetGameCallbacks(
@@ -596,7 +614,7 @@ JNIEXPORT jstring JNICALL GAME(open)(JNIEnv* env, jobject self, jstring core_pat
     Reader::Emu::SetSession(nullptr);
     g_session = std::make_unique<Home::CoreSession>(core);
     g_core_path = core.path;
-    g_script_api.store(ScriptApiBeside(core.path));
+    g_core_manifest = ManifestOf(core);
     {
         std::scoped_lock lock{g_state_mutex};
         g_state_replies.clear();
@@ -954,8 +972,12 @@ JNIEXPORT jbyteArray JNICALL GAME(saveSyncNotes)(JNIEnv* env, jobject) {
     for (const auto& [key, note] : SaveSync::Host::Notes()) {
         out += first ? "" : ",";
         first = false;
-        out += "{\"console\":" + JsonText(key.c_str()) + ",\"title\":" + JsonText(note.title.c_str()) +
-               ",\"disc\":" + JsonText(note.disc.c_str()) + ",\"name\":" + JsonText(note.name.c_str()) +
+        // A PC game as the Saves page lists it: by its core and the name of its save folder.
+        const SaveSync::Pc::EngineGame* game = key == "pc" ? SaveSync::Pc::EngineGameOfKey(note.disc) : nullptr;
+        const std::string console = game != nullptr ? game->core : key;
+        const std::string disc = game != nullptr ? SaveSync::Pc::FolderName(*game) : note.disc;
+        out += "{\"console\":" + JsonText(console.c_str()) + ",\"title\":" + JsonText(note.title.c_str()) +
+               ",\"disc\":" + JsonText(disc.c_str()) + ",\"name\":" + JsonText(note.name.c_str()) +
                ",\"here\":" + (note.here ? "true" : "false") + ",\"base\":" + std::to_string(note.base) + ",\"backups\":[";
         for (size_t i = 0; i < note.backups.size(); ++i) {
             out += (i > 0 ? "," : "") + JsonText(note.backups[i].c_str());
@@ -969,7 +991,8 @@ JNIEXPORT jbyteArray JNICALL GAME(saveSyncNotes)(JNIEnv* env, jobject) {
 /// Puts one of save sync's backups of a game in place (ConsoleHost::RestoreBackup), in the background.
 JNIEXPORT void JNICALL GAME(restoreBackup)(JNIEnv* env, jobject, jstring key, jstring title, jstring backup) {
 #ifndef READER_NO_SAVE_SYNC
-    SaveSync::Host::RestoreBackup(FromJava(env, key), FromJava(env, title), FromJava(env, backup));
+    const std::string console = FromJava(env, key);
+    SaveSync::Host::RestoreBackup(SaveSync::Pc::IsEngineCore(console) ? "pc" : console, FromJava(env, title), FromJava(env, backup));
 #else
     (void)env, (void)key, (void)title, (void)backup;
 #endif
@@ -1068,8 +1091,7 @@ JNIEXPORT void JNICALL READER(attach)(JNIEnv* env, jobject self) {
 }
 
 JNIEXPORT void JNICALL READER(reloadProfile)(JNIEnv*, jobject) {
-    // At the next frame, on the core's thread.
-    Reader::Engine::Instance().Post([] { LoadProfile(Reader::Engine::Instance().GameId()); });
+    ReloadProfile();
 }
 
 JNIEXPORT void JNICALL READER(setAudioCapture)(JNIEnv*, jobject, jboolean enabled, jint seconds) {
@@ -1152,6 +1174,7 @@ JNIEXPORT jobjectArray JNICALL READER(saveSyncService)(JNIEnv* env, jobject) {
 #endif
     return nullptr;
 }
+
 
 } // extern "C"
 

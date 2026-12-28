@@ -97,6 +97,21 @@ object ReaderCatalog {
         return games.values.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
     }
 
+    /**
+     * The consoles whose every game an engine script here reads, so that a game with no script of
+     * its own is read all the same (shared/scripts/script_store.h, ConsoleReadBy).
+     */
+    fun consolesRead(context: Context): Set<String> {
+        val sources = LinkedHashMap<String, () -> java.io.InputStream>()
+        for (name in runCatching { context.assets.list(ReaderNative.PROFILE_ASSET_DIR) }.getOrNull().orEmpty()) {
+            sources[name] = { context.assets.open("${ReaderNative.PROFILE_ASSET_DIR}/$name") }
+        }
+        for (file in userProfiles(context)) sources[file.name] = { file.inputStream() }
+        return sources.filterKeys { it.startsWith("engine-") && it.endsWith(".lua") }.values
+            .mapNotNull { open -> runCatching { NativeLogic.scriptConsoleRead(head(open())) }.getOrNull() }
+            .filter { it.isNotEmpty() }.toSet()
+    }
+
     /** True when the game [titleId] (sixteen hexadecimal digits) has a profile. */
     fun covers(context: Context, titleId: String): Boolean {
         val ids = known ?: (bundledIds(context) + userProfiles(context).mapNotNull { titleIdOf(it.name) })

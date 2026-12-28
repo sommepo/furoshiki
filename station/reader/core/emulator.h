@@ -3,11 +3,6 @@
 
 #pragma once
 
-// A core of Furoshiki has no save sync of its own (the program is the client).
-#if !defined(READER_CORE) && !defined(READER_NO_SAVE_SYNC)
-#include "reader/save_sync/host.h"
-#endif
-
 // What the emulator's own files call. Every call from an upstream file into the reader goes
 // through this header, and carries a "Reader fork" comment where it is made.
 
@@ -110,12 +105,6 @@ bool FilterStick(int stick, float x, float y);
 /// Writes the console's main memory to a file, as it is at this moment.
 bool DumpMemory(const std::string& path);
 
-
-/// The Android app's Save sync page hands its settings here (reader_jni_common.cpp): save sync
-/// is started if it is not yet, and given them.
-#if !defined(READER_CORE) && !defined(READER_NO_SAVE_SYNC)
-void ConfigureSaveSync(const SaveSync::Host::Settings& settings);
-#endif
 
 /// Going on to the next choice (reader/core/next_choice.h): not in this emulator yet
 /// (Reader::ConsoleTraits::HasNextChoice is false); these do nothing.

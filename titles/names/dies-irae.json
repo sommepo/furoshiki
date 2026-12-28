@@ -1,0 +1,607 @@
+{
+ "source": {
+  "vndb": "v548",
+  "fetched": "2026-12-26"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c22060",
+   "kind": "person",
+   "name": "藤井 蓮",
+   "family": "藤井",
+   "given": "蓮",
+   "reading": "ふじい れん",
+   "family_reading": "ふじい",
+   "given_reading": "れん",
+   "romaji": "Fujii Ren",
+   "aliases": [
+    {
+     "text": "刹那",
+     "reading": "せつな"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c22061",
+   "kind": "person",
+   "name": "ラインハルト・トリスタン・オイゲン・ハイドリヒ",
+   "reading": "ラインハルト・トリスタン・オイゲン・ハイドリヒ",
+   "romaji": "Reinhard Tristan Eugen Heydrich",
+   "aliases": [
+    {
+     "text": "ラインハルト・ハイドリヒ",
+     "reading": "ラインハルト・ハイドリヒ"
+    },
+    {
+     "text": "愛すべからざる光"
+    },
+    {
+     "text": "獣殿"
+    },
+    {
+     "text": "黄金",
+     "reading": "おうごん"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:愛すべからざる光",
+    "alias:獣殿"
+   ]
+  },
+  {
+   "id": "c28652",
+   "kind": "person",
+   "name": "氷室 玲愛",
+   "family": "氷室",
+   "given": "玲愛",
+   "reading": "ひむろ れあ",
+   "family_reading": "ひむろ",
+   "given_reading": "れあ",
+   "romaji": "Himuro Rea",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28988",
+   "kind": "person",
+   "name": "ヴァレリア・トリファ",
+   "reading": "ヴァレリア・トリファ",
+   "romaji": "Valeria Trifa",
+   "aliases": [
+    {
+     "text": "神を運ぶ者"
+    },
+    {
+     "text": "聖餐杯"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:神を運ぶ者",
+    "alias:聖餐杯"
+   ]
+  },
+  {
+   "id": "c28991",
+   "kind": "person",
+   "name": "櫻井 螢",
+   "family": "櫻井",
+   "given": "螢",
+   "reading": "さくらい けい",
+   "family_reading": "さくらい",
+   "given_reading": "けい",
+   "romaji": "Sakurai Kei",
+   "aliases": [
+    {
+     "text": "獅子心剣"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:獅子心剣"
+   ]
+  },
+  {
+   "id": "c28998",
+   "kind": "person",
+   "name": "メルクリウス",
+   "reading": "メルクリウス",
+   "romaji": "Mercurius",
+   "aliases": [
+    {
+     "text": "水銀の王"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:水銀の王"
+   ]
+  },
+  {
+   "id": "c29000",
+   "kind": "person",
+   "name": "綾瀬 香純",
+   "family": "綾瀬",
+   "given": "香純",
+   "reading": "あやせ かすみ",
+   "family_reading": "あやせ",
+   "given_reading": "かすみ",
+   "romaji": "Ayase Kasumi",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c29001",
+   "kind": "person",
+   "name": "マリィ",
+   "reading": "マリィ",
+   "romaji": "Marie",
+   "aliases": [
+    {
+     "text": "黄昏",
+     "reading": "たそがれ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c29002",
+   "kind": "person",
+   "name": "遊佐 司狼",
+   "family": "遊佐",
+   "given": "司狼",
+   "reading": "ゆさ しろう",
+   "family_reading": "ゆさ",
+   "given_reading": "しろう",
+   "romaji": "Yusa Shirou",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28984",
+   "kind": "person",
+   "name": "トバル カイン",
+   "family": "トバル",
+   "given": "カイン",
+   "reading": "トバル カイン",
+   "family_reading": "トバル",
+   "given_reading": "カイン",
+   "romaji": "Tubal Cain",
+   "aliases": [
+    {
+     "text": "死を喰らう者"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [
+    "alias:死を喰らう者"
+   ]
+  },
+  {
+   "id": "c28990",
+   "kind": "person",
+   "name": "ヴィルヘルム・エーレンブルグ",
+   "reading": "ヴィルヘルム・エーレンブルグ",
+   "romaji": "Wilhelm Ehrenburg",
+   "aliases": [
+    {
+     "text": "串刺し公"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:串刺し公"
+   ]
+  },
+  {
+   "id": "c28992",
+   "kind": "person",
+   "name": "ゲッツ・フォン・ベルリッヒンゲン",
+   "reading": "ゲッツ・フォン・ベルリッヒンゲン",
+   "romaji": "Göetz von Berlichingen",
+   "aliases": [
+    {
+     "text": "マキナ",
+     "reading": "マキナ"
+    },
+    {
+     "text": "鋼鉄の腕"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:鋼鉄の腕"
+   ]
+  },
+  {
+   "id": "c28993",
+   "kind": "person",
+   "name": "ルサルカ・シュヴェーゲリン",
+   "reading": "ルサルカ・シュヴェーゲリン",
+   "romaji": "Rusalka Schwägerin",
+   "aliases": [
+    {
+     "text": "魔女の鉄槌",
+     "reading": "まじょのてっつい"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c28994",
+   "kind": "person",
+   "name": "エレオノーレ・フォン・ヴィッテンブルグ",
+   "reading": "エレオノーレ・フォン・ヴィッテンブルグ",
+   "romaji": "Eleonore von Wittenburg",
+   "aliases": [
+    {
+     "text": "魔操砲兵"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:魔操砲兵"
+   ]
+  },
+  {
+   "id": "c28995",
+   "kind": "person",
+   "name": "ロート・シュピーネ",
+   "reading": "ロート・シュピーネ",
+   "romaji": "Rote Spinne",
+   "aliases": [
+    {
+     "text": "紅蜘蛛"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:紅蜘蛛"
+   ]
+  },
+  {
+   "id": "c28996",
+   "kind": "person",
+   "name": "リザ・ブレンナー",
+   "reading": "リザ・ブレンナー",
+   "romaji": "Lisa Brenner",
+   "aliases": [
+    {
+     "text": "大淫婦"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:大淫婦"
+   ]
+  },
+  {
+   "id": "c28997",
+   "kind": "person",
+   "name": "ウォルフガング・シュライバー",
+   "reading": "ウォルフガング・シュライバー",
+   "romaji": "Wolfgang Schreiber",
+   "aliases": [
+    {
+     "text": "アンナ・シュライバー",
+     "reading": "アンナ・シュライバー"
+    },
+    {
+     "text": "惡名高き狼"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:惡名高き狼"
+   ]
+  },
+  {
+   "id": "c28999",
+   "kind": "person",
+   "name": "ベアトリス・ヴァルトルート・フォン・キルヒアイゼン",
+   "reading": "ベアトリス・ヴァルトルート・フォン・キルヒアイゼン",
+   "romaji": "Beatrice Waltrud von Kircheisen",
+   "aliases": [
+    {
+     "text": "戦乙女",
+     "reading": "いくさおとめ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c29003",
+   "kind": "person",
+   "name": "本城 恵梨依",
+   "family": "本城",
+   "given": "恵梨依",
+   "reading": "ほんじょう えりい",
+   "family_reading": "ほんじょう",
+   "given_reading": "えりい",
+   "romaji": "Honjou Erii",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c34710",
+   "kind": "person",
+   "name": "イザーク",
+   "reading": "イザーク",
+   "romaji": "Isaak",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c34711",
+   "kind": "person",
+   "name": "櫻井 戒",
+   "family": "櫻井",
+   "given": "戒",
+   "reading": "さくらい かい",
+   "family_reading": "さくらい",
+   "given_reading": "かい",
+   "romaji": "Sakurai Kai",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c34712",
+   "kind": "person",
+   "name": "ヘルガ・エーレンブルグ",
+   "reading": "ヘルガ・エーレンブルグ",
+   "romaji": "Helga Ehrenburg",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c34713",
+   "kind": "person",
+   "name": "霧咲 鏡花",
+   "family": "霧咲",
+   "given": "鏡花",
+   "reading": "きりさき きょうか",
+   "family_reading": "きりさき",
+   "given_reading": "きょうか",
+   "romaji": "Kirisaki Kyouka",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c34714",
+   "kind": "person",
+   "name": "ジェーン・ドゥ",
+   "reading": "ジェーン・ドゥ",
+   "romaji": "Jane Doe",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c34715",
+   "kind": "person",
+   "name": "フォルカー・バルリング",
+   "reading": "フォルカー・バルリング",
+   "romaji": "Volker Balling",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c34716",
+   "kind": "person",
+   "name": "アルフレート・デア・フォーゲルヴァイデ",
+   "reading": "アルフレート・デア・フォーゲルヴァイデ",
+   "romaji": "Alfred Der Vogelweide",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c34717",
+   "kind": "person",
+   "name": "ジークリンデ・エーベルヴァイン",
+   "reading": "ジークリンデ・エーベルヴァイン",
+   "romaji": "Sieglinde Eberwein",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c34796",
+   "kind": "person",
+   "name": "坂上 覇吐",
+   "family": "坂上",
+   "given": "覇吐",
+   "reading": "さかがみ はばき",
+   "family_reading": "さかがみ",
+   "given_reading": "はばき",
+   "romaji": "Sakagami Habaki",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c34838",
+   "kind": "person",
+   "name": "波旬",
+   "reading": "はじゅん",
+   "romaji": "Hajun",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c35155",
+   "kind": "person",
+   "name": "ネロス・サタナイル",
+   "reading": "ネロス・サタナイル",
+   "romaji": "Neros Satanail",
+   "aliases": [
+    {
+     "text": "明星",
+     "reading": "みょうじょう"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c62303",
+   "kind": "person",
+   "name": "ロートス・ライヒハート",
+   "reading": "ロートス・ライヒハート",
+   "romaji": "Lotus Reichhart",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c76291",
+   "kind": "person",
+   "name": "ミトラ",
+   "reading": "ミトラ",
+   "romaji": "Mitra",
+   "aliases": [
+    {
+     "text": "真我"
+    }
+   ],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": [
+    "alias:真我"
+   ]
+  },
+  {
+   "id": "c76292",
+   "kind": "person",
+   "name": "無慙",
+   "reading": "むざん",
+   "romaji": "Muzan",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c76293",
+   "kind": "person",
+   "name": "コウハ",
+   "reading": "コウハ",
+   "romaji": "Kouha",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c76294",
+   "kind": "person",
+   "name": "ヒルメ",
+   "reading": "ヒルメ",
+   "romaji": "Hirume",
+   "aliases": [
+    {
+     "text": "曙光",
+     "reading": "しょこう"
+    }
+   ],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c76295",
+   "kind": "person",
+   "name": "ヨミ",
+   "reading": "ヨミ",
+   "romaji": "Yomi",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  }
+ ]
+}

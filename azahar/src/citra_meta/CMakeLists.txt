@@ -50,9 +50,7 @@ if (APPLE)
     endif()
 endif()
 
-# Reader fork: not when tools/reader/package-windows.sh gathers the libraries itself (the
-# step below is for an MXE toolchain under /opt/mxe).
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND MINGW AND NOT READER_PACKAGES_WINDOWS)
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND MINGW)
     # TODO: Do this for all executables, not just citra_meta
     # TODO: Don't hardcode MXE directory?
     set(dllwalker_command "${CMAKE_SOURCE_DIR}/externals/dllwalker/dllwalker.rb"

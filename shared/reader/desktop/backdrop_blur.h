@@ -10,6 +10,8 @@
 #include <cmath>
 #include <vector>
 #include <QImage>
+#include <QPainter>
+#include <QRectF>
 
 namespace ReaderApp {
 
@@ -61,6 +63,22 @@ inline QImage Blurred(const QImage& picture, double radius) {
         }
     }
     return image;
+}
+
+/// The part of `frame`, a picture of what covers `picture`, that lies under `at` (both in the same
+/// coordinates), at the frame's own size. What of it is outside the picture is black.
+inline QImage PartUnder(const QImage& frame, const QRectF& picture, const QRect& at) {
+    const double sx = frame.width() / picture.width();
+    const double sy = frame.height() / picture.height();
+    const QRect part = QRectF((at.x() - picture.x()) * sx, (at.y() - picture.y()) * sy, at.width() * sx, at.height() * sy).toAlignedRect();
+    QImage under(part.size().expandedTo(QSize(1, 1)), QImage::Format_RGB32);
+    under.fill(Qt::black);
+    const QRect inside = part.intersected(frame.rect());
+    if (!inside.isEmpty()) {
+        QPainter painter(&under);
+        painter.drawImage(inside.topLeft() - part.topLeft(), frame, inside);
+    }
+    return under;
 }
 
 } // namespace ReaderApp

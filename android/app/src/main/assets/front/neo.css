@@ -961,3 +961,19 @@ body.two #neo-hero-overlay #neo-hero-side { display: none; }
 .neo-stage-meta-sub .neo-read { margin: 0 0.6em 0 0; }
 .neo-num-tag .neo-read { margin: 0 0 4px 0; font-size: 13px; }
 .neo-mark.state { color: var(--accent); }
+
+/* A game that is not in the library: its box lets the page through, less so in hand. The opacity is
+   on the box's faces, as one on the box itself would draw its three dimensions flat. */
+.neo-slot.missing .neo-spine-face,
+.neo-slot.missing .neo-num-tag,
+.neo-stage-row.missing .neo-laid-spine { opacity: .34; transition: opacity .3s; }
+.neo-slot.missing .neo-cover-face,
+.neo-slot.missing.held .neo-spine-face,
+.neo-stage-row.missing.on .neo-laid-spine,
+.neo-stage-hero-3d.missing .neo-flow-spine,
+.neo-stage-hero-3d.missing .neo-flow-front,
+.neo-shelf-panel.missing .neo-shelf-panel-cover,
+#neo-hero-stage.missing .neo-hero-face,
+#neo-hero-stage.missing .neo-hero-spine,
+#neo-hero-stage.missing .neo-hero-edge-r { opacity: .52; }
+.neo-slot.missing.held .neo-num-tag { opacity: 1; }

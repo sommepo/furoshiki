@@ -7,6 +7,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <algorithm>
+#include <functional>
 #include <utility>
 #include <vector>
 #include "reader/desktop/anki_index.h"
@@ -15,6 +16,7 @@ namespace ReaderApp {
 
 namespace {
 constexpr int FileVersion = 1;
+constexpr qsizetype SmallestPage = 25;
 
 QHash<QString, QList<qint64>> ByValue(const QHash<qint64, QString>& values) {
     QHash<QString, QList<qint64>> notes;
@@ -40,10 +42,16 @@ QString AnkiIndex::Normal(const QString& value) {
 AnkiIndex::Found AnkiIndex::Find(const Source& source, const QString& value) const {
     QMutexLocker lock(&mutex);
     if (!ready || !(held == source)) {
+        if (part && part->source == source) {
+            const auto read = part->notes.by_value.constFind(Normal(value));
+            if (read != part->notes.by_value.constEnd()) {
+                return {Answer::Present, *read};
+            }
+        }
         return {};
     }
-    const auto found = by_value.constFind(Normal(value));
-    if (found == by_value.constEnd() || found->isEmpty()) {
+    const auto found = all.by_value.constFind(Normal(value));
+    if (found == all.by_value.constEnd() || found->isEmpty()) {
         return {Answer::Absent, {}};
     }
     return {Answer::Present, *found};
@@ -62,18 +70,14 @@ AnkiIndex::Due AnkiIndex::WhatIsDue(const Source& source, qint64 now) const {
     return now - refreshed_at >= RefreshAfterMs ? Due::Refresh : Due::Nothing;
 }
 
-QHash<qint64, QString> AnkiIndex::Read(AnkiConnectClient& client, const QList<qint64>& ids,
-                                       const QString& field,
-                                       const std::function<bool()>& cancelled, bool& stopped) {
-    QHash<qint64, QString> out;
-    stopped = false;
+bool AnkiIndex::Read(AnkiConnectClient& client, const QList<qint64>& ids, const QString& field,
+                     const std::function<bool()>& cancelled, qsizetype page,
+                     const std::function<void(const QHash<qint64, QString>&)>& take) {
     // notesInfo answers with every field of every note: notes with long definitions in HTML
     // make a page too large to read, and then half as many are asked for, down to one.
-    qsizetype page = PageSize;
     for (qsizetype at = 0; at < ids.size();) {
         if (cancelled && cancelled()) {
-            stopped = true;
-            return out;
+            return false;
         }
         const QList<qint64> these = ids.mid(at, page);
         QList<AnkiConnectClient::NoteFields> notes;
@@ -86,34 +90,77 @@ QHash<qint64, QString> AnkiIndex::Read(AnkiConnectClient& client, const QList<qi
             page = std::max<qsizetype>(1, page / 2);
             continue;
         }
+        QHash<qint64, QString> out;
         for (const AnkiConnectClient::NoteFields& note : notes) {
             const auto value = note.fields.constFind(field);
             if (value != note.fields.constEnd()) {
                 out.insert(note.id, Normal(*value));
             }
         }
+        take(out);
         at += these.size();
     }
-    return out;
+    return true;
 }
 
 void AnkiIndex::Fill(AnkiConnectClient& client, const Source& source, qint64 now,
                      const std::function<bool()>& cancelled) {
-    const QList<qint64> ids = client.FindNotesWhere(AnkiSearch::HasField(source.scope, source.field));
-    bool stopped = false;
-    const QHash<qint64, QString> values = Read(client, ids, source.field, cancelled, stopped);
-    if (stopped) {
+    QList<qint64> ids = client.FindNotesWhere(AnkiSearch::HasField(source.scope, source.field));
+    std::sort(ids.begin(), ids.end(), std::greater<>());
+    const QSet<qint64> there(ids.begin(), ids.end());
+    QList<qint64> left;
+    qsizetype page = PageSize;
+    {
+        QMutexLocker lock(&mutex);
+        if (!part || !(part->source == source) || now < part->begun || now - part->begun >= PartLastsMs) {
+            part = Part{source, now, PageSize, {}};
+        }
+        page = part->page;
+        for (const qint64 id : part->notes.value_of.keys()) {
+            if (!there.contains(id)) {
+                part->notes.Drop(id);
+            }
+        }
+        for (const qint64 id : std::as_const(ids)) {
+            if (!part->notes.value_of.contains(id)) {
+                left.append(id);
+            }
+        }
+    }
+    bool whole = false;
+    try {
+        whole = Read(client, left, source.field, cancelled, page, [&](const QHash<qint64, QString>& values) {
+            QMutexLocker lock(&mutex);
+            if (part && part->source == source) {
+                for (auto it = values.constBegin(); it != values.constEnd(); ++it) {
+                    part->notes.Put(it.key(), it.value());
+                }
+            }
+        });
+    } catch (const AnkiError&) {
+        // An Anki that is slow to answer is asked for less the next time.
+        QMutexLocker lock(&mutex);
+        if (part) {
+            part->page = std::max(SmallestPage, part->page / 2);
+        }
+        throw;
+    }
+    if (!whole) {
         return;
     }
-    QHash<QString, QList<qint64>> notes = ByValue(values);
+    Notes before; // what was held goes without the lookups waiting
     QMutexLocker lock(&mutex);
+    if (!part || !(part->source == source)) {
+        return; // cleared meanwhile
+    }
     held = source;
     ready = true;
     filled_at = now;
-    refreshed_at = now;
-    by_value.swap(notes);
-    value_of = values;
-    lock.unlock(); // what was held before goes without the lookups waiting
+    // What changed while it was read is read by the next refresh.
+    refreshed_at = part->begun;
+    before = std::exchange(all, std::move(part->notes));
+    part.reset();
+    lock.unlock();
 }
 
 void AnkiIndex::Refresh(AnkiConnectClient& client, const Source& source, qint64 now,
@@ -128,9 +175,9 @@ void AnkiIndex::Refresh(AnkiConnectClient& client, const Source& source, qint64 
     }
     const QList<qint64> ids = client.FindNotesWhere(
         AnkiSearch::HasField(source.scope, source.field) + QStringLiteral(" edited:1"));
-    bool stopped = false;
-    const QHash<qint64, QString> values = Read(client, ids, source.field, cancelled, stopped);
-    if (stopped) {
+    QHash<qint64, QString> values;
+    if (!Read(client, ids, source.field, cancelled, PageSize,
+              [&](const QHash<qint64, QString>& read) { values.insert(read); })) {
         return;
     }
     QMutexLocker lock(&mutex);
@@ -139,16 +186,62 @@ void AnkiIndex::Refresh(AnkiConnectClient& client, const Source& source, qint64 
     }
     refreshed_at = now;
     for (auto it = values.constBegin(); it != values.constEnd(); ++it) {
-        Put(it.key(), it.value());
+        all.Put(it.key(), it.value());
+    }
+}
+
+QList<QList<qint64>> AnkiIndex::Ask(AnkiConnectClient& client, const Source& source, const QStringList& values) {
+    QList<QList<qint64>> said = client.FindNotesEach(source.scope, source.field, values);
+    QList<QList<qint64>> known(values.size());
+    QStringList ids;
+    QSet<qint64> doubted;
+    for (qsizetype i = 0; i < values.size(); ++i) {
+        if (!said.at(i).isEmpty()) {
+            continue;
+        }
+        known[i] = Find(source, values.at(i)).notes;
+        for (const qint64 id : std::as_const(known[i])) {
+            if (!doubted.contains(id)) {
+                doubted.insert(id);
+                ids.append(QString::number(id));
+            }
+        }
+    }
+    QHash<qint64, QString> still;
+    if (!doubted.isEmpty()) {
+        // Those that are still among the notes of the source.
+        QList<qint64> there = client.FindNotesWhere(AnkiSearch::HasField(source.scope, source.field) +
+                                                    QStringLiteral(" nid:") + ids.join(u','));
+        there.removeIf([&](qint64 id) { return !doubted.contains(id); });
+        Read(client, there, source.field, {}, PageSize, [&](const QHash<qint64, QString>& read) { still.insert(read); });
+    }
+    for (qsizetype i = 0; i < values.size(); ++i) {
+        for (const qint64 id : std::as_const(known[i])) {
+            const auto now = still.constFind(id);
+            if (now != still.constEnd() && *now == Normal(values.at(i))) {
+                said[i].append(id);
+            }
+        }
+        Learn(source, values.at(i), said.at(i));
+    }
+    return said;
+}
+
+void AnkiIndex::Each(const Source& source, const std::function<void(Notes&)>& change) {
+    if (ready && held == source) {
+        change(all);
+    }
+    if (part && part->source == source) {
+        change(part->notes);
     }
 }
 
 void AnkiIndex::Learn(const Source& source, const QString& value, const QList<qint64>& notes) {
     QMutexLocker lock(&mutex);
-    if (!ready || !(held == source)) {
-        return;
-    }
-    const QString key = Normal(value);
+    Each(source, [key = Normal(value), &notes](Notes& kept) { kept.Learn(key, notes); });
+}
+
+void AnkiIndex::Notes::Learn(const QString& key, const QList<qint64>& notes) {
     // Notes that Anki no longer gives for this value were deleted or changed.
     for (const qint64 id : by_value.value(key)) {
         if (!notes.contains(id)) {
@@ -162,19 +255,15 @@ void AnkiIndex::Learn(const Source& source, const QString& value, const QList<qi
 
 void AnkiIndex::Add(const Source& source, const QString& value, qint64 note) {
     QMutexLocker lock(&mutex);
-    if (ready && held == source) {
-        Put(note, Normal(value));
-    }
+    Each(source, [key = Normal(value), note](Notes& kept) { kept.Put(note, key); });
 }
 
 void AnkiIndex::Remove(const Source& source, qint64 note) {
     QMutexLocker lock(&mutex);
-    if (ready && held == source) {
-        Drop(note);
-    }
+    Each(source, [note](Notes& kept) { kept.Drop(note); });
 }
 
-void AnkiIndex::Put(qint64 id, const QString& value) {
+void AnkiIndex::Notes::Put(qint64 id, const QString& value) {
     Drop(id);
     value_of.insert(id, value);
     QList<qint64>& notes = by_value[value];
@@ -183,7 +272,7 @@ void AnkiIndex::Put(qint64 id, const QString& value) {
     }
 }
 
-void AnkiIndex::Drop(qint64 id) {
+void AnkiIndex::Notes::Drop(qint64 id) {
     const auto old = value_of.constFind(id);
     if (old == value_of.constEnd()) {
         return;
@@ -208,7 +297,7 @@ bool AnkiIndex::Save(const QString& path) const {
         if (!ready) {
             return false;
         }
-        values = value_of;
+        values = all.value_of;
         root = QJsonObject{{QStringLiteral("version"), FileVersion},
                            {QStringLiteral("url"), held.url},
                            {QStringLiteral("scope"), held.scope},
@@ -251,7 +340,7 @@ bool AnkiIndex::Load(const QString& path) {
     for (auto it = notes.constBegin(); it != notes.constEnd(); ++it) {
         values.insert(it.key().toLongLong(), it.value().toString());
     }
-    QHash<QString, QList<qint64>> read = ByValue(values);
+    Notes read{ByValue(values), values};
     QMutexLocker lock(&mutex);
     held = Source{root.value(QStringLiteral("url")).toString(),
                   root.value(QStringLiteral("scope")).toString(),
@@ -259,8 +348,7 @@ bool AnkiIndex::Load(const QString& path) {
     ready = true;
     filled_at = root.value(QStringLiteral("filled_at")).toInteger();
     refreshed_at = root.value(QStringLiteral("refreshed_at")).toInteger();
-    by_value.swap(read);
-    value_of.swap(values);
+    std::swap(all, read);
     lock.unlock();
     return true;
 }
@@ -298,8 +386,8 @@ void AnkiIndex::Clear() {
     ready = false;
     filled_at = 0;
     refreshed_at = 0;
-    by_value.clear();
-    value_of.clear();
+    all = {};
+    part.reset();
     reviewed_source = {};
     reviewed_min = 0;
     reviewed_at = 0;
@@ -308,7 +396,7 @@ void AnkiIndex::Clear() {
 
 qsizetype AnkiIndex::Size() const {
     QMutexLocker lock(&mutex);
-    return value_of.size();
+    return all.value_of.size();
 }
 
 } // namespace ReaderApp

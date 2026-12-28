@@ -1,0 +1,72 @@
+furoshiki-recording 1
+game ULJM05704
+script ULJM05704.lua
+cpu 4 0 ffffffff
+module 8804000 16c4c00 AFAE5C9E main
+load 0
+f 1
+r 8dc362c 4 +4
+r 8dc4aa0 4 +4
+r 8dc3630 4 +4
+r 8dc3634 4 +4
+f 2
+r 8dc362c 4 01000000
+r 8dc4aa0 4 02000000
+r 8dc3630 4 +4
+r 8dc3634 4 +4
+f 3
+r 8dc362c 4 01000000
+r 8dc4aa0 4 03000000
+r 8dc3630 4 +4
+r 8dc3634 4 01000000
+r 8dc4998 248 96be93fa82cc907d8f918ad982cd81412f6e90c3814082a9814082be814082eb814082a4814082cb+208
+r 8dd68f8 4 00000009
+r 8dd68fc 4 08000000
+r 9000000 8 8365835883678e71
+f 4
+f 5
+f 6
+f 7
+t {"channel":"dialogue","speaker":"テスト子","text":"明日の図書館は、\n静かだろうね","id":"8d135fa116641b89","window":"message"}
+l bc6a6c01d7023b4b 15 message
+f 8
+f 9
+r 8dc362c 4 01000000
+r 8dc4aa0 4 +4
+r 8dc3630 4 +4
+r 8dc3634 4 +4
+c message
+f 10
+r 8dc362c 4 01000000
+r 8dc4aa0 4 03000000
+r 8dc3630 4 +4
+r 8dc3634 4 +4
+r 8dc4998 248 967b82f08ed882e882dc82b782a98148+232
+r 8dc3630 4 01000000
+r 8dcf3fc 4 00010009
+r 8dcf400 4 06000000
+r 9000100 6 8ed882e882e9
+r 8dcf40c 4 40010009
+r 8dcf410 4 0a000000
+r 9000140 10 82e282df82c482a882ad
+r 8dcf420 4 +4
+f 11
+f 12
+f 13
+f 14
+t {"channel":"dialogue","speaker":"","text":"本を借りますか？","id":"055cc3c49daaa731","window":"message"}
+l 773ab4aaeed6eb0b 8 message
+t {"channel":"choice","speaker":"","text":"借りる\nやめておく","id":"1c5907527b565378","window":"choice"}
+l cf2ad3190da395be 9 choice
+f 15
+f 16
+f 17
+r 8dcf420 4 01000000
+f 18
+r 8dc362c 4 +4
+r 8dc4aa0 4 +4
+r 8dc3630 4 +4
+r 8dc3634 4 +4
+c message
+c choice
+end 18

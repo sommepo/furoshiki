@@ -18,6 +18,8 @@ const LOOKS = {
   'PlayStation Vita': ['PS Vita', '#3f6fb0'],
   'PlayStation 2': ['PS2', '#2f4f7a'],
   'Dreamcast': ['Dreamcast', '#d9752b'],
+  'Sega Saturn': ['Saturn', '#4a5a78'],
+  'NEC PC-98': ['PC-98', '#5a6472', 'PC-98'],
   'PC': ['PC', '#3a4466'],
   'System 4': ['System 4', '#3a4466'],
   'BGI': ['BGI', '#3a4466'],
@@ -25,6 +27,7 @@ const LOOKS = {
   'KiriKiri': ['KiriKiri', '#3a4466'],
   'NScripter': ['NScripter', '#3a4466'],
   'CatSystem2': ['CatSystem2', '#3a4466'],
+  'Siglus': ['Siglus', '#3a4466'],
   // External app titles (launched via companion OCR): system key remains "Another app"
   // (AppTitles.SYSTEM); the third element is the display label shown in the UI.
   'Another app': ['Other apps', '#5d6b5a', 'Other apps'],
@@ -41,15 +44,16 @@ const CONSOLE_NAMES = {
   psp: ['PSP', 'PSP'], dc: ['Dreamcast', 'Dreamcast'], '3ds': ['3DS', 'Nintendo 3DS'], nds: ['DS', 'Nintendo DS'],
   ps1: ['PS1', 'PlayStation'], ps2: ['PS2', 'PlayStation 2'], psvita: ['PS Vita', 'PS Vita'], switch: ['Switch', 'Nintendo Switch'],
   system4: ['System 4', 'System 4'], bgi: ['BGI', 'BGI'], lucifen: ['Lucifen', 'Lucifen'],
-  kirikiri: ['KiriKiri', 'KiriKiri'], nscripter: ['NScripter', 'NScripter'], catsystem2: ['CatSystem2', 'CatSystem2'],
+  kirikiri: ['KiriKiri', 'KiriKiri'], nscripter: ['NScripter', 'NScripter'], catsystem2: ['CatSystem2', 'CatSystem2'], siglus: ['Siglus', 'Siglus'],
+  saturn: ['Saturn', 'Sega Saturn'], pc98: ['PC-98', 'PC-98'],
 };
 /**
  * The cores that play a PC game engine's games (Places.ENGINES in Kotlin): each engine has its
  * own place in the game lists ("System 4", "BGI").
  */
-const ENGINES = {system4: 'System 4', bgi: 'BGI', lucifen: 'Lucifen', kirikiri: 'KiriKiri', nscripter: 'NScripter', catsystem2: 'CatSystem2'};
+const ENGINES = {system4: 'System 4', bgi: 'BGI', lucifen: 'Lucifen', kirikiri: 'KiriKiri', nscripter: 'NScripter', catsystem2: 'CatSystem2', siglus: 'Siglus'};
 /** The core that plays each PC engine's games, as its line and case say it. */
-const CORES = {system4: 'xsystem4', bgi: 'openbgi', lucifen: 'lucifen', kirikiri: 'kirikiri', nscripter: 'nscripter', catsystem2: 'catsystem2'};
+const CORES = {system4: 'xsystem4', bgi: 'openbgi', lucifen: 'lucifen', kirikiri: 'kirikiri', nscripter: 'nscripter', catsystem2: 'catsystem2', siglus: 'siglus'};
 /** A console's name on a tab: by its key, else by its system's name, else what its emulator calls it. */
 const tabName = (key, system, short) => CONSOLE_NAMES[key]?.[0] || LOOKS[system]?.[0] || short || system || '';
 /** A console's name in a sentence or a header. */
@@ -63,6 +67,13 @@ const made_up = {
     request.open('GET', path, false);
     request.send();
     return request.responseText;
+  },
+  assetData(path) {
+    const request = new XMLHttpRequest();
+    request.open('GET', path, false);
+    request.overrideMimeType('text/plain; charset=x-user-defined');
+    request.send();
+    return btoa(Array.from(request.responseText, c => String.fromCharCode(c.charCodeAt(0) & 255)).join(''));
   },
   themes: () => JSON.stringify(['kon.json', 'mono.json', 'paper.json', 'solarized.json']),
   icon: () => '30 Solarized',
@@ -80,8 +91,13 @@ const made_up = {
     {id: 'T-1234', title: 'July', path: '/g/july.gdi', console: 'dc', system: 'Dreamcast', script: true},
     {id: 'APP-PARANORMASIGHT', title: 'PARANORMASIGHT_ THE SEVEN MYSTERIES OF HONJO', path: 'app:app.gamenative/a#1', console: 'app', system: 'Another app', via: 'GameNative', chars: 5120, activeMs: 1900000, last: '2026-11-18'},
   ]),
+  // "#…,missing": supported games that are not in the library are shown too.
+  showsMissing: () => made_up.missingOn ?? location.hash.includes('missing'), showMissing(on) { made_up.missingOn = on; },
+  missing: () => JSON.stringify(!made_up.showsMissing() ? [] : [['SLPS-25918', 'アマガミ', 'ps2', 'PlayStation 2'], ['ULJM05821X', 'グリザイアの果実', 'psp', 'PSP'],
+    ['SCPS-10131', 'アコンカグア', 'ps1', 'PlayStation'], ['SLPM-66302', 'CLANNAD', 'ps2', 'PlayStation 2']]
+    .map(([id, title, console, system]) => ({id, title, console, system, path: `missing://${console}/${id}`, script: true, missing: true}))),
   ocrSet: () => JSON.stringify(['PCSG00488']),
-  setupSteps: () => JSON.stringify(['folders', 'cores', 'dictionaries', 'anki', 'gamenative']),
+  setupSteps: () => JSON.stringify(['folders', 'cores', 'dictionaries', 'anki', 'marks', 'gamenative']),
   // "#…,hasdict": a dictionary is installed (the setup's dictionary step is then done by itself).
   hasDictionary: () => location.hash.includes('hasdict'),
   // "#…,nobios": the PS2 has no BIOS and the Vita's firmware is still zipped.
@@ -196,6 +212,8 @@ const made_up = {
   achievementsUser: () => location.hash.includes('player') ? 'player' : '', achievementsLogin() { say('RetroAchievements'); },
   achievementsHardcore: () => false, setAchievementsHardcore() {},
   toolbar: () => true, setToolbar() {}, padLayout: () => 'auto', setPadLayout() {},
+  padMarks: () => made_up.marks || '', setPadMarks(marks) { made_up.marks = marks; },
+  padMarksExample: () => JSON.stringify({system: 'PS2', console: {marks: ['×', '○', '□', '△'], keys: {}}, own: {marks: ['A', 'B', 'X', 'Y'], keys: {}}, names: {}}),
   playing: () => location.hash.includes('playing') ? JSON.stringify({path: '/g/sg.iso', console: 'psp', game: 'ULJM05887'}) : '',
   status: () => JSON.stringify({battery: 87, charging: true, wifi: true, online: true, volume: 60, brightness: 70, dim: true,
     storage: [{name: 'Device', free: 81e9, total: 256e9}, {name: 'Card', free: 310e9, total: 512e9}]}),
@@ -263,6 +281,8 @@ const state = {
   // What is behind the page: 'off', 'tea' (cycle all six) or one flavour key (tea.js).
   background: 'off',
   games: [],
+  // Games with a published script that are not in the library (Settings › Library), each with `missing`.
+  missing: [],
   stats: null,
   pages: [],
   page: 0,
@@ -584,17 +604,19 @@ function gameFigures(game) {
 function makePages() {
   const pages = [];
   const consoles = new Map();
-  for (const game of state.games) {
+  // The games that are not in the library stand beside those that are, on their consoles' shelves.
+  const all = state.games.concat(state.missing);
+  for (const game of all) {
     if (!consoles.has(game.system)) consoles.set(game.system, []);
     consoles.get(game.system).push(game);
   }
   // Every title on one shelf first, then each console's (the desktop's floors).
-  if (consoles.size > 1) pages.push({key: 'console:*', tab: 'All games', head: 'Library', sub: 'All games', shelf: true, rows: gameRows(state.games)});
+  if (!state.games.length) pages.push(libraryWithoutGames());
+  if (consoles.size > 1) pages.push({key: 'console:*', tab: 'All games', head: 'Library', sub: 'All games', shelf: true, rows: gameRows(all)});
   for (const [system, games] of consoles) {
     const key = games[0]?.console, short = games[0]?.short;
     pages.push({key: 'console:' + system, tab: tabName(key, system, short), head: 'Library', sub: fullName(key, system), shelf: true, rows: gameRows(games)});
   }
-  if (pages.length === 0) pages.push(libraryWithoutGames());
   pages.push(statisticsPage());
   pages.push(consolesPage());
   // The device's home screen has the device's own pages too.
@@ -687,6 +709,19 @@ function setBoxArt() {
 /** Said of a game on storage that is not connected, or not readable yet (ScanService.UNAVAILABLE). */
 const UNAVAILABLE = 'This game\'s storage is not available';
 
+/** Said of a game with a published script that the library does not have. */
+const NOT_IN_LIBRARY = 'Not in library';
+
+/** Settings › Library with its game folders open. */
+function openGameFolders() {
+  setStage(false);
+  goTo(state.pages.findIndex(one => one.key === 'settings'));
+  state.nest = state.foundRow = 'folders';
+  openSettingsGroup('library', 'folders');
+  state.pane = 'rows';
+  draw();
+}
+
 function gameRows(games) {
   const chosen = orderKeys();
   const by = (a, b) => {
@@ -696,7 +731,8 @@ function gameRows(games) {
     }
     return 0;
   };
-  const sorted = games.slice().sort((a, b) => by(a, b) || shelfName(a).localeCompare(shelfName(b), 'ja'));
+  // Those not in the library after those in it, whatever the order.
+  const sorted = games.slice().sort((a, b) => !!a.missing - !!b.missing || by(a, b) || shelfName(a).localeCompare(shelfName(b), 'ja'));
   // Reading method badge per game: script (checkmark), configured OCR area (glasses), or
   // unconfigured OCR (question mark).
   let ocrSet = new Set();
@@ -754,6 +790,11 @@ function gameRows(games) {
         ask('Remove ' + shelfName(game) + ' from library?', '', 'Remove', () => host.forgetTitle?.(game.id));
       },
     }) : {}),
+    // Not in the library: nothing to play or set, only where its file can be put.
+    ...(game.missing ? {
+      about: NOT_IN_LIBRARY, need: false, side: NOT_IN_LIBRARY, from: '', figures: [['Text source', READ_BY.script]],
+      go: 'Game folders', act() { openGameFolders(); }, pin: undefined, also: undefined, alsoAct: undefined,
+    } : {}),
   }));
 }
 
@@ -1396,7 +1437,7 @@ function pickScope() {
     choices.push({label: short, scope: {console: one.key, game: '', name: short, tag: short}});
   }
   const game = state.lastGame;
-  if (game) {
+  if (game && !game.missing) {
     choices.push({label: shelfName(game), scope: {console: game.console, game: game.id, name: shelfName(game), tag: 'Game'}});
   }
   const now = choices.findIndex(one => one.scope.console === state.scope.console && one.scope.game === state.scope.game);
@@ -1453,9 +1494,12 @@ function consolesPage() {
     const bios = biosRow(scope.console);
     if (bios) rows.push(bios);
   }
+  // A console's GPU drivers go under its renderer, or first of all where the core has one renderer only.
+  const driversAfter = settings.some(setting => setting.key === 'picture.renderer') ? 'picture.renderer' : '';
+  if (!driversAfter) rows.push(...driverRows());
   for (const setting of settings.filter(setting => !grouped.has(setting))) {
     rows.push(settingRow(setting));
-    if (scope.console === 'ps2' && setting.key === 'picture.renderer') rows.push(...ps2DriverRows());
+    if (setting.key === driversAfter) rows.push(...driverRows());
   }
   for (const group of groups) {
     const open = group.name === state.consoleGroup;
@@ -1491,7 +1535,7 @@ function consolesPage() {
   }
   // Everything set in this layer, but not where its cards go.
   const own = settings.filter(setting => setting.set && setting.kind !== 3);
-  rows.push(resetRow(scope.defaults ? 'Core settings' : scope.name, [...own.map(setting => setting.key), ...(scope.console === 'ps2' ? ps2DriverKeys() : [])].map(key => () => host.setSetting(key, '', scope.console, scope.game)),
+  rows.push(resetRow(scope.defaults ? 'Core settings' : scope.name, [...own.map(setting => setting.key), ...driverKeys()].map(key => () => host.setSetting(key, '', scope.console, scope.game)),
     scope.game ? "This game will use its console's settings again." : undefined));
   // Whose settings these are, in the header: a core's (with its game's), every core's, a game's
   // ("Game settings" on its card comes here), a console's, or all.
@@ -1548,28 +1592,29 @@ function biosRow(key) {
   };
 }
 
-/** The PlayStation 2's GPU drivers as the app has them, for the game or the console the page is on; null without any. */
-function ps2Drivers() {
-  try { return JSON.parse(host.gpuDrivers?.(state.scope.game) || 'null'); } catch (error) { console.error(error); return null; }
+/** The GPU drivers the user installs, as the app has them for the game or the console the page is on; null where the core takes none. */
+function gpuDrivers() {
+  const {console: key, game} = state.scope;
+  try { return JSON.parse((key && host.gpuDrivers?.(key, game)) || 'null'); } catch (error) { console.error(error); return null; }
 }
 
-/** The GPU driver of the PlayStation 2 or of one of its games, and a Mesa driver's options on the console's page. */
-function ps2DriverRows() {
-  const drivers = ps2Drivers();
+/** The GPU driver of a console or of one of its games, and a Mesa driver's options on the console's page. */
+function driverRows() {
+  const drivers = gpuDrivers();
   if (!drivers) return [];
-  const {game} = state.scope;
+  const {console: key, game} = state.scope;
   const nameOf = id => drivers.installed.find(one => one.id === id)?.name || 'System driver';
-  const write = value => host.setSetting('ps2.gpu_driver', value, 'ps2', game);
+  const write = value => host.setSetting(key + '.gpu_driver', value, key, game);
   const row = {
-    title: 'GPU driver', side: nameOf(drivers.using), value: nameOf(drivers.using), id: 'ps2-gpu-driver', go: 'Choose', kind: 'list',
+    title: 'GPU driver', side: nameOf(drivers.using), value: nameOf(drivers.using), id: 'console-gpu-driver', go: 'Choose', kind: 'list',
     about: drivers.vulkan || drivers.using === 'system' ? drivers.gpu : 'Needs the Vulkan renderer',
     act() {
       const options = [];
       if (game) options.push({label: `Use console setting (${drivers.shared || 'System driver'})`, id: '', act() { write(''); Front.reload(); }});
-      for (const one of drivers.installed) options.push({label: one.name, id: one.id, act() { write(one.id); Front.driverInstalled(one.name, game); }});
+      for (const one of drivers.installed) options.push({label: one.name, id: one.id, act() { write(one.id); Front.driverInstalled(one.name, key, game); }});
       options.push({label: 'System driver', id: 'system', act() { write('system'); Front.reload(); }});
       if (drivers.sources.length) options.push({label: 'Download driver', act() { pickDriverSource(drivers); }});
-      options.push({label: 'Install from file', act() { host.importDriver(game); }});
+      options.push({label: 'Install from file', act() { host.importDriver(key, game); }});
       if (drivers.installed.length) options.push({label: 'Delete driver', act() { deleteDriver(drivers); }});
       const now = game && !drivers.chosen ? '' : drivers.using;
       pick('GPU driver', options.map(option => option.label), options.findIndex(option => option.id === now), at => options[at].act(), drivers.gpu);
@@ -1580,21 +1625,22 @@ function ps2DriverRows() {
   }
   if (game || !drivers.installed.length || !/adreno/i.test(drivers.gpu)) return [row];
   return [row, {
-    title: 'Turnip UBWC hint', side: drivers.hint ? 'On' : 'Off', value: drivers.hint ? 'On' : 'Off', id: 'ps2-turnip-hint',
+    title: 'Turnip UBWC hint', side: drivers.hint ? 'On' : 'Off', value: drivers.hint ? 'On' : 'Off', id: 'turnip-hint',
     about: 'Fixes visual glitches with newer Turnip drivers on Snapdragon 8 Gen 2',
-    ...switchOf(drivers.hint, on => { host.setSetting('ps2.turnip_ubwc_hint', on ? '1' : '', 'ps2', ''); rebuild(); }),
+    ...switchOf(drivers.hint, on => { host.setSetting(key + '.turnip_ubwc_hint', on ? '1' : '', key, ''); rebuild(); }),
   }, {
-    title: 'Driver variables', side: drivers.variables || 'None', value: drivers.variables || 'None', id: 'ps2-driver-variables',
-    about: 'For Turnip and other Mesa drivers', kind: 'box', go: 'Change', act() { host.askDriverVariables(); },
+    title: 'Driver variables', side: drivers.variables || 'None', value: drivers.variables || 'None', id: 'driver-variables',
+    about: 'For Turnip and other Mesa drivers', kind: 'box', go: 'Change', act() { host.askDriverVariables(key); },
   }];
 }
 
 /** The driver settings that are set for the game or the console the page is on. */
-function ps2DriverKeys() {
-  const drivers = ps2Drivers();
+function driverKeys() {
+  const drivers = gpuDrivers();
   if (!drivers) return [];
-  return [drivers.chosen && 'ps2.gpu_driver', !state.scope.game && drivers.hint && 'ps2.turnip_ubwc_hint',
-    !state.scope.game && drivers.variables && 'ps2.driver_variables'].filter(Boolean);
+  const key = state.scope.console;
+  return [drivers.chosen && key + '.gpu_driver', !state.scope.game && drivers.hint && key + '.turnip_ubwc_hint',
+    !state.scope.game && drivers.variables && key + '.driver_variables'].filter(Boolean);
 }
 
 /** The projects that have drivers for this GPU, the recommended one first; then the drivers of the one chosen. */
@@ -1603,7 +1649,7 @@ function pickDriverSource(drivers) {
   pick('Download driver', drivers.sources.map(named), 0, at => {
     say('Looking for drivers…');
     state.driverSource = drivers.sources[at];
-    state.driverGame = state.scope.game;
+    state.driverFor = {console: state.scope.console, game: state.scope.game};
     host.findDrivers(drivers.sources[at].id);
   }, drivers.gpu, {acts: true});
 }
@@ -1625,7 +1671,7 @@ function deleteDriver(drivers) {
  * prompt existing installs on update. Dismissing with Back defers the step to the next launch;
  * returning from a folder picker or sub-screen continues via Front.reload.
  */
-const SETUP_NAMES = {folders: 'Game folders', cores: 'Cores', dictionaries: 'Dictionaries', anki: 'Anki', gamenative: 'GameNative'};
+const SETUP_NAMES = {folders: 'Game folders', cores: 'Cores', dictionaries: 'Dictionaries', anki: 'Anki', marks: 'Controller', gamenative: 'GameNative'};
 function setupSteps() {
   try { return JSON.parse(host.setupSteps?.() || '["folders"]').filter(step => SETUP_NAMES[step]); } catch (e) { return ['folders']; }
 }
@@ -1650,7 +1696,9 @@ function runSetup() {
   if (LOWER || state.picking || !host.addFolder) return;
   // In a plain browser only when asked for ("#…,setup", "#…,setup:anki" for a later step).
   if (!window.FuroshikiHost && !location.hash.includes('setup')) return;
-  const steps = setupSteps(), done = setupDone();
+  const done = setupDone();
+  // Asked only where the whole setup was gone through: a copy set up before keeps the controller's marks.
+  const steps = setupSteps().filter(one => one !== 'marks' || !window.FuroshikiHost || localStorage.getItem('setup-marks') || !done?.length);
   // No storage: nothing can be kept, so nothing is asked (it would be asked for ever).
   if (!done) return;
   // A step passed by itself in this run (a dictionary is installed) is not looked at again,
@@ -1662,7 +1710,10 @@ function runSetup() {
   const stepName = step === 'folders' && !host.hasAccess?.() ? 'File access' : SETUP_NAMES[step];
   const title = `Setup · ${steps.indexOf(step) + 1} of ${steps.length} · ${stepName}`;
   const next = () => {
-    try { localStorage.setItem('setup-done', JSON.stringify([...done, step])); } catch (e) { /* this run */ }
+    try {
+      if (!done.length) localStorage.setItem('setup-marks', '1');
+      localStorage.setItem('setup-done', JSON.stringify([...done, step]));
+    } catch (e) { /* this run */ }
   };
   if (step === 'folders' && !host.hasAccess?.()) {
     // File access not yet granted: explain why it is needed and allow skipping.
@@ -1726,12 +1777,36 @@ function runSetup() {
       next();
       if (at === 0) host.open('anki'); else setTimeout(runSetup, 350);
     }, 'Optional. Needs AnkiDroid (or AnkiConnect on your network).', {cancel: false});
+  } else if (step === 'marks') {
+    showMarksStep(title, next);
   } else {
     pick(title, ['Add GameNative folder…', 'Skip'], 0, at => {
       next();
       if (at === 0) host.addFolder();
     }, 'To list your GameNative games here and start them directly: in GameNative, open Settings › Interface › Frontend Sync, turn it on and choose a folder (a new one such as Games/GameNative). Then add that same folder here.', {cancel: false});
   }
+}
+
+/** Which button marks games show: the user's popup marked as the answer in hand has it, its card button lit on the controller. */
+function showMarksStep(title, next) {
+  let example = {};
+  try { example = JSON.parse(host.padMarksExample?.() || '{}'); } catch (e) { /* the rows without marks */ }
+  const chosen = host.padMarks?.() === 'controller' ? 1 : 0;
+  const answers = [{name: "The console's buttons", ...example.console}, {name: 'The buttons on this controller', ...example.own}];
+  let mark = () => {};
+  pick(title, answers, chosen, at => {
+    host.setPadMarks?.(at === 0 ? 'console' : 'controller');
+    next();
+    setTimeout(runSetup, 350);
+  }, 'Which buttons should games show?\nMenus always show the buttons on this controller.', {cancel: false, first: 0, moved: at => mark(answers[at]?.keys)});
+  const drawing = Object.assign(document.createElement('div'), {className: 'marks-example'});
+  const caption = Object.assign(document.createElement('small'), {textContent: `Example: ${example.system || 'PS2'} game`});
+  const popup = document.createElement('div'), picture = document.createElement('div');
+  drawing.append(caption, popup, picture);
+  $('pick-note').append(drawing);
+  padDrawing(picture, example.names || {}, 'north');
+  try { mark = popupExample(popup); } catch (e) { console.error(e); popup.remove(); }
+  mark(answers[chosen].keys);
 }
 
 // Only the active Cores picker listens for new results. A completed or dismissed
@@ -1785,6 +1860,7 @@ function closePick() {
   state.picking = null;
   state.setupNote = null;
   $('pick').hidden = true;
+  $('pick-note').querySelector('iframe')?.remove();
 }
 
 /** A row that only shuts the list, under rows that each do something. */
@@ -1820,8 +1896,12 @@ function drawPick() {
         item.append(name, side, squareSwitch(label.tick));
       } else {
         const name = document.createElement('span');
-        putText(name, label);
+        putText(name, label?.name ?? label);
         item.append(name);
+        if (label?.marks) {
+          item.classList.add('marked');
+          item.append(Object.assign(document.createElement('span'), {className: 'marks', textContent: label.marks.join('  ')}));
+        }
         if (index === picking.first) item.append(Object.assign(document.createElement('small'), {textContent: 'Default'}));
         item.setAttribute('role', 'button');
       }
@@ -1843,6 +1923,7 @@ function drawPick() {
     list.append(item);
   }
   list.children[picking.at]?.scrollIntoView({block: 'nearest'});
+  picking.moved?.(picking.at);
 }
 
 /**
@@ -1855,7 +1936,7 @@ function pick(title, labels, at, chosen, note, options = {}) {
   let first = Math.max(at, 0);
   while (labels[first]?.head && first < labels.length - 1) first++;
   const acts = !!options.acts || options.cancel === false;
-  state.picking = {labels, at: first, now: acts ? -1 : at, chosen, cancel: acts && options.cancel !== false, keys: !!options.keys, flip: options.flip, first: options.first ?? -1};
+  state.picking = {labels, at: first, now: acts ? -1 : at, chosen, cancel: acts && options.cancel !== false, keys: !!options.keys, flip: options.flip, moved: options.moved, first: options.first ?? -1};
   $('pick').classList.toggle('acts', acts);
   // Few answers stay in view and the text over them scrolls; a long list scrolls itself.
   $('pick').classList.toggle('few', labels.length <= 3);
@@ -1971,10 +2052,10 @@ function searchList(title, hint, find) {
 
 /** A title looked for by any of its names: every word typed is somewhere in them. */
 function findTitle() {
-  const all = state.games.map(game => {
+  const all = state.games.concat(state.missing).map(game => {
     const record = recordOf(game);
     return {
-      label: shelfName(game), where: tabName(game.console, game.system, game.short),
+      label: shelfName(game), where: tabName(game.console, game.system, game.short) + (game.missing ? ' · ' + NOT_IN_LIBRARY : ''),
       names: [shelfName(game), game.title, record?.english, record?.title].filter(Boolean).map(searchWords),
       act() { showOnShelf(game); },
     };
@@ -2149,6 +2230,11 @@ function controlRows() {
     rows.push({title: 'Controller layout', id: 'pad-layout', about: '', first: () => host.setPadLayout('auto'),
       ...listOf('Controller layout', layouts.map(one => one[1]), now, at => { host.setPadLayout(layouts[at][0]); rebuild(); }, layouts.findIndex(one => one[0] === 'auto'))});
   }
+  if (host.padMarks) {
+    const marks = ['console', 'controller'], now = host.padMarks() === 'console' ? 0 : 1;
+    rows.push({title: 'Buttons shown in games', id: 'pad-marks', about: '', first: () => host.setPadMarks('controller'),
+      ...listOf('Buttons shown in games', ['Console', 'Controller'], now, at => { host.setPadMarks(marks[at]); rebuild(); }, 1)});
+  }
   let steam = null;
   try { steam = JSON.parse(host.steamPads?.() || 'null'); } catch (e) { /* none */ }
   if (steam?.attached && steam.allowed === false) {
@@ -2206,6 +2292,7 @@ function runSetupAgain() {
   try {
     localStorage.removeItem('setup-done');
     localStorage.removeItem('setup-step');
+    localStorage.removeItem('setup-marks');
   } catch (e) { /* nothing kept, nothing to clear */ }
   state.setupAsked = null;
   state.setupAdding = false;
@@ -2261,6 +2348,7 @@ function settingsPage() {
       title: 'Show games', id: 'all', about: '', first: () => host.setAllGames?.(true),
       ...listOf('Show games', ['All games', 'Scripted only'], host.allGames?.() ? 0 : 1, at => { host.setAllGames?.(at === 0); rebuild(); }, 0),
     },
+    ...(host.showMissing ? [switchRow('Supported games not in library', 'missing', host.showsMissing(), on => { host.showMissing(on); Front.reload(); }, false)] : []),
     ...nestRows('folders', 'Game folders', String(folders.length || ''), folderRows(folders)),
     ...(host.artSources ? nestRows('art', 'Box art', '', artRows()) : []),
     {title: 'Refresh library', about: '', go: 'Scan', act() { scanForGames(); }, id: 'scan'},
@@ -2342,7 +2430,7 @@ function settingsPage() {
     // About: version, updates, logs, licences, and setup.
     {title: 'Version', id: 'version', side: appVersion(), value: appVersion(), about: ''},
     ...updateRow(),
-    ...(host.shareLog ? [{title: 'Share log', id: 'share-log', go: 'Share', about: '', act() { host.shareLog(); say('Preparing the log…'); }}] : []),
+    ...(host.shareLog ? [{title: 'Share log', id: 'share-log', go: 'Share', about: '', act() { host.shareLog(); say('Preparing the log. It includes game titles, folder paths and Anki deck names'); }}] : []),
     {title: 'Open-source licences', id: 'licences', go: 'Open', kind: 'open', about: '', act() { host.open('licences'); }},
     // The first start's steps again (folders, dictionaries, Anki), as the desktop's Setup.
     {title: 'Setup', id: 'setup', go: 'Start', kind: 'open', about: '', act() { runSetupAgain(); }},
@@ -2443,7 +2531,7 @@ function appVersion() {
  * of its own; single-item groups open their target directly without an extra submenu.
  */
 const SETTING_GROUPS = [
-  {key: 'library', title: 'Library', ids: ['add-title', 'order', 'library-layout', 'titles', 'all', 'folders', 'art', 'scan', 'find']},
+  {key: 'library', title: 'Library', ids: ['add-title', 'order', 'library-layout', 'titles', 'all', 'missing', 'folders', 'art', 'scan', 'find']},
   {key: 'dictionaries', title: 'Dictionaries', ids: ['dictionaries']},
   {key: 'scripts', title: 'Game scripts', ids: ['scripts']},
   {key: 'cores', title: 'Cores', ids: ['cores']},
@@ -2451,7 +2539,7 @@ const SETTING_GROUPS = [
   {key: 'ocr', title: 'OCR', ids: ['ocr']},
   {key: 'popup', title: 'Popup', ids: ['settings:POPUP']},
   {key: 'anki', title: 'Anki', ids: ['settings:CARDS']},
-  {key: 'controls', title: 'Controls', ids: ['controller', 'settings:CONTROLLER', 'haptics', 'toolbar', 'pad-layout', 'steam-allow', 'steam-sensitivity', 'steam-acceleration',
+  {key: 'controls', title: 'Controls', ids: ['controller', 'settings:CONTROLLER', 'haptics', 'toolbar', 'pad-layout', 'pad-marks', 'steam-allow', 'steam-sensitivity', 'steam-acceleration',
     'steam-scroll', 'steam-trackball', 'steam-haptics', 'steam-tick_strength', 'steam-click_strength']},
   {key: 'display', title: 'Display', ids: ['look', 'background', 'icon', 'text-size', 'reduce-motion', 'settings:TEXT_PANEL', 'wide', 'crt', 'home']},
   {key: 'statistics', title: 'Statistics', ids: ['settings:READING_CLOCK', 'settings:STATS_LINE', 'stats-manage', 'stats-restore', 'stats-folder', 'tracker']},
@@ -2779,7 +2867,7 @@ function drawConsoleHead() {
   const before = shelves.length > 1 ? shelves[(at - 1 + shelves.length) % shelves.length] : null;
   const after = shelves.length > 1 ? shelves[(at + 1) % shelves.length] : null;
   const current = page();
-  const count = current.rows?.filter(row => row.game).length || 0;
+  const count = current.rows?.filter(row => row.game && !row.game.missing).length || 0;
   box.innerHTML = `<button type="button" class="cn before"${before ? '' : ' disabled'}><span class="key">←</span><span>${before ? before.one.tab : ''}</span></button>
     <div class="cname"><b>${current.tab}</b><span>${current.sub && current.sub !== current.tab ? current.sub + ' · ' : ''}${count} game${count === 1 ? '' : 's'}</span></div>
     <button type="button" class="cn after"${after ? '' : ' disabled'}><span>${after ? after.one.tab : ''}</span><span class="key">→</span></button>
@@ -2930,6 +3018,7 @@ function rowElement(row, index, on) {
     item.classList.add('cased');
     item.append(box);
   }
+  if (row.game?.missing) item.classList.add('missing');
   if (row.game && state.playing?.path === row.game.path) item.classList.add('playing');
   item.onclick = () => choose(index, true);
   return item;
@@ -2984,6 +3073,7 @@ function drawCard() {
   $('pin').hidden = !row?.pin;
   // Last: the cover is fitted in the room the keys leave it.
   showCover(current.shelf ? row?.cover : '');
+  $('cover').classList.toggle('missing', !!row?.game?.missing);
 }
 
 /** The card's Jiten line: the badge in its band's colour and the words; "Not on Jiten"; or nothing. */
@@ -3051,7 +3141,9 @@ function drawStage() {
   $('stage-settings').textContent = row.also || 'Game settings';
   $('stage-settings').hidden = !row.alsoAct;
   const day = lastDay(game);
-  $('stage-last').textContent = day ? 'Last read ' + dayText(day) : 'Not started';
+  $('stage-last').textContent = game.missing ? '' : day ? 'Last read ' + dayText(day) : 'Not started';
+  $('stage-pin').hidden = !row.pin;
+  $('stage').classList.toggle('missing', !!game.missing);
   showFar($('stage-far'), shareOf(game));
   $('stage-log').hidden = true;
 
@@ -3210,13 +3302,13 @@ function mirror() {
     at: chosenIndex(), count: current.rows.length, far: current.shelf ? row?.far ?? -1 : -1,
     // A page of settings: its rows too, each a key for a finger on the second display.
     rows: current.shelf ? null : current.rows.map(one => ({title: one.title || '', value: one.value || ''})),
-    place: lowerPlace(current, row), find: state.games.length > 0,
+    place: lowerPlace(current, row), find: state.games.length + state.missing.length > 0,
   }));
 }
 
 function rebuild() {
   makePages();
-  if (!LOWER) $('find-game').hidden = !state.games.length;
+  if (!LOWER) $('find-game').hidden = !(state.games.length + state.missing.length);
   draw();
   tick();
 }
@@ -3343,21 +3435,21 @@ const Front = {
     if (from?.id !== source || state.picking) return;
     if (!list) { say("Couldn't find drivers: " + problem); return; }
     if (!list.length) { say(`${from.name} has no drivers for this GPU`); return; }
-    const game = state.driverGame;
+    const {console: key, game} = state.driverFor;
     pick(from.name, list.map(one => one.name), 0, at => {
       say(`Downloading ${list[at].name}…`);
-      host.fetchDriver(list[at].id, game);
+      host.fetchDriver(list[at].id, key, game);
     }, '', {acts: true});
   },
-  /** A driver was chosen for `game` ("" for the console). It is used by the Vulkan renderer only, which is offered where another is set. */
-  driverInstalled(name, game) {
+  /** A driver was chosen for `game` ("" for the console `key`). It is used by the Vulkan renderer only, which is offered where another is set. */
+  driverInstalled(name, key, game) {
     Front.reload();
     say('GPU driver: ' + name);
     let vulkan = true;
-    try { vulkan = JSON.parse(host.gpuDrivers(game)).vulkan; } catch (error) { console.error(error); }
+    try { vulkan = JSON.parse(host.gpuDrivers(key, game)).vulkan; } catch (error) { console.error(error); }
     if (vulkan || state.picking) return;
     ask('Switch to the Vulkan renderer?', 'GPU drivers only work with Vulkan.', 'Switch', () => {
-      host.setSetting('picture.renderer', 'vulkan', 'ps2', game);
+      host.setSetting('picture.renderer', 'vulkan', key, game);
       Front.reload();
     });
   },
@@ -3374,6 +3466,13 @@ const Front = {
       for (const game of state.games) if (game.console === 'app' && /gamenative/i.test(game.path + ' ' + (game.via || ''))) game.system = 'GameNative';
       // A PC engine's games are listed under their engine (a scan before this listed them as PC).
       for (const game of state.games) if (ENGINES[game.console]) { game.system = ENGINES[game.console]; game.engine = ENGINES[game.console]; game.core = CORES[game.console]; }
+      state.missing = JSON.parse(host.missing?.() || '[]');
+      for (const game of state.missing) {
+        // Listed under what the library's own games of its console are.
+        const like = state.games.find(one => one.console === game.console);
+        if (ENGINES[game.console]) { game.system = game.engine = ENGINES[game.console]; game.core = CORES[game.console]; }
+        else if (like) { game.system = like.system; game.short = like.short; }
+      }
       state.stats = JSON.parse(host.stats());
       if (!Object.keys(state.titles).length) state.titles = JSON.parse(host.titles?.() || '{}');
       state.tracker = JSON.parse(host.tracker?.() || 'null');

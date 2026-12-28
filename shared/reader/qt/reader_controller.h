@@ -40,8 +40,8 @@ namespace ReaderUi {
 /**
  * The reader layer of the desktop app: makes the text a game shows something to click. A
  * click on a word of the game's own text looks it up and shows the popup beside it, no click
- * that begins in a text box reaches the game, and the Reader menu has the rest (cards, the
- * backlog, statistics, dictionaries, the settings). The desktop sibling of the Android app's
+ * that begins in a text box reaches the game, and the reader's actions (TriggerAction) do the
+ * rest (cards, the backlog, statistics). The desktop sibling of the Android app's
  * ReaderOverlay.
  */
 class ReaderController : public QObject, public ReaderPointerFilter {
@@ -57,15 +57,10 @@ public:
     ReaderController(QMainWindow* main_window_, QWidget* render_window_, Host host_);
     ~ReaderController() override;
 
-    /// The Reader menu, for the main window's menu bar.
+    /// The reader's actions by name (TriggerAction). Never shown: the program has menus of its own.
     [[nodiscard]] QMenu* Menu() const {
         return menu;
     }
-    /// Adds an entry of the app's own to the Reader menu (before its last part) that opens one of
-    /// the reader's windows (run with the game paused, RunDialog): the Save sync window, say.
-    QAction* AddWindowEntry(const QString& text, const QString& name,
-                            std::function<void(QWidget* parent)> run);
-
     /// Reads from `source` too: a session begins when it says so (ReadingSource::Began) and ends
     /// with it. The core's (CoreSource) is used from the first; an app adds its own.
     void Use(class ReadingSource* source);
@@ -157,6 +152,8 @@ public:
         UnknownNext,
         Shorter, ///< the match a character shorter
         Longer,
+        StartBefore, ///< the match begun a character earlier
+        StartAfter,  ///< the match without its first character
         Popup, ///< into the popup
         Text,  ///< back to the text
     };
@@ -179,13 +176,6 @@ public:
     }
     /// A pointer may end reading by a move of more than this, from where it was when reading began.
     static constexpr int ReadPointerSlop = 6;
-
-    /**
-     * The app has no setup screen. In its place, at the first start and once each: whether
-     * saves are to be synced (and how), then a dictionary, then Anki. Each question opens the
-     * window that does it, or is put off with "Later"; what is set up already is not asked.
-     */
-    void FirstStart();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -260,11 +250,9 @@ private:
     void MineSentence();
     /// Runs one of the reader's windows with the game paused, and lets the game go on after.
     void RunDialog(const std::function<void(QWidget* parent)>& run);
-    /// The Reader menu in the middle of the game's picture, for the controller's menu button.
-    void OpenMenuOverGame();
     /// Gives the controller to the reader's windows, or back to the game. Calls nest.
     void CapturePad(bool capture);
-    /// A controller button went down while a window or the menu of the reader's had it.
+    /// A controller button went down while a window of the reader's had it.
     void OnPadButton(std::size_t button);
     void OnSettingsChanged();
     void TryCapture(int max_width, std::function<void(const QImage&)> callback, int tries_left);
@@ -286,8 +274,8 @@ private:
     QAction* action_status{};
     QAction* action_statistics{};
     QMenu* menu_card_audio{};
-    /// What the running game's profile offers to do in the game (reader.action); filled each
-    /// time the menu opens, hidden when there is nothing.
+    /// What the running game's profile offers to do in the game (reader.action); filled
+    /// by UpdateMenu, hidden when there is nothing.
     QMenu* menu_game_actions{};
     /// The four choices of the running game's line audio: as in the settings, always, ask,
     /// never.
@@ -317,8 +305,6 @@ private:
     bool application_active{true};
     int dialogs_open{};
     int pad_captures{};
-    /// The menu holds the controller: once, however often a parent menu shows it again.
-    bool menu_captures{};
 
     QTimer sync_timer;
     QTimer hover_timer;
@@ -356,14 +342,18 @@ private:
         qint64 known_at{};
         bool walked{};
         int request{};
+        /// The same for a stretch before the match whose start was moved.
+        int before_request{};
     };
     /// The texts on screen changed: their words are found (on a thread) and placed.
     void ReadRefresh();
-    void ReadWalk(qint64 line, int from);
+    /// The line's words from `from` on, up to `until` (-1: to its end); those outside stay.
+    void ReadWalk(qint64 line, int from, int until = -1);
     void ReadRebuild();
     void ReadGo(int to);
     void ReadLookup();
     void ReadResize(int by);
+    void ReadMoveStart(int by);
     /// The pointer is at `position` (nothing: it pressed, or it is the stick pointer moved by
     /// the player): reading ends if that is a pointer really used.
     void ReadPointerUsed(const QPointF* position);
@@ -398,6 +388,7 @@ private:
     bool backdrop_asking{};
     bool backdrop_fresh{};
     void UpdateBackdrop();
+    void AskPictureBehind();
     QThreadPool read_worker;
 
     /// The cursor steered with a controller's sticks.

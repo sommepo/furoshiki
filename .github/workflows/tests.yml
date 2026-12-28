@@ -1,0 +1,40 @@
+name: Tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  HOME_PUBLIC: "1"
+  READER_HOME: ${{ github.workspace }}/../reader-tools
+  READER_JOBS: "4"
+jobs:
+  linux:
+    # The commands of docs/building.md, "Build and test on Linux".
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodule both apps need
+        run: git submodule update --init --depth 1 -- shared/identify/libchdr
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.READER_HOME }}
+          key: tools-${{ runner.os }}-${{ hashFiles('home/tools/setup.sh', 'home/tools/env.sh') }}
+      - name: Compiler, Qt and libraries
+        run: home/tools/setup.sh
+      - name: Shared code tests
+        run: home/tools/test.sh
+      - name: Game script recordings
+        run: |
+          home/tools/build-desktop.sh reader-replay
+          python3 tools/replay.py
+      - name: Desktop app
+        run: home/tools/build-desktop.sh
+      - name: Desktop app tests
+        run: home/tools/run-desktop.sh reader-home-tests

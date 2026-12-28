@@ -604,6 +604,8 @@ class ReaderSettings(context: Context) {
                 .putBoolean(KEY_ANKI_WORD_AUDIO_OFFERED, true).apply()
             return offered
         }
+    /** The fields' styles as a map like the templates'; empty: none set. */
+    val ankiFieldStyles get() = preferences.getString(KEY_ANKI_FIELD_STYLES, "")!!
     val ankiTags get() = preferences.getString(KEY_ANKI_TAGS, ankiTagsDefault ?: Console.APP_KEY)!!
     val ankiConnectUrl get() = preferences.getString(KEY_ANKICONNECT_URL, "")!!
     val ankiConnectKey get() = preferences.getString(KEY_ANKICONNECT_KEY, "")!!
@@ -949,6 +951,7 @@ class ReaderSettings(context: Context) {
         const val KEY_ANKI_MODEL = "reader_anki_model"
         const val KEY_ANKI_FIELDS = "reader_anki_fields"
         const val KEY_ANKI_WORD_AUDIO_OFFERED = "reader_anki_word_audio_offered"
+        const val KEY_ANKI_FIELD_STYLES = "reader_anki_field_styles"
         const val KEY_ANKI_TAGS = "reader_anki_tags"
         const val KEY_ANKICONNECT_URL = "reader_ankiconnect_url"
         const val KEY_ANKICONNECT_KEY = "reader_ankiconnect_key"

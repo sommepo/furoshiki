@@ -143,15 +143,7 @@ std::string CategoryOf(const ReaderLookup::TermEntry& entry, const Card& card, b
     if (const auto set = card.categories.find(entry.dictionary); set != card.categories.end()) {
         return set->second == "none" ? "" : set->second;
     }
-    if ((by_scope && entry.scoped) || !KindOfTitle(entry.dictionary).empty()) {
-        return {};
-    }
-    const std::string title = Text::Lower(entry.dictionary);
-    const auto has = [&title](std::initializer_list<const char*> parts) {
-        return std::any_of(parts.begin(), parts.end(), [&title](const char* part) { return title.find(part) != title.npos; });
-    };
-    return has({"jmdict", "jitendex", "ja-en", "和英", "english"}) ? "bilingual"
-           : has({"ja-ja", "国語", "大辞林", "大辞泉", "広辞苑", "明鏡", "新明解", "辞苑", "実用日本語表現辞典"}) ? "monolingual" : "";
+    return by_scope && entry.scoped ? std::string() : ReaderLookup::CategoryOfTitle(entry.dictionary);
 }
 
 std::string KindOf(const ReaderLookup::TermEntry& entry, const Card& card) {
@@ -162,7 +154,7 @@ std::string KindOf(const ReaderLookup::TermEntry& entry, const Card& card) {
     if (entry.scoped) {
         return "name";
     }
-    const std::string kind = KindOfTitle(entry.dictionary);
+    const std::string kind = ReaderLookup::KindOfTitle(entry.dictionary);
     std::size_t one = 0;
     if (kind == "kanji" && !entry.expression.empty()) {
         (void)Text::Next(entry.expression, one);

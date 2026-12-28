@@ -1,0 +1,20 @@
+{
+ "title": "月姫",
+ "ids": [
+  "NS_DD3BC5CF"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v7",
+ "anilist": null,
+ "guide": null,
+ "jiten": 95427,
+ "jiten_figures": {
+  "difficulty": 3.2,
+  "words": 475819,
+  "decks": [
+   95427
+  ],
+  "fetched": "2026-12-26"
+ }
+}

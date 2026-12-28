@@ -20,6 +20,7 @@ Exit 1 when a library has no licence found or one that cannot go into a GPL-3.0 
 (a licence named non-free, proprietary, unknown, OpenSSL's or SSLeay's old one, BSD-4-Clause).
 """
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -53,7 +54,9 @@ def conda_package(prefix: pathlib.Path, relative: str):
 
 # Package caches seen (where a package's unpacked folder is): another environment's cache may
 # still hold a package whose own environment's cache was cleaned.
-caches: set[pathlib.Path] = set()
+# READER_LICENCE_CACHE names one more such folder; tools/publish/fetch-licences.py fills it.
+caches: set[pathlib.Path] = {
+    pathlib.Path(os.environ.get("READER_LICENCE_CACHE") or pathlib.Path.home() / ".local/share/furoshiki-licences")}
 
 # Libraries built by PCSX2's own dependency script, not from a package: PCSX2's list of its
 # third-party licences (licenses/PCSX2-ThirdPartyLicenses.html) has their texts.

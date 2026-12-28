@@ -12,6 +12,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/flycast_core.cpp
 	${READER_CORES_DIR}/libretro/libretro_core.cpp
 	${READER_CORES_DIR}/libretro/libretro_core.h
+	${CMAKE_CURRENT_SOURCE_DIR}/../core/watch.cpp
 	${READER_SHARED}/reader/core/crt.cpp)
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_SOURCE_DIR} ${READER_CORES_DIR}
 	${READER_CORES_DIR}/libretro)

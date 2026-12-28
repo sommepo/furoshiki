@@ -30,6 +30,8 @@ struct Window {
 [[nodiscard]] QList<Window> Windows();
 /// Returns the window's geometry in root display pixels, or an empty rect if hidden or gone.
 [[nodiscard]] QRect Place(quint32 id);
+/// Asks the window manager to bring the window to the front (_NET_ACTIVE_WINDOW).
+void Raise(quint32 id);
 /// Returns true when connected to a gamescope X display (such as Steam Deck Game Mode).
 [[nodiscard]] bool Gamescope();
 /// Result of ShowOver().

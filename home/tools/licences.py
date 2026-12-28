@@ -9,8 +9,8 @@ which is which).
 REPO is the repository (home/publish/licenses, home/fonts, titles/LICENSE); FORKS is the checkout
 whose forks the cores were built from, with their submodules (the same folder in a build of a
 whole checkout). --cores names the cores the package has (station, flycast, ppsspp, azahar,
-pcsx2, armsx2, vita3k, melonds; the PC engines' xsystem4, openbgi and lucifen, which only their core zips
-carry); all of the platform's by default.
+pcsx2, armsx2, vita3k, melonds; the PC engines' xsystem4, openbgi, lucifen and nscripter, which only their
+core zips carry); all of the platform's by default.
 
 Into DIR it writes:
 - each core's licence (and PCSX2's or ARMSX2's list of its libraries);
@@ -85,6 +85,16 @@ FORKS = {
     "catsystem2": {"licences": [("catsystem2/LICENSE", "CatSystem2-LICENSE.txt"),
                                 ("openbgi/fonts/OFL-BIZUDGothic.txt", "CatSystem2-font-BIZUDGothic.txt")],
                    "notices": ["catsystem2/THIRD_PARTY_NOTICES.md"], "licence": "GPL-3.0"},
+    "siglus": {"licences": [("siglus/LICENSE-MPL-2.0", "Siglus-LICENSE.txt"),
+                            ("openbgi/fonts/OFL-BIZUDGothic.txt", "Siglus-font-BIZUDGothic.txt")],
+               "notices": ["siglus/THIRD_PARTY_NOTICES.md"], "licence": "GPL-3.0"},
+    "ymir": {"licences": [("ymir/LICENSE", "Ymir-LICENSE.txt")],
+             "libraries": ["ymir/vendor/concurrentqueue/concurrentqueue", "ymir/vendor/dr_libs", "ymir/vendor/fmt",
+                           "ymir/vendor/libchdr/libchdr", "ymir/vendor/mio", "ymir/vendor/stb/stb", "ymir/vendor/xxHash/xxHash"],
+             "licence": "GPL-3.0"},
+    "np2kai": {"licences": [("np2kai/LICENSE", "NP2kai-LICENSE.txt"),
+                            ("openbgi/fonts/OFL-BIZUDGothic.txt", "NP2kai-font-BIZUDGothic.txt")],
+               "parents": ["np2kai/LICENSES"], "notices": ["np2kai/THIRD_PARTY_NOTICES.md"], "licence": "GPL-3.0"},
     "openbgi": {"licences": [("openbgi/LICENSE", "OpenBGI-LICENSE.txt")], "notices": ["openbgi/NOTICES"],
                 "licence": "GPL-2.0-only"},
 }
@@ -94,9 +104,9 @@ LICENCE_TITLES = {
     "GPL-2.0-only": "GNU General Public License, version 2",
 }
 PLATFORM_CORES = {
-    "windows": ["station", "flycast", "ppsspp", "azahar", "pcsx2", "vita3k"],
+    "windows": ["station", "flycast", "ppsspp", "azahar", "pcsx2", "vita3k", "melonds"],
     "android": ["station", "flycast", "ppsspp", "azahar", "armsx2", "vita3k", "melonds"],
-    "linux": ["station", "flycast", "ppsspp", "azahar", "pcsx2", "vita3k"],
+    "linux": ["station", "flycast", "ppsspp", "azahar", "pcsx2", "vita3k", "melonds"],
 }
 # Texts kept in this repository: (source under REPO, name in the package, platforms).
 TEXTS = [

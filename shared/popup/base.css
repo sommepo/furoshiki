@@ -25,6 +25,13 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
 /* The popup above its word (Reader.anchor("bottom")): the box keeps to the window's bottom edge,
    next to the word, while its height eases (Reader.easeInPage). */
 html.anchor-bottom body { display: flex; flex-direction: column; justify-content: flex-end; height: 100vh; }
+/* The page in a window that covers the game and never moves (Reader.stage): the box is placed in it
+   by the page, cut at its edges as a window would cut it. */
+.stage { position: absolute; left: 0; top: 0; overflow: clip; }
+.stage-box { position: absolute; overflow: clip; isolation: isolate; }
+.staged .popup { max-height: var(--room, 100vh); }
+.behind { position: absolute; inset: 0; z-index: -1; }
+.closed .stage { display: none; }
 body { font-family: var(--font); color: var(--text); -webkit-user-select: none; user-select: none; }
 .popup {
   box-sizing: border-box;
@@ -36,6 +43,14 @@ body { font-family: var(--font); color: var(--text); -webkit-user-select: none; 
   padding: calc(5px * var(--scale)) calc(5px * var(--scale)) calc(4px * var(--scale)) calc(7px * var(--scale));
   font-size: calc(13px * var(--scale));
   line-height: 1.35;
+}
+/* No mouse pointer over the popup until the mouse moves (Reader.setPointerHidden). */
+.pointer-hidden, .pointer-hidden * { cursor: none !important; }
+/* The controller is in the popup, no longer on the game's text (Reader.setInside). Inside the edge,
+   because the popup fills its window. */
+.popup.pad.inside {
+  outline: calc(2px * var(--scale)) solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: calc(-2px * var(--scale));
 }
 /* A one-pixel outline in the look's own ground round all the popup's text, as subtitles have: on a
    see-through popup over a light scene the text keeps its contrast. Invisible on a solid popup.
@@ -565,6 +580,13 @@ html.android .popup:not(.pad) .dictionary-name.on-card + .senses > .sense:not(:o
 .word-mark { position: absolute; z-index: 1; pointer-events: none; border-radius: 3px;
   background: color-mix(in srgb, var(--accent) 24%, transparent);
   box-shadow: 0 0 0 calc(2px * var(--scale)) color-mix(in srgb, var(--accent) 24%, transparent); }
+/* A link's: east's mark on its corner, and none where east would otherwise act. */
+.popup.pad .word-mark > .key-mark {
+  position: absolute; right: calc(-9px * var(--scale)); bottom: calc(-8px * var(--scale));
+  box-shadow: 0 0 0 calc(1.5px * var(--scale)) var(--ground, #000);
+}
+.popup.pad.at-word .dictionary-name > .key-mark, .popup.pad.at-word .more > .key-mark,
+.popup.pad.at-word .key-mark.lead-key { display: none; }
 
 /* A dictionary folded to its name and the start of its first meaning (look.fold, look.folds): a
    tap on the name opens it, a tap on an open one's name folds it. Only a folded one has the mark. */
@@ -614,6 +636,7 @@ html.android .popup:not(.pad) .dictionary-name[data-fold]:active { background: c
 .trail-back { all: unset; cursor: pointer; flex: none; width: calc(22px * var(--scale)); height: calc(22px * var(--scale));
   line-height: calc(20px * var(--scale)); text-align: center; font-size: calc(17px * var(--scale)); color: var(--accent);
   border: 1px solid currentColor; border-radius: 50%; box-sizing: border-box; }
+.trail-back svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .trail-step { cursor: pointer; flex: 0 1 auto; min-width: 1.5em; overflow: hidden; text-overflow: ellipsis; color: var(--accent); }
 .trail-gap { flex: none; opacity: .6; }
 .trail-here { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; color: var(--text, inherit); }

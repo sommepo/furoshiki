@@ -23,7 +23,7 @@ cores="$test_home/cores"
 mkdir -p "$cores" "$data/consoles/ps2/system" "$data/consoles/ps2/states" "$test_home/shots"
 ln -sfn "$root/build-core/bin/reader_core_pcsx2.so" "$cores/reader_core_pcsx2.so"
 ln -sfn "$root/bin" "$cores/pcsx2"
-dc=("python3" "$here/dc.py" "--socket" "$test_home/sock")
+dc=("python3" "$home_root/tools/control.py" "--socket" "$test_home/sock")
 
 stop() {
   for proc in /proc/[0-9]*; do

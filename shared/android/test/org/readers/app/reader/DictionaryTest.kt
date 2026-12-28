@@ -12,6 +12,7 @@ import org.readers.app.reader.dict.DictionaryDatabase
 import org.readers.app.reader.dict.DictionaryImporter
 import org.readers.app.reader.dict.DictionaryKinds
 import org.readers.app.reader.dict.DictionaryLookup
+import org.readers.app.reader.dict.FrequencyData
 import org.readers.app.reader.dict.NamesDictionaries
 import org.readers.app.reader.dict.Frequency
 import org.readers.app.reader.dict.GlossaryRenderer
@@ -20,7 +21,6 @@ import org.readers.app.reader.model.TextLine
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -711,27 +711,22 @@ class DictionaryTest {
         assertTrue(DictionaryDatabase.pack(long).size < long.toByteArray().size / 4)
     }
 
+    /** The cases of shared/testdata/frequencies.json. */
     @Test
-    fun `the usual forms of a frequency are read as the general parser reads them`() {
-        fun all(d: org.readers.app.reader.dict.FrequencyData?) = d?.let { Triple(it.reading, it.number, it.display) }
-        val usual = listOf(
-            "1", "0", "12.5", "\"7\"", "\"一㋕\"", """{"value":1,"displayValue":"1㋕"}""", """{"value": 477}""",
-            """{"displayValue":"rare"}""", """{"reading":"の","frequency":1}""", """{"reading": "の", "frequency": "12"}""",
-            """{"reading":"なかなか","frequency":{"value":477,"displayValue":"477㋕"}}""",
-            """{"frequency":{"displayValue":"二","value":2},"reading":"ニ"}"""
-        )
-        for (data in usual) {
-            val quick = org.readers.app.reader.dict.FrequencyData.quick(data)
-            assertNotNull(data, quick)
-            assertEquals(data, all(org.readers.app.reader.dict.FrequencyData.general(data)), all(quick))
+    fun `a frequency entry says the same on both apps`() {
+        fun all(d: FrequencyData?) = d?.let { Triple(it.reading, it.number, it.display) }
+        val cases = TestData.read("frequencies").getJSONArray("cases")
+        var quickly = 0
+        for (i in 0 until cases.length()) {
+            val data = cases.getJSONArray(i).getString(0)
+            val expected = cases.getJSONArray(i).optJSONArray(1)?.let {
+                Triple(it.getString(0), if (it.isNull(1)) null else it.getDouble(1), it.getString(2))
+            }
+            assertEquals(data, expected, all(FrequencyData.of(data)))
+            assertEquals(data, expected, all(FrequencyData.general(data)))
+            // The forms that most lists have are read without the shared rule.
+            FrequencyData.quick(data)?.let { quickly++ }
         }
-        val others = listOf(
-            "", "null", "true", "[1]", "{}", "{", "1 2", """{"value":"3"}""", """{"value":1,"other":2}""", """{"reading":"の"}""",
-            """{"value":1,"displayValue":"a\"b"}""", """{"reading":"の","frequency":null}""", """{"value":1e3}"""
-        )
-        for (data in others) {
-            assertEquals(data, all(org.readers.app.reader.dict.FrequencyData.general(data))?.takeIf { it.third.isNotEmpty() },
-                all(org.readers.app.reader.dict.FrequencyData.of(data)))
-        }
+        assertTrue(quickly.toString(), quickly >= 9)
     }
 }

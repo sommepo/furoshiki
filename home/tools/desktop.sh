@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run Furoshiki (the Linux build, with its cores) on a stand-in screen, for tests and
 # pictures: a Weston compositor that draws to nothing, with Xwayland, the cores' pictures drawn
-# by Mesa in software. The reader's development channel listens at <home>/sock (a reader
-# fork's ps.py or dc.py talks to it).
+# by Mesa in software. The reader's development channel listens at <home>/sock
+# (tools/control.py talks to it); tools/desktop-stop.sh ends the run.
 #   tools/desktop.sh [--play FILE] [arguments for reader-home...] &
 # Its home is private/desktop (READER_DESKTOP_HOME): Furoshiki's folder is <home>/data/reader-home
 # (READER_HOME_DIR), a console's BIOS goes in its program/consoles/<console>/system folder
@@ -43,6 +43,9 @@ if [ -z "${READER_HOME_CORES:-}" ]; then
                "$root/../kirikiri/build-core/out/reader_core_kirikiri.so" \
                "$root/../nscripter/build-core/out/reader_core_nscripter.so" \
                "$root/../catsystem2/build-core/out/reader_core_catsystem2.so" \
+               "$root/../siglus/build-core/out/reader_core_siglus.so" \
+               "$root/../ymir/build-core/bin/reader_core_saturn.so" \
+               "$root/../np2kai/build-core/bin/reader_core_pc98.so" \
                "$root/../openbgi/build-core/out/reader_core_openbgi.so"; do
     [ -f "$built" ] && ln -sfn "$(realpath "$built")" "$cores/$(basename "$built")"
   done
@@ -63,6 +66,10 @@ fi
 public="${READER_HOME_PUBLIC:-${HOME_PUBLIC:-0}}"
 build="$root/build-desktop$([ "$public" = 1 ] && echo -public || true)$([ "${READER_HOME_WEB:-0}" = 1 ] && echo -web || true)"
 [ -x "$build/reader-home" ] || { echo "desktop.sh: not built yet: tools/build-desktop.sh" >&2; exit 1; }
+# A local socket's path has at most 108 bytes, its end included; the longest is run/reader-wl.lock.
+if [ "$(printf '%s' "$home/run/reader-wl.lock" | wc -c)" -gt 107 ]; then
+  echo "desktop.sh: READER_DESKTOP_HOME is too long ($(printf '%s' "$home" | wc -c) bytes, at most 88): $home" >&2; exit 1
+fi
 mkdir -p "$home/home" "$home/config" "$home/data/reader-home/program/consoles/ps1/system" "$home/run" "$home/fontconfig" "$home/shots" "$home/app"
 chmod 700 "$home/run"
 if ! [ -S "$home/run/reader-wl" ] || ! pgrep -u "$(id -u)" -f "weston.*--socket=reader-wl.*$home" >/dev/null; then
@@ -73,7 +80,7 @@ if ! [ -S "$home/run/reader-wl" ] || ! pgrep -u "$(id -u)" -f "weston.*--socket=
     --renderer=pixman --idle-time=0 --xwayland --log="$home/weston.log" > /dev/null 2>&1 &
   sleep 3
 fi
-display="$(grep -o 'listening on display :[0-9]*' "$home/weston.log" | tail -1 | grep -o ':[0-9]*')"
+display="$(grep -o 'listening on display :[0-9]*' "$home/weston.log" | tail -1 | grep -o ':[0-9]*' || true)"
 [ -n "$display" ] || { echo "desktop.sh: the stand-in screen did not start: $home/weston.log" >&2; exit 1; }
 cat > "$home/fontconfig/fonts.conf" <<CONF
 <?xml version="1.0"?>

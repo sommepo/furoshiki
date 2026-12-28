@@ -1,7 +1,8 @@
 # Source this file: where the toolchains are, for every script in tools/reader.
 #
 # Everything the builds need is in one folder outside the repository, READER_HOME
-# (~/.local/share/flycast-reader unless set), which tools/reader/setup.sh fills without root.
+# (~/.local/share/flycast-reader unless set). home/tools/setup.sh fetches the part that
+# Furoshiki for Linux needs, without root.
 # Each path below is a variable: set it before running a script to use something else.
 # A file private/env.sh in the repository (not in Git) is read first, for a machine's own
 # settings.

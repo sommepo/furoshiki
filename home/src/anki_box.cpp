@@ -21,14 +21,19 @@
 #include <QTextOption>
 #include <QThreadPool>
 #include <QWheelEvent>
+#include "anki/field_style.h"
 #include "reader/desktop/anki.h"
 #include "reader/desktop/card_builder.h"
 #include "reader/desktop/dictionary.h"
 #include "reader/desktop/settings.h"
 #include "reader/qt/reader_media.h"
 #include "reader/qt/reader_session.h"
+#include "ask_card.h"
+#include "card_preview.h"
+#include "library/console_rules.h"
 #include "paint_util.h"
 #include "panel_paint.h"
+#include "scene_store.h"
 
 namespace Home {
 
@@ -41,6 +46,7 @@ constexpr double ValueLeft = 150; ///< Where a row's value begins
 constexpr double RowTall = 26;
 constexpr double ListTop = 172;
 constexpr double ContentLeft = 250; ///< A field's content, right of its name
+constexpr double PreviewTop = 126; ///< Where the previewed card begins
 constexpr double MenuW = 620;
 constexpr double MenuRowTall = 24;
 
@@ -58,6 +64,19 @@ void Arrow(QPainter& p, const QPointF& centre, bool down, const QColor& colour) 
     }
     path.closeSubpath();
     p.fillPath(path, colour);
+}
+
+const QString SceneMarker = QStringLiteral("{scene}");
+const QString SceneText = QStringLiteral("A scene link opens the game at the line on the card. Furoshiki stores a savestate on this computer for "
+                                         "each card you make, so links only work here. They work for PlayStation, PlayStation\u00A02, and PSP games.");
+const QString SceneRoom = QStringLiteral("Each card takes about 2 MB for PlayStation, 4 MB for PSP, and 5 to 15 MB for PlayStation\u00A02. Saved scenes can use "
+                                         "up to 5 GB. After that, the oldest ones are deleted and their links stop working. Deleting a card in Anki "
+                                         "doesn't free its space.");
+const QString SceneWhere = QStringLiteral("To turn off scene links for one game, open Settings › Cores, choose the console and game, then choose Anki.");
+
+/// A console's name in a list of scene links' consoles.
+QString SceneConsole(const QString& key) {
+    return key == QStringLiteral("psp") ? QStringLiteral("PSP") : QString::fromStdString(::Library::ConsoleName(key.toStdString()));
 }
 
 } // namespace
@@ -104,7 +123,17 @@ bool AnkiBox::Open() {
     duplicates = settings.AnkiAllowDuplicates();
     anywhere = settings.AnkiDuplicatesAnywhere();
     update_existing = settings.AnkiUpdateExisting();
+    scenes = settings.AnkiScenes();
+    scenes_off.clear();
+    for (const QString& console : Scenes::Suiting()) {
+        if (scenes_on && !scenes_on(console)) {
+            scenes_off.append(console);
+        }
+    }
+    scene_help = false;
     mapping = ReaderApp::CardBuilder::ParseMapping(settings.AnkiFieldMap());
+    styles = ReaderApp::CardBuilder::ParseMapping(settings.AnkiFieldStyles());
+    style_word = true;
     field_order.clear();
     decks.clear();
     models.clear();
@@ -159,6 +188,7 @@ void AnkiBox::Play(int which) const {
 void AnkiBox::Close(bool saved) {
     EndEdit(false);
     menu_on = false;
+    ClosePreview();
     hide();
     if (parentWidget() != nullptr) {
         parentWidget()->setFocus();
@@ -180,8 +210,12 @@ void AnkiBox::Save() {
     // Only the fields of the chosen note type are kept.
     const QStringList names = Fields();
     QMap<QString, QString> kept;
+    QMap<QString, QString> kept_styles;
     for (const QString& name : names) {
         kept.insert(name, mapping.value(name));
+        if (!styles.value(name).isEmpty()) {
+            kept_styles.insert(name, styles.value(name));
+        }
     }
     // Cards with nothing in them help nobody: said here, while the fields are in front of the
     // user, instead of at the first card.
@@ -200,16 +234,35 @@ void AnkiBox::Save() {
         update();
         return;
     }
+    if (enabled && scenes && !names.isEmpty() && SceneField().isEmpty()) {
+        status = QStringLiteral("Choose a field for scene links, or turn them off.");
+        trouble = true;
+        more = true; // where the field is chosen
+        Play(3);
+        update();
+        return;
+    }
     settings.SetValue(Settings::KeyAnkiTransport, enabled ? QStringLiteral("ankiconnect") : QStringLiteral("none"));
     settings.SetValue(Settings::KeyAnkiConnectUrl, url.trimmed());
     settings.SetValue(Settings::KeyAnkiConnectKey, key);
     settings.SetValue(Settings::KeyAnkiDeck, deck.trimmed());
     settings.SetValue(Settings::KeyAnkiModel, model.trimmed());
     settings.SetValue(Settings::KeyAnkiFields, ReaderApp::CardBuilder::MappingToJson(kept));
+    settings.SetValue(Settings::KeyAnkiFieldStyles, kept_styles.isEmpty() ? QString() : ReaderApp::CardBuilder::MappingToJson(kept_styles));
     settings.SetValue(Settings::KeyAnkiTags, tags.trimmed());
     settings.SetValue(Settings::KeyAnkiDuplicates, duplicates);
     settings.SetValue(Settings::KeyAnkiDuplicatesAnywhere, anywhere);
     settings.SetValue(Settings::KeyAnkiUpdateExisting, update_existing);
+    if (scenes != settings.AnkiScenes()) {
+        settings.SetValue(Settings::KeyAnkiScenes, scenes);
+        Scenes::Register(scenes);
+    }
+    for (const QString& console : Scenes::Suiting()) {
+        const bool on = !scenes_off.contains(console);
+        if (set_scenes_on && scenes_on && scenes_on(console) != on) {
+            set_scenes_on(console, on);
+        }
+    }
     // The note type's first field is what Anki tells notes apart by: recorded while it is known,
     // so that asking "does Anki have this word" needs no extra question.
     if (!field_order.isEmpty()) {
@@ -255,9 +308,13 @@ void AnkiBox::TakeFields(const QStringList& names) {
 }
 
 void AnkiBox::Suggest() {
+    const QString scene_field = SceneField();
     const auto suggested = ReaderApp::CardBuilder::SuggestMapping(Fields());
     for (auto it = suggested.constBegin(); it != suggested.constEnd(); ++it) {
         mapping.insert(it.key(), it.value());
+    }
+    if (!scene_field.isEmpty()) {
+        ReaderApp::CardBuilder::PlaceMarker(mapping, SceneMarker, scene_field); // no note type has a field for it
     }
     changed = true;
 }
@@ -429,6 +486,9 @@ QString AnkiBox::ValueOf(const QString& what) const {
     if (what.startsWith(QStringLiteral("field:"))) {
         return mapping.value(what.mid(6));
     }
+    if (what.startsWith(QStringLiteral("style:"))) {
+        return styles.value(what.mid(6));
+    }
     return {};
 }
 
@@ -448,6 +508,8 @@ void AnkiBox::SetValue(const QString& what, const QString& value) {
         model = value.trimmed();
     } else if (what.startsWith(QStringLiteral("field:"))) {
         mapping.insert(what.mid(6), value);
+    } else if (what.startsWith(QStringLiteral("style:"))) {
+        styles.insert(what.mid(6), QString::fromStdString(Anki::FieldStyle::Of(value.toStdString()).Text()));
     } else {
         return;
     }
@@ -538,9 +600,16 @@ void AnkiBox::AskMarker(const QString& field, bool further) {
         choices.append({u'{' + marker + u'}', description});
         values.append(u'{' + marker + u'}');
     }
+    if (!further && scenes) {
+        choices.append({QStringLiteral("{scene}"), QStringLiteral("Link to this scene in the game (PlayStation, PlayStation 2 and PSP)")});
+        values.append(QStringLiteral("{scene}"));
+    }
     const bool has_more = !further && !others.isEmpty();
     if (has_more) {
         choices.append({QStringLiteral("More markers…"), QStringLiteral("One category's or one dictionary's definitions")});
+    }
+    if (!further && Styled(field)) {
+        choices.append({QStringLiteral("Text style…"), QStringLiteral("Bold, italic, underline and highlight")});
     }
     const int now = static_cast<int>(values.indexOf(mapping.value(field)));
     Ask(field.toUpper(), choices, std::max(0, now), [this, field, values, has_more](int index) {
@@ -548,8 +617,170 @@ void AnkiBox::AskMarker(const QString& field, bool further) {
             AskMarker(field, true);
             return;
         }
+        if (index >= values.size()) {
+            AskStyle(field, HasWord(field), 0);
+            return;
+        }
         if (index >= 0 && index < values.size()) {
             SetValue(QStringLiteral("field:") + field, values[index]);
+        }
+    });
+}
+
+QString AnkiBox::SceneField() const {
+    return ReaderApp::CardBuilder::FieldWith(mapping, Fields(), SceneMarker);
+}
+
+void AnkiBox::AskScenes() {
+    const auto on = [this] {
+        scenes = true;
+        changed = true;
+        leave_asked = false;
+        if (SceneField().isEmpty() && !field_order.isEmpty()) {
+            AskSceneField();
+        }
+        update();
+    };
+    AskCard::Question ask;
+    ask.title = QStringLiteral("Turn on scene links?");
+    ask.body = SceneText + QStringLiteral("\n\n") + SceneRoom;
+    ask.accept = QStringLiteral("Turn on");
+    ask.page = this;
+    ask.careful = true;
+    if (AskCard::Open(parentWidget(), ask, [on](const QString&) { on(); }) == nullptr) {
+        on();
+    }
+}
+
+void AnkiBox::AskSceneField() {
+    const QStringList names = field_order.mid(1);
+    if (names.isEmpty()) {
+        Connect(false); // the fields are Anki's: asked for first
+        return;
+    }
+    const QString now = SceneField();
+    QList<Choice> choices;
+    int at = -1, empty = -1;
+    for (int i = 0; i < names.size(); ++i) {
+        const QString text = mapping.value(names[i]);
+        const bool here = names[i] == now;
+        choices.append({names[i], here ? text : text.trimmed().isEmpty() ? QStringLiteral("Empty") : QStringLiteral("After ") + text});
+        at = here ? i : at;
+        empty = empty < 0 && text.trimmed().isEmpty() ? i : empty;
+    }
+    Ask(QStringLiteral("SCENE LINK FIELD"), choices, at >= 0 ? at : empty >= 0 ? empty : static_cast<int>(names.size()) - 1, [this, names](int index) {
+        if (index >= 0 && index < names.size()) {
+            ReaderApp::CardBuilder::PlaceMarker(mapping, SceneMarker, names[index]);
+            changed = true;
+            leave_asked = false;
+        }
+    });
+}
+
+void AnkiBox::AskSceneConsoles(int now) {
+    const QStringList consoles = Scenes::Suiting();
+    QList<Choice> choices;
+    for (const QString& console : consoles) {
+        choices.append({SceneConsole(console), scenes_off.contains(console) ? QStringLiteral("Off") : QStringLiteral("On")});
+    }
+    choices.append({QStringLiteral("Done"), {}});
+    Ask(QStringLiteral("SCENE LINKS FOR"), choices, now, [this, consoles](int index) {
+        if (index < 0 || index >= consoles.size()) {
+            return;
+        }
+        if (!scenes_off.removeOne(consoles[index])) {
+            scenes_off.append(consoles[index]);
+        }
+        changed = true;
+        leave_asked = false;
+        AskSceneConsoles(index);
+    });
+}
+
+namespace {
+/// A button of the style row: the mark it turns over, its letter and its name.
+struct StyleButton {
+    const char* mark;
+    const char* letter;
+    const char* name;
+};
+constexpr StyleButton StyleButtons[] = {{"bold", "B", "Bold"}, {"italic", "I", "Italic"}, {"underline", "U", "Underline"}};
+
+struct Highlight {
+    const char* mark;
+    const char* name;
+};
+constexpr Highlight Highlights[] = {{"", "None"}, {"yellow", "Yellow"}, {"green", "Green"}, {"blue", "Blue"}, {"pink", "Pink"}};
+
+/// The highlight that is on, as its place in Highlights.
+int HighlightOf(const std::string& style, bool word) {
+    for (int i = 1; i < static_cast<int>(std::size(Highlights)); ++i) {
+        if (Anki::HasMark(style, word, Highlights[i].mark)) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+/// A highlight as the card shows it: rgba(r, g, b, a).
+QColor HighlightInk(const char* name) {
+    const QString css = QString::fromUtf8(Anki::HighlightColour(name).data(), static_cast<qsizetype>(Anki::HighlightColour(name).size()));
+    const QStringList parts = css.mid(5, css.size() - 6).split(u',');
+    if (parts.size() != 4) {
+        return {};
+    }
+    return QColor(parts[0].trimmed().toInt(), parts[1].trimmed().toInt(), parts[2].trimmed().toInt(),
+                  static_cast<int>(std::lround(parts[3].trimmed().toDouble() * 255)));
+}
+} // namespace
+
+bool AnkiBox::Styled(const QString& field) const {
+    return !field_order.isEmpty() && field != field_order.first() && Anki::TakesStyle(mapping.value(field).toStdString());
+}
+
+bool AnkiBox::HasWord(const QString& field) const {
+    return mapping.value(field).contains(QStringLiteral("{sentence}"));
+}
+
+void AnkiBox::ToggleStyle(const QString& field, bool word, const char* mark) {
+    SetValue(QStringLiteral("style:") + field, QString::fromStdString(Anki::ToggleMark(styles.value(field).toStdString(), word, mark)));
+}
+
+void AnkiBox::AskHighlight(const QString& field, bool word, std::function<void()> then) {
+    QList<Choice> choices;
+    for (const Highlight& one : Highlights) {
+        choices.append({QString::fromUtf8(one.name), {}});
+    }
+    const int now = HighlightOf(styles.value(field).toStdString(), word);
+    Ask(QStringLiteral("HIGHLIGHT"), choices, now, [this, field, word, now, then = std::move(then)](int index) {
+        if (index != now && index >= 0 && index < static_cast<int>(std::size(Highlights))) {
+            ToggleStyle(field, word, Highlights[index == 0 ? now : index].mark);
+        }
+        if (then) {
+            then();
+        }
+    });
+}
+
+void AnkiBox::AskStyle(const QString& field, bool word, int now) {
+    const std::string style_now = styles.value(field).toStdString();
+    QList<Choice> choices;
+    for (const StyleButton& one : StyleButtons) {
+        choices.append({QString::fromUtf8(one.name), Anki::HasMark(style_now, word, one.mark) ? QStringLiteral("On") : QStringLiteral("Off")});
+    }
+    choices.append({QStringLiteral("Highlight…"), QString::fromUtf8(Highlights[HighlightOf(style_now, word)].name)});
+    if (HasWord(field)) {
+        choices.append({QStringLiteral("Apply to"), word ? QStringLiteral("Word") : QStringLiteral("Whole field")});
+    }
+    choices.append({QStringLiteral("Done"), {}});
+    Ask(field.toUpper(), choices, now, [this, field, word](int index) {
+        if (index < static_cast<int>(std::size(StyleButtons))) {
+            ToggleStyle(field, word, StyleButtons[index].mark);
+            AskStyle(field, word, index);
+        } else if (index == 3) {
+            AskHighlight(field, word, [this, field, word] { AskStyle(field, word, 3); });
+        } else if (index == 4 && HasWord(field)) {
+            AskStyle(field, !word, 4);
         }
     });
 }
@@ -644,6 +875,118 @@ void AnkiBox::AnswerPending(const QString& id, int answer) {
     });
 }
 
+void AnkiBox::OpenPreview() {
+    EndEdit(true);
+    if (busy) {
+        return;
+    }
+    card_types.clear();
+    card_css.clear();
+    card_type = 0;
+    sample.reset();
+    status.clear();
+    trouble = false;
+    stop = 0;
+    hover_hit = -1;
+    preview = new CardPreview(this);
+    PlacePreview();
+    LoadPreview(true, -1);
+}
+
+void AnkiBox::ClosePreview() {
+    if (preview == nullptr) {
+        return;
+    }
+    preview->hide();
+    preview->deleteLater();
+    preview = nullptr;
+    status.clear();
+    trouble = false;
+    stop = -1;
+    hover_hit = -1;
+    update();
+}
+
+void AnkiBox::LoadPreview(bool templates, qint64 before) {
+    const QString address = url.trimmed();
+    const QString secret = key;
+    const QString of = model.trimmed();
+    Run([this, address, secret, of, templates, before]() -> std::function<void()> {
+        ReaderUi::CardSample found = ReaderUi::FindCardSample(before);
+        QList<Anki::CardType> types;
+        QString css, problem;
+        if (templates && !of.isEmpty()) {
+            try {
+                ReaderApp::AnkiConnectClient anki(address, secret, 4000, 15000);
+                types = anki.CardTypes(of);
+                css = anki.Styling(of);
+            } catch (const ReaderApp::AnkiError& error) {
+                types.clear();
+                problem = error.Message();
+            }
+        }
+        return [this, found, templates, types, css, problem] {
+            if (preview == nullptr) {
+                return;
+            }
+            sample = found;
+            if (templates) {
+                card_types = types;
+                card_css = css.toStdString();
+                status = problem;
+                trouble = !problem.isEmpty();
+            }
+            ShowPreview();
+        };
+    });
+}
+
+void AnkiBox::ShowPreview() {
+    if (preview == nullptr || !sample) {
+        return;
+    }
+    auto& session = ReaderUi::ReaderSession::Instance();
+    ReaderApp::CardContext card = sample->card;
+    card.scene_url = scenes ? Scenes::LinkOf(QString(16, u'0')) : QString();
+    card.dictionary_kinds = session.Settings().DictionaryKinds();
+    card.dictionary_categories = session.Settings().DictionaryCategories();
+    for (const QStringList& titles : std::as_const(of_category)) {
+        card.dictionary_titles += titles;
+    }
+    const QStringList names = Fields();
+    QMap<QString, QString> with = styles;
+    if (!names.isEmpty()) {
+        with.remove(names.first());
+    }
+    const QMap<QString, QString> made = ReaderApp::CardBuilder::Build(mapping, card, with);
+    Anki::NoteFields fields;
+    for (const QString& name : names) {
+        fields.emplace_back(name.toStdString(), made.value(name).toStdString());
+    }
+    if (card_types.isEmpty()) {
+        preview->SetPages(QString::fromStdString(Anki::FieldsPage(fields)), {});
+        return;
+    }
+    card_type = std::clamp(card_type, 0, static_cast<int>(card_types.size()) - 1);
+    const Anki::CardType& type = card_types[card_type];
+    if (!trouble) {
+        status = Anki::HasScript(type) ? QStringLiteral("Card scripts don't run in the preview") : QString();
+    }
+    preview->SetPages(QString::fromStdString(Anki::CardPage(type, card_css, fields, false)),
+                      QString::fromStdString(Anki::CardPage(type, card_css, fields, true)));
+}
+
+void AnkiBox::PlacePreview() {
+    if (preview == nullptr) {
+        return;
+    }
+    const QRectF panel = Panel();
+    const double s = std::max(0.01, style.scale);
+    preview->setGeometry(QRectF(panel.left() + Edge * s, panel.top() + PreviewTop * s, (BoxW - 2 * Edge) * s, (BoxH - 56 - 14 - PreviewTop) * s).toRect());
+    // A list over the box is over the card too.
+    preview->setVisible(!menu_on);
+}
+
 bool AnkiBox::Key(int key_) {
     if (!isVisible()) {
         return false;
@@ -687,6 +1030,33 @@ bool AnkiBox::Key(int key_) {
         }
         update();
         return true;
+    }
+    if (scene_help && key_ != Qt::Key_Return && key_ != Qt::Key_Enter && key_ != Qt::Key_Space) {
+        scene_help = false; // the next key puts the explanation away; Esc does no more than that
+        if (key_ == Qt::Key_Escape || key_ == Qt::Key_Backspace) {
+            Play(2);
+            update();
+            return true;
+        }
+    }
+    if (preview != nullptr) {
+        switch (key_) {
+        case Qt::Key_Up:
+        case Qt::Key_Down:
+            preview->ScrollBy(key_ == Qt::Key_Up ? -60 : 60);
+            return true;
+        case Qt::Key_PageUp:
+        case Qt::Key_PageDown:
+            preview->ScrollBy((key_ == Qt::Key_PageUp ? -1 : 1) * preview->height() * 4 / 5);
+            return true;
+        case Qt::Key_Escape:
+        case Qt::Key_Backspace:
+            Play(2);
+            ClosePreview();
+            return true;
+        default:
+            break;
+        }
     }
     switch (key_) {
     case Qt::Key_Up:
@@ -772,6 +1142,18 @@ bool AnkiBox::eventFilter(QObject* watched, QEvent* event) {
             EndEdit(true);
             return true;
         }
+        const QString field = editing.startsWith(QStringLiteral("field:")) ? editing.mid(6) : QString();
+        if (pressed->modifiers() == Qt::ControlModifier && !field.isEmpty()) {
+            const char* mark = pressed->key() == Qt::Key_B ? "bold" : pressed->key() == Qt::Key_I ? "italic" : pressed->key() == Qt::Key_U ? "underline" : nullptr;
+            if (mark != nullptr) {
+                SetValue(editing, edit->text());
+                if (Styled(field)) {
+                    ToggleStyle(field, style_word && HasWord(field), mark);
+                    update();
+                }
+                return true;
+            }
+        }
     }
     return QWidget::eventFilter(watched, event);
 }
@@ -781,6 +1163,7 @@ void AnkiBox::Place() {
         setGeometry(parentWidget()->rect());
     }
     PlaceEdit();
+    PlacePreview();
 }
 
 QRectF AnkiBox::Panel() const {
@@ -805,8 +1188,13 @@ int AnkiBox::HitAt(const QPointF& box) const {
 }
 
 void AnkiBox::ClickAt(const QPointF& at) {
-    EndEdit(true);
     const int hit = HitAt(at);
+    if (hit >= 0 && hits[hit].in_edit && !editing.isEmpty()) {
+        SetValue(editing, edit->text());
+    } else {
+        EndEdit(true);
+    }
+    scene_help = false; // a click anywhere puts the explanation away
     if (hit >= 0 && hits[hit].act) {
         const auto act = hits[hit].act;
         act();
@@ -843,6 +1231,10 @@ void AnkiBox::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void AnkiBox::wheelEvent(QWheelEvent* event) {
+    if (preview != nullptr && !menu_on) {
+        event->accept();
+        return;
+    }
     const int step = event->angleDelta().y() > 0 ? -2 : event->angleDelta().y() < 0 ? 2 : 0;
     if (menu_on) {
         menu_first = std::clamp(menu_first + step, 0, std::max(0, static_cast<int>(menu.size()) - MenuRows()));
@@ -872,6 +1264,8 @@ void AnkiBox::paintEvent(QPaintEvent*) {
     const double s = std::max(0.01, style.scale);
     p.scale(s, s);
     const double right = BoxW - Edge;
+    QRectF help_at;
+    bool help_up = false;
     QList<Hit> drawn;
     const bool live = !menu_on; // under a list the box's own places wait
     const auto lit = [&] {
@@ -930,6 +1324,39 @@ void AnkiBox::paintEvent(QPaintEvent*) {
         return box;
     };
 
+    if (preview != nullptr) {
+        const double half = (right - Edge - CardPreview::Gap / s) / 2;
+        Put(p, style.head, Edge, 34, QStringLiteral("CARD PREVIEW"), style.muted);
+        p.fillRect(QRectF(Edge, 50, right - Edge, 1), style.rule);
+        if (card_types.size() > 1) {
+            value(QStringLiteral("card"), Edge, 64, 290, QString::fromStdString(card_types.value(card_type).name), QString(), true, [this] {
+                QList<Choice> choices;
+                for (const Anki::CardType& type : std::as_const(card_types)) {
+                    choices.append({QString::fromStdString(type.name), {}});
+                }
+                Ask(QStringLiteral("CARD TYPE"), choices, card_type, [this](int index) {
+                    card_type = index;
+                    ShowPreview();
+                });
+            });
+        }
+        const QString said = busy ? QStringLiteral("Loading…") : status;
+        const double said_left = card_types.size() > 1 ? Edge + 306 : Edge;
+        Put(p, style.row, said_left, 82, Fit(said, style.row, right - said_left), trouble && !busy ? style.accent : style.muted);
+        if (!card_types.isEmpty()) {
+            Put(p, style.head, Edge, PreviewTop - 10, QStringLiteral("FRONT"), style.muted);
+            Put(p, style.head, right - half, PreviewTop - 10, QStringLiteral("BACK"), style.muted);
+        } else if (!busy) {
+            Put(p, style.head, Edge, PreviewTop - 10, QStringLiteral("FIELDS"), style.muted);
+        }
+        const double close_left = button(right, BoxH - 41, QStringLiteral("CLOSE"), true, [this] { ClosePreview(); });
+        button(close_left - 10, BoxH - 41, QStringLiteral("ANOTHER LINE"), false, [this] {
+            if (!busy && sample) {
+                // After the oldest line, and after the line that is from no game: the newest again.
+                LoadPreview(false, sample->line);
+            }
+        });
+    } else {
     // The head: what this is, and whether cards are added at all.
     Put(p, style.head, Edge, 34, QStringLiteral("ANKI SETUP"), style.muted);
     toggle(right, 16, QStringLiteral("ADD CARDS TO ANKI"), enabled, [this] {
@@ -1010,7 +1437,7 @@ void AnkiBox::paintEvent(QPaintEvent*) {
 
     // From the foot up: the buttons, what few change (More), what the categories take from.
     const double foot_top = BoxH - 56;
-    const double more_tall = more ? 112 : 0;
+    const double more_tall = more ? 144 : 0;
     const QStringList category_lines = CategoryLines();
     const double note_tall = category_lines.isEmpty() ? 0 : 10 + 17 * std::min(3, static_cast<int>(category_lines.size()));
     const double list_bottom = foot_top - more_tall - note_tall - 6;
@@ -1037,11 +1464,61 @@ void AnkiBox::paintEvent(QPaintEvent*) {
             }
         }
         Put(p, style.row, Edge, y + 18, Fit(name, style.row, ContentLeft - Edge - 16), style.ink);
-        if (editing != what) {
-            Put(p, style.mono, ContentLeft, y + 18, Fit(content.isEmpty() ? QStringLiteral("–") : content, style.mono, cell.width() - 16),
-                content.isEmpty() ? Faded(style.muted, 0.7) : style.ink);
+        const bool open = editing == what;
+        const std::string look = styles.value(name).toStdString();
+        if (!open) {
+            // The template in the style that its text gets on the card.
+            QFont face = style.mono;
+            face.setBold(face.bold() || Anki::HasMark(look, false, "bold"));
+            face.setItalic(Anki::HasMark(look, false, "italic"));
+            face.setUnderline(Anki::HasMark(look, false, "underline"));
+            const QString said = Fit(content.isEmpty() ? QStringLiteral("–") : content, face, cell.width() - 16);
+            if (const int colour = HighlightOf(look, false); colour > 0 && !content.isEmpty()) {
+                p.fillRect(QRectF(ContentLeft - 2, y + 5, QFontMetricsF(face).horizontalAdvance(said) + 4, RowTall - 10), HighlightInk(Highlights[colour].mark));
+            }
+            Put(p, face, ContentLeft, y + 18, said, content.isEmpty() ? Faded(style.muted, 0.7) : style.ink);
         }
-        add(cell, [this, what, cell] { Edit(what, cell); }, index);
+        const bool styled = Styled(name);
+        const bool has_word = HasWord(name);
+        // The open row has the style buttons at its right; the line typed in is shorter for them.
+        const double buttons_wide = !styled ? 0 : has_word ? 4 * 26 + 118 : 4 * 26 + 6;
+        const QRectF typed = cell.adjusted(0, 0, -buttons_wide, 0);
+        add(cell, [this, what, typed] { Edit(what, typed); }, index);
+        if (open && styled) {
+            const bool word = style_word && has_word;
+            double x = typed.right() + 8;
+            const auto press = [&](double wide, bool on, std::function<void()> act) {
+                const QRectF box(x, y + 2, wide, RowTall - 4);
+                const bool over = lit();
+                p.setPen(QPen(on ? style.accent : over ? style.ink : style.rule, 1));
+                p.setBrush(on ? QBrush(Faded(style.accent, 0.18)) : over ? QBrush(Faded(style.ink, 0.08)) : QBrush(Qt::NoBrush));
+                p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
+                add(box, std::move(act), index);
+                drawn.last().in_edit = true;
+                x += wide + 4;
+                return std::pair{box, on || over ? style.ink : style.muted};
+            };
+            if (has_word) {
+                for (const bool to_word : {true, false}) {
+                    const auto [box, ink] = press(50, word == to_word, [this, to_word] { style_word = to_word; });
+                    Put(p, style.mono_small, box.center().x(), y + 17, to_word ? QStringLiteral("WORD") : QStringLiteral("FIELD"), ink, 2);
+                }
+            }
+            for (const StyleButton& one : StyleButtons) {
+                const auto [box, ink] = press(22, Anki::HasMark(look, word, one.mark), [this, name, word, mark = one.mark] { ToggleStyle(name, word, mark); });
+                QFont face = style.row;
+                face.setBold(one.mark == std::string_view("bold"));
+                face.setItalic(one.mark == std::string_view("italic"));
+                face.setUnderline(one.mark == std::string_view("underline"));
+                Put(p, face, box.center().x(), y + 18, QString::fromUtf8(one.letter), ink, 2);
+            }
+            const int colour = HighlightOf(look, word);
+            const auto [box, ink] = press(22, colour > 0, [this, name, word, what, typed] {
+                AskHighlight(name, word, [this, what, typed] { Edit(what, typed); });
+            });
+            p.fillRect(box.adjusted(4, 4, -4, -4), HighlightInk(colour > 0 ? Highlights[colour].mark : "yellow"));
+            Put(p, style.row, box.center().x(), y + 18, QStringLiteral("A"), ink, 2);
+        }
         // Beside it: the list of markers, each with what it gives.
         const QRectF pick(right - 28, y + 1, 28, RowTall - 2);
         const bool over_pick = lit();
@@ -1126,6 +1603,45 @@ void AnkiBox::paintEvent(QPaintEvent*) {
                 x = box.right() + 8;
             }
         }
+        // Scene links: what they are, whether they are made, in which field, and for which consoles.
+        {
+            const QString said = QStringLiteral("SCENE LINKS");
+            Put(p, style.head, Edge, y + 130, said, style.muted);
+            help_at = QRectF(Edge + QFontMetricsF(style.head).horizontalAdvance(said) + 8, y + 117, 18, 18);
+            const bool over = lit();
+            help_up = over || scene_help;
+            p.setPen(QPen(help_up ? style.ink : style.muted, 1));
+            p.setBrush(Qt::NoBrush);
+            p.drawEllipse(help_at.adjusted(1.5, 1.5, -1.5, -1.5));
+            Put(p, style.mono_small, help_at.center().x(), help_at.center().y() + 4, QStringLiteral("?"), help_up ? style.ink : style.muted, 2);
+            const bool pinned = scene_help;
+            add(help_at, [this, pinned] { scene_help = !pinned; });
+            const double switch_right = std::max(ValueLeft + 36, help_at.right() + 48);
+            toggle(switch_right, y + 114, QString(), scenes, [this] {
+                if (!scenes) {
+                    AskScenes();
+                    return;
+                }
+                scenes = false;
+                changed = true;
+            });
+            if (scenes) {
+                const double field_left = switch_right + 22;
+                Put(p, style.head, field_left, y + 130, QStringLiteral("FIELD"), style.muted);
+                const double field_box = field_left + QFontMetricsF(style.head).horizontalAdvance(QStringLiteral("FIELD")) + 12;
+                value(QStringLiteral("scene-field"), field_box, y + 112, 450 - field_box, SceneField(), QStringLiteral("Not chosen"), true,
+                      [this] { AskSceneField(); });
+                Put(p, style.head, 470, y + 130, QStringLiteral("CONSOLES"), style.muted);
+                QStringList on;
+                for (const QString& console : Scenes::Suiting()) {
+                    if (!scenes_off.contains(console)) {
+                        on.append(SceneConsole(console));
+                    }
+                }
+                value(QStringLiteral("scene-consoles"), 560, y + 112, right - 560, on.join(QStringLiteral(", ")), QStringLiteral("None"), true,
+                      [this] { AskSceneConsoles(0); });
+            }
+        }
     }
 
     // The foot.
@@ -1161,7 +1677,26 @@ void AnkiBox::paintEvent(QPaintEvent*) {
     }
     const bool can_save = !enabled || (!deck.trimmed().isEmpty() && !model.trimmed().isEmpty());
     const double save_left = button(right, foot_top + 15, QStringLiteral("SAVE"), can_save, [this] { Save(); });
-    button(save_left - 10, foot_top + 15, QStringLiteral("CANCEL"), false, [this] { Close(false); });
+    const double cancel_left = button(save_left - 10, foot_top + 15, QStringLiteral("CANCEL"), false, [this] { Close(false); });
+    if (!names.isEmpty()) {
+        button(cancel_left - 10, foot_top + 15, QStringLiteral("PREVIEW"), false, [this] { OpenPreview(); });
+    }
+    if (help_up && !menu_on) {
+        // What scene links are, over the rows above the question mark.
+        const QString text = SceneText + QStringLiteral("\n\n") + SceneRoom + QStringLiteral("\n\n") + SceneWhere;
+        const double wide = 470;
+        const QRectF room = QFontMetricsF(style.row).boundingRect(QRectF(0, 0, wide - 32, 1000), Qt::TextWordWrap, text);
+        const double tall = room.height() + 28;
+        const QRectF sheet(Edge, help_at.top() - 8 - tall, wide, tall);
+        p.fillRect(sheet, style.ground);
+        p.setPen(style.rule);
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(sheet.adjusted(0.5, 0.5, -0.5, -0.5));
+        p.setFont(style.row);
+        p.setPen(style.ink);
+        p.drawText(sheet.adjusted(16, 14, -16, -10), Qt::TextWordWrap, text);
+    }
+    }
 
     if (menu_on) {
         // A list over the box: what can be chosen, each with what it gives.
@@ -1213,6 +1748,9 @@ void AnkiBox::paintEvent(QPaintEvent*) {
         }
     }
     hits = drawn;
+    if (preview != nullptr && preview->isVisible() == menu_on) {
+        QMetaObject::invokeMethod(this, [this] { PlacePreview(); }, Qt::QueuedConnection);
+    }
     if (!menu_on && keys_on) {
         stop = std::clamp(stop, 0, std::max(0, static_cast<int>(hits.size()) - 1));
     }

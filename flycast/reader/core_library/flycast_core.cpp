@@ -12,10 +12,12 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <mutex>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -31,6 +33,7 @@
 #include "libretro_core.h"
 #include "reader/core/console.h"
 #include "reader/core/emulator.h"
+#include "reader/core/watch.h"
 #include "reader/render/crt_gl.h"
 #include "achievements/achievements.h"
 #include "cfg/option.h"
@@ -499,6 +502,41 @@ std::mutex g_save_mutex;
 std::string g_save_game; ///< The game save sync was last told of (BeforeMemoryUnit)
 int32_t SaveLocations(const char* game_id, reader_core_location_fn each, void* context);
 
+#ifdef READER_WATCH
+/// watch ADDR LEN [MAX]: records the processor's writes into ADDR..ADDR+LEN (a hexadecimal
+/// address), up to MAX of them; LEN 0 stops. watch-read ADDR LEN [MAX]: its reads.
+/// watch-log [clear]: what was recorded.
+int32_t Development(const char* command, char* reply, size_t reply_size) {
+    if (command == nullptr || reply == nullptr || reply_size == 0) {
+        return -1;
+    }
+    std::istringstream words(command);
+    std::string name;
+    std::string first;
+    std::string length;
+    uint32_t most = 64;
+    words >> name >> first >> length >> most;
+    if (name == "watch-log") {
+        std::snprintf(reply, reply_size, "%s", Reader::Watch::Log(first == "clear").c_str());
+        return 0;
+    }
+    if (name != "watch" && name != "watch-read") {
+        return -1;
+    }
+    char* first_end = nullptr;
+    char* length_end = nullptr;
+    const auto address = static_cast<uint32_t>(std::strtoul(first.c_str(), &first_end, 16));
+    const auto size = static_cast<uint32_t>(std::strtoul(length.c_str(), &length_end, 0));
+    if (first.empty() || length.empty() || *first_end != '\0' || *length_end != '\0') {
+        std::snprintf(reply, reply_size, "%s ADDR LEN [MAX]", name.c_str());
+        return 1;
+    }
+    (name == "watch" ? Reader::Watch::Set : Reader::Watch::SetRead)(address, size, most);
+    reply[0] = '\0';
+    return 0;
+}
+#endif
+
 ReaderLibretro::Glue MakeGlue() {
     ReaderLibretro::Glue glue;
     glue.info = MakeInfo();
@@ -512,6 +550,9 @@ ReaderLibretro::Glue MakeGlue() {
     glue.option_settings = OptionSettings;
     glue.option_setting_count = std::size(OptionSettings);
     glue.save_locations = &SaveLocations;
+#ifdef READER_WATCH
+    glue.development = &Development;
+#endif
     glue.game_unloading = [] {
         std::scoped_lock lock{g_save_mutex};
         g_save_game.clear(); // the next start of the same game asks save sync again
@@ -543,6 +584,9 @@ void Install() {
         return;
     }
     installed = true;
+#ifdef READER_WATCH
+    config::DynarecEnabled.override(false); // the recompiler's accesses are not seen by the watch
+#endif
     for (const Event event : {Event::Start, Event::DiskChange, Event::LoadState, Event::VBlank}) {
         EventManager::listen(event, OnEvent);
     }

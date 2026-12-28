@@ -25,6 +25,7 @@ import org.readers.app.reader.stats.ReadingCounters
 import org.readers.app.reader.stats.ReadingRules
 import org.readers.app.reader.store.ReaderDatabase
 import org.readers.app.reader.ReaderLog as Log
+import org.readers.app.reader.ui.PadNames
 import org.readers.app.reader.ui.PopupKeys
 import org.readers.app.reader.ui.CrtSettings
 
@@ -439,6 +440,10 @@ object ReaderSession {
         PopupKeys.buttons = ButtonMap.PAD_BUTTONS.mapNotNull { button ->
             ButtonMap.PAD_INPUTS[ButtonMap.padSource(values, button, console)]?.let { it to button }
         }.toMap()
+        PadNames.setGame(
+            console.takeIf { values[PadNames.KEY_MARKS] == PadNames.MARKS_CONSOLE },
+            ButtonMap.PAD_BUTTONS.associateWith { ButtonMap.padSource(values, it, console) }.filter { (button, input) -> button != input },
+        )
     }
 
     /** Records player interaction to reset the reading idle timer. Any thread. */

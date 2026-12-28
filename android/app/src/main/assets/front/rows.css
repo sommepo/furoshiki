@@ -152,6 +152,17 @@ body.pad:not(.in-rows) #main.split #rows .row.set.on::before { display: none; }
 /* Rows that each do something: the first is in hand for a controller alone. */
 body:not(.pad) #pick.acts #pick-rows li.on { background: none; }
 body:not(.pad) #pick.acts #pick-rows li.on::before { display: none; }
+/* The setup's question on button marks: the popup and the controller under it, the marks of each answer in its row. */
+.marks-example { display: grid; grid-template-columns: minmax(0, 1fr) 150px; align-items: start; gap: 8px 18px; margin-top: 10px; white-space: normal; }
+.marks-example small { grid-column: 1 / -1; font: 500 calc(12px * var(--t)) var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+/* Wide enough for the popup as large as it is over a game. */
+#pick:has(.marks-example) #pick-box { width: min(92vw, 640px); max-width: none; }
+.marks-example > div { height: clamp(92px, 100vh - 322px, 220px); }
+.marks-example .pad-view { width: 150px; height: 98px; }
+.popup-example { display: block; height: 100%; border: 0; background: transparent; color-scheme: normal; pointer-events: none; }
+#pick-rows li.marked .marks { margin-left: auto; font: 500 calc(13px * var(--t)) var(--mono); letter-spacing: .06em; white-space: pre; order: 1; }
+#pick-rows li.marked small { margin-left: 14px; }
+@media (max-width: 460px) { .marks-example { grid-template-columns: minmax(0, 1fr); } .marks-example .pad-view { display: none; } }
 #pick-rows li.cancel { color: var(--muted); }
 #pick-rows li.head { min-height: 0; padding: 16px 18px 8px; font: 500 calc(12px * var(--t)) var(--mono); color: var(--muted); }
 #pick-rows li small { flex: none; margin-left: auto; max-width: 50%; text-align: right; font: 500 calc(12px * var(--t)) / 1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }

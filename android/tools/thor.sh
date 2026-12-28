@@ -17,24 +17,11 @@
 # DEVICE=<serial or address:port> chooses the device; default: the only one on adb.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-adb_bin="${ADB:-}"
-for candidate in "$(command -v adb || true)" \
-  "$HOME/.local/share/azahar-reader/android-sdk/platform-tools/adb" "${ANDROID_HOME:-/nonexistent}/platform-tools/adb"; do
-  [ -n "$adb_bin" ] && break
-  [ -x "$candidate" ] && adb_bin="$candidate"
-done
-[ -n "$adb_bin" ] || { echo "adb not found: set ADB=/path/to/adb"; exit 1; }
+[ "${1:-}" != connect ] || no_device_needed=1
+. "$here/adb.sh"
 pkg=io.github.sommepo.furoshiki
 shots="${SHOTS:-$here/../build-tmp/shots}"
 port_file="$here/../private/thor.port"
-
-serial="${DEVICE:-}"
-if [ -z "$serial" ]; then
-  listed="$("$adb_bin" devices | awk '$2=="device"{print $1}')"
-  if [ "$(grep -c . <<<"$listed")" = 1 ]; then serial="$listed"
-  elif [ "${1:-}" != connect ]; then echo "No one device on adb (set DEVICE=...):"; "$adb_bin" devices -l; exit 1; fi
-fi
-adb() { "$adb_bin" -s "$serial" "$@"; }
 
 keycode() {
   case "$1" in

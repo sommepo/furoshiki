@@ -12,9 +12,6 @@
 #include "sdl_key_names.h"
 #include <SDL_syswm.h>
 #include <cinttypes>
-#ifdef READER_QT
-#include "reader/qt/install.h" // Reader fork
-#endif
 #include <cmath>
 Log_SetChannel(SDLHostInterface);
 
@@ -57,13 +54,6 @@ static float GetDPIScaleFactor(SDL_Window* window)
     return 1.0f;
 
   return display_dpi / DEFAULT_DPI;
-}
-
-// Reader fork: which window is the emulator's (reader/qt/host.cpp keeps its own over it).
-static SDL_Window* s_reader_window = nullptr;
-SDL_Window* sdl_reader_window()
-{
-  return s_reader_window;
 }
 
 SDLHostInterface::SDLHostInterface() = default;
@@ -161,8 +151,7 @@ bool SDLHostInterface::RequestRenderWindowSize(s32 new_window_width, s32 new_win
 
 ALWAYS_INLINE static TinyString GetWindowTitle()
 {
-  // Reader fork: the app's own name (it is not DuckStation, whose name stays its author's).
-  return TinyString::FromFormat("Station Reader (%s)", g_scm_tag_str);
+  return TinyString::FromFormat("DuckStation %s (%s)", g_scm_tag_str, g_scm_branch_str);
 }
 
 bool SDLHostInterface::CreatePlatformWindow()
@@ -188,7 +177,6 @@ bool SDLHostInterface::CreatePlatformWindow()
   }
 
   ImGui_ImplSDL2_Init(m_window);
-  s_reader_window = m_window; // Reader fork
 
   // Process events so that we have everything sorted out before creating a child window for the GL context (X11).
   SDL_PumpEvents();
@@ -201,7 +189,6 @@ void SDLHostInterface::DestroyPlatformWindow()
   ImGui_ImplSDL2_Shutdown();
   SDL_DestroyWindow(m_window);
   m_window = nullptr;
-  s_reader_window = nullptr; // Reader fork
   m_fullscreen = false;
 }
 
@@ -300,39 +287,6 @@ void SDLHostInterface::PollAndUpdate()
 
 void SDLHostInterface::HandleSDLEvent(const SDL_Event* event)
 {
-#ifdef READER_QT
-  // Reader fork: the pointer goes to the reader first (where the game shows text of its own, a
-  // click is a lookup), and Ctrl with G, T, D or H is the reader's.
-  switch (event->type)
-  {
-    case SDL_MOUSEBUTTONDOWN:
-      if ((event->button.button == SDL_BUTTON_LEFT || event->button.button == SDL_BUTTON_RIGHT) &&
-          ReaderUi::PointerPress(static_cast<float>(event->button.x), static_cast<float>(event->button.y),
-                                 event->button.button == SDL_BUTTON_LEFT))
-      {
-        return;
-      }
-      break;
-    case SDL_MOUSEMOTION:
-      if (ReaderUi::PointerMove(static_cast<float>(event->motion.x), static_cast<float>(event->motion.y)))
-        return;
-      break;
-    case SDL_MOUSEBUTTONUP:
-      if (ReaderUi::PointerRelease(static_cast<float>(event->button.x), static_cast<float>(event->button.y)))
-        return;
-      break;
-    case SDL_KEYDOWN:
-      if ((event->key.keysym.mod & KMOD_CTRL) != 0 && event->key.repeat == 0 &&
-          ReaderUi::Shortcut(static_cast<int>(event->key.keysym.sym)))
-      {
-        return;
-      }
-      break;
-    default:
-      break;
-  }
-#endif
-
   ImGui_ImplSDL2_ProcessEvent(event);
 
   switch (event->type)

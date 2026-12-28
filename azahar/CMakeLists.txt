@@ -170,12 +170,6 @@ option(READER_CORE "Build Azahar as a core of Reader Home (reader_core_azahar)" 
 if (ENABLE_LIBRETRO AND READER_CORE)
     add_compile_definitions(READER_CORE)
 endif()
-option(ENABLE_READER_DESKTOP_TESTS "Build the tests of the desktop reader logic" OFF)
-# Reader fork: save sync in the Android app; a published build is made without it.
-option(READER_SAVE_SYNC "Build save sync into the Android app" ON)
-if (NOT READER_SAVE_SYNC)
-    add_compile_definitions(READER_NO_SAVE_SYNC)
-endif()
 
 option(ENABLE_BUILTIN_KEYBLOB "Enable the inclusion of the default crypto keys blob" ON)
 

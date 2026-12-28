@@ -13,6 +13,7 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include "anki/card_template.h"
 
 namespace ReaderApp {
 
@@ -110,10 +111,12 @@ namespace SourceAddress {
 [[nodiscard]] QMap<QString, QString> With(const QMap<QString, QString>& fields,
                                           const QString& field, const QString& url,
                                           const QString& title);
-/// A note's id, and the field that was given an address for it (to remember), if any.
+/// A note's id, the field that was given an address for it (to remember), if any, and the fields
+/// it was sent with.
 struct Added {
     qint64 id{};
     QString field;
+    QMap<QString, QString> fields;
 };
 /// Adds the note with `add`, which throws AnkiError. `known` is the field an earlier card had
 /// to be given an address in; it gets one at once. A refusal for the lack of an address is
@@ -149,6 +152,9 @@ public:
     void CreateDeck(const QString& name);
     [[nodiscard]] QStringList ModelNames();
     [[nodiscard]] QStringList FieldNames(const QString& model);
+    /// The note type's card types with their templates, and its CSS. Changes nothing in Anki.
+    [[nodiscard]] QList<Anki::CardType> CardTypes(const QString& model);
+    [[nodiscard]] QString Styling(const QString& model);
     /// Puts `data` into the collection's media. Returns the name it was stored under.
     QString StoreMedia(const QByteArray& data, const QString& preferred_name);
     /// Adds a note and returns its id. `fields` is keyed by field name.
@@ -281,7 +287,21 @@ struct Delivered {
     /// The note type's first field and what the card holds in it, when known.
     QString key_field;
     QString key_value;
+    /// Added: Anki never answered the add, and `note` is a note for the word that appeared since.
+    /// It is nearly certainly this card, but it is not taken out of Anki on that ground.
+    bool guessed{};
+    /// Added: the fields as they were sent.
+    QMap<QString, QString> fields;
 };
+
+enum class Taken { Removed, Changed };
+
+/**
+ * Takes the note `delivered` says was added out of Anki. It is looked at first: one with any field
+ * that is not as it was sent, or that was left empty and holds something by now, stays (Changed).
+ * One that is gone already counts as removed. Throws AnkiError.
+ */
+Taken TakeBack(AnkiConnectClient& client, const Delivered& delivered);
 
 /**
  * Sends `job` with `media` (empty bytes for a file the card goes without: its place in the

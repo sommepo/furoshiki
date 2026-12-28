@@ -6,6 +6,7 @@
 #ifdef HOME_X11
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <unistd.h>
 #include <xcb/xcb.h>
 #include <QByteArray>
@@ -30,6 +31,12 @@ xcb_atom_t Atom(xcb_connection_t* connection, const char* name, bool only_if_the
     const xcb_atom_t atom = reply != nullptr ? reply->atom : static_cast<xcb_atom_t>(XCB_ATOM_NONE);
     free(reply);
     return atom;
+}
+
+/// Held by each function below: programs are listed beside the window's thread too.
+std::recursive_mutex& Turn() {
+    static std::recursive_mutex turn;
+    return turn;
 }
 
 /// Returns the cached X11 connection for DISPLAY, reconnecting after errors at most once every
@@ -125,6 +132,7 @@ bool Shown(Display& display, const Asked& asked, QRect& place, bool& unmanaged) 
 } // namespace
 
 QList<Window> Windows() {
+    const std::lock_guard turn(Turn());
     Display* display = Open();
     if (display == nullptr) {
         return {};
@@ -195,6 +203,7 @@ QList<Window> Windows() {
 }
 
 QRect Place(quint32 id) {
+    const std::lock_guard turn(Turn());
     Display* display = Open();
     if (display == nullptr || id == 0) {
         return {};
@@ -210,12 +219,29 @@ QRect Place(quint32 id) {
     return Shown(*display, asked, place, unmanaged) ? place : QRect();
 }
 
+void Raise(quint32 id) {
+    Display* display = Open();
+    if (display == nullptr || id == 0) {
+        return;
+    }
+    xcb_client_message_event_t ask{};
+    ask.response_type = XCB_CLIENT_MESSAGE;
+    ask.format = 32;
+    ask.window = id;
+    ask.type = Atom(display->connection, "_NET_ACTIVE_WINDOW");
+    ask.data.data32[0] = 2; // asked for by the user, as a task bar does
+    xcb_send_event(display->connection, 0, display->root, XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY | XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT, reinterpret_cast<const char*>(&ask));
+    xcb_flush(display->connection);
+}
+
 bool Gamescope() {
+    const std::lock_guard turn(Turn());
     const Display* display = Open();
     return display != nullptr && display->gamescope != XCB_ATOM_NONE;
 }
 
 Over ShowOver(quint32 own, quint32 game, quint32 steam_app, bool decoration) {
+    const std::lock_guard turn(Turn());
     Display* display = Open();
     if (display == nullptr || display->gamescope == XCB_ATOM_NONE) {
         return Over::Done;
@@ -287,6 +313,8 @@ QList<Window> Windows() {
 QRect Place(quint32) {
     return {};
 }
+
+void Raise(quint32) {}
 
 bool Gamescope() {
     return false;

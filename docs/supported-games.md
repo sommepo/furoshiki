@@ -12,16 +12,17 @@
 | Dreamcast | [Flycast](https://github.com/flyinghead/flycast) | Yes | Yes |
 | Nintendo 3DS | [Azahar](https://github.com/azahar-emu/azahar) | Yes | Yes |
 | PS Vita | [Vita3K](https://github.com/Vita3K/Vita3K) | Yes | Yes |
-| Nintendo DS | [melonDS](https://github.com/melonDS-emu/melonDS) | Not yet | Yes |
+| Nintendo DS | [melonDS](https://github.com/melonDS-emu/melonDS) | Yes | Yes |
 | System 4 (AliceSoft) | [xsystem4](https://github.com/nunuhara/xsystem4) | Yes | Yes |
 | BGI (Ethornell) | [OpenBGI](https://github.com/Cytlan/openbgi) | Yes | Yes |
 | Lucifen | [shinki-emu-lucifen](https://github.com/Project-Shinkirou/shinki-emu-lucifen) | Yes | Yes |
+| NScripter | [OnscripterYuri](https://github.com/YuriSizuku/OnscripterYuri) and [Ponscripter](https://github.com/07th-mod/ponscripter-fork) | Yes | Yes |
 
 Each emulator or game engine is a downloadable **core** (similar to RetroArch). Furoshiki ships without cores, and you download the ones you need from **Settings › Cores**. During Setup it offers the cores for the games in your folders with their download sizes, and starting a game whose core isn't installed offers to open **Settings › Cores**. You can update, roll back, or remove each core on its own, or install one from a local `.zip` file (*From file…*). Core and video settings can be set globally, per console, or per game.
 
-The System 4, BGI, and Lucifen cores play visual novels made for Windows from their installed game files. If a game came as a disc image or installer, install or unpack it first.
+The System 4, BGI, Lucifen, and NScripter cores play Windows visual novels from their installed game files. If a game came as a disc image or installer, install or unpack it first.
 
-## Supported games (109 games)
+## Supported games (118 games)
 
 Each game script is a small Lua file targeting a specific Japanese release (check the ID below). All scripts live in [sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts), organized by console and game. Furoshiki downloads and verifies them automatically under **Settings › Game scripts**, and new games can be added by pull request using a coding agent (see [Adding a game](adding-a-game.md)).
 
@@ -43,7 +44,7 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 
 </details>
 
-<details><summary><b>PlayStation 2</b> (53 games)</summary>
+<details><summary><b>PlayStation 2</b> (54 games)</summary>
 
 | Game | Japanese title | ID | What is read |
 | --- | --- | --- | --- |
@@ -57,6 +58,7 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 | [CLANNAD](https://vndb.org/v4) | CLANNAD | SLPM-66302 | Story text with speakers, choices |
 | [CLOCK ZERO](https://vndb.org/v6723) | CLOCK ZERO 〜終焉の一秒〜 | SLPM-55281 | Dialogue, narration, speakers, choices |
 | [Cross Channel: To All People](https://vndb.org/v66) | CROSS†CHANNEL ～To all people～ | SLPM-65547 | Dialogue, narration, speakers, choices |
+| [Demonbane](https://vndb.org/v231) | 機神咆吼デモンベイン | SLPM-65491 | Dialogue, narration, speakers, furigana, choices |
 | [Digital Devil Saga](https://giantbomb.com/wiki/Games/Shin_Megami_Tensei_Digital_Devil_Saga) | DIGITAL DEVIL SAGA アバタール・チューナー | SLPM-65597 | Scene and message windows |
 | [Dragon Quest V](https://giantbomb.com/wiki/Games/Dragon_Quest_V_Hand_of_the_Heavenly_Bride) | ドラゴンクエストV 天空の花嫁 | SLPM-65555 | Message window |
 | [Duel Savior Destiny](https://vndb.org/v309) | DUEL SAVIOR DESTINY | SLPM-66139 | Dialogue, narration, speakers, choices |
@@ -103,12 +105,14 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 
 </details>
 
-<details><summary><b>PSP</b> (12 games)</summary>
+<details><summary><b>PSP</b> (14 games)</summary>
 
 | Game | Japanese title | ID | What is read |
 | --- | --- | --- | --- |
 | [428: Shibuya Scramble](https://vndb.org/v1299) | 428 ～封鎖された渋谷で～ | ULJS00219 | Story text with furigana, TIPS, choices |
 | [Chaos;Head Love Chu Chu!](https://vndb.org/v3091) | CHAOS;HEAD らぶChu☆Chu! | ULJM05821 | Message window with furigana |
+| [Corpse Party: Blood Covered Repeated Fear](https://vndb.org/v2632) | コープスパーティー ブラッドカバー リピーティッドフィアー | ULJM05704 | Dialogue, narration, speakers, choices |
+| [Corpse Party: Book of Shadows](https://vndb.org/v7849) | コープスパーティー Book of Shadows | ULJM05909 | Dialogue, narration, speakers, choices |
 | [Da Capo Plus Situation](https://vndb.org/v264) | D.C.P.S. ～ダ・カーポ～ プラスシチュエーション | ULJM05718 | Message window with speakers and furigana, choices |
 | [Da Capo II Plus Situation](https://vndb.org/v266) | D.C.II P.S. ～ダ・カーポII～ プラスシチュエーション | ULJM05719 | Message window with speakers and furigana, choices |
 | [Danganronpa](https://vndb.org/v7014) | ダンガンロンパ 希望の学園と絶望の高校生 | NPJH50372 | Message box with speakers |
@@ -147,7 +151,7 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 
 </details>
 
-<details><summary><b>Nintendo DS</b> (2 games, Android only)</summary>
+<details><summary><b>Nintendo DS</b> (2 games)</summary>
 
 | Game | Japanese title | ID | What is read |
 | --- | --- | --- | --- |
@@ -201,6 +205,19 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 | Game | Japanese title | ID | What is read |
 | --- | --- | --- | --- |
 | [Oretachi ni Tsubasa wa Nai](https://vndb.org/v1141) | 俺たちに翼はない (2009 disc) | ORE_TUBA | Dialogue, speakers, narration and choices |
+
+</details>
+
+<details><summary><b>NScripter</b> (6 games)</summary>
+
+| Game | Japanese title | ID | What is read |
+| --- | --- | --- | --- |
+| [Kagetsu Tohya](https://vndb.org/v47) | 歌月十夜 (Tsuki-Bako set, 2003) | NS_538C7F8B | Dialogue, narration, and choices |
+| [Kanwa Tsukihime](https://vndb.org/v49) | 閑話月姫 (Tsuki-Bako set, 2003) | NS_28F7FA67 | Dialogue, narration, and choices |
+| [Narcissu](https://vndb.org/v10) | ナルキッソス (free web edition, 2005) | NANA24W_7195515A | Dialogue, narration, and choices |
+| [Narcissu -Side 2nd-](https://vndb.org/v70) | ナルキッソス -SIDE 2nd- (free web edition, 2007) | NANA25W_C96A9948 | Dialogue and narration |
+| [Tsukihime](https://vndb.org/v7) | 月姫 (Tsuki-Bako set, 2003) | NS_DD3BC5CF | Dialogue, narration, and choices |
+| [Umineko When They Cry](https://vndb.org/v24) | うみねこのなく頃に (free trial of the 2019 PC edition, Episode 1) | NS_76C8204F | Dialogue and narration |
 
 </details>
 

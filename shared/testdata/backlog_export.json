@@ -1,0 +1,21 @@
+{
+  "export": [
+    {
+      "title": "空の\nテスト",
+      "lines": [
+        {"day": "2026-05-04", "time": "21:04:10", "speaker": "先生", "text": "「はい」、\nと言った", "characters": 6, "counted": true, "starred": true},
+        {"day": "2026-05-04", "time": "21:05:00", "speaker": "", "text": "say \"no\", now", "characters": 0, "counted": false, "starred": false},
+        {"day": "2026-05-05", "time": "00:01:59", "speaker": "A, B", "text": "次", "characters": 1, "counted": true, "starred": false}
+      ],
+      "text": "空の テスト\n\n2026-05-04\n\n21:04 先生: 「はい」、 と言った\n21:05 say \"no\", now\n\n2026-05-05\n\n00:01 A, B: 次\n",
+      "csv": "\ufeffTime,Speaker,Text,Characters,Counted,Starred\r\n2026-05-04 21:04:10,先生,\"「はい」、\nと言った\",6,yes,yes\r\n2026-05-04 21:05:00,,\"say \"\"no\"\", now\",0,no,no\r\n2026-05-05 00:01:59,\"A, B\",次,1,yes,no\r\n"
+    },
+    {"title": "", "lines": [], "text": "", "csv": "\ufeffTime,Speaker,Text,Characters,Counted,Starred\r\n"}
+  ],
+  "file_names": [
+    {"name": "Fate/stay night: \"Heaven's Feel\"?", "limit": 80, "out": "Fate stay night Heaven's Feel"},
+    {"name": "空の軌跡", "limit": 7, "out": "空の"},
+    {"name": "  .. ", "limit": 80, "out": ""},
+    {"name": "A...", "limit": 80, "out": "A"}
+  ]
+}

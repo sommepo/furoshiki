@@ -4,9 +4,10 @@
 package org.readers.app.reader.dict
 
 /**
- * The dictionary engine (shared/dict) in Furoshiki's native library:
- * android/app/src/main/cpp/dictionary_jni.cpp. An app without it (a test on the computer, an app
- * whose library does not have it) is told so by [available], and keeps its dictionaries in SQLite.
+ * The dictionary engine (shared/dict), through shared/android/native/dictionary_jni.cpp: in
+ * libfuroshiki.so in Furoshiki, and in libreader_logic.so in an app without native code of its own
+ * (Furochibi). Where neither has it (Furoshiki's tests on a computer), [available] is false and the
+ * dictionaries are in SQLite.
  *
  * Lists come back as one string: records apart by U+001E, fields by U+001F.
  */
@@ -20,12 +21,15 @@ internal object DictionaryNative {
     }
 
     val available: Boolean by lazy {
-        try {
-            System.loadLibrary("furoshiki")
-            probe()
-        } catch (e: Throwable) { // no library, or one without the engine
-            false
-        }
+        has { System.loadLibrary("furoshiki") } || has { org.readers.app.reader.NativeLogic }
+    }
+
+    /** Whether the engine answers once [load] has loaded a library; false where there is no such library. */
+    private fun has(load: () -> Unit): Boolean = try {
+        load()
+        probe()
+    } catch (e: Throwable) {
+        false
     }
 
     /** A list's records, each as its fields. */

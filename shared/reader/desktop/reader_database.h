@@ -25,6 +25,7 @@ struct BacklogEntry {
     int characters{};
     bool reread{};
     bool counted{};
+    bool starred{};
 };
 
 /// Totals of one game, for the statistics screen.
@@ -89,13 +90,18 @@ public:
     // ---- Backlog ----
     qint64 InsertLine(const QString& game, const TextLine& line, const LineAccounting& accounting);
     /// The newest lines of `game`, newest first, optionally only those older than `before_id`.
+    /// `starred`, here and below: only the lines that have a star.
     [[nodiscard]] QList<BacklogEntry> RecentLines(const QString& game, int limit,
-                                                  std::optional<qint64> before_id = {});
+                                                  std::optional<qint64> before_id = {}, bool starred = false);
+    /// The newest lines of every game together, newest first, of those before line `before_id` (-1: all).
+    [[nodiscard]] QList<BacklogEntry> LatestLines(int limit, qint64 before_id = -1);
     /// The lines of `game` that came right after line `after_id`, oldest first.
-    [[nodiscard]] QList<BacklogEntry> LinesAfter(const QString& game, qint64 after_id, int limit);
+    [[nodiscard]] QList<BacklogEntry> LinesAfter(const QString& game, qint64 after_id, int limit, bool starred = false);
     /// Lines of `game` whose text or speaker contains `query`, newest first.
     [[nodiscard]] QList<BacklogEntry> SearchLines(const QString& game, const QString& query,
-                                                  int limit);
+                                                  int limit, bool starred = false);
+    /// Gives line `id` a star or takes it away.
+    void SetLineStarred(qint64 id, bool starred);
     [[nodiscard]] qint64 LineCount(const QString& game);
     /// One kept line by its id.
     [[nodiscard]] std::optional<BacklogEntry> LineById(qint64 id);
@@ -103,6 +109,9 @@ public:
     [[nodiscard]] std::optional<BacklogEntry> UncountedLineOf(const QString& game,
                                                               const QString& source_id,
                                                               const QString& text);
+    /// Removes the newest line of `game` with this text that is not counted, unless it is starred: the
+    /// beginning of a line that came whole after it.
+    void RemoveUncounted(const QString& game, const QString& text);
     /// A line stored as not counted has been counted after all.
     void SetLineCounted(qint64 id, const LineAccounting& accounting);
     /// Toggles whether a backlog line is counted for reading stats, updating `lines`, `daily` and
@@ -115,7 +124,8 @@ public:
     /// Removes the lines of `game` whose speaker and text are those of the line just before them
     /// (a hook that sent the same line twice), keeping one of each run (the first counted one,
     /// else the first), and takes the removed counted lines out of `daily` and `seen`. The same
-    /// words met again later stay. Returns how many were removed.
+    /// words met again later stay. A removed line's star goes to the one kept. Returns how many were
+    /// removed.
     int ClearDuplicateLines(const QString& game);
 
     // ---- ActivityStore ----
@@ -231,7 +241,8 @@ public:
     [[nodiscard]] QString ExportSessionsCsv();
 
 private:
-    QList<BacklogEntry> QueryLines(const char* where, const QList<QString>& arguments, int limit, bool oldest_first = false);
+    QList<BacklogEntry> QueryLines(const char* where, const QList<QString>& arguments, int limit, bool oldest_first = false,
+                                   bool starred = false);
     ReadingCounters SumDaily(const char* where, const QList<QString>& arguments);
     QList<SessionRecord> SessionsLocked(const QString& game);
     QList<GameTotals> AllGameTotalsLocked();

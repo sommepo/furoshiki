@@ -95,7 +95,6 @@ enum class MediaType : u32;
 
 int LaunchQtFrontend(int argc, char* argv[]);
 
-
 class GMainWindow : public QMainWindow {
     Q_OBJECT
 

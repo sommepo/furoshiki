@@ -78,6 +78,16 @@ struct Pick {
 /// is downloaded and unpacked.
 [[nodiscard]] std::int64_t SpaceNeeded(std::int64_t size, std::int64_t unpacked);
 
+/// A download of a batch: the zip's bytes, and what it unpacks to (0: not known).
+struct Download {
+    std::int64_t size{}, unpacked{};
+};
+
+/// The free bytes to have before several cores are installed one after another: all of them
+/// unpacked, and the largest zip, since each zip is deleted before the next is downloaded.
+/// Nothing for no download, and SpaceNeeded for one.
+[[nodiscard]] std::int64_t BatchSpaceNeeded(const std::vector<Download>& downloads);
+
 /// The most bytes a zip may unpack to when the list says `unpacked` (0: not said).
 [[nodiscard]] std::int64_t UnpackedLimit(std::int64_t unpacked);
 

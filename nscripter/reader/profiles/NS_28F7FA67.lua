@@ -1,0 +1,11 @@
+-- reader: no hooks
+-- reader: console nscripter
+-- reader: title 閑話月姫 (Kanwa Tsukihime)
+-- reader: reads Dialogue, narration and choices
+-- reader: version From the Plus-Disc of the Tsuki-Bako set (2003)
+-- reader: uses nscripter
+--
+-- Kanwa Tsukihime, the stories of Tsukihime Plus-Disc (TYPE-MOON, 2001), played in the NScripter
+-- core. Read by the engine's script, engine-nscripter.lua, with nothing of its own. It plays the
+-- CD tracks of Tsukihime's own disc, which its folder needs as files
+-- (cd/track02.ogg and so on).

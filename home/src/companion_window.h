@@ -53,6 +53,16 @@ public:
         qint64 characters{};
         double per_hour{-1};                    ///< -1: not yet known (the first minute)
         bool paused{};                          ///< The reading clock is paused
+        /// Buttons of rows that come and go with the state: a row can have one beside its value.
+        struct Press {
+            QString row, button;
+            std::function<void()> act;
+        };
+        QList<Press> presses;
+        /// Something the user is asked, between the bar and the figures. Empty: nothing.
+        QString notice;
+        QString notice_yes, notice_no;          ///< Its two buttons
+        enum Way { OneWay, ByOcr, ByHook } way{OneWay}; ///< Which of OCR and a text hook reads, where both can be chosen
     };
     struct Actions {
         std::function<Info()> info;
@@ -65,6 +75,7 @@ public:
             QString side;                              ///< What choosing it brings: "Download · 59 MB"
             bool chosen{};
             std::function<void()> act;
+            bool tick{};                               ///< Turned on or off by itself: a tick box, and the list stays open
         };
         /// A row of the Source tab that can be changed there: the button beside it lists `options`
         /// under the row, or does `act` at once where it has none.
@@ -77,6 +88,8 @@ public:
             QString waiting;                           ///< The button while the source waits for this row, marked in the accent
         };
         QList<Change> changes;
+        std::function<void(bool hook)> read_by;        ///< Reads by a text hook, or by OCR, from now on
+        std::function<void(bool yes)> answer;          ///< The answer to Info::notice
         std::function<void()> explain;                 ///< None in a published build
         QString guide_service, game_id;                ///< No service: no guide tab
         QString game_title;                            ///< The title as its record has it, which the guide service also knows
@@ -113,8 +126,8 @@ public:
 
     void SetLook(const Look& look);
     /// A title begins to be read: its name as the shelf calls it, its cover, what reads it
-    /// ("HOOK", "OCR", "LINES"; empty for a console's game: no tab of its own); what was read
-    /// before goes.
+    /// ("SOURCE", "LINES"; empty for a console's game: no tab of its own); what was read before
+    /// goes, unless the same title is read on.
     void Begin(const QString& name, const QPixmap& cover, const QString& source, const Actions& actions);
     void AddLine(const ReaderApp::PresentedLine& presented);
     /// A card made: its line, its word (empty: a sentence card) and where the word stands in the
@@ -154,6 +167,7 @@ public:
     static constexpr int Width = 680;
     static constexpr int BarHeight = 116;
     static constexpr int FiguresHeight = 70;
+    static constexpr int NoticeHeight = 98;
     static constexpr int OpenHeight = 680;
     static constexpr int MinWidth = 520;
     /// The bar grows to show a long line whole, up to this many rows.
@@ -193,6 +207,11 @@ private:
     [[nodiscard]] QList<Tab> Tabs() const;
     [[nodiscard]] QString TabLabel(Tab tab) const;
     void PaintBar(QPainter& p);
+    /// The bar and the notice under it, which both stand while the companion is folded.
+    [[nodiscard]] int Head() const;
+    void PaintNotice(QPainter& p, const QRectF& area);
+    /// The companion's height follows a notice that came or went.
+    void TakeInfo();
     void PaintFigures(QPainter& p, const QRectF& area);
     void PaintBody(QPainter& p, double shown);
     void PaintBacklog(QPainter& p, const QRectF& area);

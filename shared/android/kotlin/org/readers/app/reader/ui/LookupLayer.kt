@@ -908,6 +908,11 @@ class LookupLayer(
         popup.pad = pad
     }
 
+    /** Lookup mode went into the popup, or back to the text. */
+    fun insideChanged(inside: Boolean) {
+        popup.insideChanged(inside)
+    }
+
     /** The controller's buttons are called otherwise now, or lookup mode moved the tabs to L2 and R2. */
     fun padNamesChanged() {
         popup.padNamesChanged()

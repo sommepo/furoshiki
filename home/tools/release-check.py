@@ -24,7 +24,7 @@ Refuses (exit 1, each finding on a line) a package that has
 - Eden's core (reader_core_eden*) or the driver hooks it loads Turnip with (adrenotools'):
   the maintainer's alone, never published;
 - a core that is not one of the published ones (PUBLIC_CORES below), or one that is published
-  only as a core's own zip (DOWNLOADED_ONLY: the PC engines' xsystem4, openbgi and lucifen, which no
+  only as a core's own zip (DOWNLOADED_ONLY: the PC engines' xsystem4, openbgi, lucifen and nscripter, which no
   package carries; from 0.7 every public core is downloaded);
 - the text server (its WebSocket handshake), the dev line's;
 - in the program, what the public tree leaves out between its dev-only marks: a program built from
@@ -74,16 +74,18 @@ NEEDED = ("COPYING.txt", "NOTICES.txt", "SOURCE.txt", "licenses/LGPL-3.0.txt", "
 # the program's own client of a texthooker (src/ws_client.cpp, public) hashes the same one.
 WEBSOCKET = b"101 Switching Protocols"
 # The published cores, by the id in their file's name. A new public core is added here.
-PUBLIC_CORES = {"station", "flycast", "ppsspp", "azahar", "pcsx2", "armsx2", "vita3k", "melonds", "xsystem4", "openbgi", "lucifen"}
+PUBLIC_CORES = {"station", "flycast", "ppsspp", "azahar", "pcsx2", "armsx2", "vita3k", "melonds", "xsystem4", "openbgi", "lucifen", "nscripter"}
 # Published only as their own zips for Settings › Cores, never inside a package.
-DOWNLOADED_ONLY = {"xsystem4", "openbgi", "lucifen"}
-# What Eden's and ARMSX2's cores open a GPU driver with on Android (adrenotools). In a published
-# file only beside ARMSX2's core.
+DOWNLOADED_ONLY = {"xsystem4", "openbgi", "lucifen", "nscripter"}
+# What Eden's, ARMSX2's and Vita3K's cores open a GPU driver with on Android (adrenotools). In a published
+# file only beside those of DRIVER_CORES.
 DRIVER_HOOKS = ("libhook_impl.so", "libmain_hook.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so")
+DRIVER_CORES = {"armsx2", "vita3k"}
 # Texts that only a program built with the lines between dev-only marks has (public-tree.py cuts
 # them). A part that becomes public is taken out here.
 DEV_ONLY = {b"ff7-hand": "the popup's FF7 style", b"krkrrel": "how KiriKiri games are recognised",
-            b"nsaarc": "how NScripter games are recognised", b"cs2conf": "how CatSystem2 games are recognised"}
+            b"cs2conf": "how CatSystem2 games are recognised",
+            b"gameexe.dat": "how SiglusEngine games are recognised"}
 # The folders whose C++ the program is built from.
 PROGRAM_SOURCES = ("home/src", "shared", "cores")
 # The marks, put together here so that public-tree.py does not take these lines for them.
@@ -308,7 +310,8 @@ def check_core(path: str) -> int:
         for needed in ("COPYING.txt", "SOURCE.txt", f"licenses/third-party/{core_id}.txt"):
             if needed not in names:
                 problems.append(f"no {needed}")
-        if core_id == "armsx2" and any(name.endswith(".so") for name in names):
+        # Android's core file is libreader_core_<id>.so; Linux's, without "lib", needs no driver hooks.
+        if core_id in DRIVER_CORES and f"libreader_core_{core_id}.so" in names:
             problems += [f"no {hook}: GPU drivers would not open" for hook in DRIVER_HOOKS if hook not in names]
         for name in names:
             data = archive.read(name)
@@ -323,7 +326,7 @@ def check_core(path: str) -> int:
         personal = markers()
         for info in infos:
             base = info.filename.rsplit("/", 1)[-1]
-            if base in DRIVER_HOOKS and core_id != "armsx2":
+            if base in DRIVER_HOOKS and core_id not in DRIVER_CORES:
                 problems_of_package.append(f"{info.filename}: the driver hooks of another core")
             if base.lower().endswith((".lua", ".charset")):
                 problems_of_package.append(f"{info.filename}: a game script or character table")

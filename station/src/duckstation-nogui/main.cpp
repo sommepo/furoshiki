@@ -32,13 +32,8 @@ static bool IsSDLHostInterfaceAvailable()
 
 #ifdef _WIN32
 #include "common/windows_headers.h"
-#include <shellapi.h>
-#endif
-// Reader fork: the Windows build made with MinGW is SDL's alone (its CMake file never had the
-// Win32 frontend, which only the MSVC project builds).
-#if defined(_WIN32) && defined(_MSC_VER)
-#define WITH_WIN32_FRONTEND 1
 #include "win32_host_interface.h"
+#include <shellapi.h>
 #endif
 
 static std::unique_ptr<NoGUIHostInterface> CreateHostInterface()
@@ -56,7 +51,7 @@ static std::unique_ptr<NoGUIHostInterface> CreateHostInterface()
     host_interface = VTYHostInterface::Create();
 #endif
 
-#ifdef WITH_WIN32_FRONTEND
+#ifdef _WIN32
   if (!host_interface && (!platform || StringUtil::Strcasecmp(platform, "win32") == 0))
     host_interface = Win32HostInterface::Create();
 #endif

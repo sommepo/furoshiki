@@ -153,6 +153,14 @@ TEST_CASE("The space for a download and the limit of what it unpacks to", "[core
         INFO(given);
         CHECK(json(SpaceNeeded(given[0], given[1])) == given[2]);
     }
+    for (const json& given : CasesOf(Cases(), "batch_space")) {
+        INFO(given);
+        std::vector<Download> downloads;
+        for (const json& one : given[0]) {
+            downloads.push_back({one[0], one[1]});
+        }
+        CHECK(json(BatchSpaceNeeded(downloads)) == given[1]);
+    }
     for (const json& given : CasesOf(Cases(), "unpacked_limit")) {
         INFO(given);
         CHECK(json(UnpackedLimit(given[0])) == given[1]);

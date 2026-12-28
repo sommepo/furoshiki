@@ -348,6 +348,38 @@ class CursorModeTest {
     }
 
     @Test
+    fun aButtonHidesATrackpadsCursorUntilItMoves() {
+        showInGame()
+        HoverCursor.padTouch(true)
+        HoverCursor.padMove(300f, 60f)
+        val x = HoverCursor.x
+        HoverCursor.hide()
+        assertTrue(HoverCursor.hidden)
+        assertTrue("it is hidden, not let go", HoverCursor.active)
+        val hidden = picture()
+        // A finger resting on the pad is no movement.
+        HoverCursor.padMove(0f, 0f)
+        assertTrue(HoverCursor.hidden)
+        HoverCursor.padMove(4f, 0f)
+        assertFalse(HoverCursor.hidden)
+        assertEquals(x + 4f, HoverCursor.x, 0.01f)
+        assertTrue("drawn again", pointerAt(hidden, picture(), HoverCursor.x, HoverCursor.y))
+
+        // Pushed against the edge it comes back too, though it cannot go further.
+        HoverCursor.padMove(-100000f, 0f)
+        HoverCursor.hide()
+        HoverCursor.padMove(-5f, 0f)
+        assertFalse(HoverCursor.hidden)
+        HoverCursor.cancel()
+
+        // The sticks' own cursor stays: it was asked for with a button.
+        hold()
+        HoverCursor.hide()
+        assertFalse(HoverCursor.hidden)
+        letGo()
+    }
+
+    @Test
     fun aTriggerThatIsAKeyAndAnAxisSwitchesOnceAPull() {
         showInGame()
         HoverCursor.configure(zl, 100, toggles = true)

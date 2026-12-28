@@ -3,8 +3,8 @@
 
 #pragma once
 
-// The program's emulator.h: what the shared reader windows (shared/reader/qt, built here with
-// HOME_CORES) ask of "the emulator". In a fork this header is the emulator's own and its
+// The program's emulator.h: what the shared reader windows (shared/reader/qt)
+// ask of "the emulator". In a fork this header is the emulator's own and its
 // emulator.cpp answers with that emulator; here the emulator is whichever core runs the game
 // (cores/reader_core.h), and src/reader_emu.cpp answers through it. Only what the shared
 // windows call is here; what a fork's own frontend calls besides is the program's business

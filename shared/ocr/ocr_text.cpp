@@ -252,15 +252,10 @@ Text Clean(const std::vector<Line>& lines, int width, int height) {
     return out;
 }
 
-bool SameText(const std::u32string& a, const std::u32string& b) {
-    if (a == b) {
-        return true;
-    }
-    const size_t shorter = std::min(a.size(), b.size());
-    if (shorter < 8) {
-        return false;
-    }
-    const size_t allowed = std::max<size_t>(1, shorter / 20);
+namespace {
+
+/// Whether at most `allowed` characters must be put in, taken out or changed to make `a` into `b`.
+bool Within(const std::u32string& a, const std::u32string& b, size_t allowed) {
     const size_t apart = a.size() > b.size() ? a.size() - b.size() : b.size() - a.size();
     if (apart > allowed) {
         return false;
@@ -282,6 +277,78 @@ bool SameText(const std::u32string& a, const std::u32string& b) {
         std::swap(previous, current);
     }
     return previous[b.size()] <= allowed;
+}
+
+} // namespace
+
+bool SameText(const std::u32string& a, const std::u32string& b) {
+    if (a == b) {
+        return true;
+    }
+    const size_t shorter = std::min(a.size(), b.size());
+    return shorter >= 8 && Within(a, b, std::max<size_t>(1, shorter / 20));
+}
+
+bool SameStanding(const std::u32string& a, const std::u32string& b) {
+    return SameText(a, b) || Within(a, b, std::min(a.size(), b.size()) / 5);
+}
+
+bool WrittenOn(const std::u32string& part, const std::u32string& whole) {
+    if (part.empty() || whole.size() <= part.size()) {
+        return false;
+    }
+    if (whole.compare(0, part.size(), part) == 0) {
+        return true;
+    }
+    const size_t sure = part.size() > 2 ? part.size() - 2 : 0;
+    return sure >= 3 && Within(part.substr(0, sure), whole.substr(0, sure), sure / 12);
+}
+
+std::u32string Text::TakeName() {
+    if (lines.size() < 2 || lines[0].upright || lines[1].upright) {
+        return {};
+    }
+    const TextLine& name = lines[0];
+    if (name.text.empty() || name.text.size() > 10 || name.boxes.size() != name.text.size()) {
+        return {};
+    }
+    // Quotes, stops, commas and dots belong to what is said. ・ stands inside foreign names.
+    if (std::any_of(name.text.begin(), name.text.end(), [](char32_t c) { return In(c, U"。、，．！？!?…‥「」『』（）()―—～〜"); })) {
+        return {};
+    }
+    const auto middle = [](const TextLine& line, size_t which) {
+        std::vector<float> all;
+        for (const auto& box : line.boxes) {
+            all.push_back(box[which]);
+        }
+        std::nth_element(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(all.size() / 2), all.end());
+        return all[all.size() / 2];
+    };
+    float left = 1, wide = 0, end = 0;
+    for (size_t i = 1; i < lines.size(); ++i) {
+        if (lines[i].boxes.empty()) {
+            return {};
+        }
+        left = std::min(left, lines[i].boxes.front()[0]);
+        end = std::max(end, lines[i].boxes.back()[0] + lines[i].boxes.back()[2]);
+        wide = std::max(wide, middle(lines[i], 2));
+    }
+    const TextLine& first = lines[1];
+    const float high = middle(first, 3), name_high = middle(name, 3);
+    // On a row of its own, over the text.
+    if (wide <= 0 || high <= 0 || name.boxes.front()[1] + name_high * 0.8f > first.boxes.front()[1]) {
+        return {};
+    }
+    const float name_end = name.boxes.back()[0] + name.boxes.back()[2];
+    const bool shorter = name_end - name.boxes.front()[0] < (end - left) * 0.6f;
+    const bool aside = std::abs(name.boxes.front()[0] - left) > wide * 0.35f;
+    const bool other_size = name_high < high * 0.85f || name_high > high * 1.18f;
+    if (!shorter || (!aside && !other_size)) {
+        return {};
+    }
+    std::u32string out = name.text;
+    lines.erase(lines.begin());
+    return out;
 }
 
 std::string SourceId(const std::string& utf8) {

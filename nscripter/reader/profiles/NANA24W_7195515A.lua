@@ -1,0 +1,10 @@
+-- reader: no hooks
+-- reader: console nscripter
+-- reader: title ナルキッソス (Narcissu)
+-- reader: reads Dialogue, narration and choices
+-- reader: version The free web edition (2005, vol. 24)
+-- reader: uses nscripter
+--
+-- Narcissu (Stage-nana, 2005), played in the NScripter core. Read by the engine's script,
+-- engine-nscripter.lua, with nothing of its own. Its title, chapter list, menu, and save and load
+-- screens are pictures: they are not read. The version with voices has the lines on the screen too.

@@ -283,6 +283,8 @@ public:
      * 居る before 板 for いた after 住んで. `scanned` is ScanText::ForLookup of that place. `longest`: a
      * length chosen by hand, whose words come first; 0 for none. DictionaryLookup.lookupInLine on Android.
      */
+    /// Where the word at `offset` begins (ReaderLookup::WordStart).
+    [[nodiscard]] static int WordStart(const TextLine& line, int offset);
     [[nodiscard]] QList<LookupResult> LookupInLine(const TextLine& line, int offset, const ScanText::Replaced& scanned,
                                                    int longest = 0, int max_results = 24, const QString& game = {});
 

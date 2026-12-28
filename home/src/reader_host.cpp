@@ -14,34 +14,31 @@
 #include <algorithm>
 #include <deque>
 #include <filesystem>
-#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string_view>
 #include <vector>
 #include <QApplication>
 #include <QCoreApplication>
 #include <QCursor>
 #include <QDir>
-#include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMainWindow>
 #include <QMenu>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QStandardPaths>
 #include <QTimer>
 
 #include "core_session.h"
 #include "library.h"
 #include "reader/core/console.h"
-#include "reader/core/recording.h"
+#include "reader/core/recording_run.h"
 #include "reader/core/registers.h"
 #include "reader/core/crt.h"
 #include "reader/core/emulator.h"
@@ -207,25 +204,6 @@ void SetPointerPositionForTests(const QPoint& global) {
     g_pointer_position = global;
 }
 
-std::optional<QByteArray> HostFetch(const QUrl& url, QString* error) {
-    QNetworkAccessManager network;
-    QNetworkRequest request(url);
-    request.setTransferTimeout(30000);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    QNetworkReply* reply = network.get(request);
-    QEventLoop loop;
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    loop.exec(QEventLoop::ExcludeUserInputEvents);
-    std::optional<QByteArray> out;
-    if (reply->error() == QNetworkReply::NoError) {
-        out = reply->readAll();
-    } else {
-        *error = QCoreApplication::translate("ReaderUi", "Could not fetch %1 (%2)").arg(url.toString(), reply->errorString());
-    }
-    reply->deleteLater();
-    return out;
-}
-
 void RequestSurfaceGrab(const QString& path) {
     // The window as the core drew it, saved on the main thread.
     if (g_session == nullptr) {
@@ -250,68 +228,53 @@ void SetProgramCommands(
 }
 
 namespace {
-/// The recording being made, and its file.
-struct RunningRecording {
-    std::ofstream file;
-    std::shared_ptr<Reader::Recorder> recorder;
-};
-std::shared_ptr<RunningRecording> g_recording;
-
-bool StopRecording() {
-    const auto running = std::exchange(g_recording, nullptr);
-    if (!running) {
-        return false;
-    }
-    // Where frames are counted, as the script's own calls are: nothing is half written.
-    auto& engine = Reader::Engine::Instance();
-    engine.Post([running] {
-        auto& engine = Reader::Engine::Instance();
-        engine.SetTrace(nullptr);
-        running->recorder->Finish(engine.Frame());
-        running->file.close();
-    });
-    return true;
-}
-
 bool StartRecording(const QString& path, QString& error) {
     const auto [script, game_script] = ReaderUi::ReaderBridge::ScriptFiles();
-    if (script.empty()) {
-        error = QStringLiteral("the game has no script");
-        return false;
+    error = QString::fromStdString(Reader::StartRecording(std::filesystem::path(path.toStdU16String()),
+                                                          {script, game_script}, &ReaderUi::ReaderBridge::ReloadProfile));
+    return error.isEmpty();
+}
+} // namespace
+
+namespace {
+/// The sticks and triggers the development channel holds, and a number for each change of one, so
+/// that an earlier command's end does not let go of what a later one holds.
+Home::CoreSession::HeldAxes g_held_axes;
+int g_axis_holds[4]{};
+
+/// Changes the held axes with `hold`, and after `ms` with `release`, unless `axis` was held again.
+void HoldAxis(int axis, int ms, const std::function<void()>& hold, std::function<void()> release,
+              std::function<void()> done, QObject* context) {
+    hold();
+    const int number = ++g_axis_holds[axis];
+    g_session->HoldAxes(g_held_axes);
+    QTimer::singleShot(std::clamp(ms, 20, 60000), context,
+                       [axis, number, release = std::move(release), done = std::move(done)] {
+                           if (g_axis_holds[axis] == number) {
+                               release();
+                               if (g_session != nullptr) {
+                                   g_session->HoldAxes(g_held_axes);
+                               }
+                           }
+                           done();
+                       });
+}
+
+/// The console's button of this name (the core's own names, in any case), or nothing.
+std::optional<int> ButtonNamed(const QString& name) {
+    const reader_core_info& info = g_session->Info();
+    for (uint32_t i = 0; i < info.button_count; ++i) {
+        if (info.buttons[i].name != nullptr &&
+            QString::fromUtf8(info.buttons[i].name).compare(name, Qt::CaseInsensitive) == 0) {
+            return info.buttons[i].bit;
+        }
     }
-    StopRecording();
-    auto running = std::make_shared<RunningRecording>();
-    running->file.open(std::filesystem::path(path.toStdU16String()), std::ios::binary | std::ios::trunc);
-    if (!running->file) {
-        error = QStringLiteral("the file cannot be written");
-        return false;
-    }
-    auto& engine = Reader::Engine::Instance();
-    Reader::RecordingHeader header;
-    header.game = engine.GameId();
-    header.script = script;
-    header.game_script = game_script;
-    header.modules = engine.Modules();
-    const reader_core_cpu& cpu = Reader::Registers::Cpu;
-    header.cpu = QStringLiteral("%1 %2 %3")
-                     .arg(cpu.hook_alignment)
-                     .arg(cpu.thumb_odd)
-                     .arg(Reader::Registers::HighestAddress, 0, 16)
-                     .toStdString();
-    RunningRecording* raw = running.get();
-    running->recorder = std::make_shared<Reader::Recorder>(
-        header, [raw](std::string_view text) { raw->file.write(text.data(), static_cast<std::streamsize>(text.size())); });
-    g_recording = running;
-    // The trace is set and the script loaded again in the same place between two frames, so
-    // that the recording starts with the load of the script: all its state comes from what follows.
-    engine.Post([running] { Reader::Engine::Instance().SetTrace(running->recorder); });
-    ReaderUi::ReaderBridge::ReloadProfile();
-    return true;
+    return std::nullopt;
 }
 } // namespace
 
 bool HostCommand(const QString& name, const QStringList& parts, const QString& rest,
-                 const std::function<void(const QString&)>& reply, QObject*) {
+                 const std::function<void(const QString&)>& reply, QObject* context) {
     const auto ok = [&reply](const QString& text = {}) {
         reply(text.isEmpty() ? QStringLiteral("OK") : QStringLiteral("OK ") + text);
     };
@@ -421,7 +384,7 @@ bool HostCommand(const QString& name, const QStringList& parts, const QString& r
             return true;
         }
         if (rest.trimmed() == QStringLiteral("stop")) {
-            reply(StopRecording() ? QStringLiteral("OK") : QStringLiteral("ERR nothing is being recorded"));
+            reply(Reader::StopRecording() ? QStringLiteral("OK") : QStringLiteral("ERR nothing is being recorded"));
             return true;
         }
         QString error;
@@ -432,10 +395,114 @@ bool HostCommand(const QString& name, const QStringList& parts, const QString& r
         }
     } else if (name == QStringLiteral("state")) {
         // state save|load SLOT: one of the core's savestates of the running game.
-        if (HostState(parts.value(1) == QStringLiteral("save"), parts.value(2).toInt())) {
+        const bool save = parts.value(1) == QStringLiteral("save");
+        const int slot = parts.value(2).toInt();
+        const auto info = save || !GameLoaded() ? std::nullopt : g_session->StateInfo(slot);
+        if (info && !info->exists) {
+            reply(QStringLiteral("ERR nothing in that slot"));
+        } else if (HostState(save, slot)) {
             ok();
         } else {
             reply(QStringLiteral("ERR no game, or no such slot"));
+        }
+    } else if (name == QStringLiteral("pad")) {
+        // pad NAME|BIT [MS]: one of the console's buttons, by the name `buttons` lists or by its
+        // bit, held a moment.
+        if (!GameLoaded()) {
+            reply(QStringLiteral("ERR no game"));
+            return true;
+        }
+        bool is_bit = false;
+        int bit = parts.value(1).toInt(&is_bit);
+        if (!is_bit) {
+            const auto named = ButtonNamed(parts.value(1));
+            if (!named) {
+                reply(QStringLiteral("ERR no such button (see: buttons)"));
+                return true;
+            }
+            bit = *named;
+        }
+        const int hold = parts.size() > 2 ? std::clamp(parts.value(2).toInt(), 20, 60000) : 100;
+        Reader::Emu::PressButton(bit, true);
+        QTimer::singleShot(hold, context, [bit, reply] {
+            Reader::Emu::PressButton(bit, false);
+            reply(QStringLiteral("OK"));
+        });
+    } else if (name == QStringLiteral("analog") || name == QStringLiteral("analog2")) {
+        // analog X Y [MS]: the first controller's left stick, each way from -100 to 100 (right and
+        // down positive), held a moment. analog2: the right stick.
+        if (!GameLoaded()) {
+            reply(QStringLiteral("ERR no game"));
+            return true;
+        }
+        bool good_x = false;
+        bool good_y = false;
+        const int x = parts.value(1).toInt(&good_x);
+        const int y = parts.value(2).toInt(&good_y);
+        if (!good_x || !good_y || std::abs(x) > 100 || std::abs(y) > 100) {
+            reply(QStringLiteral("ERR %1 X Y [MS] (each from -100 to 100)").arg(name));
+            return true;
+        }
+        const bool second = name == QStringLiteral("analog2");
+        auto& stick = second ? g_held_axes.right : g_held_axes.left;
+        HoldAxis(second ? 1 : 0, parts.size() > 3 ? parts.value(3).toInt() : 100,
+                 [&stick, x, y] {
+                     stick = {static_cast<int16_t>(x * 32767 / 100), static_cast<int16_t>(y * 32767 / 100)};
+                 },
+                 [&stick] { stick.reset(); }, [reply] { reply(QStringLiteral("OK")); }, context);
+    } else if (name == QStringLiteral("trigger")) {
+        // trigger L|R [MS]: the first controller's left or right trigger, held fully a moment.
+        const QString which = parts.value(1).toUpper();
+        if (!GameLoaded() || (which != QStringLiteral("L") && which != QStringLiteral("R"))) {
+            reply(GameLoaded() ? QStringLiteral("ERR trigger L|R [MS]") : QStringLiteral("ERR no game"));
+            return true;
+        }
+        const int side = which == QStringLiteral("L") ? 0 : 1;
+        auto& trigger = g_held_axes.triggers[side];
+        HoldAxis(2 + side, parts.size() > 2 ? parts.value(2).toInt() : 100, [&trigger] { trigger = 255; },
+                 [&trigger] { trigger.reset(); }, [reply] { reply(QStringLiteral("OK")); }, context);
+    } else if (name == QStringLiteral("pause")) {
+        // pause on|off: the game stands still, or goes on.
+        const QString how = parts.value(1);
+        if (!GameLoaded() || (how != QStringLiteral("on") && how != QStringLiteral("off"))) {
+            reply(GameLoaded() ? QStringLiteral("ERR pause on|off") : QStringLiteral("ERR no game"));
+            return true;
+        }
+        g_session->Pause(how == QStringLiteral("on"));
+        ok();
+    } else if (name == QStringLiteral("profile")) {
+        // profile PATH: the running game's script is replaced by this file until the game ends or
+        // the script is reloaded.
+        QFile file(rest);
+        if (!GameLoaded() || !file.open(QIODevice::ReadOnly)) {
+            reply(GameLoaded() ? QStringLiteral("ERR cannot read ") + rest : QStringLiteral("ERR no game"));
+            return true;
+        }
+        const std::string source = file.readAll().toStdString();
+        const std::string chunk = QFileInfo(rest).fileName().toStdString();
+        auto& engine = Reader::Engine::Instance();
+        const bool fine = engine.LoadProfile(chunk, source);
+        // The status that the page shows is told by whoever loads a script.
+        ReaderUi::ReaderSession::Instance().PostProfileStatus(
+            engine.GameId(), fine, fine ? static_cast<int>(engine.HookCount()) : 0,
+            fine ? std::string{} : engine.LastError());
+        reply(fine ? QStringLiteral("OK loaded") : QStringLiteral("ERR ") + QString::fromStdString(engine.LastError()));
+    } else if (name == QStringLiteral("iop") || name == QStringLiteral("vram") || name == QStringLiteral("watch") ||
+               name == QStringLiteral("watch-read") || name == QStringLiteral("watch-log")) {
+        // What only the core can do (reader_core_api.development). PS2: iop PATH and vram PATH
+        // write those memories to a file. Dreamcast, in a build with READER_WATCH: watch ADDR LEN
+        // [MAX], watch-read ADDR LEN [MAX], watch-log [clear].
+        if (!GameLoaded()) {
+            reply(QStringLiteral("ERR no game"));
+            return true;
+        }
+        std::string answer;
+        const int32_t result = g_session->Development((parts.size() > 1 ? name + u' ' + rest : name).toStdString(), answer);
+        const QString text = QString::fromStdString(answer);
+        if (result == 0) {
+            ok(text);
+        } else {
+            reply(QStringLiteral("ERR ") + (result < 0 ? QStringLiteral("this core has no such command") : text));
         }
     } else if (name == QStringLiteral("home")) {
         // home: the game ends and Furoshiki's page comes back (the program's menu does it).
@@ -446,12 +513,15 @@ bool HostCommand(const QString& name, const QStringList& parts, const QString& r
         g_end_game(g_end_game_context);
         ok();
     } else if (name == QStringLiteral("speed")) {
-        // speed N: the game's speed in percent (0: as fast as it goes).
+        // speed N|normal|turbo: the game's speed in percent (0 or turbo: as fast as it goes).
         if (g_session == nullptr) {
             reply(QStringLiteral("ERR no core"));
             return true;
         }
-        g_session->ApplySettings({{READER_CORE_SETTING_SPEED, parts.value(1).toStdString()}});
+        const QString speed = parts.value(1);
+        g_session->ApplySettings({{READER_CORE_SETTING_SPEED, speed == QStringLiteral("turbo")    ? "0"
+                                                              : speed == QStringLiteral("normal") ? "100"
+                                                                                                  : speed.toStdString()}});
         ok();
     } else {
         return g_program_commands && g_program_commands(name, parts, reply);

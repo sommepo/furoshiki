@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Furoshiki: one front for the reader apps, and (built with HOME_CORES) the one program that
-// plays their games itself, each emulator a core it loads.
+// Furoshiki: one program that plays the games of every console itself, each emulator a core it
+// loads.
 //   reader-home [--script FILE] [--dry-run] [--window] [--play FILE | --lines ID] [--pair LINK | LINK]
 // --script runs a test's commands (home_window.h); --dry-run starts no app and says what it
 // would have started; --window keeps it out of full screen whatever the settings say; --play
-// plays a game here at once, with the core whose console's files it is (HOME_CORES); --pair (or
+// plays a game here at once, with the core whose console's files it is; --pair (or
 // the link alone, as a URL handler for readersync: hands it) sets save sync up from a pairing
 // link and shows the settings window's Save sync tab.
 
@@ -18,22 +18,25 @@
 #include <QFile>
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QLockFile>
 #include <QMessageBox>
 #include <QSettings>
 #include "app_icon.h"
 #include "home_window.h"
+#include "hook_runner.h"
 #include "library.h"
+#include "restart.h"
+#include "settings_places.h"
 #include "reader/qt/reader_overlay.h"
 #include "reader/qt/reader_session.h"
 #ifndef READER_NO_SAVE_SYNC
 #include "pairing.h"
 #endif
-#ifdef HOME_CORES
 #include "line_titles.h"
 #include "main_window.h"
+#include "scene_store.h"
 #if !defined(_WIN32)
 #include <unistd.h>
-#endif
 #endif
 #if defined(_WIN32)
 #include <csignal>
@@ -132,6 +135,35 @@ void OpenLog() {
     }
 }
 
+/// Puts in place the settings that Import settings left for this start, before anything reads one.
+/// Returns what the page is to say about it, or nothing where none were left.
+QString ImportSettings(const QStringList& arguments) {
+    const QString folder = Home::SharedFolder() + QStringLiteral("/program");
+    QFile file(Home::SettingsFile::Waiting(folder));
+    if (!file.exists()) {
+        return {};
+    }
+    Home::Restart::WaitForFormer(arguments);
+    QLockFile lock(folder + QStringLiteral("/instance.lock"));
+    lock.setStaleLockTime(0);
+    if (!lock.tryLock(3000)) {
+        qInfo("settings: another Furoshiki is running; the import is left to it");
+        return {};
+    }
+    QString error;
+    const QJsonObject settings = file.open(QIODevice::ReadOnly) ? Home::SettingsFile::Parse(file.readAll(), error) : QJsonObject();
+    QSettings program;
+    const bool done = !settings.isEmpty() && Home::SettingsFile::Apply(settings, Home::SettingsFile::PlacesOf(program));
+    // Never tried again: settings changed after this start would be lost with it.
+    file.remove();
+    if (!done) {
+        qWarning("settings: the import could not be put in place");
+        return QStringLiteral("Couldn't import settings");
+    }
+    qInfo("settings: imported");
+    return QStringLiteral("Settings imported");
+}
+
 /// The program, from its window's first showing to Qt's last object: the games stopped, what
 /// was read written, the reader taken down (it belongs to the application object).
 int Run(int argc, char** argv) {
@@ -151,11 +183,22 @@ int Run(int argc, char** argv) {
         }
     }
     const bool moved = Home::MoveOldFolder();
+    // A card's link to a scene goes to the Furoshiki that is open. Before the log, which is that one's.
+    QString scene;
+    for (const QString& argument : app.arguments().mid(1)) {
+        if (!Home::Scenes::IdOf(argument).isEmpty()) {
+            scene = argument;
+        }
+    }
+    if (!scene.isEmpty() && Home::Scenes::HandOver(scene)) {
+        return 0;
+    }
     Home::ApplyChosenIcon();
     OpenLog();
     if (moved) {
         qInfo("Furoshiki: the folder of its former name (reader-home) is now %s", qPrintable(Home::SharedFolder()));
     }
+    const QString imported = ImportSettings(app.arguments());
     // A machine whose own fonts have no Japanese (a test without a display) names a font file.
     const QString font_file = qEnvironmentVariable("READER_HOME_FONT");
     if (!font_file.isEmpty()) {
@@ -195,23 +238,26 @@ int Run(int argc, char** argv) {
                                   .arg(folder));
         return 1;
     }
-#ifdef HOME_CORES
     // One window: Furoshiki's page, and the game a core plays in it.
     Home::MainWindow main_window;
     Home::HomeWindow& window = main_window.Home();
-#else
-    Home::HomeWindow window;
-#endif
     window.SetDryRun(arguments.contains(QStringLiteral("--dry-run")));
     window.SetWindowed(arguments.contains(QStringLiteral("--window")));
     window.ShowAsSet();
-#ifdef HOME_CORES
+    if (!imported.isEmpty()) {
+        window.Notify(imported);
+    }
     if (const int play = arguments.indexOf(QStringLiteral("--play")); play >= 0 && play + 1 < arguments.size()) {
         QString error;
         if (!main_window.Play(arguments[play + 1], QString(), error)) {
-            qWarning("--play: %s", qPrintable(error));
-            window.Notify(error); // on the page, which stays
+            if (!error.isEmpty()) { // empty when the page asks for the console's files instead
+                qWarning("--play: %s", qPrintable(error));
+                window.Notify(error); // on the page, which stays
+            }
         }
+    }
+    if (!scene.isEmpty()) {
+        main_window.OpenScene(scene);
     }
     // --lines ID: a title read from lines (line_titles.h), as its file among the apps' says.
     if (const int lines = arguments.indexOf(QStringLiteral("--lines")); lines >= 0 && lines + 1 < arguments.size()) {
@@ -246,7 +292,6 @@ int Run(int argc, char** argv) {
         }
     }
 #endif
-#endif
     const int at = arguments.indexOf(QStringLiteral("--script"));
     if (at >= 0 && at + 1 < arguments.size()) {
         QFile file(arguments[at + 1]);
@@ -254,7 +299,9 @@ int Run(int argc, char** argv) {
             window.RunScript(QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts));
         }
     }
-    return app.exec();
+    const int code = app.exec();
+    Home::Hooks::FinishStopped(); // a hook is out of its game before the program is gone
+    return code;
 }
 
 } // namespace
@@ -289,7 +336,6 @@ int main(int argc, char** argv) {
     LeavePackageLibrariesToThisProcess();
 #endif
     const int code = Run(argc, argv);
-#ifdef HOME_CORES
     // Application shutdown is complete. Loaded emulator cores keep threads and static objects
     // that do not tear down cleanly during DLL unload (on Windows, DLL exit runs after other
     // threads are terminated, causing hangs or crashes on join), so terminate the process directly.
@@ -298,7 +344,6 @@ int main(int argc, char** argv) {
     TerminateProcess(GetCurrentProcess(), static_cast<UINT>(code));
 #else
     _exit(code);
-#endif
 #endif
     return code;
 }

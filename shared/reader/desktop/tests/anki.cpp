@@ -413,6 +413,14 @@ public:
         QMutexLocker lock(&mutex);
         return notes;
     }
+    void Edit(qint64 id, const QString& field, const QString& value) {
+        QMutexLocker lock(&mutex);
+        for (Note& note : notes) {
+            if (note.id == id) {
+                note.fields.insert(field, value);
+            }
+        }
+    }
     [[nodiscard]] Note NoteOf(qint64 id) {
         QMutexLocker lock(&mutex);
         for (const Note& note : std::as_const(notes)) {
@@ -574,6 +582,12 @@ private:
             }
             return Result(QJsonValue());
         }
+        if (action == QStringLiteral("deleteNotes")) {
+            for (const QJsonValue& id : params.value(QStringLiteral("notes")).toArray()) {
+                notes.removeIf([&](const Note& note) { return note.id == id.toInteger(); });
+            }
+            return Result(QJsonValue());
+        }
         if (action == QStringLiteral("addTags")) {
             return Result(QJsonValue());
         }
@@ -657,6 +671,35 @@ TEST_CASE("CardDelivery: a new card gets its files under the names Anki stored t
     CardJob silent = CatJob(false, Duplicates::Allow);
     const CardDelivery::Delivered third = CardDelivery::Deliver(client, silent, CatMedia, OptionsWith({}));
     REQUIRE(anki.NoteOf(third.note).fields.value(Audio) == QStringLiteral("[sound:x_reader_home_1765500000000.ogg]"));
+}
+
+TEST_CASE("CardDelivery: a card is taken back only while every field is as it was sent", "[reader][anki][queue]") {
+    MockAnki anki;
+    AnkiConnectClient client(anki.Url());
+    const auto deliver = [&] {
+        CardJob job = CatJob(false, Duplicates::Allow);
+        return CardDelivery::Deliver(client, job, CatMedia, OptionsWith(Spoken));
+    };
+
+    const CardDelivery::Delivered untouched = deliver();
+    REQUIRE(CardDelivery::TakeBack(client, untouched) == CardDelivery::Taken::Removed);
+    REQUIRE(anki.Notes().isEmpty());
+    // Gone already: no failure.
+    REQUIRE(CardDelivery::TakeBack(client, untouched) == CardDelivery::Taken::Removed);
+
+    // Another word, another sentence, a style, a remark in a field that was left empty, and a
+    // picture taken out.
+    const QList<std::pair<QString, QString>> edits{{Word, QStringLiteral("犬")},
+                                                   {Sentence, QStringLiteral("another sentence")},
+                                                   {Word, QStringLiteral("<b>猫</b>")},
+                                                   {QStringLiteral("Notes"), QStringLiteral("mine")},
+                                                   {Picture, QString()}};
+    for (const auto& [field, value] : edits) {
+        const CardDelivery::Delivered card = deliver();
+        anki.Edit(card.note, field, value);
+        REQUIRE(CardDelivery::TakeBack(client, card) == CardDelivery::Taken::Changed);
+        REQUIRE(anki.NoteOf(card.note).id == card.note);
+    }
 }
 
 TEST_CASE("CardDelivery: an update never lands on a note of another note type", "[reader][anki][queue]") {

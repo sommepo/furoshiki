@@ -4,6 +4,7 @@
 #include "game_id.h"
 
 #include "catsystem2.h"
+#include "siglus.h"
 #include "kirikiri.h"
 #include "nscripter.h"
 
@@ -866,6 +867,7 @@ bool DreamcastOf(Track& track, Game& game) {
     return true;
 }
 
+
 Result IdentifyDisc(Disc& disc, Game& game) {
     // A Dreamcast disc's header is on its last data track (a GD-ROM's high-density area, a
     // CD's second session), which is where Flycast reads it.
@@ -1377,6 +1379,9 @@ std::string EngineOfProgram(const std::string& path) {
     }
     if (IsLucifenProgram(path)) {
         return "lucifen";
+    }
+    if (!Nscripter::Script(PathOf(path)).empty()) {
+        return "nscripter";
     }
     return {};
 }

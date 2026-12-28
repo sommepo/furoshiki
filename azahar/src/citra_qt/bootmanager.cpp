@@ -543,13 +543,6 @@ void GRenderWindow::mousePressEvent(QMouseEvent* event) {
     }
 
     auto pos = event->pos();
-    // Reader fork: a click on the game's own text is the reader's.
-    if (reader_filter && !reader_has_pointer &&
-        reader_filter->OnPointerPress(QPointF(pos), event->button() == Qt::LeftButton)) {
-        reader_has_pointer = true;
-        emit MouseActivity();
-        return;
-    }
     if (event->button() == Qt::LeftButton) {
         const auto [x, y] = ScaleTouch(pos);
         this->TouchPressed(x, y);
@@ -565,15 +558,6 @@ void GRenderWindow::mouseMoveEvent(QMouseEvent* event) {
     }
 
     auto pos = event->pos();
-    // Reader fork: the reader follows the pointer (a word it rests on can be looked up), and
-    // what it took with a press stays its own until the button is let go.
-    if (reader_filter) {
-        reader_filter->OnPointerMove(QPointF(pos));
-        if (reader_has_pointer) {
-            emit MouseActivity();
-            return;
-        }
-    }
     const auto [x, y] = ScaleTouch(pos);
     this->TouchMoved(x, y);
     InputCommon::GetMotionEmu()->Tilt(pos.x(), pos.y());
@@ -585,15 +569,6 @@ void GRenderWindow::mouseReleaseEvent(QMouseEvent* event) {
         return; // touch input is handled in TouchEndEvent
     }
 
-    // Reader fork
-    if (reader_has_pointer && event->button() == Qt::LeftButton) {
-        reader_has_pointer = false;
-        if (reader_filter) {
-            reader_filter->OnPointerRelease(QPointF(event->pos()));
-        }
-        return;
-    }
-
     if (event->button() == Qt::LeftButton)
         this->TouchReleased();
     else if (event->button() == Qt::RightButton)
@@ -602,31 +577,12 @@ void GRenderWindow::mouseReleaseEvent(QMouseEvent* event) {
 }
 
 void GRenderWindow::TouchBeginEvent(const QTouchEvent* event) {
-    // Reader fork: a finger put down on the game's own text is the reader's until it is
-    // lifted.
-    if (reader_filter) {
-        reader_touch_position = event->points().first().position();
-        if (reader_filter->OnPointerPress(reader_touch_position, true)) {
-            reader_has_touch = true;
-            return;
-        }
-    }
     // TouchBegin always has exactly one touch point, so take the .first()
     const auto [x, y] = ScaleTouch(event->points().first().position());
     this->TouchPressed(x, y);
 }
 
 void GRenderWindow::TouchUpdateEvent(const QTouchEvent* event) {
-    // Reader fork
-    if (reader_has_touch) {
-        if (!event->points().isEmpty()) {
-            reader_touch_position = event->points().first().position();
-            if (reader_filter) {
-                reader_filter->OnPointerMove(reader_touch_position);
-            }
-        }
-        return;
-    }
     QPointF pos;
     int active_points = 0;
 
@@ -645,14 +601,6 @@ void GRenderWindow::TouchUpdateEvent(const QTouchEvent* event) {
 }
 
 void GRenderWindow::TouchEndEvent() {
-    // Reader fork
-    if (reader_has_touch) {
-        reader_has_touch = false;
-        if (reader_filter) {
-            reader_filter->OnPointerRelease(reader_touch_position);
-        }
-        return;
-    }
     this->TouchReleased();
 }
 

@@ -37,6 +37,7 @@ public:
     [[nodiscard]] static bool IsAppsOwn(const QString& key);
     /// One-time migration that moves the default card button corner to the top right.
     void MoveCardCornerOnce();
+    void KeepPopupOpenOnce();
     ~ReaderSettings();
 
     [[nodiscard]] QVariant Value(const QString& key, const QVariant& fallback = {}) const;
@@ -275,7 +276,7 @@ public:
     /// The emulated button (a NativeButton number) that, held, lets the sticks steer a cursor
     /// over the game's picture. -1 for none.
     [[nodiscard]] int CursorButton() const;
-    /// The controller button that opens the Reader menu over the game; -1 for none (the
+    /// The controller button that opens the Quick menu over the game; -1 for none (the
     /// console's choice at first: reader/core/console.h).
     [[nodiscard]] int MenuButton() const;
     /// The controller button that pauses and resumes the statistics; -1 for none.
@@ -292,6 +293,9 @@ public:
     /// "l3", "r3", two buttons together ("select+a", "l3+r3", "lb+rb"), or "always" (whenever a
     /// line is on screen and no choice is up).
     [[nodiscard]] QString ReadStart() const;
+    /// Whose button marks the popup and the hints have over a game: "console", or "controller", which
+    /// is so until one is chosen (shared/controllers/game_marks.h).
+    [[nodiscard]] QString PadMarks() const;
     /// The state mark ("LOOKUP MODE") and the hint bar over the game while reading that way.
     [[nodiscard]] bool ReadMark() const;
     [[nodiscard]] bool ReadHints() const;
@@ -394,6 +398,8 @@ public:
     [[nodiscard]] QString AnkiModel() const;
     [[nodiscard]] QString AnkiFieldMap() const;
     [[nodiscard]] QString AnkiTags() const;
+    /// The fields' styles as a map like the templates' (Anki::FieldStyle), or empty: none set.
+    [[nodiscard]] QString AnkiFieldStyles() const;
     /// Default tags added to new cards before custom tags are configured: the app key
     /// ("ppsspp-reader"), or a custom default for multi-console apps (e.g. "furoshiki").
     static QString& AnkiTagsDefault();
@@ -405,6 +411,8 @@ public:
     /// A card asked for a word Anki has already brings that note up to date (the line, its
     /// picture and audio), where duplicates are not allowed.
     [[nodiscard]] bool AnkiUpdateExisting() const;
+    /// A state is kept with a card whose field has {scene}, and the card links to it. Furoshiki on the desktop alone.
+    [[nodiscard]] bool AnkiScenes() const;
     /// The first field of note type `model`, which is what Anki tells notes apart by, or
     /// empty when it was not recorded for this note type.
     [[nodiscard]] QString AnkiKeyField(const QString& model) const;
@@ -435,8 +443,6 @@ public:
     [[nodiscard]] int SaveSyncPort() const;
     /// True once the first-run save sync prompt has been shown.
     [[nodiscard]] bool SaveSyncAsked() const;
-    /// Whether another question of the first start (one of the KeySetup…Asked) was asked.
-    [[nodiscard]] bool SetupAsked(const QString& key) const;
     /// The service's address, or several separated by commas.
     [[nodiscard]] QString SaveSyncServer() const;
     [[nodiscard]] QString SaveSyncCode() const;
@@ -447,9 +453,6 @@ public:
     [[nodiscard]] QString StatsInstall();
 
     static const QString KeyAnkiAddressField;
-    /// The questions of the first start that were asked (each is asked once).
-    static const QString KeySetupDictionariesAsked;
-    static const QString KeySetupAnkiAsked;
     static const QString KeySaveSyncMode;
     static const QString KeySaveSyncPort;
     static const QString KeySaveSyncAsked;
@@ -466,6 +469,7 @@ public:
     static const QString KeyCardCorner;
     /// Marks that the one-time migration to the top-right card corner has run so later changes persist.
     static const QString KeyCardCornerMoved;
+    static const QString KeyPopupStaysOnce;
     static const QString KeyPopupScale;
     static const QString KeyPopupHeight;
     static const QString KeyPopupFit;
@@ -512,6 +516,7 @@ public:
     static const QString KeyReadSkipRank;
     static const QString KeyReadStepSkipRank;
     static const QString KeyReadMinReviews;
+    static const QString KeyPadMarks;
     static const QString KeyReadMark;
     static const QString KeyReadInputShown;
     static const QString KeyCursorSpeed;
@@ -554,11 +559,13 @@ public:
     static const QString KeyAnkiModel;
     static const QString KeyAnkiFields;
     static const QString KeyAnkiTags;
+    static const QString KeyAnkiFieldStyles;
     static const QString KeyAnkiConnectUrl;
     static const QString KeyAnkiConnectKey;
     static const QString KeyAnkiDuplicates;
     static const QString KeyAnkiDuplicatesAnywhere;
     static const QString KeyAnkiUpdateExisting;
+    static const QString KeyAnkiScenes;
     static const QString KeyAnkiKeyField;
 
 private:

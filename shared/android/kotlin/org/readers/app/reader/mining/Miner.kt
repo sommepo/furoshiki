@@ -156,9 +156,10 @@ class Miner(context: Context) {
 
         // Gather media (each step may finish asynchronously), then hand over to the worker.
         begin()
+        val order = asked()
         fun withAudio(picture: File?) {
             if (!wantsAudio) {
-                send(client, templates, presented, word, wordRange, picture, null, onSending, callback)
+                send(client, templates, presented, word, wordRange, picture, null, onSending, order, callback)
                 return
             }
             media!!.audioClip(
@@ -168,7 +169,7 @@ class Miner(context: Context) {
                 ReaderSession.audioFloorFor(presented.backlogId)
             ) { clip ->
                 if (clip == null || audio != ReaderSettings.CardAudio.ASK || question == null) {
-                    send(client, templates, presented, word, wordRange, picture, clip, onSending, callback)
+                    send(client, templates, presented, word, wordRange, picture, clip, onSending, order, callback)
                     return@audioClip
                 }
                 // A question left open does not hold up the end of the game.
@@ -176,11 +177,11 @@ class Miner(context: Context) {
                 question.ask(clip) { keep ->
                     if (keep != null) begin()
                     when (keep) {
-                        true -> send(client, templates, presented, word, wordRange, picture, clip, onSending, callback)
+                        true -> send(client, templates, presented, word, wordRange, picture, clip, onSending, order, callback)
 
                         false -> {
                             clip.delete()
-                            send(client, templates, presented, word, wordRange, picture, null, onSending, callback)
+                            send(client, templates, presented, word, wordRange, picture, null, onSending, order, callback)
                         }
 
                         null -> {
@@ -210,6 +211,7 @@ class Miner(context: Context) {
         picture: File?,
         clip: File?,
         onSending: (() -> Unit)?,
+        order: Long,
         callback: (Outcome) -> Unit
     ) {
         onSending?.invoke()
@@ -230,6 +232,7 @@ class Miner(context: Context) {
         val dictionaryKinds = settings.dictionaryKinds
         val dictionaryCategories = settings.dictionaryCategories
         val dictionaryTitles = dictionaryTitles(templates.values)
+        val styles = CardBuilder.parseMapping(settings.ankiFieldStyles)
         worker.execute {
             val outcome = try {
                 val reached = answers(client)
@@ -245,9 +248,11 @@ class Miner(context: Context) {
                     wordAudioName = word?.takeIf { CardBuilder.needsWordAudio(templates.values) }
                         ?.let { WordAudio.fileName(it.expression, it.reading) }
                 )
+                val keyField = (if (reached) fieldOf(client, model) else fieldOf(model)).orEmpty()
                 val job = CardJob(
                     deck, model, CardBuilder.tags(tags, card), duplicates, settings.ankiUpdateExisting, scope,
-                    (if (reached) fieldOf(client, model) else fieldOf(model)).orEmpty(), templates, CardBuilder.build(templates, card),
+                    // Anki tells notes apart by the key field: it is written without a style.
+                    keyField, templates, CardBuilder.build(templates, card, styles - keyField),
                     picture = card.screenshotName.orEmpty(), clip = card.audioName.orEmpty(),
                     wordAudio = card.wordAudioName.orEmpty(),
                     wordExpression = word?.expression.orEmpty(), wordReading = word?.reading.orEmpty(),
@@ -256,7 +261,7 @@ class Miner(context: Context) {
                 if (!reached) {
                     val id = queue(context).keep(job, picture, clip)
                         ?: throw AnkiException(context.getString(R.string.reader_card_not_kept))
-                    last = LastCard(client, 0, id)
+                    last = LastCard(client, order, null, id)
                     keepTrying(context)
                     Outcome.Queued
                 } else {
@@ -272,7 +277,7 @@ class Miner(context: Context) {
                             Outcome.Updated(delivered.note, delivered.existing)
                         }
                         CardDelivery.Kind.ADDED -> {
-                            last = LastCard(client, delivered.note)
+                            last = LastCard(client, order, delivered)
                             Outcome.Added(delivered.note, deck.takeIf { it != usualDeck })
                         }
                     }
@@ -341,7 +346,7 @@ class Miner(context: Context) {
         Log.info("[Reader] A card that waited reached Anki (${delivered.kind})")
         learn(entry.job, delivered)
         if (last?.waiting == entry.id) {
-            last = if (delivered.kind == CardDelivery.Kind.ADDED) LastCard(client, delivered.note) else null
+            last = if (delivered.kind == CardDelivery.Kind.ADDED && !delivered.guessed) LastCard(client, last?.order ?: 0, delivered) else null
         }
     }
 
@@ -395,12 +400,26 @@ class Miner(context: Context) {
     }
 
     /**
-     * Takes the last card made back out of Anki, after a card that is still being sent. [callback]
-     * runs on the main thread: whether a card was removed, and the reason when Anki refused.
+     * Takes the last card asked for back out of Anki, once it was sent. A note that is not as it
+     * was added any more stays. [callback] runs on the main thread: whether a card was removed,
+     * and the reason when it was not. Main thread.
      */
     fun undo(callback: (undone: Boolean, failure: String?) -> Unit) {
+        val press = asked()
+        // Not on the worker: the card waited for is sent there.
+        Thread({
+            if (awaitCards(UNDO_WAITS_MS)) {
+                undo(press, callback)
+            } else {
+                main.post { callback(false, context.getString(R.string.reader_undo_still_sending)) }
+            }
+        }, "ReaderAnkiUndo").start()
+    }
+
+    private fun undo(press: Long, callback: (undone: Boolean, failure: String?) -> Unit) {
         worker.execute {
-            val card = last
+            // A card asked for after the undo is not the one that was meant.
+            val card = last?.takeIf { it.order < press }
             var failure: String? = null
             var undone = false
             if (card != null) {
@@ -408,10 +427,10 @@ class Miner(context: Context) {
                     if (card.waiting != null) {
                         // False when it left the queue some other way.
                         undone = queue(context).discard(card.waiting)
-                    } else {
-                        undone = true
-                        card.client.deleteNote(card.note)
-                        index.remove(card.note)
+                    } else if (card.added != null) {
+                        undone = CardDelivery.takeBack(card.client, card.added) == CardDelivery.Taken.REMOVED
+                        if (undone) index.remove(card.added.note)
+                        else failure = context.getString(R.string.reader_undo_changed)
                     }
                     last = null
                 } catch (e: Exception) {
@@ -527,17 +546,13 @@ class Miner(context: Context) {
                     val field = fieldOf(client, model)
                     val keys = cards.map { card -> field?.let { keyIn(it, templates, card)?.second } }
                     val asked = keys.filterNotNull()
-                    val found = if (field == null) emptyList() else client.findNotesEach(scope, field, asked)
                     val source = field?.let { sourceOf(it, scope) }
+                    val found = if (source == null) emptyList() else index.ask(client, source, asked)
                     // The field may have been learnt just now: the copy of the deck can be made.
                     source?.let { keepIndex(client, it) }
                     var next = 0
                     Confirmed(true, keys.map { key ->
-                        if (key == null || source == null) {
-                            null
-                        } else {
-                            found[next++].also { index.learn(source, key, it) }
-                        }
+                        if (key == null || source == null) null else found[next++]
                     })
                 }
             } catch (e: Exception) {
@@ -806,8 +821,8 @@ class Miner(context: Context) {
         /** Reads the deck into [index], without holding up cards or questions. */
         private val indexer = Executors.newSingleThreadExecutor { r -> Thread(r, "ReaderAnkiIndex") }
 
-        /** [waiting]: its id in the queue, while it has not reached Anki. */
-        private class LastCard(val client: AnkiClient, val note: Long, val waiting: String? = null)
+        /** [order]: when it was asked for ([asked]). [waiting]: its id in the queue, while it has not reached Anki. */
+        private class LastCard(val client: AnkiClient, val order: Long, val added: CardDelivery.Delivered?, val waiting: String? = null)
 
         @Volatile
         private var cards: CardQueue? = null
@@ -866,6 +881,10 @@ class Miner(context: Context) {
         // about the audio is open.
         private val underWay = Object()
         private var sending = 0
+        private var presses = 0L
+
+        /** The place of a card, or of an undo, in the order they were asked for. */
+        private fun asked(): Long = synchronized(underWay) { ++presses }
 
         private fun begin() = synchronized(underWay) { ++sending }
 
@@ -952,6 +971,7 @@ class Miner(context: Context) {
         private const val INDEX_FILE = "reader/anki_index.json"
         private const val QUIET_AFTER_FAILURE_MS = 20_000L
         private const val QUICK_CONNECT_MS = 1_500
+        private const val UNDO_WAITS_MS = 20_000L
         private const val RETRY_MS = 90_000L
         private const val FIRST_TRY_MS = 5_000L
         private const val QUICK_READ_MS = 5_000

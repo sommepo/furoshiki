@@ -247,6 +247,7 @@ void Recorder::Finish(u64 frame) {
     FlushHooks();
     Write(std::format("end {}", frame));
     finished = true;
+    sink = nullptr;
 }
 
 void Recorder::Loaded(u64 frame) {

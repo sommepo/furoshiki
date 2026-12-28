@@ -30,6 +30,7 @@ class PadNamesTest {
     fun tearDown() {
         PopupKeys.buttons = emptyMap()
         PadNames.use(PadNames.XBOX)
+        PadNames.setGame(null)
     }
 
     @Test
@@ -91,5 +92,38 @@ class PadNamesTest {
         assertEquals("B", keys.getString("add"))
         assertEquals("Y", keys.getString("more"))
         assertEquals("X", keys.getString("addAudio"))
+    }
+
+    @Test
+    fun aGameMayShowTheConsolesMarks() {
+        PadNames.setGame("ps2")
+        val keys = PadNames.popupKeys(PadNames.overGame(context), reading = true)
+        assertEquals("△", keys.getString("add"))
+        assertEquals("□", keys.getString("addAudio"))
+        assertEquals("L2", keys.getString("left"))
+        assertEquals("a menu keeps the controller's", "Y", PadNames.current(context).north)
+        // By place, as this app hands a Nintendo console its buttons: the right one is its A.
+        PadNames.setGame("3ds")
+        assertEquals("A", PadNames.overGame(context).east)
+        assertEquals("X", PadNames.popupKeys(PadNames.overGame(context), reading = false).getString("add"))
+        // A PC game has no marks of its own.
+        PadNames.setGame("system4")
+        assertEquals(PadNames.current(context), PadNames.overGame(context))
+        PadNames.setGame(null)
+        assertEquals("Y", PadNames.overGame(context).north)
+    }
+
+    @Test
+    fun theConsolesMarksFollowTheButtonMap() {
+        // △ put on the right button and ○ on the top one.
+        PopupKeys.buttons = mapOf(
+            KeyEvent.KEYCODE_BUTTON_B to "north", KeyEvent.KEYCODE_BUTTON_Y to "east",
+            KeyEvent.KEYCODE_BUTTON_A to "south", KeyEvent.KEYCODE_BUTTON_X to "west",
+        )
+        PadNames.setGame("ps2", mapOf("north" to "east", "east" to "north"))
+        val keys = PadNames.popupKeys(PadNames.overGame(context), reading = false)
+        assertEquals("the popup's card button is still the game's triangle", "△", keys.getString("add"))
+        assertEquals("○", keys.getString("more"))
+        assertEquals("△", PadNames.overGame(context).east)
     }
 }

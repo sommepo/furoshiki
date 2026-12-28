@@ -95,16 +95,17 @@ object ReaderGlue : ReaderNative.Frontend {
             ScreenTextLayer.geometryOf = { secondary, width, height -> twoScreens(secondary, width, height) }
             surface.setOnTouchListener { _, event -> second?.active != true && fingerOnLower(event) }
         } else if (Console.KEY == "psvita" || Console.KEY == "switch" ||
-            io.github.sommepo.furoshiki.Places.isPcEngine(Console.KEY)
+            io.github.sommepo.furoshiki.Places.hasMouse(Console.KEY)
         ) {
             surface.setOnTouchListener { view, event -> fingerOnPicture(view, event) }
         }
         // A PC game is played with a mouse: the reader's cursor is that mouse too.
-        if (io.github.sommepo.furoshiki.Places.isPcEngine(Console.KEY)) {
+        if (io.github.sommepo.furoshiki.Places.hasMouse(Console.KEY)) {
             mouse = GameMouse(surface).also { HoverCursor.gameMouse = it }
         }
         val layer = ReaderOverlay(activity, readerHost, secondary = false)
         layer.gameSurface = surface
+        layer.gameHasMouse = Console.KEY == "pc98"
         layer.visibility = View.GONE
         activity.addContentView(
             layer,

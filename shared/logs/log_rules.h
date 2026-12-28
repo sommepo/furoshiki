@@ -19,6 +19,10 @@ namespace Logs {
 /// is no secret.
 [[nodiscard]] std::set<std::string> SecretsIn(std::string_view text);
 
+/// Whether a setting of this name keeps something private: a password, a token, a key, or an
+/// address. In any case.
+[[nodiscard]] bool PrivateName(std::string_view name);
+
 /// The text with `secrets`, and what reads as a password, a token or a key in it, written "[hidden]".
 [[nodiscard]] std::string Redact(std::string_view text, const std::set<std::string>& secrets);
 

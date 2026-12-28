@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// The Dictionaries page's work, on the reader's database (dictionary_shelf.h). What the old
-// Dictionaries window did (shared/reader/qt/reader_dialogs.cpp, Dictionaries), without a window:
+// The Dictionaries page's work, on the reader's database (dictionary_shelf.h):
 // an import runs on a thread of its own and the page shows how far it is.
 
 #ifdef _WIN32

@@ -25,6 +25,9 @@ namespace ReaderApp {
  * word in between goes into it too (Learn, Add). It is kept in a file, so that it answers
  * from the start when the app starts again, also while Anki is closed.
  *
+ * A first reading that breaks off is taken up where it stopped the next time. Until it is whole,
+ * Find says of the notes read so far that they are there, and never that a word is absent.
+ *
  * Safe to use from several threads.
  */
 class AnkiIndex {
@@ -55,13 +58,16 @@ public:
     static constexpr int PageSize = 200;
     static constexpr qint64 RefreshAfterMs = 3 * 60 * 1000;
     static constexpr qint64 RefillAfterMs = 30 * 60 * 1000;
+    /// How long a reading that broke off is gone on with: "edited:1" covers one day.
+    static constexpr qint64 PartLastsMs = 12 * 60 * 60 * 1000;
 
     [[nodiscard]] Found Find(const Source& source, const QString& value) const;
     [[nodiscard]] bool ReadyFor(const Source& source) const;
     [[nodiscard]] Due WhatIsDue(const Source& source, qint64 now) const;
 
     /// Reads every note of the source from Anki and holds those instead of what it held.
-    /// Stops early, keeping what it held, when `cancelled` says so. Throws AnkiError.
+    /// Stops early, keeping what it held, when `cancelled` says so. Throws AnkiError. Either way
+    /// the next call goes on from the notes already read. The newest notes are read first.
     void Fill(AnkiConnectClient& client, const Source& source, qint64 now,
               const std::function<bool()>& cancelled = {});
     /// Reads the notes changed in the last day (Anki's "edited:1") and holds them as they are
@@ -76,6 +82,10 @@ public:
     [[nodiscard]] bool ReviewIsDue(const Source& source, int min, qint64 now) const;
     /// Whether one of `notes` has a card reviewed `min` times; nothing before Anki was asked.
     [[nodiscard]] std::optional<bool> Reviewed(const Source& source, int min, const QList<qint64>& notes) const;
+    /// Asks Anki which notes it has for each of `values`, in their order, and learns the answers.
+    /// Anki compares a field as it is stored: a word with markup around it is not found by its
+    /// text, so notes this copy knows are read again before they count as gone. Throws AnkiError.
+    QList<QList<qint64>> Ask(AnkiConnectClient& client, const Source& source, const QStringList& values);
     /// What Anki said it has for `value`: no notes, or these.
     void Learn(const Source& source, const QString& value, const QList<qint64>& notes);
     /// A note that was just added with `value`.
@@ -94,21 +104,37 @@ public:
     [[nodiscard]] static QString Normal(const QString& value);
 
 private:
-    void Put(qint64 id, const QString& value);
-    void Drop(qint64 id);
-    [[nodiscard]] static QHash<qint64, QString> Read(AnkiConnectClient& client,
-                                                     const QList<qint64>& ids,
-                                                     const QString& field,
-                                                     const std::function<bool()>& cancelled,
-                                                     bool& stopped);
+    /// Notes by their id and by their value.
+    struct Notes {
+        QHash<QString, QList<qint64>> by_value;
+        QHash<qint64, QString> value_of;
+
+        void Put(qint64 id, const QString& value);
+        void Drop(qint64 id);
+        /// What Anki said it has for the value `key`: the others were deleted or changed.
+        void Learn(const QString& key, const QList<qint64>& notes);
+    };
+    /// A reading of the whole deck that is not finished: what was read, and since when.
+    struct Part {
+        Source source;
+        qint64 begun{};
+        qsizetype page{PageSize};
+        Notes notes;
+    };
+    /// Changes what is kept for `source`: the copy, and a reading under way. `mutex` is held.
+    void Each(const Source& source, const std::function<void(Notes&)>& change);
+    /// Gives `take` the values of `field` of `ids`, a page at a time. False when called off.
+    static bool Read(AnkiConnectClient& client, const QList<qint64>& ids, const QString& field,
+                     const std::function<bool()>& cancelled, qsizetype page,
+                     const std::function<void(const QHash<qint64, QString>&)>& take);
 
     mutable QMutex mutex;
     Source held;
     bool ready{};
     qint64 filled_at{};
     qint64 refreshed_at{};
-    QHash<QString, QList<qint64>> by_value;
-    QHash<qint64, QString> value_of;
+    Notes all;
+    std::optional<Part> part;
     Source reviewed_source;
     int reviewed_min{};
     qint64 reviewed_at{};

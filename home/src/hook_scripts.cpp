@@ -146,13 +146,16 @@ QString Compact(const QString& text) {
     return out;
 }
 
-/// The words of a name that say which game it is.
+/// The words of a name that say which game it is. The usual names of folders that hold many games
+/// say nothing: "Games" is also a word in the titles of a few games.
 QSet<QString> WordsOf(const QString& text) {
     static const QSet<QString> plain{QStringLiteral("the"), QStringLiteral("and"), QStringLiteral("game"), QStringLiteral("launcher"), QStringLiteral("x64"),
                                      QStringLiteral("x86"), QStringLiteral("win"), QStringLiteral("win32"), QStringLiteral("win64"), QStringLiteral("windows"),
                                      QStringLiteral("steam"), QStringLiteral("exe"), QStringLiteral("bin"), QStringLiteral("app"), QStringLiteral("data"),
                                      QStringLiteral("common"), QStringLiteral("steamapps"), QStringLiteral("program"), QStringLiteral("files"), QStringLiteral("dmm"),
-                                     QStringLiteral("edition"), QStringLiteral("version"), QStringLiteral("ver"), QStringLiteral("for"), QStringLiteral("of")};
+                                     QStringLiteral("edition"), QStringLiteral("version"), QStringLiteral("ver"), QStringLiteral("for"), QStringLiteral("of"),
+                                     QStringLiteral("games"), QStringLiteral("downloads"), QStringLiteral("desktop"), QStringLiteral("documents"), QStringLiteral("users"),
+                                     QStringLiteral("library"), QStringLiteral("visual"), QStringLiteral("novel"), QStringLiteral("novels"), QStringLiteral("eroge")};
     QSet<QString> words;
     // A name's words, its camel case parted too: "ChaosChild" -> chaos, child.
     QString spaced;
@@ -188,11 +191,8 @@ QString EmulatorPlatform(const QString& program) {
     }
     return {};
 }
-} // namespace
-
-QList<Script> Suggest(const QList<Script>& scripts, const QString& program, const QString& path, const QString& window, int most) {
-    const QString emulator = EmulatorPlatform(program);
-    // The game's IDs its window shows: a Switch title's sixteen figures, a Sony disc's "ULJM05887".
+/// The IDs a window's title shows: a Switch title's sixteen figures, a Sony disc's "ULJM05887".
+QSet<QString> IdsIn(const QString& window) {
     QSet<QString> ids;
     static const QRegularExpression switch_id(QStringLiteral("\\b([0-9A-Fa-f]{16})\\b")), disc_id(QStringLiteral("\\b([A-Z]{4})[-_ ]?(\\d{5})\\b"));
     for (auto each = switch_id.globalMatch(window); each.hasNext();) {
@@ -202,7 +202,15 @@ QList<Script> Suggest(const QList<Script>& scripts, const QString& program, cons
         const auto match = each.next();
         ids.insert(match.captured(1) + match.captured(2));
     }
-    // What says the game's name: its file, its folders (not the plain ones), its window's title.
+    return ids;
+}
+
+bool HasId(const Script& script, const QSet<QString>& ids) {
+    return !script.id.isEmpty() && ids.contains(QString(script.id).remove(QLatin1Char('-')).toUpper());
+}
+
+/// What says a game's name: its file, its folders (not the plain ones), its window's title.
+QStringList NamesOf(const QString& program, const QString& path, const QString& window) {
     QStringList names{QFileInfo(program).completeBaseName(), window};
     const QStringList parts = QString(path).replace(QLatin1Char('\\'), QLatin1Char('/')).split(QLatin1Char('/'), Qt::SkipEmptyParts);
     for (int i = static_cast<int>(parts.size()) - 2, taken = 0; i >= 0 && taken < 2; --i) {
@@ -215,6 +223,55 @@ QList<Script> Suggest(const QList<Script>& scripts, const QString& program, cons
             break; // steamapps/common/<the game>: that is its name
         }
     }
+    return names;
+}
+
+/// Whether a script is for games of this program's kind. A PC game's are the PC's scripts and
+/// those of no console; an emulator's are its console's.
+bool ForProgram(const Script& script, const QString& emulator) {
+    return (emulator.isEmpty() ? script.platform == QStringLiteral("PC") || script.platform == QStringLiteral("OTHER") : script.platform == emulator) &&
+           script.file.compare(QStringLiteral("PC_AIO.js"), Qt::CaseInsensitive) != 0; // the one that tries every game
+}
+} // namespace
+
+std::optional<Script> Known(const QList<Script>& scripts, const QString& program, const QString& path, const QString& window) {
+    const QString emulator = EmulatorPlatform(program);
+    const QSet<QString> ids = IdsIn(window);
+    QSet<QString> names;
+    static const QRegularExpression version(QStringLiteral("(?:ver|version|v)\\d+$"));
+    for (const QString& name : NamesOf(program, path, window)) {
+        if (const QString c = Compact(name).remove(version); c.size() >= 4) {
+            names.insert(c);
+        }
+    }
+    QList<Script> found;
+    for (const Script& script : scripts) {
+        if (!ForProgram(script, emulator)) {
+            continue;
+        }
+        if (HasId(script, ids)) {
+            return script;
+        }
+        // Its names: "Sen no Kiseki / Trails of Cold Steel", "Muv-Luv Alternative (マブラヴ …)".
+        static const QRegularExpression between(QStringLiteral("\\s/\\s|[()\\[\\]（）【】]"));
+        QStringList own = script.name.split(between, Qt::SkipEmptyParts);
+        own.append(script.name);
+        if (std::any_of(own.cbegin(), own.cend(), [&](const QString& name) { return names.contains(Compact(name)); })) {
+            found.append(script);
+        }
+    }
+    if (found.size() > 1) {
+        // One game's editions: Steam's script for Steam's copy, another for any other.
+        const bool steam = path.contains(QStringLiteral("steamapps"), Qt::CaseInsensitive);
+        found.removeIf([&](const Script& script) { return script.file.contains(QStringLiteral("_Steam_"), Qt::CaseInsensitive) != steam; });
+    }
+    return found.size() == 1 ? std::optional(found.first()) : std::nullopt;
+}
+
+QList<Script> Suggest(const QList<Script>& scripts, const QString& program, const QString& path, const QString& window, int most) {
+    const QString emulator = EmulatorPlatform(program);
+    const QSet<QString> ids = IdsIn(window);
+    const QStringList names = NamesOf(program, path, window);
     QSet<QString> words;
     QStringList compacts;
     for (const QString& name : names) {
@@ -225,15 +282,11 @@ QList<Script> Suggest(const QList<Script>& scripts, const QString& program, cons
     }
     QList<QPair<int, Script>> scored;
     for (const Script& script : scripts) {
-        // A PC game's: the PC's scripts and those of no console; an emulator's: its console's.
-        if (emulator.isEmpty() ? script.platform != QStringLiteral("PC") && script.platform != QStringLiteral("OTHER") : script.platform != emulator) {
+        if (!ForProgram(script, emulator)) {
             continue;
         }
-        if (script.file.compare(QStringLiteral("PC_AIO.js"), Qt::CaseInsensitive) == 0) {
-            continue; // the one that tries every game
-        }
         int score = 0;
-        if (!script.id.isEmpty() && ids.contains(QString(script.id).remove(QLatin1Char('-')).toUpper())) {
+        if (HasId(script, ids)) {
             score += 100;
         }
         const QString own = Compact(script.name);

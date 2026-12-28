@@ -272,6 +272,55 @@ const __furoshiki = (function () {
     }
 })();
 
+// How many functions of the game the script has hooked: a script that finds nothing to hook still
+// loads without an error. Frida's own Interceptor cannot be changed, so the script gets one that
+// counts; Furoshiki's own hooks use the real one.
+const furoshikiInterceptor = Interceptor;
+(function () {
+    const real = furoshikiInterceptor;
+    let live = 0, told = -1;
+    const counting = {};
+    for (const name of Object.getOwnPropertyNames(real)) {
+        if (typeof real[name] === 'function') {
+            counting[name] = real[name].bind(real);
+        } else {
+            Object.defineProperty(counting, name, { enumerable: true, get() { return real[name]; }, set(value) { real[name] = value; } });
+        }
+    }
+    counting.attach = function () {
+        const listener = real.attach.apply(real, arguments);
+        live++;
+        let gone = false;
+        const letGo = listener.detach;
+        try {
+            listener.detach = function () {
+                if (!gone) {
+                    gone = true;
+                    live--;
+                }
+                return letGo.call(listener);
+            };
+        } catch (e) { /* counted for good */ }
+        return listener;
+    };
+    counting.replace = function () {
+        const result = real.replace.apply(real, arguments);
+        live++;
+        return result;
+    };
+    counting.detachAll = function () {
+        live = 0;
+        return real.detachAll();
+    };
+    globalThis.Interceptor = counting;
+    setInterval(() => {
+        if (live !== told) {
+            told = live;
+            console.log('[furoshiki] hooks: ' + live);
+        }
+    }, 250);
+})();
+
 // Block controller input from reaching the game while Furoshiki's dictionary popup owns the
 // gamepad, preventing popup navigation (such as D-pad input) from advancing the game. Furoshiki
 // maintains a 1-byte flag file (FUROSHIKI_PAD_FILE, prepended by Hooks::Runner) set to '1' while
@@ -317,7 +366,7 @@ const __furoshiki = (function () {
         const key = address.toString();
         if (hooked[key]) return false;
         hooked[key] = true;
-        Interceptor.attach(address, callbacks);
+        furoshikiInterceptor.attach(address, callbacks);
         return true;
     }
     function guid(text) {

@@ -129,7 +129,7 @@ with several statements, loops) 84; UTF-32 52; a regular expression of Shift-JIS
 call 22; big-endian 6; a filter not in the tables 2. Agent's: a handler that does more than read
 and replace 271, PS2's (`setHookEE`, its own register reads) 9, a handler not found 14, an entry
 not read 18, others 16; five scripts converted in part. `core-hooks count` (built with the tests:
-`build-desktop/core-hooks count LUNA_EMULATORS AGENT_SCRIPTS`) says it again for any checkout;
+`home/build-desktop/core-hooks count LUNA_EMULATORS AGENT_SCRIPTS`) says it again for any checkout;
 `core-hooks why LUNA AGENT ID` says why one game's rows did not convert;
 `core-hooks profile LUNA AGENT CONSOLE ID` prints a game's description.
 

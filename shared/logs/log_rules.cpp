@@ -66,8 +66,9 @@ bool SecretName(std::string_view name) {
            EndsWithOneOf(name, {"_key", "code"}) || name == "key";
 }
 
+/// An Anki note's field that an address is written to ("reader_anki_address_field") is no address.
 bool AddressName(std::string_view name) {
-    return HasOneOf(name, {"address", "server", "host"}) || name.ends_with("url");
+    return !name.ends_with("_field") && (HasOneOf(name, {"address", "server", "host"}) || name.ends_with("url"));
 }
 
 /// Whether a value kept under a secret's name can be one: no path, no list, no address, no text.
@@ -406,6 +407,11 @@ std::string_view Start(std::string_view text, int count) {
 }
 
 } // namespace
+
+bool PrivateName(std::string_view name) {
+    const std::string lower = AsciiLower(name);
+    return SecretName(lower) || AddressName(lower);
+}
 
 std::set<std::string> SecretsIn(std::string_view text) {
     std::set<std::string> found;

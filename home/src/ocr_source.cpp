@@ -26,13 +26,14 @@ qint64 AudioChangeStart() {
     return std::max<qint64>(0, now - half_tick);
 }
 
-ReaderApp::TextLine LineOf(const QString& text, qint64 sequence, qint64 audio) {
+ReaderApp::TextLine LineOf(const QString& text, const QString& speaker, qint64 sequence, qint64 audio) {
     ReaderApp::TextLine line;
     line.sequence = sequence;
     // Where it is in the computer's sound, as cards cut it (loopback_audio.h), from when the box changed.
     line.audio_position = audio;
     line.channel = ReaderApp::ChannelDialogue();
     line.text = text;
+    line.speaker = speaker;
     line.source_id = Lines::SourceId(text);
     return line;
 }
@@ -57,7 +58,7 @@ OcrSource::OcrSource(QObject* parent) : ReaderUi::ReadingSource(parent) {
         for (const qint64 id : replaced) {
             const auto before = handed.constFind(id);
             if (before != handed.constEnd()) {
-                ReaderUi::ReaderSession::Instance().TakeBack(LineOf(*before, 0, -1));
+                ReaderUi::ReaderSession::Instance().TakeBack(LineOf(*before, {}, 0, -1));
                 handed.erase(before);
             }
             const auto audio_it = handed_audio.constFind(id);
@@ -68,16 +69,21 @@ OcrSource::OcrSource(QObject* parent) : ReaderUi::ReadingSource(parent) {
                 handed_audio.erase(audio_it);
             }
         }
-        const qint64 audio = inherited_audio >= 0 ? inherited_audio : (audio_began >= 0 ? audio_began : AudioNow());
+        const qint64 audio = inherited_audio >= 0 ? inherited_audio : (audio_began >= 0 && !read.apart ? audio_began : AudioNow());
         handed.insert(read.id, read.text);
         handed_audio.insert(read.id, audio);
         last_id = read.id;
         boxes = read.boxes;
         on_screen = true;
-        audio_began = -1;
-        began_seen = -1;
-        gate.ResetChange();
-        emit Line(LineOf(read.text, ++sequence, audio));
+        if (!read.apart) {
+            audio_began = -1;
+            began_seen = -1;
+            gate.ResetChange();
+        }
+        emit Line(LineOf(read.text, read.speaker, ++sequence, audio));
+        if (!read.apart) {
+            emit Took(read.text, !replaced.isEmpty());
+        }
         emit ScreenChanged();
     });
     connect(&client, &OcrClient::OnScreen, this, [this](qint64 id) {
@@ -119,6 +125,7 @@ bool OcrSource::Start(const Lines::Title& title_, const Lines::OcrSettings& use,
         qInfo("ocr: the window \"%s\" isn't open; waiting for it", qUtf8Printable(title.window));
     }
     running = true;
+    ++reading;
     sequence = 0;
     began_seen = audio_began = -1;
     gate.Reset();
@@ -153,6 +160,7 @@ void OcrSource::Change(const Lines::Title& title_, const Lines::OcrSettings& use
     }
     const bool other = title_.window != title.window || title_.process != title.process;
     title = title_;
+    ++reading;
     Watch();
     if (other) {
         window = {};
@@ -263,7 +271,19 @@ void OcrSource::Tick() {
         place = now;
         emit ScreenChanged();
     }
-    const QImage picture = Windows::Grab(window);
+    // Beside the window's thread: a game that hangs answers when it can, and is not asked again
+    // before that.
+    if (Windows::Grabbing(window)) {
+        return;
+    }
+    Windows::GrabAside(window, this, [this, asked = reading](const QImage& got) {
+        if (running && asked == reading) {
+            Pictured(got);
+        }
+    });
+}
+
+void OcrSource::Pictured(const QImage& picture) {
     if (!picture.isNull()) {
         // Track when the watched area first starts changing so audio timestamps do not lag
         // behind OCR's stabiliser and inference latency.

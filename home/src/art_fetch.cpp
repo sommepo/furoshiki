@@ -194,6 +194,8 @@ QString VndbPlatform(const QString& system) {
         {QStringLiteral("PlayStation Vita"), QStringLiteral("psv")},
         {QStringLiteral("Dreamcast"), QStringLiteral("drc")},
         {QStringLiteral("Nintendo DS"), QStringLiteral("nds")},
+        {QStringLiteral("Sega Saturn"), QStringLiteral("sat")},
+        {QStringLiteral("NEC PC-98"), QStringLiteral("p98")},
     };
     for (const auto& [name, code] : known) {
         if (name == system) {
@@ -473,7 +475,8 @@ namespace {
 int ScreenScraperSystem(const QString& platform) {
     static const QHash<QString, int> systems{{QStringLiteral("psp"), 61}, {QStringLiteral("ps1"), 57}, {QStringLiteral("ps2"), 58},
                                              {QStringLiteral("psv"), 62}, {QStringLiteral("drc"), 23}, {QStringLiteral("n3d"), 17},
-                                             {QStringLiteral("swi"), 225}, {QStringLiteral("nds"), 15}};
+                                             {QStringLiteral("swi"), 225}, {QStringLiteral("nds"), 15},
+                                             {QStringLiteral("sat"), 22}, {QStringLiteral("p98"), 208}};
     return systems.value(platform, 0);
 }
 

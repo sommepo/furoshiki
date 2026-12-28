@@ -58,16 +58,16 @@ bool HookKitHere(int way, const QString& shared) {
 /// Returns the ordered option codes for the Match step: matching Agent script indices (0+),
 /// -1 (search scripts), -2 (LunaHook), -3 (Textractor), and -4 (OCR). When no Agent script
 /// matches the process, OCR is placed first as the primary fallback.
-QList<int> MatchRows(const HomeWindow::HookSteps& h) {
+QList<int> MatchRows(const HomeWindow::HookSteps& h, bool with_ocr) {
     QList<int> rows;
     for (int i = 0; i < h.matches.size(); ++i) {
         rows.append(i);
     }
-    if (h.matches.isEmpty()) {
+    if (h.matches.isEmpty() && with_ocr) {
         rows.append(-4);
     }
     rows += {-1, -2, -3};
-    if (!h.matches.isEmpty()) {
+    if (!h.matches.isEmpty() && with_ocr) {
         rows.append(-4);
     }
     return rows;
@@ -278,7 +278,7 @@ void HomeWindow::HookAccept() {
         }
         return;
     case Wizard::Match: {
-        const QList<int> rows = MatchRows(h);
+        const QList<int> rows = MatchRows(h, !wizard->hook_done);
         const int pick = rows.value(std::clamp(w.row, 0, static_cast<int>(rows.size()) - 1));
         sounds.Play(Sound::Select);
         if (pick >= 0) {
@@ -355,6 +355,29 @@ void HomeWindow::HookAccept() {
         }
         sounds.Play(Sound::Select);
         h.runner.Stop(); // stop the wizard preview runner before saving the title
+        if (w.hook_done) {
+            const Lines::Title hook = HookFields();
+            const auto done = std::move(w.hook_done);
+            w.hook_done = nullptr;
+            CloseWizard();
+            done(&hook);
+            return;
+        }
+        if (w.wall) {
+            w.wall->hooked = true;
+            const QString first = h.chosen.value(0);
+            w.wall->said.clear();
+            w.wall->raws.clear();
+            w.wall->clean = {};
+            for (const Hooks::Thread& thread : h.runner.Threads()) {
+                if (first.isEmpty() || thread.key == first) {
+                    w.wall->said = Hooks::CleanText(thread.latest);
+                    w.wall->raws = {w.wall->said};
+                }
+            }
+            WallAnswer(WallSteps::Hook);
+            return;
+        }
         WizardGo(Wizard::Name);
         return;
     }
@@ -383,7 +406,7 @@ void HomeWindow::HookStart() {
     plan.title = QStringLiteral("wizard");
     plan.shared = shared;
     if (hook_stop) {
-        hook_stop(h.program.name, {}); // detach any existing library hook on this process first
+        hook_stop(h.program.name); // detach any existing library hook on this process first
     }
     QString error;
     if (!h.runner.Start(plan, error)) {
@@ -404,12 +427,16 @@ void HomeWindow::HookBack() {
     sounds.Play(Sound::Back);
     switch (w.step) {
     case Wizard::Hook:
-        w.step = Wizard::Doors;
-        update();
+        CloseWizard();
         return;
     case Wizard::Match:
         h.runner.Stop();
-        WizardGo(Wizard::Window);
+        if (w.hook_done) {
+            CloseWizard();
+            return;
+        }
+        w.step = Wizard::Answer;
+        update();
         return;
     case Wizard::Script:
         HookGo(w.door == 1 ? Wizard::Match : Wizard::Hook);
@@ -447,7 +474,7 @@ bool HomeWindow::HookKey(int key) {
         return true;
     }
     const int by = key == Qt::Key_Up ? -1 : key == Qt::Key_Down ? 1 : key == Qt::Key_PageUp || key == Qt::Key_Q ? -8 : key == Qt::Key_PageDown || key == Qt::Key_E ? 8 : 0;
-    const int count = w.step == Wizard::Hook ? 2 : w.step == Wizard::Match ? static_cast<int>(MatchRows(h).size()) : w.step == Wizard::Script ? static_cast<int>(h.found.size())
+    const int count = w.step == Wizard::Hook ? 2 : w.step == Wizard::Match ? static_cast<int>(MatchRows(h, !wizard->hook_done).size()) : w.step == Wizard::Script ? static_cast<int>(h.found.size())
                       : w.step == Wizard::Program ? static_cast<int>(h.programs.size()) : static_cast<int>(h.runner.Threads().size());
     // During script search, Q and E are consumed by HookText; PageUp/PageDown still page by 8 rows.
     if (by != 0) {
@@ -479,13 +506,18 @@ QString HomeWindow::HookTitle(const QString& name) {
     if (!h.Engine()) {
         return AddLinesTitle(h.way == HookSteps::WebSocket ? QStringLiteral("websocket") : QStringLiteral("clipboard"), name);
     }
+    return AddHookTitle(name, HookFields());
+}
+
+Lines::Title HomeWindow::HookFields() const {
+    const HookSteps& h = *wizard->hook;
     Lines::Title hook;
     hook.engine = Hooks::KeyOf(h.EngineOf());
     hook.script = h.way == HookSteps::AgentScript ? h.script.file : QString();
     hook.process = h.program.name;
     hook.path = h.program.path;
     hook.threads = h.chosen;
-    return AddHookTitle(name, hook);
+    return hook;
 }
 
 QString HomeWindow::AddHookTitle(const QString& title, const Lines::Title& hook, const QString& record) {
@@ -521,16 +553,6 @@ QString HomeWindow::HookProgram() const {
     return h != nullptr && h->Engine() ? h->program.name : QString();
 }
 
-int HomeWindow::HookStepCount() const {
-    // Game window flow: doors, window, match, (optional script search,) thread preview, name.
-    // External texthooker flow: doors, source selection, name.
-    const HookSteps* h = wizard->hook.get();
-    if (wizard->door == 1) {
-        return h != nullptr && h->searched ? 7 : 6; // with the step choosing the kind of game
-    }
-    return 3;
-}
-
 void HomeWindow::PaintHook(QPainter& p) {
     const ShelfLook& l = *shelf_look;
     Wizard& w = *wizard;
@@ -547,18 +569,12 @@ void HomeWindow::PaintHook(QPainter& p) {
     const bool agent = way == HookSteps::AgentScript;
     const QString engine_name = QString::fromLatin1(HookWayNames[way]).toUpper();
 
-    // Header bar with breadcrumb, step counter, and clock.
-    const int steps = HookStepCount();
-    const int step = w.door == 1 ? (w.step == Wizard::Match ? 4 : w.step == Wizard::Script ? 5 : h.searched ? 6 : 5)
-                                 : w.step == Wizard::Hook ? 2 : w.step == Wizard::Script ? 3 : w.step == Wizard::Program ? (agent ? 4 : 3) : (agent ? 5 : 4);
+    // Header bar with breadcrumb and clock.
     double x = ShelfLeft;
     x += Put(p, small, x, 49, QStringLiteral("‹  LIBRARY"), l.muted);
     x += Put(p, small, x, 49, QStringLiteral(" · "), l.muted);
     Put(p, small, x, 49, QStringLiteral("ADD GAME"), l.ink);
-    double right = ShelfRight;
-    right -= Put(p, small, right, 49, shelf_minute, l.ink, 1);
-    right -= Put(p, small, right, 49, QStringLiteral("STEP %1 OF %2 · ").arg(step).arg(steps), l.muted, 1);
-    Put(p, small, right, 49, QStringLiteral("%1 · %2 · ").arg(QLatin1String(DoorLetters[w.shown]), QLatin1String(DoorNames[w.shown])), l.muted, 1);
+    Put(p, small, ShelfRight, 49, shelf_minute, l.ink, 1);
     p.fillRect(QRectF(ShelfLeft, 64, ShelfRight - ShelfLeft, 1), l.rule);
     shelf_hits.append({QRectF(ShelfLeft, 30, 140, 30), 20, 0});
 
@@ -575,7 +591,7 @@ void HomeWindow::PaintHook(QPainter& p) {
     case Wizard::Match: {
         question = QStringLiteral("WHERE DOES THE TEXT COME FROM?");
         keys = QStringLiteral("↑ ↓ CHOOSE   ENTER NEXT   ESC BACK");
-        const QList<int> list = MatchRows(h);
+        const QList<int> list = MatchRows(h, !wizard->hook_done);
         const int pick = list.value(std::clamp(w.row, 0, static_cast<int>(list.size()) - 1));
         key_label = h.fetch.Busy() && pick >= -1 ? QStringLiteral("DOWNLOADING…") : pick >= 0 ? QStringLiteral("USE THIS HOOK SCRIPT") : pick == -1 ? QStringLiteral("SEARCH HOOK SCRIPTS")
                     : pick == -4 ? QStringLiteral("USE OCR") : QStringLiteral("USE THIS TEXT HOOK");
@@ -662,7 +678,7 @@ void HomeWindow::PaintHook(QPainter& p) {
         facts(WizardTop + 27, {{QStringLiteral("TEXT FROM"), way == HookSteps::WebSocket ? QStringLiteral("TEXTHOOKER") : QStringLiteral("CLIPBOARD")}});
     } else if (w.step == Wizard::Match) {
         // List hooking and OCR options for the selected window's process, matching scripts first.
-        const QList<int> list = MatchRows(h);
+        const QList<int> list = MatchRows(h, !wizard->hook_done);
         w.row = std::clamp(w.row, 0, std::max(0, static_cast<int>(list.size()) - 1));
         const int scripts = static_cast<int>(h.scripts.size());
         QList<Row> shown;

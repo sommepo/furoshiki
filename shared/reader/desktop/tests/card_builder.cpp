@@ -594,3 +594,28 @@ TEST_CASE("CardBuilder: escapes Anki cloze syntax in substituted values but keep
     const QString templated = One(QStringLiteral("{{c1::{cloze-body}}}"), card);
     REQUIRE(templated.startsWith(QStringLiteral("{{c1::")));
 }
+
+TEST_CASE("CardBuilder: a marker put in one field and taken out of the others", "[reader][cards]") {
+    const QString scene = QStringLiteral("{scene}");
+    const QStringList fields{QStringLiteral("Word"), QStringLiteral("Sentence"), QStringLiteral("Misc")};
+    QMap<QString, QString> to{{fields[0], QStringLiteral("{expression}")}, {fields[1], QStringLiteral("{sentence}")}, {fields[2], QString()}};
+    const QMap<QString, QString> before = to;
+    REQUIRE(CardBuilder::FieldWith(to, fields, scene).isEmpty());
+    CardBuilder::PlaceMarker(to, scene, fields[2]);
+    REQUIRE(to.value(fields[2]) == scene);
+    CardBuilder::PlaceMarker(to, scene, fields[1]);
+    REQUIRE(to.value(fields[1]) == QStringLiteral("{sentence}<br>{scene}"));
+    REQUIRE(to.value(fields[2]).isEmpty());
+    REQUIRE(CardBuilder::FieldWith(to, fields, scene) == fields[1]);
+    // The same field again changes nothing.
+    CardBuilder::PlaceMarker(to, scene, fields[1]);
+    REQUIRE(to.value(fields[1]) == QStringLiteral("{sentence}<br>{scene}"));
+    // A card without a link has no empty line in its place.
+    CardContext card = WordCard();
+    const QString plain = One(QStringLiteral("{sentence}"), card);
+    REQUIRE(One(to.value(fields[1]), card) == plain);
+    card.scene_url = QStringLiteral("furoshiki://scene/1");
+    REQUIRE(One(to.value(fields[1]), card) == plain + QStringLiteral("<br><a href=\"furoshiki://scene/1\">Open scene</a>"));
+    CardBuilder::PlaceMarker(to, scene, {});
+    REQUIRE(to == before);
+}

@@ -17,7 +17,7 @@ object ReaderStyle {
         ps2: Long = psp,
         switch: Long = psp,
     ) = when (Console.KEY) {
-        "dc" -> dreamcast
+        "dc", "saturn" -> dreamcast
         "3ds", "nds" -> threeDs
         "ps1", "psvita" -> playStation
         "ps2" -> ps2

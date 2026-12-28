@@ -53,7 +53,9 @@ class AnkiIndexTest {
         val value = Regex("\"$FIELD:((?:\\\\.|[^\"\\\\])*)\"").find(query)!!.groupValues[1]
         val any = value == "_*"
         val plain = value.replace("\\", "")
+        val among = Regex("nid:([0-9,]+)").find(query)?.groupValues?.get(1)?.split(',')?.map { it.toLong() }
         return notes.filter { (id, note) ->
+            (among == null || id in among) &&
             (deck == null || note.first == deck) &&
                 (!query.contains("edited:1") || id in edited) &&
                 (if (any) note.second.isNotEmpty() else note.second == plain)
@@ -93,6 +95,56 @@ class AnkiIndexTest {
         index.fill(AnkiConnectClient(stub.url, ""), source, 1000)
         assertEquals(450, index.size)
         assertEquals("200 and 100 are too many, then nine of 50", 11, stub.received("notesInfo").size)
+    }
+
+    /** Each reading breaks off after a page. The deck is read all the same, each note once. */
+    @Test
+    fun goesOnWithAReadingThatBrokeOff() {
+        for (i in 1L..450L) set(i, DECK, "word$i")
+        val index = AnkiIndex()
+        val client = AnkiConnectClient(stub.url, "")
+        stub.pagesLeft = 1
+        assertTrue(runCatching { index.fill(client, source, 1000) }.isFailure)
+        assertEquals("the newest are read first", AnkiIndex.Found(AnkiIndex.Answer.PRESENT, listOf(450L)), index.find(source, "word450"))
+        assertEquals("not read yet", AnkiIndex.Answer.NOT_READY, index.find(source, "word1").answer)
+        assertEquals(AnkiIndex.Answer.NOT_READY, index.find(source.copy(scope = null), "word450").answer)
+        assertEquals(AnkiIndex.Due.FILL, index.whatIsDue(source, 1000))
+
+        notes.remove(450)
+        index.add(source, "鳥", 451)
+        assertEquals(listOf(451L), index.find(source, "鳥").notes)
+        set(451, DECK, "鳥")
+        stub.pagesLeft = Int.MAX_VALUE
+        val before = stub.received("notesInfo").size
+        index.fill(client, source, 5000)
+        assertEquals("250 left, 100 at a time after the failure", before + 3, stub.received("notesInfo").size)
+        assertEquals(450, index.size)
+        assertEquals("deleted meanwhile", AnkiIndex.Answer.ABSENT, index.find(source, "word450").answer)
+        assertEquals(AnkiIndex.Answer.PRESENT, index.find(source, "word1").answer)
+        // What changed since the reading began is still to be read.
+        assertEquals(AnkiIndex.Due.REFRESH, index.whatIsDue(source, 1000 + AnkiIndex.REFRESH_AFTER_MS))
+    }
+
+    /** Anki's search does not find a word written with markup; the note is there all the same. */
+    @Test
+    fun aWordWithMarkupIsNotForgottenWhenAnkiIsAsked() {
+        set(1, DECK, "<b>猫</b>")
+        set(2, DECK, "犬")
+        val index = AnkiIndex()
+        val client = AnkiConnectClient(stub.url, "")
+        index.fill(client, source, 0)
+        assertEquals(emptyList<Long>(), client.findNotes(DECK, FIELD, "猫"))
+        assertEquals(listOf(listOf(1L), listOf(2L), emptyList()), index.ask(client, source, listOf("猫", "犬", "鳥")))
+        assertEquals(AnkiIndex.Answer.PRESENT, index.find(source, "猫").answer)
+
+        // One that was deleted, moved to another deck or given another word is gone.
+        set(1, "Other", "<b>猫</b>")
+        assertEquals(listOf(emptyList<Long>()), index.ask(client, source, listOf("猫")))
+        assertEquals(AnkiIndex.Answer.ABSENT, index.find(source, "猫").answer)
+        index.add(source, "犬", 2)
+        set(2, DECK, "<b>狼</b>")
+        assertEquals(listOf(emptyList<Long>()), index.ask(client, source, listOf("犬")))
+        assertEquals(AnkiIndex.Answer.ABSENT, index.find(source, "犬").answer)
     }
 
     @Test

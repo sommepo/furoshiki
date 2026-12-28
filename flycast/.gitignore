@@ -35,3 +35,4 @@ __pycache__/
 /shell/android-studio/local.properties
 /shell/android-studio/flycast/build/
 /shell/android-studio/flycast/.cxx/
+/build-core-watch/

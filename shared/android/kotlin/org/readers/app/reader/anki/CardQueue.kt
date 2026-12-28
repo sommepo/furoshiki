@@ -127,8 +127,39 @@ object CardDelivery {
         /** The field VN Library's media add-on wanted an address in, when one was given. */
         val addressField: String? = null,
         /** The note type's first field and what the card holds in it, when known. */
-        val key: Pair<String, String>? = null
+        val key: Pair<String, String>? = null,
+        /**
+         * Added: Anki never answered the add, and [note] is a note for the word that appeared
+         * since. It is nearly certainly this card, but it is not taken out of Anki on that ground.
+         */
+        val guessed: Boolean = false,
+        /** Added: the fields as they were sent. */
+        val fields: Map<String, String> = emptyMap()
     )
+
+    enum class Taken { REMOVED, CHANGED }
+
+    /**
+     * Takes the note [delivered] says was added out of Anki. It is looked at first: one with any
+     * field that is not as it was sent, or that was left empty and holds something by now, stays
+     * ([Taken.CHANGED]). One that is gone already counts as removed. Throws [AnkiException].
+     */
+    fun takeBack(client: AnkiClient, delivered: Delivered): Taken {
+        if (delivered.kind != Kind.ADDED || delivered.guessed || delivered.note == 0L) return Taken.CHANGED
+        val held = client.fieldsOf(delivered.note) ?: return Taken.REMOVED
+        // A field the note type does not have was left out by Anki.
+        val asSent = held.all { (field, value) -> same(value) == same(delivered.fields[field].orEmpty()) }
+        if (!asSent || held.values.all { it.isBlank() }) return Taken.CHANGED
+        client.deleteNote(delivered.note)
+        return Taken.REMOVED
+    }
+
+    /**
+     * A field's value as two are compared here: markup counts, since a picture or a style put in
+     * by hand is a change too. Anki stores text in its composed form.
+     */
+    private fun same(value: String) =
+        java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFC).trim()
 
     /**
      * Sends [job] with its files (null for one the card goes without: its place in the fields is
@@ -205,14 +236,15 @@ object CardDelivery {
             // its word that was not there before the add went out is taken to be it.
             val now = if (key != null) client.findNotesWhere(AnkiSearch.fieldIs(null, field, value) + ofModel) else emptyList()
             if (job.sent) {
-                now.filter { it !in job.before }.maxOrNull()?.let { return Delivered(Kind.ADDED, it, key = key) }
+                now.filter { it !in job.before }.maxOrNull()?.let { return Delivered(Kind.ADDED, it, key = key, guessed = true) }
             }
             beforeAdd(job.copy(before = now, sent = true, keyField = field))
         }
         val added = SourceAddress.addNote(
             client, job.deck, job.model, fields, job.tags, job.duplicates, job.gameUrl, job.gameTitle, addressField
         )
-        return Delivered(Kind.ADDED, added.id, addressField = added.field?.takeIf { it != addressField }, key = key)
+        return Delivered(Kind.ADDED, added.id, addressField = added.field?.takeIf { it != addressField }, key = key,
+            fields = added.fields)
     }
 }
 

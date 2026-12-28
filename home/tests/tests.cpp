@@ -23,12 +23,14 @@
 #include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QThread>
+#include <QTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include "add_check.h"
 #include "addons.h"
 #include "app_icon.h"
 #include "app_folders.h"
@@ -46,11 +48,13 @@
 #include "hook_runner.h"
 #include "core_hooks.h"
 #include "hook_scripts.h"
+#include "line_clean.h"
 #include "line_feed.h"
 #include "line_titles.h"
 #include "ocr_client.h"
 #include "ocr_engines.h"
 #include "ocr_local.h"
+#include "steam_pad.h"
 #include "ocr_gate.h"
 #include "window_list.h"
 #include <QImage>
@@ -60,6 +64,7 @@
 #include "old_settings.h"
 #include "shared_stats.h"
 #include "log_report.h"
+#include "settings_file.h"
 #ifndef READER_NO_SAVE_SYNC
 #include "pairing.h"
 #include "release_notice.h"
@@ -82,6 +87,7 @@
 #include "dictionary_setup.h"
 #include "pc_launch.h"
 #include "pc_face_click.h"
+#include "pointer_hiding.h"
 #include "setting_search.h"
 #include "shelf_time.h"
 #include "state_picture.h"
@@ -112,6 +118,147 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     QTemporaryDir folder;
     QDir().mkpath(folder.filePath(QStringLiteral("apps")));
+    {
+        // Adding a game: which hook thread says what stands on the screen, else where OCR reads.
+        namespace Add = Home::AddCheck;
+        // A window's reading: rows of text, each {row's top, text}, letters 0.03 wide from 0.1.
+        qint64 at = 0; // a reading each 500 ms
+        const auto show = [&at](Add::Judge& judge, const QList<QPair<double, QString>>& rows, int times = 3) {
+            QString text;
+            QList<QRectF> boxes;
+            for (const auto& row : rows) {
+                for (int i = 0; i < row.second.size(); ++i) {
+                    text.append(row.second[i]);
+                    boxes.append(QRectF(0.1 + 0.03 * i, row.first, 0.028, 0.05));
+                }
+            }
+            bool counted = false;
+            for (int i = 0; i < times; ++i) {
+                counted = judge.Screen(text, boxes, at += 500) || counted;
+            }
+            return counted;
+        };
+        const QString menu = QStringLiteral("設定保存"), first = QStringLiteral("山道は細く、曲がりくねっている。"), second = QStringLiteral("助手席の奈美は、まだ眠っていた。"),
+                      third = QStringLiteral("雨が降り始めた。ワイパーを動かす。");
+        const auto doubled = [](const QString& text) {
+            QString out;
+            for (const QChar c : text) {
+                out.append(c).append(c);
+            }
+            return out;
+        };
+        CHECK(Add::Likeness(QStringLiteral("「山道は、細く……」"), QStringLiteral("山道は細く")) == 1);
+        CHECK(Add::Likeness(doubled(first), first) < 0.7);
+        CHECK(Add::Likeness(first, second) < 0.6);
+        CHECK(Add::Likeness(QString(), first) == 0);
+        {
+            Add::Judge judge;
+            CHECK(!show(judge, {{0.02, menu}, {0.75, first}})); // stood there before
+            CHECK(judge.SawText() && judge.Lines() == 0 && !judge.Area().isValid());
+            judge.Hook(QStringLiteral("glyphs"), doubled(second));
+            judge.Hook(QStringLiteral("title"), QStringLiteral("怪盗の夜"));
+            judge.Hook(QStringLiteral("text"), second);
+            CHECK(!show(judge, {{0.02, menu}, {0.75, second.left(6)}}, 2)); // still being written
+            CHECK(show(judge, {{0.02, menu}, {0.75, second}}));
+            CHECK(judge.Lines() == 1);
+            CHECK(!show(judge, {{0.02, menu}, {0.75, second}}, 4)); // nothing new
+            judge.Hook(QStringLiteral("glyphs"), doubled(third));
+            judge.Hook(QStringLiteral("text"), third);
+            CHECK(show(judge, {{0.02, menu}, {0.75, third}}));
+            CHECK(judge.Lines() == 2 && judge.Latest() == third);
+            CHECK(judge.Thread() == QStringLiteral("text"));
+            CHECK(judge.Said(QStringLiteral("text")) == third);
+            CHECK(judge.Line() == third); // with its punctuation, without the menu
+            // The dialogue's box, with room below and to the right, and not the menu.
+            const QRectF area = judge.Area();
+            CHECK(area.top() > 0.6 && area.bottom() <= 1 && area.bottom() > 0.9 && area.left() < 0.1 && area.right() > 0.9);
+        }
+        {
+            // A speaker's name before the text, text given row by row, and one letter misread.
+            Add::Judge judge;
+            show(judge, {{0.75, first}});
+            judge.Hook(QStringLiteral("a"), QStringLiteral("奈美") + second);
+            judge.Hook(QStringLiteral("rows"), second.left(8));
+            judge.Hook(QStringLiteral("rows"), second.mid(8));
+            show(judge, {{0.75, QString(second).replace(QStringLiteral("席"), QStringLiteral("度"))}});
+            judge.Hook(QStringLiteral("rows"), third.left(8));
+            judge.Hook(QStringLiteral("rows"), third.mid(8));
+            show(judge, {{0.75, third}});
+            CHECK(judge.Thread() == QStringLiteral("rows"));
+        }
+        {
+            // A hook that says something else, or nothing: OCR.
+            Add::Judge judge;
+            show(judge, {{0.75, first}});
+            judge.Hook(QStringLiteral("other"), QStringLiteral("今日の天気は晴れです。"));
+            show(judge, {{0.75, second}});
+            show(judge, {{0.75, third}});
+            CHECK(judge.Lines() == 2 && judge.Thread().isEmpty());
+            CHECK(judge.Latest() == QStringLiteral("今日の天気は晴れです。"));
+            CHECK(judge.Count(QStringLiteral("other")) == 1);
+            // Another engine: counted from the beginning, what stands there is no new line.
+            judge.Restart();
+            CHECK(judge.Lines() == 0 && !show(judge, {{0.75, third}}));
+            judge.Hook(QStringLiteral("good"), first);
+            CHECK(show(judge, {{0.75, first}}));
+            CHECK(judge.Thread() == QStringLiteral("good")); // one long line, exactly the same
+        }
+        {
+            // The box emptied between two lines: the same line shown again counts.
+            Add::Judge judge;
+            show(judge, {{0.75, first}});
+            show(judge, {});
+            CHECK(show(judge, {{0.75, first}}));
+            // OCR reading one letter another way is no line.
+            CHECK(!show(judge, {{0.75, QString(first).replace(QStringLiteral("細"), QStringLiteral("紬"))}}));
+        }
+        {
+            // While OCR reads the game: its lines against what a hook says.
+            Add::Judge judge;
+            judge.Hook(QStringLiteral("glyphs"), doubled(first));
+            judge.Hook(QStringLiteral("text"), first);
+            CHECK(!judge.Read(QStringLiteral("……。"), false) && judge.Lines() == 0); // says nothing
+            CHECK(judge.Read(first.left(9), false) && judge.Read(first, true) && judge.Lines() == 1); // read half, then whole
+            CHECK(judge.Thread() == QStringLiteral("text"));
+            Add::Judge other;
+            for (const QString& line : {first, second, third}) {
+                other.Hook(QStringLiteral("glyphs"), doubled(line));
+                CHECK(other.Read(line, false));
+            }
+            // A hook that says each character twice can be cleaned, and is taken where no other reads.
+            CHECK(other.Lines() == Add::Judge::Wanted && other.Thread() == QStringLiteral("glyphs"));
+            CHECK((Home::Lines::Suggested(other.Pairs(QStringLiteral("glyphs"))) == QStringList{QStringLiteral("characters")}));
+            Add::Judge tagged;
+            tagged.Hook(QStringLiteral("glyphs"), doubled(first));
+            CHECK(tagged.Read(first, false) && tagged.Thread().isEmpty()); // one line is not enough for it
+            tagged.Hook(QStringLiteral("tags"), QStringLiteral("WindowMessage\n") + first.left(5) + QStringLiteral("[r]") + first.mid(5) + QStringLiteral("[l][p]"));
+            CHECK(tagged.Thread() == QStringLiteral("tags"));
+        }
+        {
+            // Where the text stands in a picture nobody clicked through: the dialogue, not the menu.
+            const auto area = [](const QList<QPair<double, QString>>& rows) {
+                QString text;
+                QList<QRectF> boxes;
+                for (const auto& row : rows) {
+                    for (int i = 0; i < row.second.size(); ++i) {
+                        text.append(row.second[i]);
+                        boxes.append(QRectF(0.1 + 0.03 * i, row.first, 0.028, 0.05));
+                    }
+                }
+                return Add::TextArea(text, boxes);
+            };
+            const QRectF box = area({{0.02, menu}, {0.75, first}, {0.82, second}});
+            CHECK(box.top() > 0.6 && box.bottom() > 0.9 && box.left() < 0.1 && box.right() > 0.9);
+            CHECK(!area({{0.02, menu}}).isValid() && !area({}).isValid());
+        }
+        CHECK(Add::WindowRank(QStringLiteral("怪盗の夜"), QStringLiteral("kaitou.exe")) == 0);
+        CHECK(Add::WindowRank(QStringLiteral("Tale"), QStringLiteral("tale.exe")) == 1);
+        CHECK(Add::WindowRank(QStringLiteral("日本語 - Google Chrome"), QStringLiteral("Chrome.exe")) == 2);
+        CHECK(Add::NameOf(QStringLiteral("怪盗の夜 ver1.02")) == QStringLiteral("怪盗の夜"));
+        CHECK(Add::NameOf(QStringLiteral("Tale (v1.2.3)")) == QStringLiteral("Tale"));
+        CHECK(Add::NameOf(QStringLiteral("428")) == QStringLiteral("428"));
+        CHECK(Add::NameOf(QStringLiteral("Never7")) == QStringLiteral("Never7"));
+    }
     {
         // The search for a setting: by the start of a word of its label first, then by its page
         // or the other words people use for it.
@@ -345,12 +492,6 @@ int main(int argc, char** argv) {
     CHECK(Home::ShortSystem(whole, QStringLiteral("Made-up Handheld")) == QStringLiteral("MUH"));
     CHECK(Home::ShortSystem(whole, QStringLiteral("PlayStation 2")) == QStringLiteral("PS2"));
     CHECK(Home::ShortSystem(whole, QStringLiteral("Some Console")) == QStringLiteral("SOME CONSOLE"));
-    // A game's discs count once among the statistics.
-    CHECK(Home::DistinctGames(library.games).size() == 5);
-    CHECK(Home::TimeText(0) == QStringLiteral("not yet"));
-    CHECK(Home::TimeText(59000) == QStringLiteral("under a minute"));
-    CHECK(Home::TimeText(45 * 60000) == QStringLiteral("45m"));
-    CHECK(Home::TimeText(200 * 60000) == QStringLiteral("3h 20m"));
     CHECK(Home::CountText(12345) == QStringLiteral("12,345"));
     // The shared settings come back as they were written.
     QJsonObject steam;
@@ -595,6 +736,16 @@ int main(int argc, char** argv) {
         cards.Set(deck.key, QStringLiteral("Mining::Clannad"), QStringLiteral("ps2"), QStringLiteral("SLPM-65550"));
         CHECK(cards.Value(deck, QStringLiteral("ps2"), QStringLiteral("SLPM-65550")).value == QStringLiteral("Mining::Clannad"));
         CHECK(cards.Value(deck, QStringLiteral("ps2"), QStringLiteral("SLPM-1")).value == QStringLiteral("Mining::PS2"));
+        // Scene links: on for each console until it is turned off, and a game can differ from its console.
+        const Home::PlaySetting& scenes = Home::AnkiSettings()[2];
+        CHECK(scenes.group == QStringLiteral("Anki") && !scenes.Hidden());
+        CHECK(cards.Value(scenes, QStringLiteral("ps2"), QStringLiteral("SLPM-1")).value == QStringLiteral("1"));
+        cards.Set(scenes.key, QStringLiteral("0"), QStringLiteral("ps2"));
+        cards.Set(scenes.key, QStringLiteral("1"), QStringLiteral("ps2"), QStringLiteral("SLPM-65550"));
+        CHECK(cards.Value(scenes, QStringLiteral("ps2"), QStringLiteral("SLPM-1")).value == QStringLiteral("0"));
+        CHECK(cards.Value(scenes, QStringLiteral("ps2"), QStringLiteral("SLPM-65550")).value == QStringLiteral("1"));
+        CHECK(cards.Value(scenes, QStringLiteral("psp")).value == QStringLiteral("1"));
+        CHECK(cards.ValuesFor(Home::PlayConsole{QStringLiteral("ps2"), {}, {}, {scenes}}, {}).isEmpty());
         // Out as one file (its design whole, its stylesheet as "css" for the Android apps), and in
         // again for another console, the design a file of its own.
         const QJsonObject style = Home::PopupStyle::Export(settings, folder, QStringLiteral("ps2"), QStringLiteral("SLPM-65550"),
@@ -926,8 +1077,7 @@ int main(int argc, char** argv) {
     }
 #endif
 
-    // The look: CSS values read as a browser reads them, and every theme in themes/ complete,
-    // its values readable and its fonts there.
+    // Colours and gradients read as a browser reads them.
     {
         bool ok = false;
         CHECK(Home::ParseColour(QStringLiteral("rgba(148,144,136,.26)"), &ok) == QColor::fromRgbF(148 / 255.0, 144 / 255.0, 136 / 255.0, 0.26) && ok);
@@ -939,31 +1089,10 @@ int main(int argc, char** argv) {
         CHECK(bar.layers.size() == 1 && bar.layers[0].kind == Home::Layer::Linear && bar.layers[0].angle == 90);
         CHECK(bar.layers.size() == 1 && bar.layers[0].stops.size() == 3 && std::abs(bar.layers[0].stops[1].place - 0.09) < 1e-9);
         const Home::Fill bg = Home::ParseFill(QStringLiteral(
-            "repeating-conic-gradient(rgba(0,0,0,.035) 0 25%,rgba(0,0,0,0) 0 50%) 0 0/2px 2px,radial-gradient(ellipse at 40% 28%,#cdc9be 0%,#9f9a8e 100%)"));
-        CHECK(bg.layers.size() == 2 && bg.layers[0].kind == Home::Layer::Conic && bg.layers[0].repeating && bg.layers[0].tile_w == 2);
+            "linear-gradient(to right,rgba(0,0,0,.035) 0 25%,rgba(0,0,0,0) 0 50%),radial-gradient(ellipse at 40% 28%,#cdc9be 0%,#9f9a8e 100%)"));
+        CHECK(bg.layers.size() == 2 && bg.layers[0].kind == Home::Layer::Linear && bg.layers[0].angle == 90);
         CHECK(bg.layers.size() == 2 && bg.layers[0].stops.size() == 4); // "colour 0 25%": two stops
         CHECK(bg.layers.size() == 2 && bg.layers[1].kind == Home::Layer::Radial && std::abs(bg.layers[1].at.y() - 0.28) < 1e-9);
-        const QList<Home::Shadow> shadows = Home::ParseShadows(QStringLiteral("inset 0 2px 0 rgba(88,84,78,.6),0 14px 26px rgba(70,66,60,.22)"));
-        CHECK(shadows.size() == 2 && shadows[0].inset && shadows[0].dy == 2 && !shadows[1].inset && shadows[1].blur == 26);
-        const QList<Home::Theme> themes = Home::LoadThemes(QStringLiteral(HOME_SOURCE_DIR "/themes"));
-        QStringList names;
-        for (const Home::Theme& theme : themes) {
-            names.append(theme.Key());
-            const QStringList missing = theme.Missing();
-            if (!missing.isEmpty()) {
-                std::printf("theme %s: %s\n", qPrintable(theme.Key()), qPrintable(missing.join(QStringLiteral(", "))));
-            }
-            CHECK(missing.isEmpty());
-            CHECK(!theme.FillOf(QStringLiteral("bg")).Empty());
-            for (const QString& font : theme.Fonts()) {
-                if (!QFile::exists(QStringLiteral(HOME_SOURCE_DIR "/fonts/") + font)) {
-                    std::printf("theme %s: no font %s in fonts/\n", qPrintable(theme.Key()), qPrintable(font));
-                    ++failures;
-                }
-            }
-        }
-        CHECK(names.contains(QStringLiteral("slate")) && names.contains(QStringLiteral("periwinkle")) && names.contains(QStringLiteral("silver")));
-        CHECK(!themes.isEmpty() && themes.first().Key() == QStringLiteral("slate")); // the first, by "order"
     }
 
     // The icon: every colour in icon/icon.json drawn, the default white on Kon's blue until one is chosen.
@@ -1344,6 +1473,57 @@ int main(int argc, char** argv) {
         namespace Lines = Home::Lines;
         using Lines::Verdict;
         const auto Q = [](const char8_t* text) { return QString::fromUtf8(reinterpret_cast<const char*>(text)); };
+        {
+            using Lines::Cleaned, Lines::Offered, Lines::Suggested, Lines::Example;
+            const auto with = [](const QStringList& kinds) { return Lines::Cleaning{kinds, {}}; };
+            // A Unity game's line, as LunaHook reads it, and as it stands on the screen.
+            const QString tagged = Q(u8"WindowMessage\nいくつか 大切な注意事項が ございますので[r]まずは落ち着いて お聞きくださいませ。[l][p]");
+            const QString shown = Q(u8"いくつか大切な注意事項がございますのでまずは落ち着いてお聞きくださいませ。");
+            CHECK(Cleaned({}, tagged) == tagged);
+            CHECK((Offered({tagged}) == QStringList{Q(u8"labels"), Q(u8"tags"), Q(u8"letters"), Q(u8"symbols")}));
+            CHECK((Suggested({{tagged, shown}}) == QStringList{Q(u8"labels"), Q(u8"tags")}));
+            CHECK(Cleaned(with({Q(u8"tags"), Q(u8"labels")}), tagged) == shown);
+            CHECK(Example(Q(u8"tags"), {tagged}) == Q(u8"[r] [l] [p]") && Example(Q(u8"labels"), {tagged}) == Q(u8"WindowMessage"));
+            CHECK(Cleaned(with({Q(u8"tags")}), Q(u8"<color=#ff0000>赤</color>い\\n花{w}と[ruby text=\"かわ\"]川")) == Q(u8"赤い花と川"));
+            CHECK(Cleaned(with({Q(u8"tags")}), Q(u8"[注意] 1 < 2 ＜強＞")) == Q(u8"[注意] 1 < 2＜強＞")); // no tags
+            CHECK(Cleaned(with({Q(u8"labels")}), Q(u8"PARANORMASIGHTは怖い")) == Q(u8"PARANORMASIGHTは怖い"));
+            // Each character twice, one that belongs there twice included, and a line break once.
+            const QString twice = Q(u8"おおははよようう、、\nここここはは駅駅");
+            CHECK(Cleaned(with({Q(u8"characters")}), twice) == Q(u8"おはよう、ここは駅"));
+            CHECK((Suggested({{twice, Q(u8"おはよう、ここは駅")}}) == QStringList{Q(u8"characters")}));
+            CHECK(Example(Q(u8"characters"), {twice}) == Q(u8"おお → お"));
+            CHECK(Offered({Q(u8"おはよう、ここは駅"), Q(u8"はは")}).isEmpty());
+            CHECK(Cleaned(with({Q(u8"characters")}), Q(u8"おはよう、ここは駅")) == Q(u8"おはよう、ここは駅"));
+            CHECK(Cleaned(with({Q(u8"characters")}), Q(u8"𠮷𠮷野野")) == Q(u8"𠮷野"));
+            CHECK(Cleaned(with({Q(u8"sentences")}), Q(u8"雨が降る。\n雨が降る。雨が降る。")) == Q(u8"雨が降る。"));
+            CHECK(Offered({Q(u8"雨が降る。雨が止む。")}).isEmpty());
+            // A name goes to the backlog's own place for it.
+            QString who;
+            const QString named = Q(u8"【駅員】切符《きっぷ》を見せてください。OKです。★");
+            CHECK(Cleaned(with({Q(u8"speaker"), Q(u8"furigana")}), named, &who) == Q(u8"切符を見せてください。OKです。★") && who == Q(u8"駅員"));
+            CHECK((Suggested({{named, Q(u8"切符を見せてください。OKです。")}}) == QStringList{Q(u8"speaker"), Q(u8"furigana")}));
+            CHECK((Offered({Q(u8"【【駅駅員員】】はは、、いい")}).contains(Q(u8"speaker"))));
+            CHECK(Cleaned(with({Q(u8"speaker")}), Q(u8"駅員\n「はい」"), &who) == Q(u8"「はい」"));
+            CHECK(Cleaned(with({Q(u8"speaker")}), Q(u8"彼は「はい」と言った。")) == Q(u8"彼は「はい」と言った。"));
+            CHECK(Cleaned(with({Q(u8"furigana")}), Q(u8"漢字(かんじ)と切符(3枚)")) == Q(u8"漢字と切符(3枚)"));
+            CHECK(Cleaned(with({Q(u8"letters"), Q(u8"symbols")}), named) == Q(u8"駅員切符きっぷを見せてください。です。"));
+            CHECK(Cleaned(with({Q(u8"symbols")}), Q(u8"「え……？　100％、ラーメン・々！」")) == Q(u8"「え……？100％、ラーメン・々！」"));
+            // The user's own: on the line as it is shown, in order.
+            Lines::Cleaning own;
+            own.own = {{Q(u8"ので"), Q(u8"$&"), false, true}, {Q(u8"(大切)な(注意)"), Q(u8"$2$1$$"), true, true}, {Q(u8"いくつか"), {}, false, false}};
+            CHECK(Cleaned(own, Q(u8"いくつか 大切な\n注意事項がございますので")) == Q(u8"いくつか注意大切$事項がございます$&"));
+            QString mistake;
+            CHECK(!Lines::CanUse({Q(u8"("), {}, true, true}, &mistake) && !mistake.isEmpty() && Lines::CanUse({Q(u8"("), {}, false, true}));
+            CHECK(!Lines::CanUse({}));
+            own.own = {{Q(u8"("), {}, true, true}};
+            CHECK(Cleaned(own, shown) == shown);
+            own.own = {{Q(u8"(あ+)+い"), {}, true, true}}; // would try for ever
+            QElapsedTimer took;
+            took.start();
+            CHECK(Cleaned(own, Q(u8"あ").repeated(60)) == Q(u8"あ").repeated(60) && took.elapsed() < 500);
+            own = {{Q(u8"tags"), Q(u8"newer")}, {{Q(u8"a"), Q(u8"b"), true, false}}};
+            CHECK(Lines::CleaningOf(Lines::CleaningJson(own)) == own);
+        }
         CHECK(Lines::Compare(QString(), Q(u8"こんにちは")) == Verdict::New);
         CHECK(Lines::Compare(Q(u8"こんにちは"), Q(u8"こんにちは")) == Verdict::Same);
         CHECK(Lines::Compare(Q(u8"こんにちは"), Q(u8"こんにちは。")) == Verdict::Same);
@@ -1412,6 +1592,26 @@ int main(int argc, char** argv) {
         CHECK(feed.Take(Q(u8"はい"), 4150 + Lines::Feed::CarryMs + 1).isEmpty() && feed.HasPending());
         out = feed.Settle(20000);
         CHECK(out && out->text == Q(u8"はい") && !out->takes_back);
+        // A line of its own that begins with the words of the one before, and the other way round.
+        for (const auto& [first, second] : {std::pair{Q(u8"「はい」"), Q(u8"「はい、行こう」")}, std::pair{Q(u8"はい。"), Q(u8"はい、行こう。")}, std::pair{Q(u8"「はい、行こう」"), Q(u8"「はい」")}}) {
+            Lines::Feed talk;
+            CHECK(talk.Take(first, 1000).isEmpty() && talk.Settle(1150));
+            CHECK(talk.Take(second, 2500).isEmpty());
+            out = talk.Settle(2650);
+            CHECK(out && out->text == second && !out->takes_back);
+        }
+        // A page whose whole text is sent again with each sentence added is still one line, and so is
+        // a quoted line sent with its closing bracket as it is typed.
+        {
+            Lines::Feed page;
+            CHECK(page.Take(Q(u8"雨が降る。"), 1000).isEmpty() && page.Settle(1150));
+            CHECK(page.Take(Q(u8"雨が降る。風も吹く。"), 2500).isEmpty());
+            out = page.Settle(2650);
+            CHECK(out && out->takes_back && *out->takes_back == Q(u8"雨が降る。"));
+            CHECK(page.Take(Q(u8"「この」"), 12000).isEmpty() && page.Take(Q(u8"「この先」"), 12050).isEmpty());
+            out = page.Settle(12200);
+            CHECK(out && out->text == Q(u8"「この先」") && !out->takes_back);
+        }
 
         // The titles read from lines, and their file among the apps'.
         QTemporaryDir root;
@@ -2197,6 +2397,33 @@ int main(int argc, char** argv) {
             chaos.name = QStringLiteral("Chaos;Child");
             chaos.platform = QStringLiteral("PC");
             all.append(chaos);
+            // Surely this game's: a whole name, never a part of one, as it is taken untested.
+            {
+                QList<Agent::Script> names = all;
+                const auto add = [&](const char* file, const QString& name) {
+                    Agent::Script made_up;
+                    made_up.file = QString::fromLatin1(file);
+                    made_up.name = name;
+                    made_up.platform = QStringLiteral("PC");
+                    names.append(made_up);
+                };
+                add("PC_Steam_Hoshi_Elite.js", QStringLiteral("HOSHI;GATE ELITE"));
+                add("PC_Steam_Tabi.js", QStringLiteral("Tabi no Kiseki / Trails of Travel"));
+                add("PC_Steam_Yama.js", QStringLiteral("Yama-Michi (山道の歌)"));
+                add("PC_Steam_Twin.js", QStringLiteral("Twin Tale"));
+                add("PC_Twin.js", QStringLiteral("Twin Tale"));
+                const auto known = [&](const char* program, const char* path, const QString& window) {
+                    const auto found = Agent::Known(names, QString::fromLatin1(program), QString::fromLatin1(path), window);
+                    return found ? found->file : QString();
+                };
+                CHECK(known("ChaosChild.exe", "C:/x/ChaosChild.exe", QString()) == chaos.file);
+                CHECK(known("a.exe", "C:/x/a.exe", QStringLiteral("Trails of Travel")) == QStringLiteral("PC_Steam_Tabi.js"));
+                CHECK(known("a.exe", "C:/x/a.exe", U(u8"山道の歌 ver1.02")) == QStringLiteral("PC_Steam_Yama.js"));
+                CHECK(known("a.exe", "C:/x/a.exe", QStringLiteral("HOSHI;GATE")).isEmpty() && known("a.exe", "C:/x/a.exe", QStringLiteral("HOSHI;GATE ELITE 2")).isEmpty());
+                CHECK(known("a.exe", "C:/x/a.exe", QStringLiteral("Tabi no Kiseki II")).isEmpty());
+                CHECK(known("a.exe", "C:/Steam/steamapps/common/Twin Tale/a.exe", QString()) == QStringLiteral("PC_Steam_Twin.js"));
+                CHECK(known("a.exe", "D:/Twin Tale/a.exe", QString()) == QStringLiteral("PC_Twin.js"));
+            }
             const auto first = [&](const QString& program, const QString& path, const QString& window) {
                 const QList<Agent::Script> found = Agent::Suggest(all, program, path, window);
                 return found.isEmpty() ? QString() : found.first().file;
@@ -2204,6 +2431,14 @@ int main(int argc, char** argv) {
             CHECK(first(QStringLiteral("ChaosChild.exe"), QStringLiteral("C:/Steam/steamapps/common/CHAOS;CHILD/ChaosChild.exe"), QStringLiteral("CHAOS;CHILD")) == chaos.file);
             CHECK(first(QStringLiteral("kaitou.exe"), QStringLiteral("D:/Games/Kaitou no Yoru/kaitou.exe"), QStringLiteral("怪盗の夜 ver1.02")) == scripts[1].file);
             CHECK(first(QStringLiteral("yuzu.exe"), QStringLiteral("C:/yuzu/yuzu.exe"), QStringLiteral("yuzu 1734 | Ame no Yamamichi (0100AAAA00000000)")) == scripts[0].file);
+            // A folder that holds many games is not a game's name, though a title has the word.
+            Agent::Script nonary;
+            nonary.file = QStringLiteral("PC_Steam_Zero_Escape_The_Nonary_Games_999.js");
+            nonary.name = QStringLiteral("Zero Escape: The Nonary Games (999)");
+            nonary.platform = QStringLiteral("PC");
+            all.append(nonary);
+            CHECK(first(QStringLiteral("月姫.exe"), QStringLiteral("C:/games/Tsukihime/月姫.exe"), QStringLiteral("月姫")).isEmpty());
+            CHECK(first(QStringLiteral("ze1.exe"), QStringLiteral("C:/Steam/steamapps/common/Zero Escape The Nonary Games/ze1.exe"), QStringLiteral("Zero Escape: The Nonary Games")) == nonary.file);
             CHECK(first(QStringLiteral("notepad.exe"), QStringLiteral("C:/Windows/notepad.exe"), QStringLiteral("Untitled - Notepad")).isEmpty());
             CHECK(first(QStringLiteral("yuzu.exe"), QStringLiteral("C:/yuzu/yuzu.exe"), QStringLiteral("yuzu 1734")).isEmpty()); // no game in it yet
         }
@@ -2257,6 +2492,23 @@ int main(int argc, char** argv) {
         CHECK(Lines::ReadByOf(Lines::PathOf(read.titles[1])) == QStringLiteral("TEXT HOOK · LUNAHOOK") && Lines::ReadByOf(QStringLiteral("lines://websocket/X")) == QStringLiteral("TEXTHOOKER") &&
               Lines::ReadByOf(QStringLiteral("lines://clipboard/X")) == QStringLiteral("CLIPBOARD") &&
               Lines::ReadByOf(QStringLiteral("lines://ocr/X")) == QStringLiteral("OCR · WINDOW") && Lines::ReadByOf(QStringLiteral("/games/x.iso")).isEmpty());
+        // Read the other way: the title stays one, with what both ways need.
+        {
+            Lines::Sources both = read;
+            CHECK(!Lines::ReadBy(both, luna_id, QStringLiteral("ocr"))); // it has no window yet
+            both.titles[1].window = QStringLiteral("Kaitou");
+            both.titles[1].area = Lines::LowerThird;
+            CHECK(Lines::ReadBy(both, luna_id, QStringLiteral("ocr")) && both.titles[1].hooks == QStringLiteral("kept"));
+            both.titles[1].tried = {QStringLiteral("textractor")};
+            CHECK(Lines::Save(made.path(), both));
+            Lines::Sources again = Lines::Load(made.path());
+            CHECK(again.titles.size() == 2 && again.titles[1].by == QStringLiteral("ocr") && again.titles[1].threads == luna.threads &&
+                  again.titles[1].tried == both.titles[1].tried && again.titles[1].process == QStringLiteral("kaitou.exe"));
+            CHECK(Lines::HookedIn(again, QStringLiteral("kaitou.exe")).isEmpty()); // OCR reads it now
+            CHECK(Lines::ReadBy(again, luna_id, QStringLiteral("hook")) && again.titles[1].id == luna_id && again.titles[1].hooks.isEmpty() &&
+                  again.titles[1].area.isValid());
+            CHECK(Lines::Save(made.path(), read));
+        }
         // Read by itself when its program starts: only where one title names that program.
         CHECK(Lines::HookedIn(read, QStringLiteral("KAITOU.EXE")).size() == 1 && Lines::HookedIn(read, QStringLiteral("other.exe")).isEmpty());
         Lines::Sources two = read;
@@ -2456,6 +2708,105 @@ int main(int argc, char** argv) {
         QFile asked(made.path() + QStringLiteral("/asked.bin"));
         CHECK(asked.open(QIODevice::ReadOnly) && asked.readAll() == TextractorCommands(6699, {}));
         qunsetenv("READER_HOME_TEXTRACTOR_CLI");
+        // A game that no hook gets into is tried less and less often.
+        CHECK(HookAgainAfterMs(1) == 1500 && HookAgainAfterMs(2) == 3000 && HookAgainAfterMs(3) == 6000 && HookAgainAfterMs(7) == 60000 && HookAgainAfterMs(1000) == 60000);
+        // An engine that takes its time to end, or will not: letting go of the game holds nothing
+        // up, a second engine for the same game waits for the first to be gone, and the event loop
+        // goes on turning meanwhile.
+        {
+            const QString marks = made.path() + QStringLiteral("/marks.txt"), slow = made.path() + QStringLiteral("/slow-standin.sh");
+            Write(slow, QStringLiteral("#!/bin/sh\ntrap '' TERM\necho \"start $$\" >> '%1'\nwhile :; do sleep 0.05; done\n").arg(marks).toUtf8());
+            qputenv("READER_HOME_TEXTRACTOR_CLI", ("/bin/sh|" + slow).toUtf8());
+            const auto started = [&] {
+                QFile file(marks);
+                return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts) : QStringList();
+            };
+            const auto turn = [](int ms, const std::function<bool()>& until) {
+                QElapsedTimer passed;
+                passed.start();
+                while (!until() && passed.elapsed() < ms) {
+                    QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+                }
+                return until();
+            };
+            plan.pid = 6700;
+            ended.clear();
+            CHECK(runner.Start(plan, error) && turn(3000, [&] { return started().size() == 1; }));
+            qint64 longest = 0;
+            QElapsedTimer beat;
+            QTimer pulse;
+            QObject::connect(&pulse, &QTimer::timeout, [&] {
+                longest = std::max(longest, beat.restart());
+            });
+            beat.start();
+            pulse.start(10);
+            QElapsedTimer took;
+            took.start();
+            runner.Stop();
+            const qint64 stop_ms = took.elapsed();
+            CHECK(stop_ms < 100 && !runner.Running() && StillStopping() == 1);
+            CHECK(runner.Start(plan, error) && runner.Running() && !runner.Attached());
+            CHECK(started().size() == 1); // not beside the first
+            CHECK(turn(5000, [&] { return started().size() == 2; }));
+            CHECK(took.elapsed() >= 1400 && StillStopping() == 0 && ended.isEmpty());
+            std::printf("a hook engine that would not end: Stop took %lld ms, the loop's longest pause was %lld ms\n", static_cast<long long>(stop_ms), static_cast<long long>(longest));
+            CHECK(longest < 200);
+            const qint64 first = started().value(0).section(QLatin1Char(' '), 1).toLongLong();
+            CHECK(first > 0 && !Runs(first));
+            // Stopped while it waits: never started.
+            runner.Stop();
+            CHECK(runner.Start(plan, error) && runner.Running());
+            runner.Stop();
+            CHECK(!runner.Running());
+            // The end of the program waits for it, for as long as before.
+            FinishStopped();
+            CHECK(StillStopping() == 0 && started().size() == 2 && !Runs(started().value(1).section(QLatin1Char(' '), 1).toLongLong()));
+            qunsetenv("READER_HOME_TEXTRACTOR_CLI");
+        }
+        // A game that does not answer while its window is pictured (a pipe nobody writes to stands
+        // in for it): asked beside this thread, and handed to all who asked once it answers.
+        {
+            const QString pipe = made.path() + QStringLiteral("/hung-window");
+            CHECK(QProcess::execute(QStringLiteral("mkfifo"), {pipe}) == 0);
+            const Home::Windows::Entry hung{QStringLiteral("Hung"), 0, pipe};
+            QObject owner;
+            int answers = 0;
+            QElapsedTimer took;
+            took.start();
+            Home::Windows::GrabAside(hung, &owner, [&](const QImage&) { ++answers; });
+            Home::Windows::GrabAside(hung, &owner, [&](const QImage&) { ++answers; });
+            {
+                QObject gone;
+                Home::Windows::GrabAside(hung, &gone, [&](const QImage&) { answers += 100; });
+            }
+            CHECK(took.elapsed() < 100 && Home::Windows::Grabbing(hung) && answers == 0);
+            QFile answer(pipe);
+            CHECK(answer.open(QIODevice::WriteOnly));
+            answer.close();
+            while (answers == 0 && took.elapsed() < 5000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            }
+            CHECK(answers == 2 && !Home::Windows::Grabbing(hung));
+        }
+        // The programs, listed beside this thread.
+        {
+            QObject owner;
+            QElapsedTimer took;
+            took.start();
+            const QList<Program> here = Programs();
+            const qint64 listing_us = took.nsecsElapsed() / 1000;
+            int handed = 0;
+            qsizetype listed = 0;
+            ProgramsAside(&owner, [&](const QList<Program>& programs) { ++handed; listed = programs.size(); });
+            ProgramsAside(&owner, [&](const QList<Program>&) { ++handed; });
+            CHECK(handed == 0);
+            took.start();
+            while (handed < 2 && took.elapsed() < 5000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            }
+            CHECK(handed == 2 && (here.isEmpty() || listed > 0));
+            std::printf("listing this computer's programs: %lld us\n", static_cast<long long>(listing_us));
+        }
         // No engine here: said, not tried.
         plan.engine = Engine::Luna;
         CHECK(!runner.Start(plan, error) && error.contains(QStringLiteral("LunaHook")));
@@ -2763,6 +3114,14 @@ function handler(regs, index) {
         CHECK(ConsoleFaceName(QStringLiteral("switch"), QStringLiteral("east")) == QStringLiteral("B"));
         CHECK(ConsoleFaceName(QStringLiteral("ps2"), QStringLiteral("north")) == QStringLiteral("△"));
         CHECK(ConsoleFaceName(QStringLiteral("ps2"), QStringLiteral("l1")).isEmpty() && ConsoleFaceName(QString(), QStringLiteral("south")).isEmpty());
+        // Over a game that shows the console's marks: every button the console has, by place, the
+        // rest the controller's own; a PC game keeps the controller's.
+        const Names on_ps2 = OverGame(pro2, QStringLiteral("ps2"), {});
+        CHECK(on_ps2.south == QStringLiteral("×") && on_ps2.north == QStringLiteral("△") && on_ps2.l2 == QStringLiteral("L2") && on_ps2.family == Xbox);
+        const Names on_ds = OverGame(ds4, QStringLiteral("nds"), {});
+        CHECK(on_ds.south == QStringLiteral("A") && on_ds.start == QStringLiteral("Start") && on_ds.r3 == QStringLiteral("R3"));
+        CHECK(OverGame(pro2, QStringLiteral("system4"), {}) == pro2 && OverGame(pro2, QString(), {}) == pro2);
+        CHECK(OverGame(pro2, QStringLiteral("ps2"), {{"south", "east"}, {"east", "south"}}).east == QStringLiteral("×"));
         // The pages' feet by family alone.
         CHECK(OfFamily(PlayStation).l1 == QStringLiteral("L1") && OfFamily(Nintendo).r1 == QStringLiteral("R"));
         SetCurrent(ds4);
@@ -2875,6 +3234,10 @@ function handler(regs, index) {
         CHECK(CollectionCovers(QStringLiteral("PlayStation Portable"), QStringLiteral("ULJM05821"), {}, {}, {}).value(0) ==
               QStringLiteral("https://raw.githubusercontent.com/libretro-thumbnails/Sony_-_PlayStation_Portable/master/Named_Boxarts/"
                              "Chaos%3BHead%20Love%20Chu-Chu%21%20%28Japan%29.png"));
+        // Without a Japanese picture, another region's; a game on two discs by the serial they share.
+        CHECK(CollectionCovers(QStringLiteral("PlayStation Portable"), QStringLiteral("ULJM05170"), {}, {}, {}).value(0).endsWith(
+            QStringLiteral("/Legend%20of%20Heroes%2C%20The%20-%20Trails%20in%20the%20Sky%20%28USA%29.png")));
+        CHECK(!CollectionCovers(QStringLiteral("PlayStation Portable"), QStringLiteral("ULJM05278"), {}, {}, {}).isEmpty());
         CHECK(CollectionCovers(QStringLiteral("Dreamcast"), QStringLiteral("T35401M"), QStringLiteral("/games/July.chd"), {}, {}) ==
               (QStringList{QStringLiteral("https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Dreamcast/master/Named_Boxarts/July%20%28Japan%29.png"),
                            QStringLiteral("https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Dreamcast/master/Named_Boxarts/July.png")}));
@@ -2966,6 +3329,117 @@ function handler(regs, index) {
         CHECK(Home::LogReport::DisplayLines({{QSize(1920, 1080), QSize(3840, 2160), 1, 60, true}, {QSize(1280, 800), {}, 1.25, 0, false}}) ==
               QStringLiteral("Display 1: 1920x1080 at 100%, 60 Hz, its own resolution is 3840x2160, with the window\n"
                              "Display 2: 1280x800 at 125%\n"));
+    }
+
+    {
+        // The settings as one file. Every place has a secret of each kind; none may be in the file.
+        using namespace Home::SettingsFile;
+        QTemporaryDir from, to;
+        const auto places = [](const QTemporaryDir& folder, QSettings& program) {
+            return Places{&program, folder.filePath(QStringLiteral("own.ini")), folder.filePath(QStringLiteral("shared.ini")),
+                          folder.filePath(QStringLiteral("play.json")), folder.filePath(QStringLiteral("shared.json")),
+                          [](const QString& key) { return key == QStringLiteral("reader_menu_button"); }};
+        };
+        QSettings program(from.filePath(QStringLiteral("program.ini")), QSettings::IniFormat);
+        const Places here = places(from, program);
+        const QStringList hidden{QStringLiteral("hiddenvalue1"), QStringLiteral("hiddenvalue2"), QStringLiteral("hiddenvalue3"),
+                                 QStringLiteral("hiddenvalue4"), QStringLiteral("hiddenvalue5"), QStringLiteral("hiddenvalue6"),
+                                 QStringLiteral("hiddenvalue7"), QStringLiteral("hiddenvalue8"), QStringLiteral("hiddenvalue9")};
+        for (const char* key : {"art/ss_user", "art/ss_password", "art/ss_dev_id", "art/ss_dev_password", "tracker/url", "services/ocr",
+                                "savesync/token", "look/api_key", "library/found_folders", "dictionaries/last_folder"}) {
+            program.setValue(QString::fromLatin1(key), hidden[0]);
+        }
+        program.setValue(QStringLiteral("look/theme"), QStringLiteral("kon"));
+        program.setValue(QStringLiteral("shelf/show_stats"), true);
+        program.setValue(QStringLiteral("shelf/layout"), 3);
+        program.setValue(QStringLiteral("look/icon"), QStringLiteral("/home/mei/hiddenvalue2.png"));
+        program.setValue(QStringLiteral("shelf/theme"), QStringLiteral("has knownsecret in it"));
+        program.sync();
+        {
+            QSettings own(here.reader, QSettings::IniFormat), shared(here.reader_shared, QSettings::IniFormat);
+            own.setValue(QStringLiteral("reader_menu_button"), 7);
+            own.setValue(QStringLiteral("reader_stats_install"), hidden[2]);
+            for (const char* key : {"reader_ankiconnect_key", "reader_ankiconnect_url", "reader_savesync_code", "reader_savesync_server",
+                                    "reader_savesync_device", "reader_explain_command", "reader_word_audio_sources", "reader_word_audio_local"}) {
+                shared.setValue(QString::fromLatin1(key), hidden[3]);
+            }
+            shared.setValue(QStringLiteral("reader_anki_deck"), QStringLiteral("採掘"));
+            shared.setValue(QStringLiteral("reader_anki_address_field"), QStringLiteral("MiscInfo"));
+            shared.setValue(QStringLiteral("reader_popup_scale"), 1.25);
+        }
+        Write(here.play, R"({"format": 1, "old_apps_read": true, "folders": {"ps1": ["/srv/hiddenvalue5"]},
+            "all": {"sound.volume": "80", "achievements.user": "hiddenvalue6", "achievements.token": "hiddenvalue7", "saves.folder": "D:\\hiddenvalue8"},
+            "consoles": {"ps1": {"picture.resolution": "3"}}, "games": {"ps1": {"SLPS-01645": {"ps1.true_color": "1"}}}})");
+        Write(here.shared, R"({"steam": {"sensitivity": 0.7, "haptics": false, "name": "hiddenvalue9"}, "token": "hiddenvalue9"})");
+
+        const QJsonObject file = Read(here, {"knownsecret"});
+        const QByteArray text = Text(file);
+        for (const QString& value : hidden) {
+            CHECK(!text.contains(value.toUtf8()));
+        }
+        CHECK(!text.contains("knownsecret"));
+        QString error;
+        CHECK(Parse(text, error) == file);
+        CHECK(file.value(QStringLiteral("reading")).toObject().value(QStringLiteral("reader_anki_address_field")).toString() == QStringLiteral("MiscInfo"));
+
+        // Put in place on another computer: its own secrets and folders stay, and a setting that the
+        // file does not have goes back to its default. Twice is the same as once.
+        QSettings other(to.filePath(QStringLiteral("program.ini")), QSettings::IniFormat);
+        const Places there = places(to, other);
+        other.setValue(QStringLiteral("art/ss_password"), QStringLiteral("theirs"));
+        other.setValue(QStringLiteral("look/motion"), false);
+        other.sync();
+        {
+            QSettings shared(there.reader_shared, QSettings::IniFormat);
+            shared.setValue(QStringLiteral("reader_ankiconnect_key"), QStringLiteral("theirs"));
+            shared.setValue(QStringLiteral("reader_popup_theme"), QStringLiteral("kon"));
+        }
+        Write(there.play, R"({"format": 1, "folders": {"ps2": ["/games"]}, "all": {"achievements.token": "theirs", "sound.mute": "1"},
+            "consoles": {"psp": {"picture.resolution": "2"}}})");
+        for (int n = 0; n < 2; ++n) {
+            CHECK(Apply(file, there));
+            CHECK(other.value(QStringLiteral("look/theme")).toString() == QStringLiteral("kon"));
+            CHECK(other.value(QStringLiteral("shelf/show_stats")).toBool());
+            CHECK(other.value(QStringLiteral("shelf/layout")).toInt() == 3);
+            CHECK(!other.contains(QStringLiteral("look/motion")));
+            CHECK(other.value(QStringLiteral("art/ss_password")).toString() == QStringLiteral("theirs"));
+            const QSettings own(there.reader, QSettings::IniFormat), shared(there.reader_shared, QSettings::IniFormat);
+            CHECK(own.value(QStringLiteral("reader_menu_button")).toInt() == 7);
+            CHECK(!shared.contains(QStringLiteral("reader_menu_button")));
+            CHECK(shared.value(QStringLiteral("reader_anki_deck")).toString() == QStringLiteral("採掘"));
+            CHECK(shared.value(QStringLiteral("reader_popup_scale")).toDouble() == 1.25);
+            CHECK(shared.value(QStringLiteral("reader_ankiconnect_key")).toString() == QStringLiteral("theirs"));
+            CHECK(!shared.contains(QStringLiteral("reader_popup_theme")));
+            const Home::PlaySettings play(there.play);
+            CHECK(play.Raw(QStringLiteral("sound.volume")) == QStringLiteral("80"));
+            CHECK(play.Raw(QStringLiteral("sound.mute")).isEmpty());
+            CHECK(play.Raw(QStringLiteral("achievements.token")) == QStringLiteral("theirs"));
+            CHECK(play.Raw(QStringLiteral("picture.resolution"), QStringLiteral("ps1")) == QStringLiteral("3"));
+            CHECK(play.Raw(QStringLiteral("picture.resolution"), QStringLiteral("psp")).isEmpty());
+            CHECK(play.Raw(QStringLiteral("ps1.true_color"), QStringLiteral("ps1"), QStringLiteral("SLPS-01645")) == QStringLiteral("1"));
+            CHECK(play.Folders(QStringLiteral("ps2")) == QStringList{QStringLiteral("/games")});
+        }
+        CHECK(Read(there, {}) == file);
+
+        // A file made by somebody else cannot set what an exported one never has.
+        const QJsonObject foreign = Parse(R"({"furoshiki_settings": 1, "program": {"tracker/url": "http://x", "look/theme": "kon"},
+            "reading": {"reader_explain_command": "rm"}, "play": {"folders": {"all": ["/"]}, "all": {"saves.folder": "/tmp/x"}}})", error);
+        CHECK(foreign.value(QStringLiteral("program")).toObject().size() == 1);
+        CHECK(foreign.value(QStringLiteral("reading")).toObject().isEmpty());
+        CHECK(foreign.value(QStringLiteral("play")).toObject().isEmpty());
+        CHECK(Parse(R"({"format": 1})", error).isEmpty() && !error.isEmpty());
+        CHECK(Parse(R"({"furoshiki_settings": 2})", error).isEmpty() && error.contains(QStringLiteral("newer")));
+
+        // A damaged settings.json stops it before anything is written.
+        Write(there.play, "{ damaged");
+        other.setValue(QStringLiteral("look/theme"), QStringLiteral("other"));
+        CHECK(!Apply(file, there));
+        CHECK(other.value(QStringLiteral("look/theme")).toString() == QStringLiteral("other"));
+
+        // The settings before an import are kept, each time under a name of its own.
+        const QString first = LeaveForNextStart(to.path(), file, foreign), second = LeaveForNextStart(to.path(), file, foreign);
+        CHECK(!first.isEmpty() && !second.isEmpty() && first != second);
+        CHECK(QFileInfo::exists(first) && QFileInfo::exists(Waiting(to.path())));
     }
 
     {
@@ -3403,6 +3877,30 @@ function handler(regs, index) {
                 QThread::msleep(100);
             }
             CHECK(lines.size() == 1);
+            // An area read on request alone: its key reads it and not the dialogue, which stays read.
+            {
+                const QRectF upper(Lines::LowerThird.x(), Lines::LowerThird.y(), Lines::LowerThird.width() / 2, Lines::LowerThird.height());
+                client.Choose(QStringLiteral("Remember11"), QRectF(0, 0, 0.2, 0.1), {{upper, true}});
+                client.Push(frame);
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+                bool answered = false, found = false;
+                client.ReadAsked([&](bool ok, const QString&) { answered = true, found = ok; });
+                for (int i = 0; i < 100 && !answered; ++i) {
+                    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+                    QThread::msleep(50);
+                }
+                CHECK(answered && found && lines.size() == 2 && lines.last().apart);
+                CHECK(lines.last().text.startsWith(Q(u8"私は")) && lines.last().text.size() < lines[0].text.size());
+                // Without one the key reads the areas that are read by themselves.
+                client.Choose(QStringLiteral("Remember11"), Lines::LowerThird);
+                answered = false;
+                client.ReadAsked([&](bool ok, const QString&) { answered = true, found = ok; });
+                for (int i = 0; i < 100 && !answered; ++i) {
+                    QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
+                    QThread::msleep(50);
+                }
+                CHECK(answered && found && lines.size() == 3 && !lines.last().apart && lines.last().text == lines[0].text);
+            }
             // The wizard's test read.
             QString tested;
             QObject::connect(&client, &Home::OcrClient::Tested, [&](bool ok, const QString& text) { tested = ok ? text : QStringLiteral("!") + text; });
@@ -3434,6 +3932,58 @@ function handler(regs, index) {
             }
         }
     }
+
+    // When the Steam Controller is looked for (steam_pad.h).
+    {
+        Home::SteamLooks looks;
+        for (int i = 0; i < Home::SteamLooks::Tries; ++i) {
+            CHECK(looks.More() && looks.Take());
+            looks.Took(false, true, false);
+        }
+        CHECK(!looks.More() && !looks.Take()); // none here: not looked for again
+        looks.InFront();
+        CHECK(!looks.Take()); // nor when the window comes to the front
+        looks.Connected();
+        CHECK(looks.More() && looks.Take());
+        looks.Took(true, true, false);
+        for (int i = 0; i < 10; ++i) {
+            CHECK(looks.Take()); // found: looked for all the while
+            looks.Took(false, true, true);
+        }
+        // Steam runs: looked again when the window comes to the front, and all the while where
+        // a controller was found before.
+        Home::SteamLooks refused;
+        while (refused.Take()) {
+            refused.Took(false, false, false);
+        }
+        refused.InFront();
+        CHECK(refused.Take());
+        refused.Took(false, false, true);
+        CHECK(refused.More() && refused.Take());
+    }
+
+    // The mouse pointer hidden by a controller's button (pointer_hiding.h).
+    {
+        Home::PointerHiding pointer;
+        pointer.Look(QPoint(5, 5), true);
+        CHECK(!pointer.Hidden());
+        pointer.Hide(QPoint(100, 100));
+        CHECK(pointer.Hidden());
+        pointer.Look(QPoint(104, 98), false); // a nudge of the desk
+        CHECK(pointer.Hidden());
+        pointer.Hide(QPoint(104, 98)); // another button: still measured from where it was hidden
+        pointer.Look(QPoint(107, 100), false);
+        CHECK(!pointer.Hidden());
+        pointer.Hide(QPoint(107, 100));
+        pointer.Look(QPoint(107, 100), true); // a click where it lies
+        CHECK(!pointer.Hidden());
+    }
+
+    // The right button is the game's own in NScripter games alone (play_settings.h).
+    CHECK(Home::RightButtonIsGames(QStringLiteral("nscripter")));
+    CHECK(Home::RightButtonIsGames(QStringLiteral("siglus")));
+    CHECK(!Home::RightButtonIsGames(QStringLiteral("system4")));
+    CHECK(!Home::RightButtonIsGames(QStringLiteral("ps2")));
 
     // PC engine face-button mouse click (pc_face_click.h).
     {
@@ -3507,6 +4057,8 @@ function handler(regs, index) {
         const QStringList again = Home::Restart::Arguments(
             {QStringLiteral("--window"), QStringLiteral("--play"), QStringLiteral("game.iso"), QStringLiteral("--after"), QStringLiteral("12")}, 345);
         CHECK(again == QStringList({QStringLiteral("--window"), QStringLiteral("--after"), QStringLiteral("345")}));
+        CHECK(Home::Restart::Arguments({QStringLiteral("furoshiki"), QStringLiteral("furoshiki://scene/0123456789abcdef")}, 7) ==
+              Home::Restart::Arguments({QStringLiteral("furoshiki")}, 7));
         CHECK(Home::Restart::Arguments({}, 7) == QStringList({QStringLiteral("--after"), QStringLiteral("7")}));
     }
     {

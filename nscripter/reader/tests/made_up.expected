@@ -1,0 +1,85 @@
+open 640x480
+[page 2] glyphs 0 pieces 0 rubies 0 cursor 0
+
+  lines: は<200,200 26x26>じめから|つづきから
+[page 3 shown waiting] glyphs 8 pieces 1 rubies 2 cursor -1
+最<32,36 26x26>初の文章です。
+  piece to 8
+  ruby 0+0 
+  ruby 3+2 ぶんしょう
+[page 3 shown waiting] glyphs 38 pieces 3 rubies 5 cursor -1
+最<32,36 26x26>初の文章です。|二つ目の文は改行を|またいで続きます。|　字下げの行――。
+  piece to 8
+  piece to 28
+  piece to 38
+  ruby 0+0 
+  ruby 3+2 ぶんしょう
+  ruby 9+0 
+  ruby 19+0 
+  ruby 29+0 
+[page 4 shown waiting] glyphs 10 pieces 1 rubies 2 cursor -1
+「<32,36 26x26>こんにちは、世界」
+  piece to 10
+  ruby 0+0 花子
+  ruby 7+2 せかい
+[page 4 waiting] glyphs 10 pieces 1 rubies 2 cursor -1
+「<32,36 26x26>こんにちは、世界」
+  piece to 10
+  ruby 0+0 花子
+  ruby 7+2 せかい
+  lines: セ<242,170 26x26>ーブ|ロード|文章を見る|画面消去|終了
+[page 4 waiting] glyphs 10 pieces 1 rubies 2 cursor -1
+「<32,36 26x26>こんにちは、世界」
+  piece to 10
+  ruby 0+0 花子
+  ruby 7+2 せかい
+  lines: は<216,254 26x26>い|いいえ
+[page 5 shown waiting] glyphs 8 pieces 1 rubies 1 cursor -1
+次<32,36 26x26>のページです。
+  piece to 8
+  ruby 0+0 
+[page 5 waiting backlog] glyphs 8 pieces 1 rubies 1 cursor -1
+次<32,36 26x26>のページです。
+  piece to 8
+  ruby 0+0 
+  backlog: 「<32,36 26x26>こんにちは、世界」
+[page 5 shown choice] glyphs 18 pieces 1 rubies 1 cursor -1
+次<32,36 26x26>のページです。どちらにしますか？|
+  piece to 8
+  ruby 0+0 
+  backlog: 「<32,36 26x26>こんにちは、世界」
+  lines: 右<32,66 26x26>の道を行く|左の道を行く
+[page 5 shown choice] glyphs 18 pieces 1 rubies 1 cursor 0
+次<32,36 26x26>のページです。どちらにしますか？|
+  piece to 8
+  ruby 0+0 
+  backlog: 「<32,36 26x26>こんにちは、世界」
+  lines: 右<32,66 26x26>の道を行く|左の道を行く
+[page 6 shown waiting] glyphs 8 pieces 1 rubies 1 cursor -1
+右<32,36 26x26>へ行きました。
+  piece to 8
+  ruby 0+0 
+  backlog: 「<32,36 26x26>こんにちは、世界」
+Save file version is 2.8
+[page 8 shown waiting] glyphs 10 pieces 1 rubies 2 cursor -1
+「<32,36 26x26>こんにちは、世界」
+  piece to 10
+  ruby 0+0 花子
+  ruby 7+2 せかい
+  backlog: 「<32,36 26x26>こんにちは、世界」
+[page 10 shown waiting] glyphs 8 pieces 1 rubies 1 cursor -1
+左<32,36 26x26>へ行きました。
+  piece to 8
+  ruby 0+0 
+  backlog: 「<32,36 26x26>こんにちは、世界」
+[page 12 shown waiting] glyphs 7 pieces 1 rubies 1 cursor -1
+縦<538,32 26x26>書きの文章。
+  piece to 7
+  ruby 0+0 
+  backlog: 「<32,36 26x26>こんにちは、世界」
+[page 14 shown waiting] glyphs 4 pieces 1 rubies 1 cursor -1
+終<32,36 26x26>わり。
+  piece to 4
+  ruby 0+0 
+  backlog: 「<32,36 26x26>こんにちは、世界」
+ended: quit  *** can't find file [cursor1.bmp] ***

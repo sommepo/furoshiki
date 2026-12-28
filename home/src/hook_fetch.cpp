@@ -7,6 +7,8 @@
 #include "unpack.h"
 #include "reader/desktop/json_file.h"
 
+#include <algorithm>
+#include <QPointer>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -144,21 +146,24 @@ qint64 ScriptsFetched(const QString& shared) {
 
 Kit KitOf(const QString& key) {
     if (key == QStringLiteral("scripts")) {
-        return {key, QStringLiteral("0xDC00's hook scripts"), Address(key), QStringLiteral("1.5 MB"), QStringLiteral("0xDC00 and contributors, MIT")};
+        return {key, QStringLiteral("0xDC00's hook scripts"), Address(key), QStringLiteral("1.5 MB"), QStringLiteral("0xDC00 and contributors, MIT"),
+                QStringLiteral("Hook scripts"), QStringLiteral("Find hooks made for a game")};
     }
     if (key == QStringLiteral("frida")) {
         return {key, QStringLiteral("Frida %1 (frida-inject)").arg(FridaVersion), Address(key), OnWindows ? QStringLiteral("20 MB") : QStringLiteral("18.5 MB"),
-                QStringLiteral("Frida's authors, wxWindows Library Licence 3.1")};
+                QStringLiteral("Frida's authors, wxWindows Library Licence 3.1"), QStringLiteral("Frida"), QStringLiteral("Runs hook scripts")};
     }
     if (key == QStringLiteral("frida-wine")) {
         return {key, QStringLiteral("Frida %1 (frida-inject for Windows games)").arg(FridaVersion), Address(key), QStringLiteral("20 MB"),
-                QStringLiteral("Frida's authors, wxWindows Library Licence 3.1")};
+                QStringLiteral("Frida's authors, wxWindows Library Licence 3.1"), QStringLiteral("Frida for Windows games"), QStringLiteral("Runs hook scripts")};
     }
     if (key == QStringLiteral("textractor")) {
-        return {key, QStringLiteral("Textractor %1").arg(TextractorVersion), Address(key), QStringLiteral("35 MB"), QStringLiteral("Artikash, GPL-3.0")};
+        return {key, QStringLiteral("Textractor %1").arg(TextractorVersion), Address(key), QStringLiteral("35 MB"), QStringLiteral("Artikash, GPL-3.0"),
+                QStringLiteral("Textractor"), QStringLiteral("Gets text from PC games")};
     }
     if (key == QStringLiteral("luna")) {
-        return {key, QStringLiteral("LunaHook (LunaTranslator %1)").arg(LunaVersion), Address(key), QStringLiteral("67 MB"), QStringLiteral("HIllya51, GPL-3.0")};
+        return {key, QStringLiteral("LunaHook (LunaTranslator %1)").arg(LunaVersion), Address(key), QStringLiteral("67 MB"), QStringLiteral("HIllya51, GPL-3.0"),
+                QStringLiteral("LunaHook"), QStringLiteral("Gets text from PC games")};
     }
     if (key == QStringLiteral("proton")) {
         return {key, PcLaunch::ProtonRelease, Address(key), QStringLiteral("600 MB"), QStringLiteral("GloriousEggroll and Valve, BSD-3-Clause and the licences of Wine and its parts")};
@@ -180,6 +185,40 @@ bool CanFetch(const QString& key) {
         return !OnWindows; // Windows games need neither there
     }
     return OnWindows && (key == QStringLiteral("textractor") || key == QStringLiteral("luna"));
+}
+
+QString KitFolder(const QString& key, const QString& shared) {
+    const QString hooks = HooksFolder(shared);
+    return key == QStringLiteral("scripts")      ? ScriptsFolder(shared)
+           : key == QStringLiteral("luna")       ? hooks + QStringLiteral("/luna-") + LunaVersion
+           : key == QStringLiteral("textractor") ? hooks + QStringLiteral("/textractor-") + TextractorVersion
+           : key == QStringLiteral("frida") || key == QStringLiteral("frida-wine") ? hooks + QStringLiteral("/frida-") + FridaVersion
+                                                                                   : QString();
+}
+
+QStringList Downloaded(const QString& shared) {
+    QStringList keys;
+    for (const QString& key : {QStringLiteral("luna"), QStringLiteral("textractor"), QStringLiteral("scripts"), QStringLiteral("frida")}) {
+        if (const QString folder = KitFolder(key, shared); QFileInfo(folder).isDir() && !QDir(folder).isEmpty()) {
+            keys.append(key);
+        }
+    }
+    return keys;
+}
+
+bool RemoveKit(const QString& key, const QString& shared, QString& error) {
+    const QString folder = KitFolder(key, shared), gone = folder + QStringLiteral(".old");
+    if (folder.isEmpty()) {
+        return false;
+    }
+    // Renamed first: Windows refuses that while a file in it is in use, and then all of it stays.
+    QDir(gone).removeRecursively();
+    if (QFileInfo::exists(folder) && !QDir().rename(folder, gone)) {
+        error = QStringLiteral("Couldn't remove %1 while a game uses it. Close the game and try again").arg(KitOf(key).plain);
+        return false;
+    }
+    QDir(gone).removeRecursively();
+    return true;
 }
 
 Fetch::Fetch(QObject* parent) : QObject(parent) {
@@ -290,6 +329,39 @@ void Fetch::Next() {
         return;
     }
     process.start(steps.first().program, steps.first().arguments);
+}
+
+namespace {
+QPointer<Fetch>& LeftOne() {
+    static QPointer<Fetch> one;
+    return one;
+}
+} // namespace
+
+void Fetch::Leave(std::unique_ptr<Fetch> running) {
+    delete LeftOne();
+    if (running && running->Busy()) {
+        // It ends with the program, if nothing takes it up before.
+        running->setParent(QCoreApplication::instance());
+        LeftOne() = running.release();
+    }
+}
+
+std::unique_ptr<Fetch> Fetch::TakeUp() {
+    std::unique_ptr<Fetch> one(LeftOne().data());
+    LeftOne() = nullptr;
+    if (one) {
+        one->setParent(nullptr);
+    }
+    return one && one->Busy() ? std::move(one) : nullptr;
+}
+
+qint64 Fetch::Bytes() const {
+    if (!Busy()) {
+        return 0;
+    }
+    const QString got = work + QStringLiteral("/download");
+    return std::max(QFileInfo(got).size(), QFileInfo(got + QStringLiteral(".xz")).size());
 }
 
 bool ReplaceFolder(const QString& from, const QString& to) {

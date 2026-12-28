@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "log_report.h"
+#include "downloads.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -21,6 +22,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "aside.h"
 #include "library.h"
 #include "logs/log_rules.h"
 
@@ -47,7 +49,8 @@ QString ReadText(const QString& path) {
     return QString::fromUtf8(file.readAll());
 }
 
-/// What the program keeps that may be a secret: its settings, and the JSON files in its folders.
+} // namespace
+
 std::set<std::string> KeptSecrets() {
     std::set<std::string> found;
     QSettings settings;
@@ -70,6 +73,8 @@ std::set<std::string> KeptSecrets() {
     }
     return found;
 }
+
+namespace {
 
 QString SizeText(const QSize& size) {
     return QStringLiteral("%1x%2").arg(size.width()).arg(size.height());
@@ -191,6 +196,8 @@ QString Picture(const QWindow* window) {
     return out;
 }
 
+} // namespace
+
 QString About(const QWindow* window) {
     QStringList lines;
     QString build = QStringLiteral("Furoshiki %1").arg(QStringLiteral(FUROSHIKI_VERSION));
@@ -210,8 +217,6 @@ QString About(const QWindow* window) {
     lines << QStringLiteral("Furoshiki's folder: %1").arg(QDir::toNativeSeparators(SharedFolder()));
     return lines.join(QLatin1Char('\n')) + QLatin1Char('\n') + Picture(window);
 }
-
-} // namespace
 
 QString DisplayLines(const QList<Display>& displays) {
     QString out;
@@ -252,9 +257,11 @@ QString HideHome(QString text, const QString& home) {
     return text;
 }
 
-QString Build(const QWindow* window) {
+namespace {
+/// The report with `about` as its part about the computer. Any thread.
+QString Whole(const QString& about) {
     QString out = QStringLiteral("Furoshiki log, %1\n\n").arg(QDateTime::currentDateTime().toString(Qt::ISODate));
-    out += About(window);
+    out += about;
     const QString program = SharedFolder() + QStringLiteral("/program/");
     for (const auto& [title, name] : {std::pair{"The run before this one", "reader-home.old.log"}, std::pair{"This run", "furoshiki.log"}}) {
         const QString text = ReadText(program + QLatin1String(name));
@@ -267,25 +274,23 @@ QString Build(const QWindow* window) {
     return HideHome(QString::fromStdString(Logs::Redact(out.toStdString(), KeptSecrets())), QDir::homePath());
 }
 
+/// Safe beside the window's thread.
+QString Save(const QString& about) {
+    return SaveToDownloads(QStringLiteral("furoshiki-log-%1.txt").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmm"))),
+                           Whole(about).toUtf8());
+}
+} // namespace
+
+QString Build(const QWindow* window) {
+    return Whole(About(window));
+}
+
 QString Write(const QWindow* window) {
-    QString folder = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-    if (folder.isEmpty() || !QDir().mkpath(folder)) {
-        folder = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation);
-    }
-    if (folder.isEmpty() || !QFileInfo(folder).isDir()) {
-        folder = QDir::homePath();
-    }
-    const QString path = QDir(folder).filePath(
-        QStringLiteral("furoshiki-log-%1.txt").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmm"))));
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        return {};
-    }
-    const QByteArray text = Build(window).toUtf8();
-    if (file.write(text) != text.size()) {
-        return {};
-    }
-    return path;
+    return Save(About(window));
+}
+
+void WriteAside(const QWindow* window, QObject* owner, std::function<void(const QString& path)> done) {
+    Aside(owner, [about = About(window)] { return Save(about); }, std::move(done));
 }
 
 } // namespace Home::LogReport

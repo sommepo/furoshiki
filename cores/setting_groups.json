@@ -65,6 +65,7 @@
       "ps1.overclock", "ps1.cpu_mode", "ps1.recompiler_icache", "ps1.memory_exceptions", "ps1.fastmem",
       "ps1.ram_8mb",
       "dc.cpu_clock", "dc.ram_32mb",
+      "pc98.cpu",
       "psp.cpu_speed", "psp.cpu", "psp.fast_memory", "psp.ignore_bad_memory", "psp.real_clock",
       "3ds.cpu_clock",
       "ps2.ee_cycle_rate", "ps2.ee_cache", "ps2.fastmem", "ps2.extra_memory", "ps2.game_fixes",
@@ -79,7 +80,7 @@
       "psp.inflight_frames", "psp.skip_buffer_effects", "psp.lower_effects", "psp.skip_readbacks",
       "ps2.ee_cycle_skip", "ps2.mtvu", "ps2.instant_vu1", "ps2.intc_spin", "ps2.wait_loop", "ps2.vu_flag",
       "switch.async_gpu", "switch.frame_pacing",
-      "psvita.fps_hack"
+      "psvita.fps_hack", "psvita.turbo_mode"
     ]},
     {"name": "Sound", "keys": [
       "ps1.audio_buffer", "ps1.audio_resampling", "ps1.audio_sync", "ps1.mute_cd",
@@ -91,6 +92,8 @@
     ]},
     {"name": "System", "keys": [
       "ps1.fast_boot", "ps1.region", "ps1.region_check",
+      "saturn.region", "saturn.cartridge",
+      "pc98.dpad",
       "dc.hle_bios", "dc.region", "dc.language", "dc.cable", "dc.broadcast",
       "psp.language", "psp.confirm", "psp.model",
       "3ds.language", "3ds.region", "3ds.new_3ds",
@@ -101,10 +104,12 @@
     ]},
     {"name": "Disc", "keys": [
       "ps1.cd_speed", "ps1.cd_seek", "ps1.cd_thread", "ps1.cd_to_ram",
+      "saturn.cd_speed",
+      "pc98.drive",
       "dc.fast_loading",
       "psp.io_timing", "psp.cache_iso",
       "ps2.fast_cdvd", "ps2.precache"
     ]},
-    {"name": "Anki", "keys": ["anki.deck", "anki.tags"]}
+    {"name": "Anki", "keys": ["anki.deck", "anki.tags", "anki.scenes"]}
   ]
 }

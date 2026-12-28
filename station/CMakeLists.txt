@@ -46,10 +46,6 @@ endif()
 # into it position-independent and hidden. No frontend is built then (tools/reader/build-core.sh).
 option(READER_CORE "Build Station as a core of Reader Home (reader_core_station)" OFF)
 # Everything built here sees it: the emulator's own files include reader/core/emulator.h.
-option(READER_SAVE_SYNC "Build save sync in (a published build has none)" ON)
-if(NOT READER_SAVE_SYNC)
-  add_compile_definitions(READER_NO_SAVE_SYNC)
-endif()
 if(READER_CORE)
   add_compile_definitions(READER_CORE)
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -353,15 +349,8 @@ if(ANDROID AND NOT BUILD_LIBRETRO_CORE AND NOT READER_CORE)
   add_subdirectory(android/app/src/cpp)
 endif()
 
-# Reader fork: the reader (reader/), in the program that has it: the desktop app (the NoGUI
-# frontend, SDL's window with the reader's Qt windows over it) or the Android app's library;
-# or Station as a core of Reader Home (READER_CORE), whose reader is the program's.
-if(READER_CORE)
-  add_subdirectory(reader/core_library)
-elseif(ANDROID AND NOT BUILD_LIBRETRO_CORE)
-  set(READER_APP duckstation-native)
-  add_subdirectory(reader)
-elseif(BUILD_NOGUI_FRONTEND)
-  set(READER_APP duckstation-nogui)
-  add_subdirectory(reader)
+# Reader fork: Station as a core of Furoshiki, whose reader is the program's.
+if(NOT READER_CORE)
+  message(FATAL_ERROR "This folder builds Furoshiki's PlayStation core: tools/reader/build-core.sh")
 endif()
+add_subdirectory(reader/core_library)

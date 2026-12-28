@@ -4,39 +4,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <QDir>
-#include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
 #include <QRegularExpression>
+#include <QStringList>
 #include "look.h"
 
 namespace Home {
-
-QStringList SplitTop(const QString& text, QChar separator) {
-    QStringList parts;
-    QString part;
-    int depth = 0;
-    for (const QChar c : text) {
-        if (c == QLatin1Char('(')) {
-            ++depth;
-        } else if (c == QLatin1Char(')')) {
-            --depth;
-        }
-        if (c == separator && depth == 0) {
-            if (!part.trimmed().isEmpty() || separator == QLatin1Char(',')) {
-                parts.append(part.trimmed());
-            }
-            part.clear();
-        } else {
-            part += c;
-        }
-    }
-    if (!part.trimmed().isEmpty()) {
-        parts.append(part.trimmed());
-    }
-    return parts;
-}
 
 QColor ParseColour(const QString& given, bool* ok) {
     const QString text = given.trimmed().toLower();
@@ -78,7 +50,36 @@ QColor ParseColour(const QString& given, bool* ok) {
     return colour.isValid() ? colour : QColor(0, 0, 0, 0);
 }
 
-double ParseLength(const QString& given, bool* percent) {
+namespace {
+
+/// Splits at the separators that are not inside brackets.
+QStringList SplitTop(const QString& text, QChar separator = QLatin1Char(',')) {
+    QStringList parts;
+    QString part;
+    int depth = 0;
+    for (const QChar c : text) {
+        if (c == QLatin1Char('(')) {
+            ++depth;
+        } else if (c == QLatin1Char(')')) {
+            --depth;
+        }
+        if (c == separator && depth == 0) {
+            if (!part.trimmed().isEmpty() || separator == QLatin1Char(',')) {
+                parts.append(part.trimmed());
+            }
+            part.clear();
+        } else {
+            part += c;
+        }
+    }
+    if (!part.trimmed().isEmpty()) {
+        parts.append(part.trimmed());
+    }
+    return parts;
+}
+
+/// A length in px ("12px", "12", ".5"), or a share for "%" when `percent` is given.
+double ParseLength(const QString& given, bool* percent = nullptr) {
     QString text = given.trimmed().toLower();
     if (percent != nullptr) {
         *percent = text.endsWith(QLatin1Char('%'));
@@ -93,8 +94,6 @@ double ParseLength(const QString& given, bool* percent) {
     }
     return text.toDouble();
 }
-
-namespace {
 
 bool IsLength(const QString& text) {
     static const QRegularExpression length(QStringLiteral("^-?(\\d+\\.?\\d*|\\.\\d+)(px|%|deg)?$"));
@@ -133,7 +132,7 @@ Layer ParseLayer(const QString& text) {
         layer.colour = ParseColour(text);
         return layer;
     }
-    // The function, what is inside its brackets, and what follows (a position and a size).
+    // The function, and what is inside its brackets.
     int depth = 0, close = -1;
     for (int i = open; i < text.size(); ++i) {
         depth += text[i] == QLatin1Char('(') ? 1 : text[i] == QLatin1Char(')') ? -1 : 0;
@@ -144,14 +143,7 @@ Layer ParseLayer(const QString& text) {
     }
     const QString name = text.left(open).trimmed().toLower();
     const QString inside = text.mid(open + 1, close - open - 1);
-    const QString after = close >= 0 ? text.mid(close + 1).trimmed() : QString();
-    layer.repeating = name.startsWith(QStringLiteral("repeating-"));
-    layer.kind = name.endsWith(QStringLiteral("radial-gradient")) ? Layer::Radial
-                 : name.endsWith(QStringLiteral("conic-gradient")) ? Layer::Conic
-                                                                     : Layer::Linear;
-    if (layer.kind == Layer::Conic) {
-        layer.angle = 0; // CSS's conic starts at the top
-    }
+    layer.kind = name.endsWith(QStringLiteral("radial-gradient")) ? Layer::Radial : Layer::Linear;
     QStringList parts = SplitTop(inside);
     if (!parts.isEmpty()) {
         const QString first = parts.first().toLower();
@@ -177,22 +169,10 @@ Layer ParseLayer(const QString& text) {
                 layer.at = QPointF(place.size() > 0 ? share(place[0]) : 0.5, place.size() > 1 ? share(place[1]) : 0.5);
             }
             parts.removeFirst();
-        } else if (layer.kind == Layer::Conic && first.startsWith(QStringLiteral("from "))) {
-            layer.angle = ParseLength(first.mid(5));
-            parts.removeFirst();
         }
     }
     for (const QString& part : parts) {
         AddStops(part, layer.stops);
-    }
-    // "0 0/2px 2px": the tile's size after the slash.
-    const int slash = after.indexOf(QLatin1Char('/'));
-    if (slash >= 0) {
-        const QStringList size = after.mid(slash + 1).split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        if (!size.isEmpty()) {
-            layer.tile_w = ParseLength(size[0]);
-            layer.tile_h = size.size() > 1 ? ParseLength(size[1]) : layer.tile_w;
-        }
     }
     return layer;
 }
@@ -207,210 +187,6 @@ Fill ParseFill(const QString& text) {
         }
     }
     return fill;
-}
-
-QList<Shadow> ParseShadows(const QString& text) {
-    QList<Shadow> out;
-    if (text.trimmed().isEmpty() || text.trimmed() == QStringLiteral("none")) {
-        return out;
-    }
-    for (const QString& part : SplitTop(text)) {
-        Shadow shadow;
-        QList<double> lengths;
-        for (const QString& word : SplitTop(part, QLatin1Char(' '))) {
-            if (word == QStringLiteral("inset")) {
-                shadow.inset = true;
-            } else if (IsLength(word)) {
-                lengths.append(ParseLength(word));
-            } else {
-                shadow.colour = ParseColour(word);
-            }
-        }
-        shadow.dx = lengths.value(0);
-        shadow.dy = lengths.value(1);
-        shadow.blur = lengths.value(2);
-        shadow.spread = lengths.value(3);
-        out.append(shadow);
-    }
-    return out;
-}
-
-Theme::Theme(QString key_, QJsonObject values_) : key(std::move(key_)), values(std::move(values_)) {}
-
-QString Theme::Name() const {
-    return values.value(QStringLiteral("name")).toString(key);
-}
-
-int Theme::Order() const {
-    return values.value(QStringLiteral("order")).toInt(100);
-}
-
-bool Theme::Has(const QString& name) const {
-    return values.contains(name) && !values.value(name).isNull();
-}
-
-namespace {
-QString Resolve(const QJsonObject& values, QString text, int depth) {
-    static const QRegularExpression var(QStringLiteral("var\\(--([A-Za-z0-9_-]+)\\)"));
-    if (depth > 8) {
-        return text;
-    }
-    for (;;) {
-        const QRegularExpressionMatch match = var.match(text);
-        if (!match.hasMatch()) {
-            return text;
-        }
-        const QJsonValue value = values.value(match.captured(1));
-        const QString replaced = value.isDouble() ? QString::number(value.toDouble()) : Resolve(values, value.toString(), depth + 1);
-        text.replace(match.capturedStart(), match.capturedLength(), replaced);
-    }
-}
-} // namespace
-
-QString Theme::Text(const QString& name) const {
-    const QJsonValue value = values.value(name);
-    return value.isDouble() ? QString::number(value.toDouble()) : Resolve(values, value.toString(), 0);
-}
-
-QColor Theme::Colour(const QString& name, const QColor& otherwise) const {
-    if (!Has(name)) {
-        return otherwise;
-    }
-    bool ok = false;
-    const QColor colour = ParseColour(Text(name), &ok);
-    return ok ? colour : otherwise;
-}
-
-Fill Theme::FillOf(const QString& name) const {
-    return Has(name) ? ParseFill(Text(name)) : Fill{};
-}
-
-QList<Shadow> Theme::Shadows(const QString& name) const {
-    return Has(name) ? ParseShadows(Text(name)) : QList<Shadow>{};
-}
-
-double Theme::Number(const QString& name, double otherwise) const {
-    const QJsonValue value = values.value(name);
-    return value.isDouble() ? value.toDouble() : value.isString() ? ParseLength(Text(name)) : otherwise;
-}
-
-QJsonObject Theme::Object(const QString& name) const {
-    return values.value(name).toObject();
-}
-
-double Theme::Number(const QString& object, const QString& name, double otherwise) const {
-    const QJsonValue value = Object(object).value(name);
-    return value.isDouble() ? value.toDouble() : value.isString() ? ParseLength(value.toString()) : otherwise;
-}
-
-QString Theme::Text(const QString& object, const QString& name) const {
-    const QJsonValue value = Object(object).value(name);
-    return value.isDouble() ? QString::number(value.toDouble()) : Resolve(values, value.toString(), 0);
-}
-
-TypeSpec Theme::Type(const QString& role) const {
-    const QJsonObject type = Object(QStringLiteral("type")).value(role).toObject();
-    TypeSpec spec;
-    spec.font = type.value(QStringLiteral("font")).toString();
-    spec.size = type.value(QStringLiteral("size")).toDouble(16);
-    spec.spacing = type.value(QStringLiteral("spacing")).toDouble(0);
-    spec.line = type.value(QStringLiteral("line")).toDouble(0);
-    spec.bold = type.value(QStringLiteral("bold")).toBool(false);
-    return spec;
-}
-
-FuzzLevel Theme::Fuzz(const QString& level) const {
-    const QJsonObject fuzz = Object(QStringLiteral("fuzz")).value(level).toObject();
-    FuzzLevel out;
-    out.shift = fuzz.value(QStringLiteral("shift")).toDouble(0);
-    out.blur = fuzz.value(QStringLiteral("blur")).toDouble(0);
-    out.contrast = fuzz.value(QStringLiteral("contrast")).toDouble(1);
-    return out;
-}
-
-QStringList Theme::Fonts() const {
-    QStringList out;
-    for (const QString& role : TypeRoles()) {
-        const QString font = Type(role).font;
-        if (!font.isEmpty() && !out.contains(font)) {
-            out.append(font);
-        }
-    }
-    return out;
-}
-
-QStringList TypeRoles() {
-    return {QStringLiteral("head"),   QStringLiteral("clock"), QStringLiteral("file"),  QStringLiteral("title"),
-            QStringLiteral("sub"),    QStringLiteral("stats"), QStringLiteral("number"), QStringLiteral("row"),
-            QStringLiteral("empty"),  QStringLiteral("when"),  QStringLiteral("tab"),   QStringLiteral("lr")};
-}
-
-QStringList RequiredValues() {
-    return {QStringLiteral("name"),          QStringLiteral("page"),      QStringLiteral("bg"),
-            QStringLiteral("panel-bg"),      QStringLiteral("panel-shadow"), QStringLiteral("frame"),
-            QStringLiteral("frame-dk"),      QStringLiteral("card-frame"), QStringLiteral("txt"),
-            QStringLiteral("txt-sh"),        QStringLiteral("sel-txt"),   QStringLiteral("sel-sh"),
-            QStringLiteral("dim"),           QStringLiteral("dim-sh"),
-            QStringLiteral("accent"),        QStringLiteral("accent-glow"), QStringLiteral("accent-groove"),
-            QStringLiteral("rail-hi"),       QStringLiteral("rail-lo"),   QStringLiteral("divot"),
-            QStringLiteral("divot-sh"),      QStringLiteral("line"),      QStringLiteral("tab-bg"),
-            QStringLiteral("tab-txt"),       QStringLiteral("tab-sh"),    QStringLiteral("tab-shadow"),
-            QStringLiteral("tab-on"),        QStringLiteral("thumb-frame"), QStringLiteral("thumb-shadow"),
-            QStringLiteral("orb-glow"),      QStringLiteral("clock"),     QStringLiteral("layout"),
-            QStringLiteral("file-text"),     QStringLiteral("type"),      QStringLiteral("fuzz")};
-}
-
-QStringList Theme::Missing() const {
-    QStringList missing;
-    for (const QString& name : RequiredValues()) {
-        if (!Has(name)) {
-            missing.append(name);
-        }
-    }
-    for (const QString& role : TypeRoles()) {
-        if (Type(role).font.isEmpty()) {
-            missing.append(QStringLiteral("type.") + role);
-        }
-    }
-    for (const QString& level : {QStringLiteral("light"), QStringLiteral("heavy")}) {
-        if (!Object(QStringLiteral("fuzz")).contains(level)) {
-            missing.append(QStringLiteral("fuzz.") + level);
-        }
-    }
-    // Colours that do not read as colours, backgrounds without a layer, var() left unresolved.
-    for (const char* name : {"page", "panel-bg", "frame", "frame-dk", "card-frame", "txt", "sel-txt", "dim", "accent",
-                             "rail-hi", "rail-lo", "divot", "line", "tab-txt", "tab-on", "thumb-frame"}) {
-        bool ok = false;
-        if (Has(QLatin1String(name))) {
-            (void)ParseColour(Text(QLatin1String(name)), &ok);
-            if (!ok) {
-                missing.append(QStringLiteral("a colour: ") + QLatin1String(name));
-            }
-        }
-    }
-    for (const QString& name : values.keys()) {
-        if (values.value(name).isString() && Text(name).contains(QStringLiteral("var("))) {
-            missing.append(QStringLiteral("a value for var() in ") + name);
-        }
-    }
-    return missing;
-}
-
-QList<Theme> LoadThemes(const QString& folder) {
-    QList<Theme> themes;
-    const QDir dir(folder);
-    for (const QString& name : dir.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name)) {
-        QFile file(dir.filePath(name));
-        if (!file.open(QIODevice::ReadOnly)) {
-            continue;
-        }
-        const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
-        if (document.isObject()) {
-            themes.append(Theme(name.chopped(5), document.object()));
-        }
-    }
-    std::stable_sort(themes.begin(), themes.end(), [](const Theme& a, const Theme& b) { return a.Order() < b.Order(); });
-    return themes;
 }
 
 QSize FirstWindowSize(QSize room) {

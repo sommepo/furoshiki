@@ -64,6 +64,11 @@ object PopupKeys {
         layers.mapNotNull { it.get() }.forEach { it.padNamesChanged() }
     }
 
+    /** Lookup mode went into the popup ([inside]), or back to the text: the popup is outlined in the one. */
+    fun insideChanged(inside: Boolean) {
+        layers.mapNotNull { it.get() }.forEach { it.insideChanged(inside) }
+    }
+
     /** The input was a controller ([pad]) or a finger: every popup's marks follow. */
     fun inputFrom(pad: Boolean) {
         if (padInUse == pad) return

@@ -3,11 +3,6 @@
 
 #pragma once
 
-// A core of Furoshiki has no save sync of its own (the program is the client).
-#if !defined(READER_CORE) && !defined(READER_NO_SAVE_SYNC)
-#include "reader/save_sync/host.h"
-#endif
-
 // What the emulator's own files call. Every call from an upstream file into the reader goes
 // through this header, and carries a "Reader fork" comment where it is made.
 
@@ -87,12 +82,6 @@ bool FilterStick(int stick, float x, float y);
 bool DumpMemory(const std::string& path);
 
 
-/// The Android app's Save sync page hands its settings here (reader_jni_common.cpp): save sync
-/// is started if it is not yet, and given them.
-#if !defined(READER_CORE) && !defined(READER_NO_SAVE_SYNC)
-void ConfigureSaveSync(const SaveSync::Host::Settings& settings);
-#endif
-
 /// Going on to the next choice (reader/core/next_choice.h): not in this emulator yet
 /// (Reader::ConsoleTraits::HasNextChoice is false); these do nothing.
 void ToggleNextChoice();
@@ -100,21 +89,3 @@ void ToggleNextChoice();
 void SetNextChoiceCallback(std::function<void(bool running, int end, std::uint64_t passed)> callback);
 
 } // namespace Reader::Emu
-
-#ifdef READER_WATCH
-/// A debug build's write watch (Karakuri: built with -DREADER_WATCH, run with the recompiler off,
-/// since its writes go straight to memory and are not seen here). Every write the processor
-/// makes into the watched range is recorded with the instruction's address (pc) and the
-/// return address (pr). Development channel: `watch ADDR LEN [MAX]`, `watch-log [clear]`.
-namespace Reader::Watch {
-extern volatile bool active;
-extern volatile bool reading;
-void Hit(std::uint32_t addr, std::uint64_t value, std::uint32_t size);
-/// Reads, from `watch-read ADDR LEN [MAX]`: recorded in the same log, marked "read".
-void Read(std::uint32_t addr, std::uint32_t size);
-void SetRead(std::uint32_t addr, std::uint32_t len, std::uint32_t max_hits);
-void Set(std::uint32_t addr, std::uint32_t len, std::uint32_t max_hits);
-std::string Log(bool clear);
-} // namespace Reader::Watch
-#endif
-

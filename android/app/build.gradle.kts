@@ -4,12 +4,15 @@
 // by each fork (tools/reader/build-core-android.sh), which come into the APK as native libraries.
 import java.net.URI
 import java.security.MessageDigest
+import java.util.Properties
 
 plugins {
     id("com.android.application")
 }
 
 val repository = rootDir.parentFile
+/** The number of this build, for both apps (../VERSION). */
+val numbers = Properties().apply { repository.resolve("VERSION").inputStream().use { load(it) } }
 val testApp = providers.gradleProperty("furoshikiTestApp").orNull == "true"
 /** The processors to package: arm64-v8a, or x86_64 for an emulator (-PREADER_ABI=...). */
 val readerAbis = ((project.findProperty("READER_ABI") as String?) ?: "arm64-v8a").split(",")
@@ -43,10 +46,10 @@ android {
         if (testApp) applicationIdSuffix = ".test"
         minSdk = 30
         targetSdk = 35
-        versionCode = 301
+        versionCode = numbers.getProperty("android_code").trim().toInt()
         // A release is called what its tag is (-PFUROSHIKI_VERSION, furoshiki-release.sh): an
         // updater that compares the two (Obtainium) then sees the release as installed.
-        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: "0.8.108"
+        versionName = (project.findProperty("FUROSHIKI_VERSION") as String?) ?: numbers.getProperty("version").trim()
         // False in a published build (-PreaderSaveSync=false): no save sync, and no statistics
         // sent to its service.
         buildConfigField("boolean", "READER_SAVE_SYNC",
@@ -173,9 +176,10 @@ val mainCheckout = File(repository, ".git").takeIf { it.isFile }?.readText()?.tr
     ?.let { File(it).parentFile.parentFile.parentFile }?.takeIf { it.isDirectory }
 val scriptFolders = listOf(
     "ppsspp/assets/reader/profiles", "flycast/reader/profiles", "station/reader/profiles",
-    "azahar/src/android/app/src/main/assets/reader/profiles", "armsx2/reader/profiles",
+    "azahar/src/android/app/src/main/assets/reader/profiles", "pcsx2/reader/profiles",
     "vita3k/reader/profiles", "melonds/reader/profiles",
     "xsystem4-upstream/reader/profiles", "openbgi/reader/profiles", "lucifen/reader/profiles",
+    "nscripter/reader/profiles",
 )
 
 // The games' names dictionaries (tools/titles.py: docs/titles.md), made from titles/, which the
@@ -261,7 +265,7 @@ val readerFront = tasks.register<Sync>("readerFront") {
     // Controller layouts and assignable actions for the mapping screen (map.js), shared with desktop.
     from(File(repository, "shared/controllers")) {
         into("front")
-        include("controllers.json")
+        include("controllers.json", "pads.bin")
     }
     // Public box art collection tables (shared/art/catalogues.json, tools/art-index.py) for Covers.kt,
     // and the CRT filter preview's platforms (preview.json) for PreviewShots.kt.

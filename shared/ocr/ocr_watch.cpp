@@ -225,6 +225,24 @@ Watch::Verdict Watch::See(Signature signature, int64_t now, const std::vector<bo
     return Verdict::Wait;
 }
 
+bool Watch::StillThere(const Signature& now, const std::vector<bool>& text) const {
+    if (!has_read || now.cells.size() != read.cells.size() || text.size() != read.cells.size() || now.spread.size() != read.spread.size()) {
+        return false;
+    }
+    int all = 0, changed = 0;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (!text[i]) {
+            continue;
+        }
+        ++all;
+        if (std::abs(static_cast<int>(now.cells[i]) - static_cast<int>(read.cells[i])) > Signature::Tolerance ||
+            std::abs(static_cast<int>(now.spread[i]) - static_cast<int>(read.spread[i])) > Signature::Tolerance) {
+            ++changed;
+        }
+    }
+    return all > 0 && changed * 3 <= all;
+}
+
 void Watch::Forget() {
     has_read = false;
     has_last = false;

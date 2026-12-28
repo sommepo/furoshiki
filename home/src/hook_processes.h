@@ -11,8 +11,10 @@
 // for them in tests and pictures: "PID|name|window title" separated by ";", a PID of "?" meaning
 // the real process of that name, left out while none runs.
 
+#include <functional>
 #include <optional>
 #include <QList>
+#include <QObject>
 #include <QString>
 
 namespace Home::Hooks {
@@ -43,6 +45,10 @@ struct WindowOf {
 };
 
 [[nodiscard]] QList<Program> Programs();
+/// The same, listed beside the window's thread (it looks at every process) and handed to `done` on
+/// this one, unless `owner` is gone by then. Whoever asks while a list is being made is handed
+/// that one.
+void ProgramsAside(QObject* owner, std::function<void(const QList<Program>&)> done);
 /// Gives each program its window's title, the windows in front first (Linux, where a process
 /// list has no titles). A window named by a Windows program ("game.exe") is given to the Wine
 /// program of that name, the one of its process number where several run: inside Steam's

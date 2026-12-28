@@ -48,6 +48,16 @@ class CardBuilderTest {
         CardBuilder.build(mapOf("F" to template), c).getValue("F")
 
     @Test
+    fun aFieldsStyleIsPutAroundItsText() {
+        fun styled(template: String, style: String) = CardBuilder.build(mapOf("F" to template), context, mapOf("F" to style)).getValue("F")
+        assertEquals("ここの道を<b>見張れ</b> &lt;now&gt;", styled("{sentence}", ""))
+        assertEquals("ここの道を<i><u>見張れ</u></i> &lt;now&gt;", styled("{sentence}", "word=italic,underline"))
+        assertEquals("<b>ここの道を見張れ &lt;now&gt;</b>", styled("{sentence}", "word= field=bold"))
+        assertEquals("[sound:clip.m4a]", styled("{audio}", "field=bold"))
+        assertEquals("", styled("{translation}", "field=yellow"))
+    }
+
+    @Test
     fun theChosenDefinitionsComeFirst() {
         val four = word.copy(entries = listOf(
             entry("A", """["one"]"""), entry("A", """["two"]"""), entry("B", """["three"]"""), entry("C", """["four"]""")

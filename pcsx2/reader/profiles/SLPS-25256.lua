@@ -6,10 +6,11 @@
 -- reader: buttons start select up down circle cross
 -- Never7 -the end of infinity- (KID, PS2, 2003), SLPS-25256. Program 9D260CAF.
 --
--- Touch controls: START on the title screen (○ is ignored there) and for auto mode, SELECT for
--- the system menu (save/load/options), Up/Down for title and menu lists, ○ to confirm (a
--- dedicated button avoids accidental taps), and × to cancel or hide the text box. △ (message
--- history) and □ (skip) are omitted because the reader provides its own backlog.
+-- Touch controls: START confirms on the title screen (○ does nothing there) and toggles auto
+-- mode, SELECT opens the system menu (save/load/options), Up/Down navigate title and menu
+-- lists, ○ confirms (tapping the screen also sends ○, but the button is explicit), and ×
+-- cancels (or hides the text window during dialogue). △ (message history) and □ (skip) are
+-- omitted because the reader provides its own backlog.
 --
 -- The game keeps every row it has shown, as wrapped, in a list; a row is added once typed
 -- out. When the list is full (999 rows) the count stays and the rows shift up one place per

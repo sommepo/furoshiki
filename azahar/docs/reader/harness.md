@@ -2,8 +2,7 @@
 
 `azahar-reader-harness` runs a game on a machine with no display, GPU or audio device
 and takes text commands. It is how text profiles are developed and how the text
-engine is tested against a real game. It is a Linux development tool; it is not part
-of the Android app.
+engine is tested against a real game. It is a Linux development tool, apart from Furoshiki.
 
 ```sh
 tools/reader/build-host.sh        # build-host/bin/Release/azahar-reader-harness

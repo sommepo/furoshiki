@@ -37,23 +37,18 @@ struct Action {
     bool desktop{};
 };
 
-/// One thing a pad's drawing is made of, in the order they are painted (shared/controllers/draw.py).
-struct Item {
-    enum Kind { Body, Part, Line, Key } kind{Line};
-    QString id, label;   ///< A key's
-    QPainterPath path;   ///< On a 400 by 260 grid
-    QPainterPath glyph;  ///< Drawn in the label's place (the PlayStation's shapes); empty: none
-    bool strong{};       ///< A line in the ink's own
-    bool sunk{};         ///< A line filled as the ground (a screen)
-    bool quiet{};        ///< A key whose label is not written
-    bool edge{true};     ///< A key with a line of its own
-    QPointF label_at;
-    double label_size{8};
+/// What is written on one button of a pad's model, in the button's own units (its radius 1).
+struct Key {
+    QString id, label;
+    QPainterPath glyph; ///< Drawn in the label's place (the PlayStation's shapes); empty: none
+    bool quiet{};       ///< Its label is not written on it
+    double size{0.95};  ///< Of the label
 };
 
 struct Pad {
     QString id, name;
-    QList<Item> draw;
+    QString model; ///< Its name in shared/controllers/pads.bin
+    QList<Key> keys;
     /// The pad's own name for a button by its id ("△", "ZL"), or empty.
     [[nodiscard]] QString LabelOf(const QString& id) const;
 };
@@ -75,6 +70,9 @@ struct Data {
 [[nodiscard]] const Input* InputByNumber(int number);
 /// What a pad calls an input: its own label, else the input's ("Grip 1"), else its id in capitals.
 [[nodiscard]] QString NameOf(const Pad& pad, const QString& input);
+/// The button of a pad that has `mark` printed on it, else `id`: a Nintendo console's A is on
+/// the right, and the controller's bottom button presses it.
+[[nodiscard]] QString SpotOf(const Pad& pad, const QString& id, const QString& mark);
 /// An SVG path of M, L, C, Q and Z (absolute) as a painter path.
 [[nodiscard]] QPainterPath ParsePath(const QString& text);
 

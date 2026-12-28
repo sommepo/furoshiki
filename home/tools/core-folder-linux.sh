@@ -40,7 +40,10 @@ case "$id" in
   lucifen) core="$forks/lucifen/build-core/out/reader_core_lucifen.so" ;;
   kirikiri) core="$forks/kirikiri/build-core/out/reader_core_kirikiri.so" ;;
   nscripter) core="$forks/nscripter/build-core/out/reader_core_nscripter.so" ;;
+  siglus) core="$forks/siglus/build-core/out/reader_core_siglus.so" ;;
   catsystem2) core="$forks/catsystem2/build-core/out/reader_core_catsystem2.so" ;;
+  ymir) core="$forks/ymir/build-core/bin/reader_core_saturn.so" ;;
+  np2kai) core="$forks/np2kai/build-core/bin/reader_core_pc98.so" ;;
   openbgi) core="$forks/openbgi/build-core/out/reader_core_openbgi.so" ;;
   *) echo "core-folder-linux: no core called $id" >&2; exit 1 ;;
 esac

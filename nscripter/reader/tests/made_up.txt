@@ -1,0 +1,49 @@
+;A made-up game for tools/reader/test.sh, which turns this file into Shift_JIS.
+*define
+caption "試しの物語"
+versionstr "試しの物語 ver1.0","reader test"
+rubyon
+globalon
+savenumber 5
+rmenu "セーブ",save,"ロード",load,"文章を見る",lookback,"画面消去",windowerase,"終了",end
+kidokuskip
+pretextgosub *name
+clickstr "。",1
+defaultspeed 30,20,10
+game
+*start
+bg #204060,1
+btndef ""
+lsp 1,":s/26,26,0;#FFFFFF#FFFF00はじめから",200,200
+lsp 2,":s/26,26,0;#FFFFFF#FFFF00つづきから",200,250
+*title
+spbtn 1,1
+spbtn 2,2
+btnwait %1
+if %1<>1 goto *title
+csp -1
+setwindow 32,32,22,14,26,26,0,4,20,0,1,#444444,0,0,639,479
+最初の(文章/ぶんしょう)です。@
+二つ目の文は改行を
+またいで続きます。@
+　字下げの行――。\
+[花子]「こんにちは、(世界/せかい)」\
+次のページです。どちらにしますか？
+select "右の道を行く",*right,
+"左の道を行く",*left
+*right
+右へ行きました。\
+goto *more
+*left
+左へ行きました。\
+*more
+setwindow 200,32,14,14,26,26,0,4,20,0,1,#444444,0,0,639,479
+tateyoko 1
+縦書きの文章。\
+tateyoko 0
+setwindow 32,32,22,14,26,26,0,4,20,0,1,#444444,0,0,639,479
+終わり。\
+end
+*name
+saveon
+return

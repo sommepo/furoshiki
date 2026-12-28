@@ -39,6 +39,15 @@ if(ANDROID)
 	file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/exports.map" "{ global: reader_core_get; local: *; };\n")
 	target_link_options(reader_core_vita3k PRIVATE "-Wl,--version-script=${CMAKE_CURRENT_BINARY_DIR}/exports.map"
 		-Wl,--no-undefined -Wl,-Bsymbolic "-Wl,-z,max-page-size=16384")
+	# The hooks that adrenotools opens a GPU driver with: loaded by path from this library's own
+	# folder, so they are packaged beside it.
+	if(TARGET hook_impl)
+		add_dependencies(reader_core_vita3k hook_impl main_hook file_redirect_hook gsl_alloc_hook)
+		foreach(hook hook_impl main_hook file_redirect_hook gsl_alloc_hook)
+			set_target_properties(${hook} PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+			target_link_options(${hook} PRIVATE "-Wl,-z,max-page-size=16384")
+		endforeach()
+	endif()
 elseif(NOT WIN32)
 	file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/exports.map" "{ global: reader_core_get; local: *; };\n")
 	target_link_options(reader_core_vita3k PRIVATE

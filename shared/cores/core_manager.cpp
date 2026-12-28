@@ -141,18 +141,6 @@ int ScriptApiOf(std::string_view script) {
     return Reader::Header::ScriptApi(script);
 }
 
-std::string ScriptApiProblem(int script_api, const CoreManifest& core) {
-    const std::string system = core.system.empty() ? core.key : core.system;
-    if (script_api > core.script_api) {
-        return "This game script needs a newer " + system + " core. Update the core in Settings › Cores.";
-    }
-    if (script_api < core.script_api) {
-        return "This game script was written for an older " + system +
-               " core. Update the game script in Settings › Game scripts.";
-    }
-    return {};
-}
-
 std::string CheckScript(std::string_view script, const CoreManifest& core) {
     return ScriptApiProblem(ScriptApiOf(script), core);
 }

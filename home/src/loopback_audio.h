@@ -30,9 +30,12 @@ namespace Home {
 class Loopback {
 public:
     static Loopback& Instance();
+    /// Waits a second at most for a recording that Stop let go of.
     ~Loopback();
     /// Starts audio loopback capture (idempotent). Returns false if capture cannot start.
     bool Start();
+    /// Ends the recording. Returns at once: the thread sees it within a moment, or stays with a
+    /// sound service that does not answer, and adds nothing more to the history either way.
     void Stop();
     [[nodiscard]] bool Running() const {
         return state && state->running.load();
@@ -47,6 +50,7 @@ private:
     };
     static void Run(State& state);
     std::thread worker;
+    std::future<void> leaving; ///< The recording that was ended last
     std::shared_ptr<State> state;
 };
 

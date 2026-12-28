@@ -45,10 +45,10 @@ public:
     /// An engine's name for people: "meikiocr", "VOCR6", "Screen AI", "OneOCR", "Google Lens".
     [[nodiscard]] static QString EngineName(const QString& id);
     /// Reads `areas` of `picture` (0-1 of it, read in this order) on the engine's thread;
-    /// `then` comes on the caller's thread with the text and each code point's place in the whole
+    /// `then` comes on the caller's thread with the text (the speaker's name apart) and each code point's place in the whole
     /// picture, or an error. `context` going away drops the answer.
     static void ReadNow(QObject* context, const QImage& picture, const QList<QRectF>& areas,
-                        std::function<void(bool ok, const QString& text, const QList<QRectF>& boxes, const QString& error)> then);
+                        std::function<void(bool ok, const QString& text, const QList<QRectF>& boxes, const QString& error, const QString& speaker)> then);
 
     void Ask();
     void Choose(const QRectF& area, const QList<Lines::Box>& more);
@@ -75,16 +75,22 @@ private:
         Ocr::Signature seen;
         bool done{};
         bool due{}; ///< the areas settled before it was done: shown as soon as it is
-        QString text;
+        QString text, speaker;
         QList<QRectF> boxes;
     };
     [[nodiscard]] Ocr::Signature Look() const;
+    /// The cells of Look() that the line's characters lie in.
+    [[nodiscard]] std::vector<bool> CellsOf(const QList<QRectF>& boxes) const;
     void ReadAhead(Ocr::Signature seen);
-    void Read(const QImage& picture, const QList<QRectF>& areas, bool asked, std::function<void(bool, const QString&)> then);
-    void Present(const QString& text, const QList<QRectF>& boxes, bool asked, std::function<void(bool, const QString&)> then);
+    /// Why a read is made: the areas changed; it was asked for; it was asked for and is of the
+    /// on-request areas alone, so what stands in the others is as it was.
+    enum class By { Watch, Asked, AskedApart };
+    void Read(const QImage& picture, const QList<QRectF>& areas, By by, std::function<void(bool, const QString&)> then);
+    void Present(const QString& text, const QString& speaker, const QList<QRectF>& boxes, By by, std::function<void(bool, const QString&)> then);
     void Say(const QString& state, const QString& error);
     [[nodiscard]] QList<QRectF> Always() const;
-    [[nodiscard]] QList<QRectF> Everything() const;
+    /// The areas read only on request.
+    [[nodiscard]] QList<QRectF> OnRequest() const;
 
     QRectF area;
     QList<Lines::Box> more;
@@ -101,6 +107,8 @@ private:
     qint64 last_id{-1};
     qint64 last_at{};
     QString last_text;
+    QString last_speaker;
+    std::vector<bool> last_cells; ///< where last_text stands (CellsOf)
     QString state, error;
 };
 

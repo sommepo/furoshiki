@@ -28,8 +28,6 @@
 #include <QtGui/QPalette>
 #include <QtGui/QPixmap>
 #include <QtGui/QPixmapCache>
-
-#include "reader/qt/install.h" // Reader fork
 #include <QtGui/QWheelEvent>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QFileDialog>
@@ -556,7 +554,6 @@ bool GameListWidget::getShowGridFullCoverTitles() const
 void GameListWidget::refresh(bool invalidate_cache, bool popup_on_error)
 {
 	cancelRefresh();
-	ReaderUi::GameListCut(false); // Reader fork: this reading is whole unless it is cut short
 
 	m_refresh_thread = new GameListRefreshThread(invalidate_cache, popup_on_error);
 	connect(m_refresh_thread, &GameListRefreshThread::refreshProgress, this, &GameListWidget::onRefreshProgress,
@@ -571,7 +568,6 @@ void GameListWidget::cancelRefresh()
 	if (!m_refresh_thread)
 		return;
 
-	ReaderUi::GameListCut(true); // Reader fork: what this reading found is not every game
 	m_refresh_thread->cancel();
 	m_refresh_thread->wait();
 

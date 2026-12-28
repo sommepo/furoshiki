@@ -1,0 +1,11 @@
+-- reader: no hooks
+-- reader: console nscripter
+-- reader: title 月姫 (Tsukihime)
+-- reader: reads Dialogue, narration and choices
+-- reader: version Ver. 2.1, from the Tsuki-Bako set (2003)
+-- reader: uses nscripter
+--
+-- Tsukihime (TYPE-MOON, 2000), played in the NScripter core. Read by the engine's script,
+-- engine-nscripter.lua, with nothing of its own. The game writes no speaker's name. Its title and
+-- start menus are pictures: they are not read. Its music is CD tracks, which the game's folder
+-- needs as files (cd/track02.ogg and so on).

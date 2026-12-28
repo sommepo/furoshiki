@@ -366,6 +366,11 @@ class ReaderDatabase(context: Context, name: String? = DATABASE_NAME) :
         return queryLines(where, args, limit)
     }
 
+    /** The newest lines of every game together, newest first, of those before line [beforeId] (-1: all). */
+    fun latestLines(limit: Int, beforeId: Long = -1): List<BacklogEntry> =
+        if (beforeId < 0) queryLines("1", emptyArray(), limit)
+        else queryLines("id < CAST(? AS INTEGER)", arrayOf(beforeId.toString()), limit)
+
     /**
      * The line the shelf shows as the last one read of [game]: the newest line counted in the
      * statistics, else (none counted) the newest line. A line read while the statistics were

@@ -73,13 +73,19 @@ struct PlaySetting {
 };
 
 /// A console the program has a core for, and what that core understands.
-/// A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI, Lucifen, KiriKiri, NScripter, CatSystem2), not a
+/// A core that plays a PC game engine's games (xsystem4's System 4, OpenBGI's BGI, Lucifen, KiriKiri, NScripter, CatSystem2, Siglus), not a
 /// console's: its games are PC games, shown under PC; the engine is a detail of the core and of
 /// each game.
 [[nodiscard]] inline bool IsPcEngine(const QString& key) {
     return key == QLatin1String("system4") || key == QLatin1String("bgi") || key == QLatin1String("lucifen") ||
            key == QLatin1String("kirikiri") || key == QLatin1String("nscripter") ||
-           key == QLatin1String("catsystem2");
+           key == QLatin1String("catsystem2") || key == QLatin1String("siglus");
+}
+
+/// Whether the right mouse button is the game's own in this engine's games. NScripter and
+/// SiglusEngine games save from their own menu, which the right button opens, and the cores have no savestates.
+[[nodiscard]] inline bool RightButtonIsGames(const QString& key) {
+    return key == QLatin1String("nscripter") || key == QLatin1String("siglus");
 }
 
 /// The system a PC engine core's games are listed under: each engine has its own place in the
@@ -91,6 +97,7 @@ struct PlaySetting {
            : key == QLatin1String("kirikiri") ? QStringLiteral("KiriKiri")
            : key == QLatin1String("nscripter") ? QStringLiteral("NScripter")
            : key == QLatin1String("catsystem2") ? QStringLiteral("CatSystem2")
+           : key == QLatin1String("siglus") ? QStringLiteral("Siglus")
                                            : QString();
 }
 
@@ -98,7 +105,8 @@ struct PlaySetting {
 [[nodiscard]] inline bool IsPcSystem(const QString& system) {
     return system == QLatin1String("PC") || system == QLatin1String("System 4") || system == QLatin1String("BGI") ||
            system == QLatin1String("Lucifen") || system == QLatin1String("KiriKiri") ||
-           system == QLatin1String("NScripter") || system == QLatin1String("CatSystem2");
+           system == QLatin1String("NScripter") || system == QLatin1String("CatSystem2") ||
+           system == QLatin1String("Siglus");
 }
 
 struct PlayConsole {
@@ -121,8 +129,9 @@ struct GroupedSettings {
 };
 [[nodiscard]] GroupedSettings Grouped(const QList<PlaySetting>& settings);
 
-/// The program's own settings of a console's or a game's cards (its deck and the tags added to
-/// Anki setup's), on every console's page and every game's; no core is handed them.
+/// The program's own settings of a console's or a game's cards: its deck, the tags added to Anki
+/// setup's, and whether its cards get scene links while Anki setup has those on. On every console's page
+/// and every game's, the last only where Scenes::Suits; no core is handed them.
 [[nodiscard]] const QList<PlaySetting>& AnkiSettings();
 
 /// What the common settings are called on the pages, where a core gives no label.

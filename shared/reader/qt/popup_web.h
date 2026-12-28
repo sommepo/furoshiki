@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QRect>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -35,6 +36,24 @@ public:
     void SetUserStyle(const QString& css);
     [[nodiscard]] bool IsReady() const {
         return ready;
+    }
+    /**
+     * Whether the page can have a see-through window over the whole game, in which it places its
+     * own box (popup.js, Reader.stage), and that window can let the pointer through everywhere
+     * else (SetInputArea). Only on an X display that blends windows.
+     */
+    [[nodiscard]] virtual bool CanCoverGame() const {
+        return false;
+    }
+    /// The screen's pictures a second where the page has to keep that pace itself (popup.js, "The
+    /// page's own clock"), or 0 where the engine's own frames are used.
+    [[nodiscard]] virtual int FrameRate() const {
+        return 0;
+    }
+    /// The only part of `window` that takes the pointer, in its own coordinates; an empty one: none.
+    virtual void SetInputArea(QWidget* window, const QRect& area) {
+        Q_UNUSED(window);
+        Q_UNUSED(area);
     }
 
 signals:

@@ -99,6 +99,12 @@ class ScreenTextLayer(
      */
     var passThroughAt: (Float, Float) -> Boolean = { _, _ -> false }
 
+    /**
+     * Whether a tap in a text's box, but on none of its words, is the game's: for a game with a mouse,
+     * whose menus are chosen from by a click in the row.
+     */
+    var besideWordsIsGames: () -> Boolean = { false }
+
     private val playing get() = touchPlay && touchMode().isNotEmpty()
     private fun gameTakesTouch() = touchMode() == ReaderCatalog.TOUCH_GAME
 
@@ -280,6 +286,11 @@ class ScreenTextLayer(
                 if (hit is PlacedText.Hit.Outside && screenAreas(ScreenLayout.SCREEN_LOWER).any { it.contains(event.x, event.y) }) {
                     // A console's lower screen is its touch screen: a touch there beside the
                     // text is the game's, also while playing by touch.
+                    down = null
+                    return false
+                }
+                val besideWords = hit is PlacedText.Hit.Box || hit is PlacedText.Hit.OnCharacter && onSpace(hit)
+                if (besideWords && !playing && besideWordsIsGames()) {
                     down = null
                     return false
                 }

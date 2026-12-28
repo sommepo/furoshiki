@@ -102,9 +102,14 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             page?.call(if (value) "Reader.setPad(true, ${padKeys()})" else "Reader.setPad(false)")
         }
 
-    /** The names of the buttons for the page's marks, as the controller in the hand has them. */
+    /** The names of the buttons for the page's marks: the controller's, or the console's over a game. */
     private fun padKeys(): String =
-        PadNames.popupKeys(PadNames.current(context), org.readers.app.reader.cursor.ReadMode.active).toString()
+        PadNames.popupKeys(PadNames.overGame(context), org.readers.app.reader.cursor.ReadMode.active).toString()
+
+    /** The controller went into the popup, or back to the text: the page outlines the popup while in it. */
+    fun insideChanged(inside: Boolean) {
+        page?.call("Reader.setInside($inside)")
+    }
 
     /** The controller's buttons are called otherwise now: the marks shown say so. */
     fun padNamesChanged() {
@@ -420,6 +425,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
         )
         model.remove("entries")
         model.put("pad", pad)
+        model.put("inside", org.readers.app.reader.cursor.ReadMode.inPopup)
         model.put("keys", org.json.JSONObject(padKeys()))
         if (pictures.length() > 0) model.put("pictures", pictures)
         if (forgetPictures) {

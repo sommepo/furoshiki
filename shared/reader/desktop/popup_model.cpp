@@ -7,12 +7,14 @@
 #include <QCache>
 #include <QJsonDocument>
 #include <QMutex>
-#include <QRegularExpression>
 #include "reader/desktop/glossary.h"
 #include "reader/desktop/japanese_text.h"
 #include "reader/desktop/names.h"
 #include "reader/desktop/popup_model.h"
 #include "reader/desktop/deinflector.h"
+#include "reader/lookup/dictionary_titles.h"
+#include "reader/lookup/frequency.h"
+#include "reader/lookup/word_forms.h"
 
 namespace ReaderApp::PopupModel {
 
@@ -21,20 +23,7 @@ bool IsFormsList(const TermEntry& entry) {
 }
 
 QString KindOfTitle(const QString& title) {
-    static const QRegularExpression grammar{QStringLiteral("grammar|文法|文型|語法|dojg|bunpro|絵でわかる日本語|日本語教師"),
-                                            QRegularExpression::CaseInsensitiveOption};
-    static const QRegularExpression names{QStringLiteral("jmnedict|人名"), QRegularExpression::CaseInsensitiveOption};
-    static const QRegularExpression kanji{QStringLiteral("kanji(?!um)|漢字|字典|字源|字通|漢和"), QRegularExpression::CaseInsensitiveOption};
-    if (grammar.match(title).hasMatch()) {
-        return QStringLiteral("grammar");
-    }
-    if (names.match(title).hasMatch()) {
-        return QStringLiteral("name");
-    }
-    if (kanji.match(title).hasMatch()) {
-        return QStringLiteral("kanji");
-    }
-    return {};
+    return QString::fromStdString(ReaderLookup::KindOfTitle(title.toStdString()));
 }
 
 QString KindOf(const TermEntry& entry, const QHash<QString, QString>& kinds) {
@@ -141,14 +130,6 @@ QJsonArray Senses(const LookupResult& result, const QHash<QString, QString>& kin
     return out;
 }
 
-namespace {
-const QRegularExpression& Marks() {
-    static const QRegularExpression marks{
-        QStringLiteral("[（(][^）)]*[）)]|[\\x{2600}-\\x{27BF}\\x{3280}-\\x{32BF}\\x{2B50}\\x{1F300}-\\x{1FAFF}\\x{FE0F}]")};
-    return marks;
-}
-} // namespace
-
 QStringList Forms(const LookupResult& result) {
     QStringList out;
     for (const TermEntry& entry : result.entries) {
@@ -156,13 +137,9 @@ QStringList Forms(const LookupResult& result) {
             continue;
         }
         for (const Glossary::Compact& definition : Glossary::CompactDefinitions(entry.glossary_json)) {
-            for (QString form : definition.glosses.split(QRegularExpression(QStringLiteral("\\s*[|;、,]\\s*")),
-                                                         Qt::SkipEmptyParts)) {
-                // JMdict marks a rare, irregular or search-only form with a sign (★, ㊗, ⚠...),
-                // sometimes in brackets: the form is the word without them.
-                form.remove(Marks());
-                form = form.trimmed();
-                if (!form.isEmpty() && !out.contains(form)) {
+            for (const std::string& listed : ReaderLookup::ListedSpellings(definition.glosses.toStdString())) {
+                const QString form = QString::fromStdString(listed);
+                if (!out.contains(form)) {
                     out.append(form);
                 }
             }
@@ -601,25 +578,9 @@ QByteArray KanjiText(const QList<KanjiEntry>& kanji, const QList<TermMeta>& freq
         if (meta.mode != QStringLiteral("freq")) {
             continue;
         }
-        // A number, a string, or {value, displayValue}.
-        const QJsonDocument data = QJsonDocument::fromJson('[' + meta.data.toUtf8() + ']');
-        const QJsonArray array = data.array();
-        if (array.isEmpty()) {
-            continue;
-        }
-        const QJsonValue value = array.first();
-        QString said;
-        if (value.isObject()) {
-            const QJsonObject object = value.toObject();
-            said = object.value(QStringLiteral("displayValue")).toVariant().toString();
-            if (said.isEmpty()) {
-                said = object.value(QStringLiteral("value")).toVariant().toString();
-            }
-        } else {
-            said = value.toVariant().toString();
-        }
-        if (!said.isEmpty()) {
-            shown.append(QJsonObject{{QStringLiteral("dictionary"), meta.dictionary}, {QStringLiteral("value"), said}});
+        if (const auto entry = ReaderLookup::ReadFrequency(meta.data.toStdString())) {
+            shown.append(QJsonObject{{QStringLiteral("dictionary"), meta.dictionary},
+                                     {QStringLiteral("value"), QString::fromStdString(entry->display)}});
         }
     }
     bool first = true;

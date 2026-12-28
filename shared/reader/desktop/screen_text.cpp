@@ -3,11 +3,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
 #include "reader/desktop/screen_text.h"
+#include "reader/lookup/word_split.h"
 
 namespace ReaderApp {
 
@@ -584,6 +586,17 @@ Span Resized(const QString& text, Span span, int by, int longest) {
         }
     }
     return span;
+}
+
+Span StartMoved(const QString& text, Span span, int by, int longest) {
+    std::vector<bool> readable(static_cast<std::size_t>(text.size()));
+    for (qsizetype i = 0; i < text.size(); ++i) {
+        const bool pair = text.at(i).isHighSurrogate() && i + 1 < text.size();
+        readable[static_cast<std::size_t>(i)] = pair ? QChar::isLetterOrNumber(QChar::surrogateToUcs4(text.at(i), text.at(i + 1)))
+                                                     : text.at(i).isLetterOrNumber();
+    }
+    const std::u16string_view units{reinterpret_cast<const char16_t*>(text.utf16()), static_cast<std::size_t>(text.size())};
+    return {ReaderLookup::MovedStart(units, readable, span.first, span.last, by, longest), span.last};
 }
 
 } // namespace WordWalk

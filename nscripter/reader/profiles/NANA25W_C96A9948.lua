@@ -1,0 +1,10 @@
+-- reader: no hooks
+-- reader: console nscripter
+-- reader: title ナルキッソス -SIDE 2nd- (Narcissu -Side 2nd-)
+-- reader: reads Dialogue and narration
+-- reader: version The free web edition with voices (2007, vol. 25)
+-- reader: uses nscripter
+--
+-- Narcissu -Side 2nd- (Stage-nana, 2007), played in the NScripter core. Read by the engine's
+-- script, engine-nscripter.lua, with nothing of its own. Its title and the choice between the
+-- versions with and without voices are pictures: they are not read.

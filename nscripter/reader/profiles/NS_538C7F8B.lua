@@ -1,0 +1,10 @@
+-- reader: no hooks
+-- reader: console nscripter
+-- reader: title 歌月十夜 (Kagetsu Tohya)
+-- reader: reads Dialogue, narration and choices
+-- reader: version Ver. 1.2, from the Tsuki-Bako set (2003)
+-- reader: uses nscripter
+--
+-- Kagetsu Tohya (TYPE-MOON, 2001), played in the NScripter core. Read by the engine's script,
+-- engine-nscripter.lua, with nothing of its own. Its music is CD tracks, which the game's folder
+-- needs as files (cd/track02.ogg and so on).

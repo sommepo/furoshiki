@@ -416,6 +416,15 @@ ReadingSource::About ReaderSession::Source() const {
 
 void ReaderSession::TakeBack(const TextLine& line) {
     CountLine(-1, line.source_id, line.text, false);
+    OnWorker([this, text = line.text] {
+        try {
+            if (!worker_title_id.isEmpty()) {
+                database->RemoveUncounted(worker_title_id, text);
+            }
+        } catch (const ReaderApp::SqliteError& error) {
+            LOG_ERROR(Frontend, "[Reader] Could not remove a half-written line: {}", error.what());
+        }
+    });
 }
 
 ReaderSession::~ReaderSession() {
@@ -511,19 +520,44 @@ void ReaderSession::OnWorkerAndWait(const std::function<void()>& task) {
 
 bool ReaderSession::SetLineCounted(qint64 id, bool counted) {
     bool changed = false;
-    OnWorkerAndWait([this, id, counted, &changed] {
-        // What the tracker has not saved yet goes in first, or it would be added on top later.
-        FlushTracker();
-        const std::optional<ReaderApp::BacklogEntry> line = database->LineById(id);
-        changed = database->ToggleLineCounted(id, counted);
-        if (changed && tracker) {
-            // A line taken out can be counted again when the game shows it again.
-            tracker->Reload(!counted && line ? QStringList{line->line.text} : QStringList{});
-            PublishActivity();
-        }
-    });
+    OnWorkerAndWait([this, id, counted, &changed] { changed = CountStored(id, counted); });
     if (changed) {
         emit ActivityChanged();
+    }
+    return changed;
+}
+
+void ReaderSession::SetLineCountedLater(qint64 id, bool counted, QObject* owner, std::function<void(std::optional<bool>)> then) {
+    OpenData();
+    OnWorker([this, id, counted, owner = QPointer<QObject>(owner), then = std::move(then)] {
+        std::optional<bool> changed;
+        try {
+            changed = CountStored(id, counted);
+        } catch (const std::exception& error) {
+            qWarning("a line's count could not be changed: %s", error.what());
+        } catch (...) {
+            qWarning("a line's count could not be changed");
+        }
+        QMetaObject::invokeMethod(this, [this, changed, owner, then] {
+            if (changed.value_or(false)) {
+                emit ActivityChanged();
+            }
+            if (owner && then) {
+                then(changed);
+            }
+        }, Qt::QueuedConnection);
+    });
+}
+
+bool ReaderSession::CountStored(qint64 id, bool counted) {
+    // What the tracker has not saved yet goes in first, or it would be added on top later.
+    FlushTracker();
+    const std::optional<ReaderApp::BacklogEntry> line = database->LineById(id);
+    const bool changed = database->ToggleLineCounted(id, counted);
+    if (changed && tracker) {
+        // A line taken out can be counted again when the game shows it again.
+        tracker->Reload(!counted && line ? QStringList{line->line.text} : QStringList{});
+        PublishActivity();
     }
     return changed;
 }
@@ -555,6 +589,11 @@ void ReaderSession::Start(const QString& game_id_, const QString& title_, Readin
     active_source = source != nullptr ? source : &CoreSource::Instance();
     Use(active_source);
     const QString key = game_id_.trimmed().toUpper();
+    // A pause of the reading clock ends with the game it was made in.
+    if (key != paused_in && settings->StatsPaused()) {
+        settings->SetStatsPaused(false);
+    }
+    paused_in = key;
     title = title_;
     title_id = key;
     ++generation;

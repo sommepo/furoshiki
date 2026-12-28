@@ -75,6 +75,11 @@ public:
     [[nodiscard]] virtual QList<std::pair<QString, QString>> Consoles() const = 0;
     /// Refreshes all console script indexes (called automatically when the page first opens).
     virtual void FetchLists() = 0;
+    /// The games of the published lists (id, title and console), from the lists as they were last
+    /// fetched, in this run or an earlier one; empty when none has ever been.
+    [[nodiscard]] virtual QList<ScriptLibraryGame> Published() = 0;
+    /// Fetches the lists where the kept ones are older than a day, without a word when it fails.
+    virtual void RefreshPublished() = 0;
     [[nodiscard]] virtual bool ListsFetched() const = 0;
     [[nodiscard]] virtual ScriptWork Work() const = 0;
     /// Summary of the last completed action (e.g., "Installed 12 scripts · 2 couldn't be installed")

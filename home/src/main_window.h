@@ -10,6 +10,7 @@
 #include "controller_map.h"
 #include "pc_keys.h"
 #include "pc_face_click.h"
+#include "pointer_hiding.h"
 #include "anki_box.h"
 #include "crt_menus.h"
 #include "crt_page.h"
@@ -17,11 +18,12 @@
 #include "dictionary_shelf.h"
 #include "companion_window.h"
 #include "game_overlays.h"
+#include "jiten_list.h"
 #include "script_shelf.h"
 
 // The one program's one window: Furoshiki's own page, and the game,
 // which a core draws into a widget of this window (the screen) while the reader's windows lie
-// over it. Built with HOME_CORES; without it Furoshiki's page is the window by itself.
+// over it.
 
 #include <atomic>
 #include <QHash>
@@ -40,10 +42,13 @@
 #endif
 #include "core_library.h"
 #include "ocr_engines.h"
+#include "scene_store.h"
 #include "core_manifest.h"
 #include "core_shelf.h"
 #include "core_session.h"
 #include "addons.h"
+#include "hook_processes.h"
+#include "window_list.h"
 #include "line_titles.h"
 #include "edition.h"
 #include "play_settings.h"
@@ -96,9 +101,17 @@ public:
     void SetPointerSink(std::function<bool(const QPointF& at, uint32_t flags)> sink) {
         pointer_sink = std::move(sink);
     }
-    /// The right button opens the Game menu (a PC game's) instead of the Quick menu.
-    void SetRightButtonGameMenu(bool game_menu) {
-        right_button_game_menu = game_menu;
+    /// Whether a dictionary popup is open over the game.
+    void SetPopupOpen(std::function<bool()> open) {
+        popup_open = std::move(open);
+    }
+    enum class RightButton {
+        QuickMenu,
+        GameMenu, ///< A PC game's
+        Game,     ///< The game's own second button; an open popup is closed instead
+    };
+    void SetRightButton(RightButton does) {
+        right_button = does;
     }
     /// A new window of the system's in place of this one, with the same size and place. Only while
     /// no core draws in it.
@@ -128,7 +141,8 @@ private:
     std::map<int, int> key_bits; ///< Qt's key to the console's button bit
     std::atomic<uint64_t> key_buttons{0};
     std::function<bool(const QPointF&, uint32_t)> pointer_sink;
-    bool right_button_game_menu = false;
+    std::function<bool()> popup_open;
+    RightButton right_button = RightButton::QuickMenu;
     uint32_t game_pointer{}; ///< The flags of a press the game took, until it is let go
 };
 
@@ -165,6 +179,10 @@ public:
     [[nodiscard]] bool Plays(const QString& app);
     /// Ends the game and shows Furoshiki's page again.
     void EndGame();
+    /// Opens a game at the scene that a card links to (scene_store.h). Asks first while a game is open.
+    void OpenScene(const QString& link);
+    /// Takes the links that are clicked while the program is open. Once; only with scene links on.
+    void ListenForScenes();
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -200,6 +218,11 @@ private:
     bool core_migration_waiting{false};
     /// Ends the program and starts it again (Settings › Cores, for an update of a loaded core).
     void RestartProgram();
+    /// Says where an export was saved, or (an empty path) that it was not.
+    void SayExported(const QString& path);
+    void ExportStatistics(bool csv);
+    /// Asks for a settings file (or takes `from`) and, once confirmed, starts Furoshiki again with it.
+    void ImportSettings(const QString& from = {});
     /// The installed core of a console, or null.
     [[nodiscard]] const InstalledCore* InstalledOf(const QString& key) const;
     /// The description of the installed core of a console, or null.
@@ -237,6 +260,10 @@ private:
     int slot_wanted{-1};  ///< The state the Saves page asked for, taken by the next Play alone
     qint64 slot_wanted_saved{0}; ///< When that state's file was written, as the Saves page listed it
     qint64 chosen_saved{0};      ///< The same for the state being loaded: checked against the core's slot
+    Scenes::Scene scene_saving;  ///< The scene whose state the core is writing (an empty id: none)
+    bool scene_dropped{};        ///< Its card was not made: it is not kept
+    bool scenes_heard{};         ///< ListenForScenes ran
+    bool playing_scene{};        ///< The game was opened at a scene: where it stops is not kept
     int chosen_slot{-1};  ///< That state while it is being loaded into the running game
     int chosen_tries{0};  ///< How often its load is still asked again when the core refuses it
     /// The settings that apply to the running core's console (and game), handed to it.
@@ -319,9 +346,6 @@ private:
     /// The games found (FindGames), on the page and in the program's files.
     void ShowFoundGames(const std::map<QString, QList<OwnGame>>& found, std::map<QString, PictureFolders>& pictures);
     bool games_shown{}; ///< ShowFoundGames ran once
-    /// The game scripts window for one console (the CONSOLES page's row): that console's list,
-    /// with no game of another console running; the games are looked for again after it.
-    void OpenGameScripts(const QString& key);
     /// Furoshiki's file for a console the program plays (apps/reader-home-<key>.json, the
     /// format every reader app writes): its games, and with `stats` what was read of them.
     void WriteOwnFile(const QString& key, bool stats, bool scanned = false, PictureFolders* read = nullptr);
@@ -343,6 +367,10 @@ private:
     bool apply_waiting{};                ///< PlaySettingsSaved hands the settings to the game in a moment
     void SendWindow();
     void PollPads();
+    /// The mouse pointer goes as a controller's button is pressed or Lookup mode starts, and comes
+    /// back with the mouse (PollPads looks).
+    void HidePointer();
+    void LookAtPointer();
     /// Reading with the controller's d-pad: what a test says in place
     /// of a button (start, stop, toggle, left, right, up, down, lb, rb, shorter, longer, x, y,
     /// b, a, say). Returns where the cursor is then.
@@ -352,17 +380,14 @@ private:
     /// Updates the popup's controller button labels for the active controller (including trigger
     /// labels on tabs while reading).
     void SetPopupKeys();
-    /// The controller's letters for the popup's marks; `reading`: as in Lookup mode, where the triggers change tabs.
-    [[nodiscard]] QJsonObject PopupKeys(bool reading) const;
-    /// The triggers by the controller's own words (LT RT, L2 R2, ZL ZR).
-    [[nodiscard]] QStringList TriggerWords() const;
+    /// The popup's marks by these names; `reading`: as in Lookup mode, where the triggers change tabs;
+    /// `say`: SayButton's.
+    [[nodiscard]] static QJsonObject PopupKeys(const Home::PadNames::Names& names, bool reading, int say);
     /// The controller button that says the popup's word: the stick click that neither starts
     /// reading (`start_mask`, SDL bits) nor goes into the popup; -1 when both are taken.
     [[nodiscard]] static int SayButton(uint32_t start_mask);
-    /// The controller's own word for its Select button (View, Share, −).
-    [[nodiscard]] QString SelectWord() const;
-    /// What starts reading, as the settings have it, in the controller's words.
-    [[nodiscard]] QStringList ReadStartCaps() const;
+    /// What starts reading, as the settings have it, by these names.
+    [[nodiscard]] static QStringList ReadStartCaps(const Home::PadNames::Names& names);
     QString read_hud_shown;
     /// The controller as PollPads last saw it, for the input drawn in Lookup mode: SDL's buttons
     /// as bits, then the sticks and triggers in SteamBridge::Axis order, from -1 to 1.
@@ -397,6 +422,11 @@ private:
     void CloseGamePicker();
     QPointer<Home::ChoicePicker> game_picker;
     QPointer<Home::GameBacklogOverlay> backlog_overlay;
+    Home::JitenList jiten{nullptr};
+    /// The status a title has on Jiten, and the choice of another.
+    void AskJitenStatus(qint64 deck, const QString& title);
+    /// The game just played: its characters to Jiten, where that is on.
+    void SendJitenCharacters();
     Home::OftenWords* often_words{}; ///< Made at its first use; the page owns it
     QPointer<Home::GameBacklogOverlay> companion_backlog; ///< The companion's Backlog tab, while it has one
 #ifndef READER_NO_EXPLAIN
@@ -434,6 +464,11 @@ private:
     void SetFastForward(bool on);
     void NormalSpeed(); ///< Ends fast forward, with nothing said
     void SaveStateTo(int slot);
+    /// The state for a card that is being made, kept as a scene (scene_store.h): its link, or empty.
+    [[nodiscard]] QString KeepScene(const QString& line);
+    void DropScene(const QString& link);
+    void SceneSaved(bool written, const QString& why);
+    void StartScene(const Scenes::Scene& scene);
     void LoadStateFrom(int slot);
     void LoadChosenState();
     /// Where a savestate's picture is kept: states/pictures/<game>/<slot>.png of its console.
@@ -478,10 +513,17 @@ private:
     QSet<QString> hooks_seen;
     bool ReadHook(const Lines::Title& title, QString& error);
     void WatchHooks();
+    void HookSeen(const QList<Hooks::Program>& programs);
+    /// Whether a game is played or read, or one is being added: no title is read by itself then.
+    [[nodiscard]] bool ReadsHere() const;
     // A PC title's program started from the library (pc_launch.h).
     /// Starts the title's program unless it runs: found, then Proton (fetched once, after asking).
-    /// False while the page asks something first (the companion waits until it is answered).
-    bool StartPcProgram(const Lines::Title& title);
+    /// Looking for it and starting it happen beside the window's thread. `then`, called while the
+    /// title is still read: false when something is asked for or downloaded first (the companion
+    /// waits for that).
+    void StartPcProgram(const Lines::Title& title, std::function<void(bool companion)> then = {});
+    [[nodiscard]] bool ReadsTitle(const QString& id) const;
+    QString pc_starting; ///< The title whose program is being looked for or started
     /// A title read by OCR from a window that is not open: its game's program started (asked for
     /// once where it is not known yet).
     void StartOcrProgram(const Lines::Title& title);
@@ -499,9 +541,13 @@ private:
     // Aligns hooked text lines over the game's rendered text using OCR by reading the game window
     // on each new line and matching character positions.
     class OcrClient* placer{};
+    class HookTry* hook_try{};
+    Lines::Title read_title; ///< The title that OCR or a hook reads, as the titles' file has it
+    bool reading_on{};       ///< The way of reading is being changed: the companion stays
     int place_generation{};
     QRectF place_area{0, 0, 1, 1}; ///< Where in the window the text was last: read there first
     void PlaceHooked(const ReaderApp::PresentedLine& presented);
+    void PlaceSeen(const ReaderApp::PresentedLine& presented, int generation);
     void HookedPlaced(const ReaderApp::PresentedLine& presented, bool ok, const QString& seen, const QList<QRectF>& layout);
     // A core's game that has no script, read by OCR from the core's own picture (core_ocr.h;
     // line_titles.h, Lines::CoreGame).
@@ -533,6 +579,8 @@ private:
     bool AddCoreOcrGame(const QString& console, const QString& path);
     /// Whether a script reads the game of that ID.
     [[nodiscard]] static bool HasScript(const QString& id);
+    /// Whether an engine script here reads every game of the console, one without a script of its own too.
+    [[nodiscard]] static bool EveryGameRead(const QString& console);
     /// Whether a script reads the running game: its own, or its engine's (chosen as the game starts).
     [[nodiscard]] bool PlayingHasScript() const;
     /// The playing game's entry as kept, or one made for it now (not yet kept).
@@ -582,10 +630,27 @@ private:
     QList<CompanionWindow::Actions::Option> CompanionEngines(const std::function<void(const Lines::OcrSettings& now)>& use);
     /// The open windows to choose from for the game read by OCR.
     QList<CompanionWindow::Actions::Option> CompanionWindows();
+    /// What is taken out of the hook's lines, as the companion's row says it, and its list.
+    [[nodiscard]] QString CleanUpShown() const;
+    QList<CompanionWindow::Actions::Option> CompanionCleanUp();
+    bool SetCleanUp(const Lines::Cleaning& clean);
     /// Changes how the game read by OCR is kept and goes on reading it with that.
     bool ChangeReadWindow(const std::function<void(Lines::Title& title)>& change);
     /// The text areas of the game read by OCR drawn anew over its window, then back to the companion.
     void AskWindowArea();
+    // A title of this computer read by OCR or by a text hook (hook_try.h, line_titles.h).
+    /// Its rows, its notice and the switch between the two, in the companion's Source tab.
+    void CompanionWays(CompanionWindow::Info& info);
+    /// Reads the title on by a text hook, or by OCR; its library entry and figures stay the same.
+    void ReadOnBy(bool by_hook);
+    /// Text hooks are tried with the title that OCR reads, from the first again.
+    void TryHooks();
+    void StopTryingHooks();
+    /// The text hook chosen by hand, on the library's own step.
+    void ChooseTextHook();
+    /// Changes the title that is read, in the titles' file too. False when it could not be saved.
+    bool ChangeReadTitle(const std::function<void(Lines::Title& title)>& change);
+    void DrawWindowArea(const Windows::Entry& window, const QImage& picture);
     /// One step of the library (a download, text areas) opened over the game from the companion.
     void StepFromCompanion(const std::function<void()>& open);
     /// Ends such a step: the companion and the game again. False when the reading ended meanwhile.
@@ -610,11 +675,17 @@ private:
     /// The lookups of the line being read: a console game's own beside it, else the layer's over
     /// the game, else the strip's.
     [[nodiscard]] ReaderUi::LookupFlow* ReadingFlow();
+    /// Takes the last card made in any window back out of Anki.
+    void UndoLastCard();
     /// A title read by a hook or OCR has begun: its cards take the game window's picture and the
     /// computer's sound (loopback_audio.h), as a core's take the game's.
     void CardsFromWindow();
     /// The title of the game's window being read, where it is known.
-    [[nodiscard]] QString GameWindow() const;
+    /// The window of the title that is read, found beside the window's thread; its title is empty
+    /// where there is none.
+    void GameWindowAside(std::function<void(const Windows::Entry& window)> done);
+    bool companion_looks{}; ///< Whether a hooked program still runs is being looked at
+    bool hooks_looked{};    ///< The programs are being listed for WatchHooks
     /// The layer over the read window: where the window is now, whether its line stands there.
     void PlaceOverlay();
 
@@ -636,6 +707,8 @@ private:
     std::optional<PopupStyle::Choice> popup_preview_trying;
     void PlacePopupPreview(const QRect& place); ///< Empty: none shown
     void ShowPopupPreview();
+    /// The popup with its sample word as the settings now have it, or in the style being tried.
+    [[nodiscard]] PopupStyle::Drawn PopupSample(const std::optional<PopupStyle::Choice>& trying) const;
     /// The preview drawn a moment later, once the steps of a held key have stopped coming.
     void ShowPopupPreviewSoon();
     QTimer* popup_preview_soon{};
@@ -666,6 +739,8 @@ private:
     /// keyboard and the Steam Controller), the others port 2's and on, in that order.
     std::vector<struct _SDL_GameController*> sdl_pads;
     int active_pad{-1};          ///< SDL's instance id of the controller last pressed; -1: none yet
+    Home::PointerHiding pointer_hiding;
+    bool pointer_reading{}; ///< Lookup mode was on when LookAtPointer last looked
     std::map<int, uint64_t> pad_input_held; ///< By instance id: its buttons and pushed axes, for "pressed"
     QSet<int> pads_pressed;      ///< Pads a press was seen from (said in the log once)
     QSet<int> pads_unmapped;     ///< Joysticks without a mapping, said in the log once each
@@ -680,6 +755,13 @@ private:
     [[nodiscard]] struct _SDL_GameController* ActivePad() const;
     /// The Steam Controller read by this program (no SDL controller) is the one in use.
     [[nodiscard]] bool SteamInHand() const;
+    /// The controller in use, whoever reads it (SDL or this program): where its letters are kept
+    /// (pad_layouts), its name, and the letters it says it has (PadNames::Family).
+    struct PadHeld {
+        QString key, name;
+        int reported;
+    };
+    [[nodiscard]] std::optional<PadHeld> InHand() const;
     /// What the controller in use calls its buttons (pad_names.h); the Steam Controller's
     /// when it was the last pressed.
     [[nodiscard]] Home::PadNames::Names NamesInUse() const;
@@ -687,6 +769,10 @@ private:
     /// that program, not Furoshiki, is the one played.
     [[nodiscard]] bool OtherProgramRead() const;
     Home::PadNames::Names pad_names = Home::PadNames::OfFamily(Home::PadNames::Xbox);
+    /// What they are called over the game played: the same, or the console's marks where that is
+    /// chosen (Settings, Controls). For the popup and the hints there; menus have pad_names.
+    Home::PadNames::Names game_names = pad_names;
+    [[nodiscard]] Home::PadNames::Names NamesOverGame(const Home::PadNames::Names& own) const;
     /// A controller's key for what is kept of it (its layout): its Bluetooth address where
     /// Windows says one ("bt-E417D85A6799"), else SDL's GUID and name, hashed.
     [[nodiscard]] QString PadKey(struct _SDL_GameController* pad) const;

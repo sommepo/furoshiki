@@ -36,6 +36,7 @@ The program's parts and their terms:
 | DotGothic16, Zen Kaku Gothic New, Zen Old Mincho, M PLUS Rounded 1c, IBM Plex Mono, Michroma (the program's typefaces) | built in | SIL Open Font License 1.1 | `licenses/OFL-DotGothic16.txt`, `OFL-ZenKakuGothicNew.txt`, `OFL-ZenOldMincho.txt`, `OFL-MPLUSRounded1c.txt`, `OFL-IBMPlexMono.txt`, `OFL-Michroma.txt` |
 | The titles' names data, made from VNDB's (`https://vndb.org`) | `titles/`, built in | Open Database License 1.0, contents under the Database Contents License 1.0 | `titles/LICENSE`, `licenses/Names-data-ODbL-DbCL.txt` |
 | Japanese game summaries, shortened from the opening of each game's Japanese Wikipedia article by Wikipedia's contributors | `titles/summaries-ja/`, built in | Creative Commons Attribution-ShareAlike 4.0 International (`https://creativecommons.org/licenses/by-sa/4.0/`) | `licenses/Japanese-summaries-CC-BY-SA-4.0.txt` (Android: `credits/japanese-summaries.txt`) |
+| Controller pictures in the button mapping screens, adapted and redrawn from models by GSSA, Ilya Ostrovsky, Knighthart, Ahad4940 and Blueblaze97 | built in | Creative Commons Attribution 4.0 International (`https://creativecommons.org/licenses/by/4.0/`) | below, "Controller pictures" |
 
 `WebView2Loader.dll` is Microsoft's, from the
 WebView2 SDK, under the BSD-style terms in `licenses/WebView2-LICENSE.txt`. `frida-inject.exe` is
@@ -64,6 +65,7 @@ distribution of its own under the licence in this table, with that licence's tex
 | System 4 (AliceSoft's engine): xsystem4 (`https://github.com/nunuhara/xsystem4`) | `xsystem4-upstream/` | GPL-2.0-or-later | GPL-2.0-or-later | `licenses/third-party/xsystem4.txt`, `licenses/LIBRARIES.txt`, the two typefaces and their licences |
 | BGI (Ethornell): OpenBGI (`https://github.com/Cytlan/openbgi`) | `openbgi/` | GPL-2.0-only | GPL-2.0-only | `licenses/third-party/openbgi.txt`, `licenses/LIBRARIES.txt` |
 | Lucifen: shinki-emu-lucifen (`https://github.com/Project-Shinkirou/shinki-emu-lucifen`, at `3f6bb57`), with the part of ShinkiEMU-CoreKit it is built on | `lucifen/` | MIT or Apache-2.0 | GPL-3.0 | `licenses/third-party/lucifen.txt`, `licenses/LIBRARIES-RUST.txt`, the two typefaces' licences |
+| NScripter: OnscripterYuri (`https://github.com/YuriSizuku/OnscripterYuri`, at `c8d053c`) and Ponscripter in 07th-Mod's version (`https://github.com/07th-mod/ponscripter-fork`, at `ba457e4`) | `nscripter/` | GPL-2.0-or-later | GPL-3.0 | `licenses/third-party/nscripter.txt`, `licenses/LIBRARIES-BUILT-IN.txt`, the typeface's licence |
 
 Each project brings third-party libraries of its own, built into its core. Their licence files
 are in the project's folder of the source (`station/dep`, `pcsx2/3rdparty`, `ppsspp/ext`,
@@ -117,6 +119,21 @@ distributed under the GPL version 3.
   Rust standard library is under MIT or Apache-2.0.
 - **Typefaces**, built into the core: Noto Sans JP and Noto Sans SC (SIL Open Font License 1.1).
 - `lucifen/THIRD_PARTY_NOTICES.md` names the works that the file formats were learned from.
+
+### The NScripter core
+
+Both engines are under the GPL version 2 or any later version (`nscripter/COPYING`). The core is
+distributed under the GPL version 3. `nscripter/THIRD_PARTY_NOTICES.md` is the whole list of what it
+has in it.
+
+- **Libraries**, linked into the core and unchanged: SDL 2, SDL_image, SDL_ttf and SDL_mixer (zlib),
+  with stb_image, stb_vorbis (MIT or public domain) and minimp3 (CC0-1.0) in them, FreeType (FreeType
+  License), Lua 5.4 (MIT), bzip2 (its own BSD-style licence) and PL_MPEG (MIT).
+  `licenses/LIBRARIES-BUILT-IN.txt` in the zip lists each with its version and where its source is, and
+  `licenses/libraries/` has their texts.
+- **Typeface**, built into the core: BIZ UDGothic (SIL Open Font License 1.1).
+- Ponscripter includes the Better String Library (BSD licence or the GPL, used here under the GPL).
+- `nscripter/reader/patches/` has the changes that make single games play, each with its reason.
 
 ### The BGI core
 
@@ -249,6 +266,18 @@ no charge beyond the cost of hosting.
 
 Qt and SDL are separate DLLs: you may replace them with versions of your own (same major
 version and the same compiler) and the program will use them.
+
+## Controller pictures
+
+The controller pictures in the button mapping screens, along with the PS Vita and Nintendo 3DS drawings in the README animation, are adapted and redrawn from these models. Each model is licensed under Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+- "Dualshock" by GSSA: `https://sketchfab.com/3d-models/dualshock-cb23c076db2a4799850f32eda807fb2c`
+- "Sony PSP" by Ilya Ostrovsky: `https://sketchfab.com/3d-models/sony-psp-dca89d10ec304d0cab76837750df7761`
+- "PS Vita" by Knighthart: `https://sketchfab.com/3d-models/ps-vita-82251a953fa14b6fae0f1cffc672f16b`
+- "XboxOne Controller" by Ahad4940: `https://sketchfab.com/3d-models/xboxone-controller-56bc325c399e4a67a71bdba6b48348f2`
+- "New Nintendo 3DS" by Blueblaze97 (used for dimensions): `https://sketchfab.com/3d-models/new-nintendo-3ds-1e820d14445d45edbda0434dff8fe037`
+
+The other controllers were measured from photographs on Wikimedia Commons by Evan-Amos (public domain); PiaCarrot (CC BY-SA 3.0); and TaurusEmerald, PacoCity3124 and Zenphia1 (CC BY-SA 4.0). In the README animation, the 1990s PC was measured from a Wikimedia Commons photograph by MBlairMartin (CC BY-SA 4.0), and the Steam Deck from the dimensioned drawing published by Valve. The Windows, Linux, Steam and Android logos in the animation are from Simple Icons (CC0). They are trademarks of their respective owners, who do not endorse Furoshiki.
 
 ## SDL_GameControllerDB
 

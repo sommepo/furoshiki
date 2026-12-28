@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "hook_processes.h"
+#include "aside.h"
 
 #include <algorithm>
 #include <QCoreApplication>
@@ -287,6 +288,22 @@ QList<Program> Programs() {
         programs.append(program);
     }
     return programs;
+}
+
+void ProgramsAside(QObject* owner, std::function<void(const QList<Program>&)> done) {
+    static QList<std::pair<QPointer<QObject>, std::function<void(const QList<Program>&)>>> asked;
+    asked.append({owner, std::move(done)});
+    if (asked.size() > 1) {
+        return;
+    }
+    Aside(QCoreApplication::instance(), [] { return Programs(); }, [](const QList<Program>& programs) {
+        const auto all = std::exchange(asked, {});
+        for (const auto& [whose, then] : all) {
+            if (whose) {
+                then(programs);
+            }
+        }
+    });
 }
 
 std::optional<Program> ProgramNamed(const QString& name) {

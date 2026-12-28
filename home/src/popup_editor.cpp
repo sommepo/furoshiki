@@ -468,7 +468,7 @@ void PopupEditor::ReadWords() {
         return;
     }
     LocalOcr::ReadNow(this, source.picture, {QRectF(0, 0, 1, 1)},
-                      [this, mine](bool ok, const QString& text, const QList<QRectF>& boxes, const QString& error) {
+                      [this, mine](bool ok, const QString& text, const QList<QRectF>& boxes, const QString& error, const QString&) {
                           if (mine != reading) {
                               return; // another picture by now
                           }
@@ -567,6 +567,7 @@ void PopupEditor::SetTrying(bool on) {
     repeat_bit = 0;
     if (web) {
         web->Call(QStringLiteral("Reader.stick(0, 0)"));
+        web->Call(QStringLiteral("Reader.setInside(false)"));
     }
     if (on && word < 0 && !words.isEmpty()) {
         Choose(0);
@@ -672,6 +673,7 @@ void PopupEditor::TakePad(uint32_t down, float left_y, float right_x, float righ
         } else if (inside) {
             inside = false;
             call("Reader.stick(0, 0)");
+            call("Reader.setInside(false)");
             update();
         } else {
             SetTrying(false);
@@ -682,6 +684,7 @@ void PopupEditor::TakePad(uint32_t down, float left_y, float right_x, float righ
     if (is(SDL_CONTROLLER_BUTTON_RIGHTSTICK)) {
         inside = !inside;
         call("Reader.stick(0, 0)");
+        call(inside ? "Reader.setInside(true)" : "Reader.setInside(false)");
         update();
         return;
     }
@@ -936,13 +939,7 @@ void PopupEditor::PageSaid(const QJsonObject& message) {
         return;
     }
     const auto& settings = ReaderUi::ReaderSession::Instance().Settings();
-    const auto whole = [&](const char* key, double otherwise) {
-        return static_cast<int>(std::ceil(message.value(QLatin1String(key)).toDouble(otherwise)));
-    };
-    const int content = whole("height", 0), entry = whole("fit", content), need = whole("need", 0);
-    // As tall as it would be over a game: its entry, or the height set.
-    const int tall = settings.PopupFitEntry() ? std::min(entry, height() * ReaderApp::ReaderSettings::PopupFitLimitPercent / 100)
-                                              : std::min(content, std::max(need, height() * settings.PopupHeightPercent() / 100));
+    const int tall = PopupStyle::TallOf(message, height(), settings.PopupFitEntry(), settings.PopupHeightPercent());
     // After the message: WebView2 can freeze when it is resized from inside its own callback.
     QTimer::singleShot(0, this, [this, tall] {
         wanted = tall;

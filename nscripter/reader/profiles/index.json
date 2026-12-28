@@ -1,0 +1,116 @@
+{
+  "format": 1,
+  "system": "nscripter",
+  "scripts": [
+    {
+      "id": "NANA24W_7195515A",
+      "title": "ナルキッソス (Narcissu)",
+      "reads": "Dialogue, narration and choices",
+      "version": "The free web edition (2005, vol. 24)",
+      "api": 1,
+      "script_api": 1,
+      "file": "NANA24W_7195515A.lua",
+      "size": 521,
+      "sha256": "fc33d30e766f05578af7c44916fd9db8db703a64e4b579bd341fcddd88499730",
+      "names": {
+        "file": "names-narcissu.zip",
+        "size": 1487,
+        "sha256": "a0dab2aa22ace22e5d686bd8d2a534910f2a7d36fabca53e13311dc92fe88b2b"
+      }
+    },
+    {
+      "id": "NANA25W_C96A9948",
+      "title": "ナルキッソス -SIDE 2nd- (Narcissu -Side 2nd-)",
+      "reads": "Dialogue and narration",
+      "version": "The free web edition with voices (2007, vol. 25)",
+      "api": 1,
+      "script_api": 1,
+      "file": "NANA25W_C96A9948.lua",
+      "size": 513,
+      "sha256": "23d887e70dd587166c062aae5475e5420b623f5693a5b7b69f323bd1ead6184a",
+      "names": {
+        "file": "names-narcissu-side-2nd.zip",
+        "size": 1950,
+        "sha256": "07d080ad40e3c66fec2b9cd3eb64f2cb1013b8a7e4a2e7e8eaf93855a93eef4e"
+      }
+    },
+    {
+      "id": "NS_28F7FA67",
+      "title": "閑話月姫 (Kanwa Tsukihime)",
+      "reads": "Dialogue, narration and choices",
+      "version": "From the Plus-Disc of the Tsuki-Bako set (2003)",
+      "api": 1,
+      "script_api": 1,
+      "file": "NS_28F7FA67.lua",
+      "size": 539,
+      "sha256": "c032f62eca7a2e78b27c2f5008076969f1186f4d44cfe58c09cb6703abadf374",
+      "names": {
+        "file": "names-tsukihime-plus-disc.zip",
+        "size": 4743,
+        "sha256": "78fe186decb0e6793392a05d948b291c605722f80217f7ce4e311a821fe512c1"
+      }
+    },
+    {
+      "id": "NS_538C7F8B",
+      "title": "歌月十夜 (Kagetsu Tohya)",
+      "reads": "Dialogue, narration and choices",
+      "version": "Ver. 1.2, from the Tsuki-Bako set (2003)",
+      "api": 1,
+      "script_api": 1,
+      "file": "NS_538C7F8B.lua",
+      "size": 472,
+      "sha256": "b9f7ccdb171b5af0c7ffd7f07496887b3cf46f2f32a19ae83ad328b15fd524e4",
+      "names": {
+        "file": "names-kagetsu-tohya.zip",
+        "size": 6421,
+        "sha256": "88deecfbf022629595c1beda46e386d51f58ab60c1227f56f36797a2340f637d"
+      }
+    },
+    {
+      "id": "NS_76C8204F",
+      "title": "うみねこのなく頃に (Umineko When They Cry)",
+      "reads": "Dialogue and narration",
+      "version": "The free trial of the 2019 PC edition (Episode 1, saku_trial)",
+      "api": 1,
+      "script_api": 1,
+      "file": "NS_76C8204F.lua",
+      "size": 791,
+      "sha256": "eb598a20e2c910a4ad1e21978f6aebfd2eae5ddfb9e5e0f521f98fcd8d57f8a8",
+      "names": {
+        "file": "names-umineko.zip",
+        "size": 9593,
+        "sha256": "cc87e8cb2596d231b1ef26c3670f72ea7179471a39bdd964f411489aecf633a4"
+      }
+    },
+    {
+      "id": "NS_DD3BC5CF",
+      "title": "月姫 (Tsukihime)",
+      "reads": "Dialogue, narration and choices",
+      "version": "Ver. 2.1, from the Tsuki-Bako set (2003)",
+      "api": 1,
+      "script_api": 1,
+      "file": "NS_DD3BC5CF.lua",
+      "size": 555,
+      "sha256": "42a62eacada6f6397c1190e05e4aa22faecf89d5a3c2dd1a193e949f867965ef",
+      "names": {
+        "file": "names-tsukihime.zip",
+        "size": 4329,
+        "sha256": "ed645a021675895f222af186bf2e122ed90d84dfcde67e596c089fd17e9291b8"
+      }
+    }
+  ],
+  "engines": [
+    {
+      "engine": "nscripter",
+      "reads": "Dialogue, speakers, narration, ruby and choices",
+      "api": 1,
+      "script_api": 1,
+      "file": "engine-nscripter.lua",
+      "size": 12294,
+      "sha256": "4f416b557b7689f73b0fe523e910c17678f7ca9ce555e25aad54b18122802184",
+      "modules": [
+        "NSCRIPTER"
+      ]
+    }
+  ]
+}

@@ -164,6 +164,8 @@ const QList<Entry>& Entries() {
                     {QStringLiteral("L3 + R3"), QStringLiteral("l3+r3")},
                     {QStringLiteral("LB + RB"), QStringLiteral("lb+rb")},
                     {QStringLiteral("Always during dialogue"), QStringLiteral("always")}}),
+            Chosen("Buttons shown in games", Settings::KeyPadMarks, text(&Settings::PadMarks),
+                   {{QStringLiteral("Console"), QStringLiteral("console")}, {QStringLiteral("Controller"), QStringLiteral("controller")}}),
             Switch("Lookup mode mark", Settings::KeyReadMark, &Settings::ReadMark),
             Switch("Lookup mode hints", Settings::KeyReadHints, &Settings::ReadHints),
             // The shoulder buttons pass over a word this common (WordWalk::New). Typed, or

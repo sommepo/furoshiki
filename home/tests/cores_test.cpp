@@ -44,16 +44,21 @@
 #include "unpack.h"
 #include "core_shelf.h"
 #include "ed25519.h"
+#include "pad_names.h"
 #include "pad_shortcuts.h"
 #include "core_session.h"
 #include "game_id.h"
 #include "kirikiri.h"
 #include "catsystem2.h"
+#include "siglus.h"
 #include "nscripter.h"
+#include "saves/saves_index.h"
+#include "scene_store.h"
 #include "reader/core/audio_tap.h"
 #include "reader/core/console.h"
 #include "reader/core/engine.h"
 #include "reader/core/recording.h"
+#include "reader/core/recording_run.h"
 #include "libretro/save_watch.h"
 #include "../../azahar/src/reader_core_library/old_saves.h"
 #include "../../cores/disc_list.h"
@@ -283,6 +288,22 @@ void TestShortcuts() {
     };
     QString start;
     const auto set_start = [&](const QString& value) { start = value; };
+    // Each console's four face buttons are drawn at four places of its own controller, by the
+    // marks printed there: the button that is A in a Nintendo game is the one on the right.
+    for (auto it = ControllerMap::Load().pad_of.cbegin(); it != ControllerMap::Load().pad_of.cend(); ++it) {
+        QSet<QString> spots;
+        for (const char* const place : {"south", "east", "west", "north"}) {
+            const QString id = QString::fromLatin1(place);
+            spots.insert(ControllerMap::SpotOf(ControllerMap::PadOf(it.key()), id, PadNames::ConsoleFaceName(it.key(), id)));
+        }
+        CHECK(spots.size() == 4);
+    }
+    const auto spot_of_bottom = [](const char* console) {
+        const QString key = QString::fromLatin1(console), south = QStringLiteral("south");
+        return ControllerMap::SpotOf(ControllerMap::PadOf(key), south, PadNames::ConsoleFaceName(key, south));
+    };
+    CHECK(spot_of_bottom("switch") == QStringLiteral("east") && spot_of_bottom("3ds") == QStringLiteral("east"));
+    CHECK(spot_of_bottom("dc") == QStringLiteral("south") && spot_of_bottom("ps2") == QStringLiteral("south"));
     // Every row of the setup is an action of the map's Shortcuts.
     for (const QString& id : PadShortcuts::Rows()) {
         CHECK(action(id).id == id);
@@ -624,6 +645,33 @@ void TestCoreStore(const Home::Core& core, const QString& built) {
         missing.installed = false;
         missing.removed = true;
         CHECK(!missing.Suggest());
+    }
+    {
+        // The library's missing cores: one a system, none for a system that has a core, and never
+        // one that the user removed.
+        const auto row = [](const char* id, const char* console, qint64 size) {
+            Home::CoreRow out;
+            out.id = QString::fromLatin1(id);
+            out.console = QString::fromLatin1(console);
+            out.listed = true;
+            out.latest = 1;
+            out.download_size = size;
+            return out;
+        };
+        QList<Home::CoreRow> rows{row("a", "ps1", 10), row("b", "ps1", 20), row("c", "ps2", 40), row("d", "psp", 80), row("e", "dc", 160),
+                                  row("f", "3ds", 320), row("g", "3ds", 640)};
+        rows[3].removed = true;
+        rows[5].installed = true;
+        const QSet<QString> consoles{QStringLiteral("ps1"), QStringLiteral("ps2"), QStringLiteral("psp"), QStringLiteral("3ds"), QStringLiteral("nds")};
+        const Home::MissingCores found = Home::MissingFor(rows, consoles);
+        CHECK(found.ids == QStringList({QStringLiteral("a"), QStringLiteral("c")}));
+        CHECK(found.bytes == 50);
+        CHECK(Home::MissingFor(rows, {}).ids.isEmpty());
+        CHECK(Home::SizeSaid(0).isEmpty());
+        CHECK(Home::SizeSaid(84 << 20) == QStringLiteral("84 MB"));
+        CHECK(Home::SizeSaid(qint64{1536} << 20) == QStringLiteral("1.5 GB"));
+        CHECK(!(Home::CoreSpace{100, 99}.Enough()));
+        CHECK((Home::CoreSpace{100, -1}.Enough()));
     }
     QTemporaryDir place;
     const QString cores = place.filePath(QStringLiteral("program/cores"));
@@ -989,6 +1037,79 @@ void TestIdentify() {
         CHECK(Identify::EngineOfProgram(bgi.filePath(QStringLiteral("UserConfig.exe")).toStdString()).empty());
         CHECK(Identify::EngineOfProgram(bgi.filePath(QStringLiteral("Uninstaller.exe")).toStdString()).empty());
     }
+    {
+        QTemporaryDir games;
+        const auto write = [&games](const QString& name, const QByteArray& data) {
+            QDir(games.path()).mkpath(QFileInfo(name).path());
+            QFile file(games.filePath(name));
+            CHECK(file.open(QIODevice::WriteOnly));
+            file.write(data);
+        };
+        const auto engine = [&games](const QString& name) {
+            return Identify::EngineOfProgram(games.filePath(name).toStdString());
+        };
+        const QByteArray plain = QByteArray("MZ") + QByteArray(62, '\0');
+
+        // NScripter games: the engine's program beside its script. nscript.___ needs a key from
+        // the program and is not taken.
+        const QByteArray names("\0nscript.dat\0", 13);
+        write(QStringLiteral("five/game.exe"), plain + names);
+        write(QStringLiteral("five/nscript.___"), QByteArray("x"));
+        CHECK(engine(QStringLiteral("five/game.exe")).empty());
+        write(QStringLiteral("five/NScript.dat"), QByteArray("x"));
+        write(QStringLiteral("five/viewer.exe"), plain + QByteArray(8192, 'v'));
+        CHECK(engine(QStringLiteral("five/game.exe")) == "nscripter");
+        CHECK(engine(QStringLiteral("five/viewer.exe")).empty());
+        write(QStringLiteral("six/0.txt"), QByteArray("*define"));
+        write(QStringLiteral("six/packed.exe"), plain + QByteArray(4096, 'p'));
+        write(QStringLiteral("six/setup.exe"), plain + QByteArray(8192, 's'));
+        CHECK(engine(QStringLiteral("six/packed.exe")) == "nscripter");
+        CHECK(engine(QStringLiteral("six/setup.exe")).empty());
+        // The same core plays Ponscripter's games.
+        write(QStringLiteral("seven/pscript.dat"), QByteArray("x"));
+        write(QStringLiteral("seven/game.exe"), plain + QByteArray("\0pscript.dat\0", 13));
+        CHECK(engine(QStringLiteral("seven/game.exe")) == "nscripter");
+
+
+        // The PC engines' IDs: two games whose programs have the same name have IDs of their own, which a
+        // patch, a new version in the title or another folder leaves alone.
+        namespace fs = std::filesystem;
+        const fs::path root = fs::path(games.path().toStdString());
+        const auto nscripter = [&root](const char* path, const char* title) {
+            const fs::path program_file = root / path;
+            return Identify::Nscripter::IdOf(program_file, Identify::Nscripter::Script(program_file), title);
+        };
+        CHECK(nscripter("six/packed.exe", "物語 ver1.0").starts_with("PACKED_"));
+        CHECK(nscripter("six/packed.exe", "物語 ver1.0") == nscripter("six/packed.exe", "物語 ver1.02a"));
+        CHECK(nscripter("six/packed.exe", "物語") != nscripter("six/packed.exe", "物語２"));
+        CHECK(nscripter("five/game.exe", "物語").starts_with("NS_"));
+        CHECK(Identify::Nscripter::FormerIdOf(root / "six/packed.exe", "物語") == "PACKED");
+        const std::string longest = Identify::PcGame::Numbered(std::string(60, 'A'), 1);
+        CHECK(longest.size() == 32);
+
+        // Saves made under a former ID are copied to both games that shared it, once.
+        namespace Pc = Identify::PcGame;
+        const fs::path saves = root / "saves";
+        write(QStringLiteral("saves/YUME/save1.dat"), QByteArray("old"));
+        write(QStringLiteral("saves/YUME/sav/page.dat"), QByteArray("page"));
+        const auto old_time = fs::file_time_type::clock::now() - std::chrono::hours(48);
+        fs::last_write_time(saves / "YUME/save1.dat", old_time);
+        const auto text_of = [&saves](const char* path) {
+            QFile file(QString::fromStdString((saves / path).string()));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        CHECK(Pc::SaveFolder(saves, "YUME_1", "YUME") == saves / "YUME");
+        CHECK(Pc::CarrySaves(saves, "YUME_1", "YUME") && Pc::SaveFolder(saves, "YUME_1", "YUME") == saves / "YUME_1");
+        CHECK(text_of("YUME_1/save1.dat") == "old" && text_of("YUME_1/sav/page.dat") == "page");
+        CHECK(std::chrono::abs(fs::last_write_time(saves / "YUME_1/save1.dat") - old_time) < std::chrono::seconds(2));
+        write(QStringLiteral("saves/YUME_1/save1.dat"), QByteArray("new"));
+        CHECK(Pc::CarrySaves(saves, "YUME_1", "YUME") && text_of("YUME_1/save1.dat") == "new");
+        CHECK(Pc::CarrySaves(saves, "YUME_2", "YUME") && text_of("YUME_2/save1.dat") == "old" && text_of("YUME/save1.dat") == "old");
+        // A game without saves under a former ID starts with none; a copy cut off halfway is made again.
+        CHECK(Pc::CarrySaves(saves, "HANA_1", "HANA") && !fs::exists(saves / "HANA_1"));
+        write(QStringLiteral("saves/YUME_3.part/save1.dat"), QByteArray("half"));
+        CHECK(Pc::CarrySaves(saves, "YUME_3", "YUME") && text_of("YUME_3/save1.dat") == "old" && !fs::exists(saves / "YUME_3.part"));
+    }
 }
 
 /// A game's script chosen among the places scripts are kept (Reader::ChooseScript): the game's
@@ -1201,6 +1322,84 @@ void TestRecording() {
     Reader::Registers::Cpu = kept;
 }
 
+/// The running game's script recorded to a file and replayed from it (reader/core/recording_run.h),
+/// ended by a stop, by the game's end and before it began.
+void TestRecordingRun() {
+    Reader::Engine& engine = Reader::Engine::Instance();
+    QTemporaryDir folder;
+    const std::filesystem::path path(folder.filePath(QStringLiteral("録.rec")).toStdU16String());
+    const auto content = [&path] {
+        std::ifstream file(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    Reader::ScriptChoice choice;
+    choice.name = "RUN.lua";
+    // A window's layout is on the screen when the recording ends.
+    choice.source = "reader.on_frame(function(frame)\n"
+                    "    if frame % 2 ~= 0 then return end\n"
+                    "    reader.emit({ text = 'n' .. mem.u8(0x1000) .. ' ' .. frame, window = 'w' })\n"
+                    "    reader.layout('w', { space = { 640, 480 }, glyphs = { { 0, 0, 16, 16 } } })\n"
+                    "end)\n";
+    const auto files = [&choice](const std::string& name) {
+        return name == choice.name ? std::optional(choice.source) : std::nullopt;
+    };
+    const auto reload = [&engine, &choice] { engine.Post([&engine, &choice] { engine.LoadProfile(choice); }); };
+    const auto play = [&engine](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            engine.OnFrame();
+        }
+    };
+    const auto start = [&engine] {
+        engine.StartDetached([](std::uint64_t, std::size_t size) { return std::string(size, '\1'); }, "RUN");
+    };
+
+    start();
+    play(5);
+    CHECK(!Reader::StopRecording());
+    CHECK(!Reader::StartRecording(path, {}, reload).empty());
+    CHECK(!Reader::StartRecording(path / "no folder" / "x.rec", {choice.name, {}}, reload).empty());
+    CHECK(Reader::StartRecording(path, {choice.name, {}}, reload).empty());
+    play(6);
+    CHECK(Reader::StopRecording());
+    CHECK(!Reader::StopRecording());
+    std::string whole = content();
+    CHECK(whole.ends_with("end 11\n"));
+    play(4); // nothing is written after the end
+    CHECK(content() == whole);
+
+    // The game's end ends the recording, before the script goes.
+    CHECK(Reader::StartRecording(path, {choice.name, {}}, reload).empty());
+    play(3);
+    engine.OnShutdown();
+    whole = content();
+    CHECK(whole.ends_with("end 18\n") && whole.find("\nl ") != std::string::npos);
+    CHECK(whole.find("\nc ") == std::string::npos);
+    engine.StopDetached();
+    Reader::StopRecording();
+    CHECK(content() == whole);
+
+    const reader_core_cpu kept = Reader::Registers::Cpu;
+    Reader::ReplayReport report = Reader::ReplayRecording("a.rec", whole, files);
+    CHECK(report.verdict == Reader::ReplayReport::Verdict::Same);
+    CHECK(report.text == "same     a.rec (RUN.lua, 2 texts)\n");
+    CHECK(report.texts.size() == 2);
+    choice.source.replace(choice.source.find("'n'"), 3, "'m'");
+    report = Reader::ReplayRecording("a.rec", whole, files);
+    CHECK(report.verdict == Reader::ReplayReport::Verdict::Changed && report.text.starts_with("CHANGED  a.rec"));
+    report = Reader::ReplayRecording("a.rec", whole, [](const std::string&) { return std::nullopt; });
+    CHECK(report.verdict == Reader::ReplayReport::Verdict::NotRun);
+    Reader::Registers::SetCpu(kept);
+
+    // Stopped before a frame came: the script is loaded again but no longer recorded.
+    start();
+    CHECK(Reader::StartRecording(path, {choice.name, {}}, reload).empty());
+    CHECK(Reader::StopRecording());
+    whole = content();
+    play(2);
+    CHECK(content() == whole);
+    engine.StopDetached();
+}
+
 /// An address with two handlers is one hit of a recording, so a replay calls each handler as
 /// often as the game did.
 void TestRecordingTwoHandlers() {
@@ -1358,7 +1557,12 @@ void TestCoreShelf() {
                                                R"({"revision":1,"api_version":)") +
                              QByteArray::number(READER_CORE_API_VERSION) + QByteArrayLiteral(R"(,"platforms":{")") + QByteArray::fromStdString(C::Platform) +
                              QByteArrayLiteral(R"(":{"url":")") + address.toUtf8() +
-                             QByteArrayLiteral(R"(/core.zip","size":1000000,"sha256":")") + QByteArray(64, 'a') + QByteArrayLiteral(R"("}}}]}]})");
+                             QByteArrayLiteral(R"(/core.zip","size":1000000,"sha256":")") + QByteArray(64, 'a') + QByteArrayLiteral(R"("}}}]},)") +
+                             // A core larger than any disk.
+                             QByteArrayLiteral(R"({"id":"huge","console":"huge","system":"Huge Console","releases":[{"revision":1,"api_version":)") +
+                             QByteArray::number(READER_CORE_API_VERSION) + QByteArrayLiteral(R"(,"platforms":{")") + QByteArray::fromStdString(C::Platform) +
+                             QByteArrayLiteral(R"(":{"url":")") + address.toUtf8() +
+                             QByteArrayLiteral(R"(/core.zip","size":4000000000000000,"sha256":")") + QByteArray(64, 'a') + QByteArrayLiteral(R"("}}}]}]})");
     QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
         while (QTcpSocket* socket = server.nextPendingConnection()) {
             QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
@@ -1422,7 +1626,7 @@ void TestCoreShelf() {
     shelf->Refresh();
     CHECK(wait([&] { return shelf->Fetched(); }));
     CHECK(!shelf->Offline());
-    CHECK(kept_cores() == 1);
+    CHECK(kept_cores() == 2);
     CHECK(row_of(*shelf, QStringLiteral("listed")).listed);
 
     // The address answers 404 for once: the kept list stays, and the page says it is offline.
@@ -1430,7 +1634,7 @@ void TestCoreShelf() {
     shelf->Refresh();
     CHECK(wait([&] { return shelf->Fetched(); }));
     CHECK(shelf->Offline());
-    CHECK(kept_cores() == 1);
+    CHECK(kept_cores() == 2);
     CHECK(row_of(*shelf, QStringLiteral("listed")).listed);
 
     // A core removed here that came with the program is put back; one with no copy on the disk
@@ -1451,6 +1655,15 @@ void TestCoreShelf() {
     CHECK(!QFile::exists(packed_mark));
     CHECK(said.size() == 1 && said.first().startsWith(QStringLiteral("Installed")));
     CHECK(!locked());
+
+    // A batch that does not fit is not begun, the small core of it neither.
+    CHECK(shelf->SpaceFor({QStringLiteral("listed")}).Enough());
+    CHECK(shelf->SpaceFor({QStringLiteral("listed")}).needed == ::Cores::SpaceNeeded(1000000, 0));
+    said.clear();
+    shelf->Install({QStringLiteral("listed"), QStringLiteral("huge")});
+    CHECK(!shelf->Work().busy);
+    CHECK(downloads_open == 0);
+    CHECK(said.size() == 1 && said.first().startsWith(QStringLiteral("Couldn't install 2 cores: ")));
 
     // While a core downloads the cores folder is locked, and putting another core back waits
     // for the download instead of taking the lock from it.
@@ -1497,6 +1710,99 @@ void TestCoreShelf() {
     put_back("READER_HOME_CORES", cores_before);
 }
 
+
+/// A card's scene: the state moved out of the slot, found again, put back, and given up.
+void TestScenes() {
+    namespace Scenes = Home::Scenes;
+    QTemporaryDir folder;
+    const QString root = folder.filePath(QStringLiteral("scenes")), states = folder.filePath(QStringLiteral("states"));
+    QDir().mkpath(states);
+    const auto write = [](const QString& path, const char* what) {
+        QFile file(path);
+        CHECK(file.open(QIODevice::WriteOnly) && file.write(what) > 0);
+    };
+    const auto read = [](const QString& path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray("none");
+    };
+    const auto name = [](int slot) { return QString::fromStdString(Saves::StateName("GAME", "TEST-00001", slot)); };
+    const QString in_slot = states + u'/' + name(Scenes::Slot), own = states + u'/' + name(3), resume = states + u'/' + name(Saves::ResumeSlot);
+
+    const QString id = Scenes::NewId();
+    CHECK(id.size() == 16 && id != Scenes::NewId());
+    CHECK(Scenes::IdOf(Scenes::LinkOf(id)) == id && Scenes::IdOf(Scenes::LinkOf(id) + u'/') == id);
+    for (const char* bad : {"", "furoshiki://scene/", "furoshiki://scene/../../../../etc", "furoshiki://scene/0123456789abcdeg", "https://scene/0123456789abcdef",
+                            "furoshiki://scene/0123456789abcdef0"}) {
+        CHECK(Scenes::IdOf(QString::fromLatin1(bad)).isEmpty());
+    }
+    // A Dreamcast or DS state brings an old save back.
+    CHECK(Scenes::Suits(QStringLiteral("psp")) && !Scenes::Suits(QStringLiteral("dreamcast")) && !Scenes::Suits(QStringLiteral("nds")));
+
+    const Scenes::Scene scene{id, QStringLiteral("psp"), {}, QStringLiteral("TEST-00001"), QStringLiteral("/games/a.iso"), {}, QStringLiteral("一行"), 5};
+    CHECK(!Scenes::Keep(root, scene, states).isEmpty()); // nothing in the slot
+    CHECK(!Scenes::Find(root, id));
+    write(own, "own");
+    write(resume, "resume");
+    write(in_slot, "scene");
+    CHECK(Scenes::Keep(root, scene, states).isEmpty());
+    CHECK(!QFile::exists(in_slot));
+    const auto found = Scenes::Find(root, id);
+    CHECK(found && found->console == scene.console && found->game == scene.game && found->path == scene.path && found->line == scene.line && found->made_ms == 5);
+    CHECK(Scenes::Fetch(root, id, states) && Scenes::Fetch(root, id, states));
+    CHECK(read(in_slot) == "scene");
+    Scenes::Clear(states);
+    CHECK(!QFile::exists(in_slot));
+    CHECK(Scenes::Find(root, id).has_value());
+    Scenes::Drop(root, QStringLiteral("..")); // not an ID: nothing goes
+    CHECK(Scenes::Find(root, id).has_value());
+    Scenes::Drop(root, id);
+    CHECK(!Scenes::Find(root, id) && !Scenes::Fetch(root, id, states));
+
+    // Compressed, and read back the same.
+    const QByteArray big = QByteArray(200000, 'a') + "end";
+    const auto keep = [&](qint64 made) {
+        Scenes::Scene next = scene;
+        next.id = Scenes::NewId();
+        next.made_ms = made;
+        write(in_slot, big.constData());
+        CHECK(Scenes::Keep(root, next, states).isEmpty());
+        return next.id;
+    };
+    const auto state_of = [&](const QString& of) { return root + u'/' + of + u'/' + name(Scenes::Slot); };
+    const QString oldest = keep(10), middle = keep(20), newest = keep(30);
+    CHECK(Scenes::Bytes(root) == 3 * big.size());
+    Scenes::Tidy(root);
+    CHECK(Scenes::Bytes(root) > 0 && Scenes::Bytes(root) < big.size() / 10);
+    CHECK(!QFile::exists(state_of(oldest)) && QFile::exists(state_of(oldest) + QStringLiteral(".z")));
+    CHECK(Scenes::Fetch(root, oldest, states) && read(in_slot) == big);
+    Scenes::Clear(states);
+
+    // Over the limit: the oldest go, the newest stays whatever its size, and nothing else is touched.
+    const QString stranger = root + QStringLiteral("/notes"), beside = root + u'/' + oldest + QStringLiteral("/mine.txt");
+    const QString save_like = root + u'/' + oldest + u'/' + name(3), no_note = root + QStringLiteral("/0123456789abcdef");
+    QDir().mkpath(stranger);
+    QDir().mkpath(no_note);
+    write(stranger + u'/' + name(Scenes::Slot), "not a scene");
+    write(no_note + u'/' + name(Scenes::Slot), "no note");
+    write(beside, "mine");
+    write(save_like, "another slot");
+    const qint64 each = Scenes::Bytes(root) / 3;
+    Scenes::Tidy(root, each * 2 + each / 2);
+    CHECK(Scenes::Look(root, oldest) == Scenes::Found::Removed && !Scenes::Find(root, oldest) && !Scenes::Fetch(root, oldest, states));
+    CHECK(Scenes::Look(root, middle) == Scenes::Found::Here && Scenes::Look(root, newest) == Scenes::Found::Here);
+    Scenes::Tidy(root, 0);
+    CHECK(Scenes::Look(root, middle) == Scenes::Found::Removed && Scenes::Look(root, newest) == Scenes::Found::Here);
+    CHECK(read(beside) == "mine" && read(save_like) == "another slot");
+    CHECK(read(stranger + u'/' + name(Scenes::Slot)) == "not a scene" && read(no_note + u'/' + name(Scenes::Slot)) == "no note");
+    QFile::remove(state_of(newest) + QStringLiteral(".z"));
+    CHECK(Scenes::Look(root, newest) == Scenes::Found::Deleted);
+    CHECK(Scenes::Look(root, Scenes::NewId()) == Scenes::Found::Unknown && Scenes::Look(root, {}) == Scenes::Found::Unknown);
+    Scenes::Drop(root, oldest);
+    CHECK(read(beside) == "mine" && read(save_like) == "another slot");
+    // The player's own states were left alone throughout.
+    CHECK(read(own) == "own" && read(resume) == "resume");
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     QTemporaryDir folder;
@@ -1511,7 +1817,9 @@ int main(int argc, char** argv) {
     TestScriptChoice();
     TestRecording();
     TestRecordingTwoHandlers();
+    TestRecordingRun();
     TestSaveWatch();
+    TestScenes();
     TestCoreShelf();
 
     // Found by its name, loaded, checked.
@@ -1588,6 +1896,21 @@ int main(int argc, char** argv) {
         CHECK(manifest.app == QString::fromUtf8(core.info->app_key));
         CHECK(manifest.api_version == READER_CORE_API_VERSION);
         CHECK(manifest.features == Home::Features(*core.info));
+        // The script interface: the version the core gives, and 1 where it gives none or was built
+        // before the field.
+        const auto script_api_of = [&core](uint32_t said, std::size_t size) {
+            reader_core_info info = *core.info;
+            info.script_api = said;
+            info.struct_size = static_cast<uint32_t>(size);
+            Home::Core described = core;
+            described.info = &info;
+            const QByteArray text = QByteArray::fromStdString(Home::CoreJson(described, "test"));
+            return QJsonDocument::fromJson(text).object().value(QStringLiteral("script_api")).toInt();
+        };
+        CHECK(manifest.script_api == 1);
+        CHECK(script_api_of(0, sizeof(reader_core_info)) == 1);
+        CHECK(script_api_of(2, sizeof(reader_core_info)) == 2);
+        CHECK(script_api_of(2, offsetof(reader_core_info, script_api)) == 1);
         CHECK(manifest.ports == Home::PortCount(*core.info));
         CHECK(manifest.identifies == (core.api->identify != nullptr));
         CHECK(manifest.types.size() == static_cast<qsizetype>(core.info->file_type_count));

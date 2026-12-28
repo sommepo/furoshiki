@@ -245,8 +245,9 @@ public:
     void NotInAnki(const QList<ReaderApp::LookedUpWord>& words,
                    std::function<void(std::optional<QList<ReaderApp::LookedUpWord>>, const QString& problem)> callback);
     /**
-     * Takes the card made last back out of Anki (once: the one before it stays). `undone` is
-     * false with no failure when there is none to take back. Main thread.
+     * Takes the card asked for last, in this miner or another, back out of Anki, once it was
+     * sent (once: the one before it stays). A note that is not as it was added any more stays.
+     * `undone` is false with no failure when there is none to take back. Main thread.
      */
     void Undo(std::function<void(bool undone, const QString& failure)> callback);
     /// Opens Anki's browser on `notes`; the callback gets an empty text, or what went wrong.
@@ -286,6 +287,8 @@ private:
     QThreadPool checker;
     /// Reads the deck into the copy on this computer, without holding up either.
     QThreadPool indexer;
+    /// Undo waits here for a card that is still being made, perhaps on `worker`.
+    QThreadPool undoer;
     std::atomic<bool> stopping{false};
     /// Drops stale queued Confirm checks when the user moves on to another word.
     std::atomic<int> confirm_generation{0};
@@ -293,8 +296,9 @@ private:
     QTimer retry;
     /// Reads the deck into the copy when that is due (any thread; `key` is AnkiConnect's).
     /// When `source.field` is empty and `model` is given, resolves the first field with a 30 s client.
-    void KeepIndex(const ReaderApp::AnkiIndex::Source& source, const QString& key,
-                   const QString& model = {}, bool ignore_quiet = false);
+    /// Where nothing is at the source's address, another of `addresses` is read.
+    void KeepIndex(const QStringList& addresses, const ReaderApp::AnkiIndex::Source& source,
+                   const QString& key, const QString& model = {}, bool ignore_quiet = false);
 };
 
 /**
@@ -313,7 +317,7 @@ public:
     bool Play(std::shared_ptr<const std::vector<qint16>> samples);
     void Stop();
     [[nodiscard]] bool IsPlaying() const {
-        return device != 0 || stream != nullptr;
+        return device != 0;
     }
 
 signals:
@@ -323,9 +327,7 @@ signals:
 private:
     void Poll();
 
-    /// The sound device while a clip plays: SDL 2's device, or SDL 3's stream.
-    unsigned int device{};
-    void* stream{};
+    unsigned int device{}; ///< The sound device while a clip plays
     std::shared_ptr<const std::vector<qint16>> playing;
     QTimer poll;
 };

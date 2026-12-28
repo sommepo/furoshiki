@@ -30,6 +30,18 @@ namespace Home::PopupStyle {
 /// _portrait).
 [[nodiscard]] QJsonObject LookOf(const std::function<QString(const QString&)>& value);
 
+/// The popup's page with its sample word, drawn somewhere else than over a game (the Popup page's
+/// preview, the controller's setup): what the page is given.
+struct Drawn {
+    QString theme;     ///< A style of ReaderUi::LookupPopup::ThemeStyle
+    QString css;       ///< The changes made to it
+    QJsonObject model; ///< Reader.show's
+};
+/// How tall the popup is over a game in a window `window` pixels high, from what its page says of
+/// its size: as tall as its entry (`fit_entry`), or the height set, in percent of the window's
+/// (ReaderSettings::PopupFitEntry, PopupHeightPercent).
+[[nodiscard]] int TallOf(const QJsonObject& size, int window, bool fit_entry, int percent);
+
 /// Moves every layer's look that the app no longer has to the closest one
 /// (ReaderSettings::CurrentPopupTheme). How many layers were moved. Not saved: the caller saves.
 int CarryOver(PlaySettings& play);

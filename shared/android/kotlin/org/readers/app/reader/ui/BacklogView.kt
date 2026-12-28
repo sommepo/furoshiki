@@ -571,20 +571,17 @@ class BacklogView(
             } else {
                 holder.itemView.background = null
             }
-            val accent = MaterialColors.getColor(holder.badge, com.google.android.material.R.attr.colorPrimary)
+            // Only a line left out of the statistics has a badge. On a counted one, the usual case, the
+            // same switch is a plain word.
+            val ink = MaterialColors.getColor(holder.badge, com.google.android.material.R.attr.colorOnSurface)
             val muted = MaterialColors.getColor(holder.badge, com.google.android.material.R.attr.colorOnSurfaceVariant)
             holder.badge.text = context.getString(
                 if (entry.counted) R.string.reader_backlog_counted else R.string.reader_backlog_uncounted
             )
-            holder.badge.setTextColor(if (entry.counted) accent else muted)
-            holder.badge.background = GradientDrawable().apply {
+            holder.badge.setTextColor(if (entry.counted) muted else ink)
+            holder.badge.background = if (entry.counted) null else GradientDrawable().apply {
                 cornerRadius = dp(4f).toFloat()
-                if (entry.counted) {
-                    setColor((accent and 0x00FFFFFF) or 0x26000000)
-                    setStroke(dp(1f), (accent and 0x00FFFFFF) or 0x99000000.toInt())
-                } else {
-                    setStroke(dp(1f), (muted and 0x00FFFFFF) or 0x66000000)
-                }
+                setStroke(dp(1f), (ink and 0x00FFFFFF) or 0x66000000)
             }
             holder.play.setTextColor(muted)
             holder.play.setOnClickListener {

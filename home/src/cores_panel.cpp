@@ -32,14 +32,6 @@ double FootTall() { return U(40); }
 double CheckLeft() { return U(28); }
 constexpr double Bar = 10;
 
-QString Size(qint64 bytes) {
-    if (bytes <= 0) {
-        return {};
-    }
-    const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
-    return mb < 10 ? QStringLiteral("%1 MB").arg(mb, 0, 'f', 1) : QStringLiteral("%1 MB").arg(qRound(mb));
-}
-
 /// The installed revision as the rows say it: "2.3 · r21", or what the index offers.
 QString VersionOf(const CoreRow& row) {
     const QString version = PlainVersion(row.installed ? row.version : row.latest_version, row.name.isEmpty() ? row.id : row.name);
@@ -159,6 +151,8 @@ void CoresPanel::Reload() {
         present.insert(row.id);
     }
     marked.intersect(present);
+    missing = MissingFor(all, needed ? needed() : QSet<QString>()).ids;
+    MarksChanged();
     CountGames();
     Filter();
     PlaceSearch();
@@ -414,6 +408,33 @@ void CoresPanel::ToggleMark(const QString& id) {
     if (!marked.remove(id)) {
         marked.insert(id);
     }
+    MarksChanged();
+    update();
+}
+
+void CoresPanel::MarksChanged() {
+    marked_space = marked.isEmpty() ? CoreSpace() : shelf->SpaceFor(InstallableOf(Target()));
+}
+
+void CoresPanel::SelectMissing() {
+    if (missing.isEmpty()) {
+        Play(3);
+        return;
+    }
+    // Every row in view, so that what is selected can be seen.
+    kind = AnyKind;
+    state = AnyState;
+    search->clear();
+    marked = QSet<QString>(missing.cbegin(), missing.cend());
+    current = missing.first();
+    MarksChanged();
+    Filter();
+    for (int i = 0; i < shown.size(); ++i) {
+        if (all[shown[i]].id == current) {
+            first = std::clamp(first, std::max(0, i - Rows() + 1), i);
+        }
+    }
+    Play(1);
     update();
 }
 
@@ -425,6 +446,7 @@ void CoresPanel::MarkAll(bool on) {
             marked.insert(all[i].id);
         }
     }
+    MarksChanged();
     update();
 }
 
@@ -465,6 +487,13 @@ void CoresPanel::InstallMany(const QStringList& ids) {
     const QStringList todo = InstallableOf(ids);
     if (todo.isEmpty() || shelf->Work().busy) {
         Play(3);
+        return;
+    }
+    if (!shelf->SpaceFor(todo).Enough()) {
+        Play(3);
+        shelf->Install(todo); // starts none of them and says why; the selection stays to be changed
+        MarksChanged();
+        update();
         return;
     }
     Play(1);
@@ -667,6 +696,9 @@ bool CoresPanel::Key(int key) {
             return true;
         }
         return false;
+    case Qt::Key_M:
+        SelectMissing();
+        return true;
     case Qt::Key_Delete:
     case Qt::Key_Backspace:
         AskRemoveMany(Target());
@@ -734,6 +766,9 @@ QList<QPair<QString, int>> CoresPanel::KeyHints() const {
     if (!RemovableOf(Target()).isEmpty() && !shelf->Work().busy) {
         hints.append({QStringLiteral("DEL REMOVE"), Qt::Key_Delete});
     }
+    if (!missing.isEmpty() && !shelf->Work().busy) {
+        hints.append({QStringLiteral("M SELECT MISSING"), Qt::Key_M});
+    }
     hints.append({QStringLiteral("Q E KIND"), Qt::Key_E});
     hints.append({QStringLiteral("F5 CHECK"), Qt::Key_F5});
     hints.append({QStringLiteral("/ SEARCH"), Qt::Key_Slash});
@@ -797,7 +832,7 @@ CoresPanel::Columns CoresPanel::LayColumns(double right) const {
         system = std::max(system, names.horizontalAdvance(row.system));
         core = std::max(core, small.horizontalAdvance(row.name.toUpper()));
         version = std::max(version, small.horizontalAdvance(VersionOf(row).toUpper()));
-        size = std::max(size, small.horizontalAdvance(Size(row.installed ? row.installed_size : row.download_size)));
+        size = std::max(size, small.horizontalAdvance(SizeSaid(row.installed ? row.installed_size : row.download_size)));
         state_wide = std::max(state_wide, small.horizontalAdvance(StateSaid(row)));
     }
     constexpr double Gap = 14;
@@ -925,6 +960,9 @@ void CoresPanel::PaintList(QPainter& p) {
             sx += wide + 22;
         }
     }
+    if (!missing.isEmpty() && !work.busy) {
+        button(right, ChipsTop() - 1, QStringLiteral("SELECT MISSING %1").arg(missing.size()), false, true, [this] { SelectMissing(); });
+    }
 
     // A download running: what, how far, and Cancel.
     double head = FiltersTop() + U(28);
@@ -933,7 +971,8 @@ void CoresPanel::PaintList(QPainter& p) {
         p.fillRect(band, style.raised.alpha() > 0 ? style.raised : Faded(style.ink, 0.06));
         QString said = work.doing.toUpper();
         if (work.total > 0 && work.done > 0 && work.done < work.total) {
-            said += QStringLiteral(" · %1 OF %2").arg(Size(work.done).chopped(3), Size(work.total));
+            const QString done = SizeSaid(work.done), total = SizeSaid(work.total);
+            said += QStringLiteral(" · %1 OF %2").arg(done.right(2) == total.right(2) ? done.chopped(3) : done, total);
         }
         if (work.queued > 0) {
             said += QStringLiteral(" · %1 MORE").arg(work.queued);
@@ -1006,7 +1045,7 @@ void CoresPanel::PaintList(QPainter& p) {
         if (columns.versions) {
             Put(p, style.mono_small, version_left, small_base, Fit(VersionOf(row).toUpper(), style.mono_small, size_right - version_left - U(60)), style.muted);
         }
-        Put(p, style.mono_small, size_right, small_base, Size(row.installed ? row.installed_size : row.download_size), style.muted, 1);
+        Put(p, style.mono_small, size_right, small_base, SizeSaid(row.installed ? row.installed_size : row.download_size), style.muted, 1);
         const Counts c = counts.value(row.console);
         const QFontMetricsF cell_metrics(style.mono_small);
         const auto count_cell = [&](double x_right, const QString& text, bool can, const QColor& rest_colour, std::function<void()> act) {
@@ -1103,9 +1142,20 @@ void CoresPanel::PaintList(QPainter& p) {
         for (int i : shown) {
             hidden -= marked.contains(all[i].id) ? 1 : 0;
         }
-        const QString sel =
+        QString sel =
             hidden > 0 ? QStringLiteral("%1 SELECTED · %2 HIDDEN").arg(marked.size()).arg(hidden) : QStringLiteral("%1 SELECTED").arg(marked.size());
-        lx += Put(p, style.mono_small, lx, foot_text, Fit(sel, style.mono_small, std::max(40.0, bx - lx)), style.ink) + 12;
+        qint64 download = 0;
+        for (const QString& id : InstallableOf(Target())) {
+            const CoreRow* row = RowOf(id);
+            download += row != nullptr && row->latest > 0 ? row->download_size : 0;
+        }
+        const bool fits = marked_space.Enough();
+        if (!fits) {
+            sel += QStringLiteral(" · %1 NEEDED, %2 FREE").arg(SizeSaid(marked_space.needed), marked_space.free > 0 ? SizeSaid(marked_space.free) : QStringLiteral("0 MB"));
+        } else if (download > 0) {
+            sel += QStringLiteral(" · %1 TO DOWNLOAD").arg(SizeSaid(download));
+        }
+        lx += Put(p, style.mono_small, lx, foot_text, Fit(sel, style.mono_small, std::max(40.0, bx - lx)), fits ? style.ink : SmallAccent(style)) + 12;
         if (lx + 50 < bx) {
             const bool over = hover_hit == hits.size();
             const double cw = Put(p, style.mono_small, lx, foot_text, QStringLiteral("CLEAR"), over ? style.ink : style.muted);
@@ -1191,7 +1241,7 @@ void CoresPanel::PaintCore(QPainter& p, const CoreRow& row) {
                 }
             }) - 8;
     } else if (row.Update()) {
-        const QString size = Size(row.download_size);
+        const QString size = SizeSaid(row.download_size);
         const QString label = size.isEmpty() ? QStringLiteral("UPDATE TO R%1").arg(row.latest)
                                              : QStringLiteral("UPDATE TO R%1 · %2").arg(row.latest).arg(size);
         x = button(x, 34, label, true,
@@ -1201,7 +1251,7 @@ void CoresPanel::PaintCore(QPainter& p, const CoreRow& row) {
                        }
                    }) - 8;
     } else if (!row.installed && (row.latest > 0 || row.built_in_available)) {
-        const QString size = row.latest > 0 ? Size(row.download_size) : QString();
+        const QString size = row.latest > 0 ? SizeSaid(row.download_size) : QString();
         const QString label = size.isEmpty() ? QStringLiteral("INSTALL") : QStringLiteral("INSTALL · %1").arg(size);
         x = button(x, 34, label, true, [this, id = row.id] {
                 if (const CoreRow* now = RowOf(id)) {
@@ -1209,7 +1259,7 @@ void CoresPanel::PaintCore(QPainter& p, const CoreRow& row) {
                 }
             }) - 8;
     } else if (row.built_in && row.latest > 0) {
-        const QString size = Size(row.download_size);
+        const QString size = SizeSaid(row.download_size);
         const QString label = size.isEmpty() ? QStringLiteral("INSTALL R%1").arg(row.latest)
                                              : QStringLiteral("INSTALL R%1 · %2").arg(row.latest).arg(size);
         x = button(x, 34, label, false, [this, id = row.id] {
@@ -1237,7 +1287,7 @@ void CoresPanel::PaintCore(QPainter& p, const CoreRow& row) {
         QStringList parts;
         const QString version = VersionOf(row);
         parts.append(row.name.isEmpty() ? row.id : row.name + (version.isEmpty() ? QString() : QLatin1Char(' ') + version));
-        if (const QString size = Size(row.installed ? row.installed_size : row.download_size); !size.isEmpty()) {
+        if (const QString size = SizeSaid(row.installed ? row.installed_size : row.download_size); !size.isEmpty()) {
             parts.append(size);
         }
         if (!row.licence.isEmpty()) {

@@ -380,8 +380,9 @@ void SavesPanel::Reload() {
     // The title records are the page's: asked here, on this thread, never on the worker.
     index.title_of = nullptr;
     QPointer<SavesPanel> self(this);
-    QThreadPool::globalInstance()->start([self, asked, folders, index] {
+    QThreadPool::globalInstance()->start([self, asked, folders, index, scenes = scene_bytes] {
         Read read = ReadFolders(folders, index);
+        read.scenes = scenes ? scenes() : 0;
         QMetaObject::invokeMethod(qApp, [self, asked, read = std::move(read)]() mutable {
             if (self && self->reading == asked) {
                 self->Apply(std::move(read));
@@ -394,6 +395,7 @@ void SavesPanel::Apply(Read read) {
     pictures.clear();
     states = std::move(read.states);
     saves = std::move(read.saves);
+    scenes = read.scenes;
     // A game that is not in the library takes its title record's name.
     if (title_of) {
         for (QList<Row>* rows : {&states, &saves}) {
@@ -417,8 +419,6 @@ void SavesPanel::ReadSync() {
         return;
     }
     const GameIndex index = Index();
-    // Save sync names PC games' saves as "pc"; the core here is System 4's.
-    const auto console_of = [](const QString& key) { return key == QStringLiteral("pc") ? QStringLiteral("system4") : key; };
     QHash<QString, Conflict> open;
     for (const Conflict& c : conflicts()) {
         open.insert(c.title, c);
@@ -434,7 +434,7 @@ void SavesPanel::ReadSync() {
     }
     for (const Note& note : notes()) {
         Row row;
-        row.console = console_of(note.console);
+        row.console = note.console;
         row.game = note.disc;
         row.key = row.console + QLatin1Char('|') + note.title;
         row.sync_title = note.title;
@@ -795,9 +795,8 @@ void SavesPanel::AskRestore() {
         said.append(BackupSaid(backup));
     }
     said.append(QStringLiteral("Cancel"));
-    const QString console_key = row->console == QStringLiteral("system4") ? QStringLiteral("pc") : row->console;
     ask(QStringLiteral("RESTORE BACKUP FOR %1").arg(row->title.toUpper()), said, -1,
-        [this, console_key, title = row->sync_title, backups = row->backups](int index) {
+        [this, console_key = row->console, title = row->sync_title, backups = row->backups](int index) {
             if (index >= 0 && index < backups.size()) {
                 restore(console_key, title, backups[index]);
                 if (say) {
@@ -1431,6 +1430,10 @@ void SavesPanel::paintEvent(QPaintEvent*) {
                 Put(p, style.mono_small, 0, foot + 16, Fit(QStringLiteral("SAVES IN %1").arg(QDir::toNativeSeparators(c.saves)), style.mono_small, bx - 12), style.muted);
             }
         }
+    }
+    if (tab == States && scenes > 0) {
+        Put(p, style.mono_small, 0, foot + 36,
+            Fit(QStringLiteral("ANKI SCENES · %1 OF %2").arg(Size(scenes), Size(scene_limit)), style.mono_small, std::max(40.0, right - counts_wide - 20)), style.muted);
     }
     if (tab == Sync && status) {
         const QStringList lines = status().split(QLatin1Char('\n'), Qt::SkipEmptyParts);

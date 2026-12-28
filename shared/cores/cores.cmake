@@ -6,7 +6,7 @@
 # cores to download and the user's cores folder are in reader_logic (../logic.cmake).
 # Included by the desktop program (home/CMakeLists.txt) after shared/identify/identify.cmake,
 # whose reader_identify it uses. READER_JSON_DIR names the folder holding nlohmann/json.hpp;
-# by default the Flycast fork's copy, which the desktop and Android builds already use.
+# by default ../third_party's.
 
 if(TARGET reader_cores)
 	return()
@@ -14,7 +14,7 @@ endif()
 
 set(READER_CORES_DIR "${CMAKE_CURRENT_LIST_DIR}")
 if(NOT READER_JSON_DIR)
-	set(READER_JSON_DIR "${READER_CORES_DIR}/../../flycast/reader/ext/reader-json")
+	set(READER_JSON_DIR "${READER_CORES_DIR}/../third_party/json")
 endif()
 include("${READER_CORES_DIR}/../logic.cmake")
 if(NOT TARGET reader_identify)

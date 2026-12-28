@@ -531,7 +531,7 @@ void HomeWindow::NeoPrepareStageBlur() {
     neo_stage_bg = blurred;
 }
 
-bool HomeWindow::NeoMoving() const {
+bool HomeWindow::NeoMoving() {
     if (!IsNeoLayout()) {
         return false;
     }
@@ -542,23 +542,42 @@ bool HomeWindow::NeoMoving() const {
     if (neo_stage_p != neo_stage_to) {
         return true;
     }
-    if (shelf_stage || shelf_layout == 4 || shelf_layout == 5) {
-        return true; // live subtle vertical breathing on the 3D hero case
+    if (shelf_stage && (std::fabs(neo_tilt_tx - neo_tilt_x) > 0.02 || std::fabs(neo_tilt_ty - neo_tilt_y) > 0.02)) {
+        return true;
+    }
+    if (shelf_layout == 4) {
+        if (neo_list_pos != neo_list_to) {
+            return true;
+        }
+        return std::any_of(neo_stage_rows.cbegin(), neo_stage_rows.cend(), [](const NeoPullState& row) { return row.pull != row.to; });
+    }
+    if (shelf_layout == 5) {
+        return neo_flow_pos != neo_flow_step;
     }
     if (shelf_layout == 3) {
-        if (neo_active >= 0) {
-            return true; // dwell timer / subtle breathing on centered metadata popup
+        const bool has_card = !neo_side && !shelf_stage && neo_active >= 0 && neo_active < static_cast<int>(ShelfTitles().size());
+        if (has_card && neo_pop_alpha < 1.0) {
+            return true; // the wait before the info card, and the card as it comes
         }
         for (auto it = neo_spines.cbegin(); it != neo_spines.cend(); ++it) {
             if (it->pull != it->to) {
                 return true;
             }
         }
-        if (std::fabs(neo_cam_to - neo_cam_x) > 0.25 || neo_pop_alpha > 0.004) {
+        if (std::fabs(neo_cam_to - neo_cam_x) > 0.25 || (!has_card && neo_pop_alpha > 0.004)) {
             return true;
         }
     }
     return false;
+}
+
+bool HomeWindow::NeoSwaying() {
+    return IsNeoLayout() && !ReaderUi::ReducedMotion() && !shelf_pages && !shelf_stats && !shelf_log && !wizard_on && !neo_sway_area.isEmpty() && !NeoMoving();
+}
+
+/// Where a case and its reflection are drawn as the case sways.
+QRectF NeoSwayOf(const QRectF& bounds) {
+    return bounds.adjusted(-30, -20, 30, bounds.height() * 0.36 + 30);
 }
 
 bool HomeWindow::NeoStep(double dt) {
@@ -599,9 +618,6 @@ bool HomeWindow::NeoStep(double dt) {
     }
 
     bool active_motion = false;
-    if (!still) {
-        neo_breathe += dt * 1.85;
-    }
 
     // Shared 360-degree full-screen Stage transition progress.
     const double want_stage = shelf_stage ? 1.0 : 0.0;
@@ -939,6 +955,9 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
             neo_origin_yaw = -g.yaw_deg;
         }
         p.save();
+        if (i < count) {
+            slot_vis *= BoxAlpha(titles[i].game, g.pull);
+        }
         if (slot_vis < 0.999) {
             p.setOpacity(p.opacity() * slot_vis);
         }
@@ -1174,18 +1193,18 @@ void HomeWindow::PaintLibraryShelfNeo(QPainter& p) {
             p.fillRect(QRectF(bar.left(), bar.top(), bar.width() * fill, bar.height()), l.accent);
         }
 
-        const QString stats = ReadingMode() ? QStringLiteral("%1 CH · %2").arg(CountText(read), PlayClock(spent)) : PlayedText(spent, game.last_day);
+        const QString stats = IsMissing(game) ? ReadSaid(game) : ReadingMode() ? QStringLiteral("%1 CH · %2").arg(CountText(read), PlayClock(spent)) : PlayedText(spent, game.last_day);
         Put(p, mono, ix, bar.bottom() + 18.0, stats, l.ink);
         Put(p, tiny, card.right() - 18.0, bar.bottom() + 18.0,
             pct >= 0 ? QStringLiteral("%1% · ENTER TO OPEN").arg(pct) : QStringLiteral("ENTER TO OPEN"), l.muted, 1);
         p.restore();
+        neo_sway_area = card.adjusted(-6, -10, 6, 16);
         if (neo_pop_alpha > 0.4) {
             shelf_hits.append({card, 29, neo_active});
         }
     }
 
     p.restore(); // shelf viewport clip
-
     if (neo_side) {
         PaintShelfNeoPanel(p, QRectF(ShelfLeft + half + 28.0, 96.0, shelf_right - 12.0 - (ShelfLeft + half + 28.0), ShelfBottom - 96.0));
     }
@@ -1284,7 +1303,7 @@ void HomeWindow::PaintShelfNeoPanel(QPainter& p, const QRectF& area) {
     const bool has_jiten = record.figures.Known();
     const bool has_figures = read > 0 || spent > 0;
     const double column_h = 10.0 + 10.0 + th + 6.0 + (has_own ? 14.0 : 0.0) + (has_jiten ? 24.0 : 0.0) + (has_figures ? 22.0 : 0.0) +
-                            (!day.isEmpty() ? 22.0 : 0.0);
+                            (!day.isEmpty() || IsMissing(game) ? 22.0 : 0.0);
     const ShownSummary shown_summary = SummaryOf(record);
     const QFont about = ShelfFont(l.text, 14);
     const QFont link = ShelfFont(l.mono, 11, 0.14);
@@ -1332,6 +1351,7 @@ void HomeWindow::PaintShelfNeoPanel(QPainter& p, const QRectF& area) {
     QPainterPath clip;
     clip.addRoundedRect(cover, 3.0, 3.0);
     p.setClipPath(clip, Qt::IntersectClip);
+    p.setOpacity(p.opacity() * BoxAlpha(game, 1));
     if (!raw_cover.isNull()) {
         const QPair<QPixmap, QPixmap> cov = FlowCover(game, cover.size() * device);
         if (!cov.first.isNull()) {
@@ -1381,7 +1401,9 @@ void HomeWindow::PaintShelfNeoPanel(QPainter& p, const QRectF& area) {
         Put(p, mono, tx, y, Paint::Fit(figures.join(QStringLiteral(" · ")), mono, tw), l.ink);
         y += 22.0;
     }
-    if (!day.isEmpty()) {
+    if (IsMissing(game)) {
+        Put(p, tiny, tx, y, ReadSaid(game), l.muted);
+    } else if (!day.isEmpty()) {
         Put(p, tiny, tx, y, Paint::Fit(LastWord() + DayText(day, true).toUpper(), tiny, tw), l.muted);
     }
     if (const qint64 resume = ResumeSaved(game); resume > 0) {
@@ -1400,7 +1422,7 @@ void HomeWindow::PaintShelfNeoPanel(QPainter& p, const QRectF& area) {
     by += 18.0;
     const QRectF go(left, by, 200, 44);
     p.fillRect(go, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
-    Put(p, key_face, go.center().x(), go.center().y() + 4.0, PlayWord(read), KeyInk(l.accent, l.ground), 2);
+    Put(p, key_face, go.center().x(), go.center().y() + 4.0, KeyWord(game, read), KeyInk(l.accent, l.ground), 2);
     shelf_hits.append({go, 3, 0});
     const double keys_bottom = PaintGameKeys(p, left, go.bottom() + 10.0, left + width, idx, game, true, false);
 
@@ -1499,7 +1521,8 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
         }
         const QString cur_short = short_name(shelf_section);
         const QString cur_full = shelf_section == 0 ? QStringLiteral("ALL CONSOLES") : sections.value(shelf_section - 1).toUpper();
-        const QString cur_sub = QStringLiteral("%1 · %2 %3").arg(cur_full).arg(count).arg(count == 1 ? QStringLiteral("GAME") : QStringLiteral("GAMES"));
+        const int owned = ShelfOwned();
+        const QString cur_sub = QStringLiteral("%1 · %2 %3").arg(cur_full).arg(owned).arg(owned == 1 ? QStringLiteral("GAME") : QStringLiteral("GAMES"));
         PutHalo(p, head_face, cx, 95, cur_short, l.ink, l.accent, dots_time, light_ground, 2);
         Put(p, tiny, cx, 111, cur_sub, l.muted, 2);
         if (section_count > 1) {
@@ -1551,6 +1574,7 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
         }
         if (hero_vis > 0.004) {
             p.save();
+            hero_vis *= BoxAlpha(game, 1);
             if (hero_vis < 0.999) {
                 p.setOpacity(p.opacity() * hero_vis);
             }
@@ -1574,6 +1598,7 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
             bp.spine = sp;
             bp.spine_refl = sp_r;
             const QRectF hero_bounds = PaintNeoBox3D(p, bp);
+            neo_sway_area = NeoSwayOf(hero_bounds);
             const double hero_pull = neo_stage_rows.value(shelf_choice).pull;
             PaintNeoCornerTicks(p, hero_bounds, l.accent, std::clamp(0.35 + 0.65 * hero_pull, 0.0, 1.0), 7.5, 22.0);
             shelf_hits.append({hero_bounds.adjusted(-8, -8, 8, 8), 1, shelf_choice});
@@ -1608,7 +1633,7 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
                 PutResumeMark(p, tiny, read_end + 10, 229, l.ink);
             }
         }
-        const QString meta = !ReadingMode() ? PlayedText(spent, day) : QStringLiteral("%1 CH%2 · %3 · LAST %4")
+        const QString meta = IsMissing(game) ? QString() : !ReadingMode() ? PlayedText(spent, day) : QStringLiteral("%1 CH%2 · %3 · LAST %4")
                                  .arg(CountText(read), pct >= 0 ? QStringLiteral(" (%1%)").arg(pct) : QString(), PlayClock(spent),
                                       day.isEmpty() ? QStringLiteral("—") : DayText(day, true).toUpper());
         Put(p, mono, ix, 247, Paint::Fit(meta, mono, iw), l.ink);
@@ -1617,7 +1642,7 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
                                       : (read > 0 ? std::clamp(static_cast<int>(std::min<qint64>(read / 10000 + 1, dots_n)), 1, dots_n) : 0);
         p.save();
         p.setPen(Qt::NoPen);
-        for (int d = 0; d < (ReadingMode() ? dots_n : 0); ++d) {
+        for (int d = 0; d < (ReadingMode() && !IsMissing(game) ? dots_n : 0); ++d) {
             p.setBrush(d < lit_dots ? (d >= std::max(0, lit_dots - 4) ? l.accent : l.ink) : Faded(l.muted, 0.26));
             p.drawEllipse(QPointF(ix + 3 + d * 11.0, 269), 2.8, 2.8);
         }
@@ -1630,7 +1655,7 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
         const QRectF ckey(ShelfRight - 210, 178, 210, 40);
         p.fillRect(ckey, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
         shelf_hits.append({ckey, 3, 0});
-        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, PlayWord(read), KeyInk(l.accent, l.ground), 2);
+        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, KeyWord(game, read), KeyInk(l.accent, l.ground), 2);
         if (reading.line_count > 0) {
             const QRectF bkey(ShelfRight - 210, 228, 210, 38);
             p.setPen(QPen(ShelfHovered(24, 0) ? l.ink : l.rule, 1));
@@ -1663,6 +1688,12 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
             continue;
         }
         const double ry = top_y + slot * row_h;
+        if (!InClip(p, QRectF(ShelfLeft, ry - 8, w_all, row_h + 16))) {
+            if (slot > -0.5 && slot < shown - 0.5) {
+                shelf_hits.append({QRectF(ShelfLeft, ry, w_all, row_h), 1, idx});
+            }
+            continue;
+        }
         const double yc = ry + row_h * 0.5;
         const double row_pull = neo_stage_rows.value(idx).pull;
         const double hover = spine_lift.value(idx, 0);
@@ -1693,6 +1724,8 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
             QColor tint;
             const QPixmap laid = CaseSpine(g, case_h * device, &tint);
             double len = 260.0;
+            p.save();
+            p.setOpacity(p.opacity() * BoxAlpha(g, row_pull));
             if (!laid.isNull()) {
                 len = std::min(340.0, sh * laid.width() / std::max(1, laid.height()));
                 const QRectF face(x0, yc - sh * 0.5, len, sh);
@@ -1716,6 +1749,7 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
                 const QRectF pill(x0, yc - sh * 0.5, len, sh);
                 p.fillRect(pill, Faded(l.raised, 0.65));
             }
+            p.restore();
             const double lx = x0 + len + 16.0;
             const double room = ShelfRight - 360.0 - lx;
             if (room > 50.0) {
@@ -1731,8 +1765,8 @@ void HomeWindow::PaintLibraryStageNeo(QPainter& p) {
             const qint64 ch = tr != nullptr ? tr->read : g.chars;
             const qint64 ms = tr != nullptr && tr->hours > 0 ? static_cast<qint64>(tr->hours * 3.6e6) : g.active_ms;
             const QString dy = tr != nullptr ? std::max(tr->last, g.last_day) : g.last_day;
-            Put(p, mono, ShelfRight - 170, ry + 25, ch > 0 ? CountText(ch) + QStringLiteral(" CH") : ReadingMode() ? QStringLiteral("—") : QString(), on ? l.ink : l.muted, 1);
-            Put(p, mono, ShelfRight - 6, ry + 25, dy.isEmpty() ? PlayClock(ms) : QStringLiteral("%1 · %2").arg(DayText(dy, true).toUpper(), PlayClock(ms)), l.muted, 1);
+            Put(p, mono, ShelfRight - 170, ry + 25, ch > 0 ? CountText(ch) + QStringLiteral(" CH") : ReadingMode() && !IsMissing(g) ? QStringLiteral("—") : QString(), on ? l.ink : l.muted, 1);
+            Put(p, mono, ShelfRight - 6, ry + 25, IsMissing(g) ? ReadSaid(g) : dy.isEmpty() ? PlayClock(ms) : QStringLiteral("%1 · %2").arg(DayText(dy, true).toUpper(), PlayClock(ms)), l.muted, 1);
         } else {
             const QRectF ghost(x0, yc - sh * 0.5, 240, sh);
             p.setPen(QPen(on ? l.accent : Faded(l.rule, 0.9), 1, Qt::DashLine));
@@ -1870,7 +1904,7 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
                 neo_origin_yaw = yaw;
             }
             q.save();
-            q.setOpacity(q.opacity() * it.alpha * card_vis);
+            q.setOpacity(q.opacity() * it.alpha * card_vis * BoxAlpha(g, it.is_front ? 1 : 0));
             NeoBoxParams bp;
             bp.center = QPointF(x, center_y);
             bp.width = w;
@@ -1894,6 +1928,9 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
             bp.spine = sp;
             bp.spine_refl = sp_r;
             const QRectF bounds = PaintNeoBox3D(q, bp);
+            if (it.is_front) {
+                neo_sway_area = NeoSwayOf(bounds);
+            }
             if (it.idx == shelf_choice && it.is_front) {
                 PaintNeoCornerTicks(q, bounds, l.accent, 1.0, 9.5, 20.0);
             }
@@ -1903,6 +1940,9 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
             const double h = 230.0 * scale, w = 166.0 * scale;
             const double center_y = floor_y - 36.0 - h * 0.5 + y_ring + breathe;
             const QRectF card(x - w * 0.5, center_y - h * 0.5, w, h);
+            if (it.is_front) {
+                neo_sway_area = card.adjusted(-6, -12, 6, 12);
+            }
             q.save();
             q.setOpacity(q.opacity() * it.alpha);
             q.setPen(QPen(it.is_front ? l.accent : l.rule, 1.0, Qt::DashLine));
@@ -1928,7 +1968,7 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
         if (!it.is_front && it.idx < count) {
             const Game& g = titles[it.idx].game;
             bg_key += QString::number(TitleCover(g).cacheKey()) + QLatin1Char(':') +
-                      QString::number(ShelfSpine(g).cacheKey()) + QLatin1Char(',');
+                      QString::number(ShelfSpine(g).cacheKey()) + (IsMissing(g) ? QLatin1Char('m') : QLatin1Char(','));
         }
     }
 
@@ -1998,13 +2038,13 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
                                       : (read > 0 ? std::clamp(static_cast<int>(std::min<qint64>(read / 10000 + 1, dots_n)), 1, dots_n) : 0);
         p.save();
         p.setPen(Qt::NoPen);
-        for (int d = 0; d < (ReadingMode() ? dots_n : 0); ++d) {
+        for (int d = 0; d < (ReadingMode() && !IsMissing(g) ? dots_n : 0); ++d) {
             p.setBrush(d < lit_dots ? (d >= std::max(0, lit_dots - 3) ? l.accent : l.ink) : Faded(l.muted, 0.26));
             p.drawEllipse(QPointF(ShelfLeft + 3 + d * 10.5, 578), 2.7, 2.7);
         }
         p.restore();
         Put(p, mono, ShelfLeft + (ReadingMode() ? dots_n * 10.5 + 16 : 0), 582,
-            !ReadingMode() ? PlayedText(spent, g.last_day)
+            IsMissing(g) ? QString() : !ReadingMode() ? PlayedText(spent, g.last_day)
                            : QStringLiteral("%1 CH%2 · %3").arg(CountText(read), pct >= 0 ? QStringLiteral(" · %1%").arg(pct) : QString(), PlayClock(spent)), l.muted);
 
         const TitleReading& reading = ReadingOf(g.id);
@@ -2012,7 +2052,7 @@ void HomeWindow::PaintLibraryFlowNeo(QPainter& p) {
         const QRectF ckey(ShelfLeft + area_w - (has_log ? 316 : 186), 532, 180, 42);
         p.fillRect(ckey, ShelfHovered(3, 0) ? Faded(l.accent, 0.84) : l.accent);
         shelf_hits.append({ckey, 3, 0});
-        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, PlayWord(read), KeyInk(l.accent, l.ground), 2);
+        Put(p, key_face, ckey.center().x(), ckey.center().y() + 4.0, KeyWord(g, read), KeyInk(l.accent, l.ground), 2);
         if (has_log) {
             const QRectF bkey(ckey.right() + 10, 532, 126, 42);
             p.setPen(QPen(ShelfHovered(24, 0) ? l.ink : l.rule, 1));
@@ -2154,7 +2194,7 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
     // the resting shelf/stage/oval case only during the final 14% landing overlap (zero flash).
     const double fly_vis = std::clamp(fp / 0.14, 0.0, 1.0);
     p.save();
-    p.setOpacity(p.opacity() * fly_vis);
+    p.setOpacity(p.opacity() * fly_vis * BoxAlpha(game, 1));
     NeoBoxParams bp;
     bp.center = cur_center;
     bp.width = bw;
@@ -2178,6 +2218,7 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
     bp.spine = sp;
     bp.spine_refl = sp_r;
     const QRectF hero_bounds = PaintNeoBox3D(p, bp);
+    neo_sway_area = NeoSwayOf(hero_bounds);
     // Corner registration brackets animate smoothly inward from outside as the 360-degree spin finishes.
     const double lock = NeoEase(std::clamp((fp - 0.34) / 0.66, 0.0, 1.0));
     PaintNeoCornerTicks(p, hero_bounds, l.accent, lock, 11.0, 62.0);
@@ -2232,7 +2273,7 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
     const qint64 read = tracked != nullptr ? tracked->read : game.chars;
     const QString day = tracked != nullptr ? std::max(tracked->last, game.last_day) : game.last_day;
     Put(p, ShelfFont(l.display, 13, 0.16), key.center().x(), key.center().y() + 4.8,
-        PlayWord(read), l.ground, 2);
+        KeyWord(game, read), l.ground, 2);
     if (fp > 0.5) {
         shelf_hits.append({key, 3, 0});
     }
@@ -2415,10 +2456,10 @@ void HomeWindow::PaintNeoStage(QPainter& p) {
         return;
     }
     Put(p, small, ShelfLeft, 674, SystemShown(game, title.system).toUpper(), l.ink);
-    QList<QPair<QString, int>> stage_keys{{QStringLiteral("ENTER ") + PlayWord(read), Qt::Key_Return},
+    QList<QPair<QString, int>> stage_keys{{QStringLiteral("ENTER ") + KeyWord(game, read), Qt::Key_Return},
                                           {QStringLiteral("←"), Qt::Key_Left}, {QStringLiteral("→ NEXT GAME"), Qt::Key_Right},
                                           {QStringLiteral("↑ LIBRARY"), Qt::Key_Up}};
-    if (ReadingMode()) {
+    if (ReadingMode() && !IsMissing(game)) {
         stage_keys.append({QStringLiteral("↓ BACKLOG"), Qt::Key_Down});
     }
     if (ArtMissing(game)) {
