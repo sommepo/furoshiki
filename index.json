@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-28T23:26:38Z",
+ "generated": "2026-12-28T23:27:55Z",
  "cores": [
   {
    "id": "armsx2",
@@ -385,33 +385,33 @@
    "id": "vita3k",
    "releases": [
     {
-     "revision": 3,
+     "revision": 4,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r3/vita3k-r3-android-arm64.zip",
-       "size": 9217093,
-       "unpacked_size": 24076125,
-       "sha256": "5d31ceae7e31071cbe417c415ba9de8203dac80513c2291f6d157fc7a23cc9c7"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r4/vita3k-r4-android-arm64.zip",
+       "size": 9307972,
+       "unpacked_size": 24348671,
+       "sha256": "e48fee751622671c6ff0b62f6fd7615f1be4611590ae65af4e723c060254d19a"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r3/vita3k-r3-linux-x64.zip",
-       "size": 15598803,
-       "unpacked_size": 43325307,
-       "sha256": "fb0b7505366fa920841f40d9888d37f1338ad764763281dd08b2aba18878911d"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r4/vita3k-r4-linux-x64.zip",
+       "size": 15599562,
+       "unpacked_size": 43345805,
+       "sha256": "818d8dd31d8ab6802a4b6b5db75b9f73503989c952907728b07d274c488d29f8"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r3/vita3k-r3-windows-x64.zip",
-       "size": 11749791,
-       "unpacked_size": 34861242,
-       "sha256": "e481479d01c2bf5f4c8d7b78ee8d71b919dc3498ecbe19270992508467791861"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-vita3k-r4/vita3k-r4-windows-x64.zip",
+       "size": 11751778,
+       "unpacked_size": 34884300,
+       "sha256": "e5ddefd65d3817a408bde1a0b64d6c6f1d4faefc2f85ca77d314ad2a0065bb02"
       }
      },
      "upstream_version": "0.2.1",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "f1f19f05c5db7627b0a3ca1ad5232640efde122c",
-     "source_tag": "cores-vita3k-r3",
-     "notes": "Games copied without their empty folders can now be installed. Before this, STEINS;GATE 線形拘束のフェノグラム could fail with \"the game could not be installed\".\n\nOn PCs with AMD graphics, opening TIPS in that game no longer closes Furoshiki. After this update, each game rebuilds its shaders the first time you play it, so it may stutter a little at first.\n\nSurface sync is now turned on automatically for ダンガンロンパ１・２ Reload.\n\nNeeds Furoshiki 0.7.0 or later."
+     "source_commit": "845059ca14dbdba8db7a0b953a53ee169f0ba01d",
+     "source_tag": "cores-vita3k-r4",
+     "notes": "On Android, PS Vita games can now use a downloaded GPU driver. This needs Furoshiki 0.8.2. If the driver can't be opened, the game uses the system driver.\n\nOn Windows and Linux, saves are still found after Furoshiki's folder is moved or renamed.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "psvita",
