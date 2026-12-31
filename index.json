@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-31T04:14:32Z",
+ "generated": "2026-12-31T04:14:50Z",
  "cores": [
   {
    "id": "armsx2",
@@ -638,6 +638,54 @@
    "source_url": "https://github.com/sommepo/furoshiki",
    "unique_file_types": [],
    "runs_on": "Windows, Linux, Steam Deck, Android",
+   "saves_note": ""
+  },
+  {
+   "id": "siglus",
+   "releases": [
+    {
+     "revision": 1,
+     "platforms": {
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-siglus-r1/siglus-r1-android-arm64.zip",
+       "size": 9894846,
+       "unpacked_size": 20057186,
+       "sha256": "f7711d2ce38d4339319d0488dc12fd8e1a8ee0981ca2654186a2bfcd5d423fbe"
+      },
+      "linux-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-siglus-r1/siglus-r1-linux-x64.zip",
+       "size": 10471640,
+       "unpacked_size": 22291091,
+       "sha256": "e0afc65a85e0670ebbdc69b4bfe54d07e71512a5c67ee36cb1b199a6b63875c4"
+      },
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-siglus-r1/siglus-r1-windows-x64.zip",
+       "size": 13605170,
+       "unpacked_size": 29340278,
+       "sha256": "91fa0e34283788dab338e52271987527900646355da9a700c2fd2f42b11341a8"
+      }
+     },
+     "upstream_version": "0.1.0",
+     "api_version": 1,
+     "min_program": "0.9.0",
+     "source_commit": "9482fabf0f6f3be16c6b88c17eac23440b1c44b0",
+     "source_tag": "cores-siglus-r1",
+     "notes": "Plays visual novels made with VisualArt's SiglusEngine on Windows, Linux and Android. This core is experimental. Add the installed game's folder; no key is asked for.\n\nOnly Tsuki no Kanata de Aimashou (月の彼方で逢いましょう) has been tried: the first-press disc edition and the free trial. Editions with copy protection of their own, such as the DLsite edition of that game, do not work.\n\nSave states are not supported. Save from the game's own menu (right-click opens it).\n\nNeeds Furoshiki 0.9.0 or later."
+    }
+   ],
+   "console": "siglus",
+   "kind": "pc engine",
+   "name": "Siglus",
+   "system": "Siglus",
+   "short_name": "Siglus",
+   "file_types": [
+    "exe"
+   ],
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/siglus/index.json",
+   "licence": "GPL-3.0",
+   "source_url": "https://github.com/sommepo/furoshiki",
+   "unique_file_types": [],
+   "runs_on": "",
    "saves_note": ""
   },
   {
