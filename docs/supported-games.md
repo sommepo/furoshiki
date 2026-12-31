@@ -216,6 +216,8 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 | [Rance VI: Collapse of Zeth](https://vndb.org/v2047) | ランス6 ゼス崩壊 | RANCE6 | Dialogue, speakers, narration |
 | [Sengoku Rance](https://vndb.org/v487) | 戦国ランス | RANCE7 | Dialogue, speakers, narration |
 
+Other System 4 games from about 2003 to 2006 may be readable with the `system4-sact2` engine script, but they haven't been tested yet.
+
 </details>
 
 <details><summary><b>BGI</b> (3 games)</summary>
@@ -226,6 +228,8 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 | [Sakura no Uta -Sakura no Mori no Ue o Mau-](https://vndb.org/v562) | サクラノ詩－櫻の森の上を舞う－ | SAKURANOUTA | Dialogue, speakers, narration |
 | [Subarashiki Hibi ~Furenzoku Sonzai~](https://vndb.org/v3144) | 素晴らしき日々～不連続存在～ (10th Anniversary) | SUBARASHIKIHIBI10TH | Dialogue, speakers, narration |
 
+Other BGI games may be readable with the `bgi` engine script, but they haven't been tested yet.
+
 </details>
 
 <details><summary><b>Lucifen</b> (1 game)</summary>
@@ -233,6 +237,8 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 | Game | Japanese title | ID | What is read |
 | --- | --- | --- | --- |
 | [Oretachi ni Tsubasa wa Nai](https://vndb.org/v1141) | 俺たちに翼はない (2009 disc) | ORE_TUBA | Dialogue, speakers, narration and choices |
+
+Other Lucifen games may be readable with the `lucifen` engine script, but they haven't been tested yet.
 
 </details>
 
@@ -247,6 +253,8 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 | [Tsukihime](https://vndb.org/v7) | 月姫 (Tsuki-Bako set, 2003) | NS_DD3BC5CF | Dialogue, narration, and choices |
 | [Umineko When They Cry](https://vndb.org/v24) | うみねこのなく頃に (free trial of the 2019 PC edition, Episode 1) | NS_76C8204F | Dialogue and narration |
 
+Other NScripter games may be readable with the `nscripter` engine script, but they haven't been tested yet.
+
 </details>
 
 <details><summary><b>Siglus</b> (2 games)</summary>
@@ -256,24 +264,16 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 | [Tsuki no Kanata de Aimashou](https://vndb.org/v24803) | 月の彼方で逢いましょう (first-press disc edition, 2019) | SIGLUS_A2CA8989 | Dialogue, narration, choices, phone messages, and backlog |
 | [Tsuki no Kanata de Aimashou](https://vndb.org/v24803) | 月の彼方で逢いましょう (free trial, 2019) | SIGLUS_68EEB1A2 | Dialogue, narration, choices, phone messages, and backlog |
 
-Other games of the engine have not been tried yet; the engine's general script (`siglus`) may read them. Editions with copy protection of their own (such as the DLsite PlayDRM edition) don't work.
+Other Siglus games may be readable with the `siglus` engine script, but they haven't been tested yet. Editions with copy protection of their own (such as the DLsite PlayDRM edition) don't work.
 
 </details>
 
 <details><summary><b>PC-98</b> (one script for all games)</summary>
 
-The `engine-pc98` script reads text drawn with the PC-98's built-in font, so games don't need individual scripts. Text drawn as a game's own graphics can't be read. These Japanese games have been tried:
-
-| Game | Japanese title | What is read |
-| --- | --- | --- |
-| [Doukyuusei](https://vndb.org/v185) | 同級生 | Dialogue and narration |
-| Giten Megami Tensei: Tokyo Mokushiroku | 偽典・女神転生 東京黙示録 | Dialogue with speakers |
-| [Isaku](https://vndb.org/v2340) | 遺作 | Dialogue and narration |
-| [Welcome to Pia Carrot!!](https://vndb.org/v169) | Pia♥キャロットへようこそ!! | Dialogue and narration |
-| [YU-NO](https://vndb.org/v1377) | この世の果てで恋を唄う少女YU-NO | Dialogue and narration |
+The `engine-pc98` script reads any game that uses the PC-98's built-in font, so games don't need individual scripts. Text a game draws as graphics (common in fan translations) can't be read.
 
 </details>
 
-A PC game has no disc serial, so its ID is the name the core gives it. A game of one of these engines without its own script can often still be read by the engine's general script.
+A PC game has no disc serial, so its ID is the name the core gives it.
 
 For newly added community scripts, see [sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts).

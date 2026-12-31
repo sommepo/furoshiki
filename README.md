@@ -96,7 +96,7 @@ Track characters read, speed, streaks, daily to yearly goals, and a 52-week heat
 
 ## Supported games
 
-Furoshiki has game scripts for **146 Japanese games** across 7 consoles and 5 visual novel engines. PC-98 games don't need individual scripts: one script reads text drawn with the PC-98's built-in font. Other games can be read with [OCR or a text hook](#games-without-a-script). Scripts install inside the app under **Settings › Game scripts** from [sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts).
+Furoshiki has game scripts for **146 Japanese games** across 7 consoles and 5 visual novel engines. **PC-98** games don't need individual scripts: one script reads any game that uses the PC-98's built-in font. **BGI**, **Lucifen**, **NScripter**, **Siglus**, and **System 4** (games from about 2003 to 2006) each have one script for the whole engine. These scripts may read other games too, though only the listed ones have been tested. Games without a script can be read with [OCR or a text hook](#games-without-a-script). Scripts install inside the app under **Settings › Game scripts** from [sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts).
 
 <p align="center"><a href="home/publish/media/supported-games.png"><img src="home/publish/media/supported-games.png" width="760" alt="Every supported game in Furoshiki grouped by console, with Japanese and English titles in white on dark blue"></a></p>
 
