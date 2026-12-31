@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-31T04:14:50Z",
+ "generated": "2026-12-31T09:26:47Z",
  "cores": [
   {
    "id": "armsx2",
@@ -644,33 +644,33 @@
    "id": "siglus",
    "releases": [
     {
-     "revision": 1,
+     "revision": 2,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-siglus-r1/siglus-r1-android-arm64.zip",
-       "size": 9894846,
-       "unpacked_size": 20057186,
-       "sha256": "f7711d2ce38d4339319d0488dc12fd8e1a8ee0981ca2654186a2bfcd5d423fbe"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-siglus-r2/siglus-r2-android-arm64.zip",
+       "size": 9895604,
+       "unpacked_size": 20057698,
+       "sha256": "7127502f20fd519a5eb70b04ed5668cf4819f92866a1fb690808df32986693b5"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-siglus-r1/siglus-r1-linux-x64.zip",
-       "size": 10471640,
-       "unpacked_size": 22291091,
-       "sha256": "e0afc65a85e0670ebbdc69b4bfe54d07e71512a5c67ee36cb1b199a6b63875c4"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-siglus-r2/siglus-r2-linux-x64.zip",
+       "size": 10472116,
+       "unpacked_size": 22295187,
+       "sha256": "4d5c16a16bd493480ad88e942a1b94549e1938b33eded403a45b895bcc46c201"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-siglus-r1/siglus-r1-windows-x64.zip",
-       "size": 13605170,
-       "unpacked_size": 29340278,
-       "sha256": "91fa0e34283788dab338e52271987527900646355da9a700c2fd2f42b11341a8"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-siglus-r2/siglus-r2-windows-x64.zip",
+       "size": 13605253,
+       "unpacked_size": 29341662,
+       "sha256": "698df66a2cc8fb074acda18b347e2cc03824adefcd6b2a1ba3c61e661e0ff97a"
       }
      },
      "upstream_version": "0.1.0",
      "api_version": 1,
      "min_program": "0.9.0",
-     "source_commit": "9482fabf0f6f3be16c6b88c17eac23440b1c44b0",
-     "source_tag": "cores-siglus-r1",
-     "notes": "Plays visual novels made with VisualArt's SiglusEngine on Windows, Linux and Android. This core is experimental. Add the installed game's folder; no key is asked for.\n\nOnly Tsuki no Kanata de Aimashou (月の彼方で逢いましょう) has been tried: the first-press disc edition and the free trial. Editions with copy protection of their own, such as the DLsite edition of that game, do not work.\n\nSave states are not supported. Save from the game's own menu (right-click opens it).\n\nNeeds Furoshiki 0.9.0 or later."
+     "source_commit": "a7cfb7b3841e110a1fc6b822bcfbd321b12270d0",
+     "source_tag": "cores-siglus-r2",
+     "notes": "Plays visual novels made with VisualArt's SiglusEngine on Windows, Linux, and Android. This core is experimental. Add the installed game's folder; no key is needed.\n\nNew in this version: when a phone draws frames slowly, audio no longer breaks up and the game no longer slows down. Each frame also takes less time to draw. This was measured on a tablet, partly while it was slowed down on purpose. It has not been tested on a slow phone yet.\n\nOnly Tsuki no Kanata de Aimashou (月の彼方で逢いましょう) has been tested. Save states are not supported; use the game's own saves.\n\nRequires Furoshiki 0.9.0 or later."
     }
    ],
    "console": "siglus",
