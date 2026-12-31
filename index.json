@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-28T23:30:56Z",
+ "generated": "2026-12-31T04:12:23Z",
  "cores": [
   {
    "id": "armsx2",
@@ -274,33 +274,33 @@
    "id": "ppsspp",
    "releases": [
     {
-     "revision": 5,
+     "revision": 6,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r5/ppsspp-r5-android-arm64.zip",
-       "size": 14258473,
-       "unpacked_size": 25693692,
-       "sha256": "d2474ebd64b592ad13e561ecffccd02414b96d7451e891fc596673399c7c4dba"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r6/ppsspp-r6-android-arm64.zip",
+       "size": 14314095,
+       "unpacked_size": 25822155,
+       "sha256": "93f28c769004ba5557b8f6482200a9b2ba477657136ba80336091c5f7c02e7fe"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r5/ppsspp-r5-linux-x64.zip",
-       "size": 19898436,
-       "unpacked_size": 40225750,
-       "sha256": "ed5f5cba5ac0d7278a696c1d19ae2af3c50b0d596cc09bbbb8d6bbe9a4779b8f"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r6/ppsspp-r6-linux-x64.zip",
+       "size": 20059641,
+       "unpacked_size": 40612133,
+       "sha256": "955a88a6629c9fbbb61ccf724f887ab6f6eb5461dca62f76f8c28c45fa4f1384"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r5/ppsspp-r5-windows-x64.zip",
-       "size": 20442426,
-       "unpacked_size": 42141440,
-       "sha256": "458bc4cfb93a33dce6815a07ec8a21c5f1c8b4f4c6e9a23fbde6543ddd3b97df"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-ppsspp-r6/ppsspp-r6-windows-x64.zip",
+       "size": 20030110,
+       "unpacked_size": 40567223,
+       "sha256": "eb5401ba9fad13faacf5b9d9f3ead144cd5c2f8ee54da4083dd5756e55439053"
       }
      },
-     "upstream_version": "2.0",
+     "upstream_version": "2.0.2",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "eb34c9a3979bcabb84d45090b50541b306c5a81b",
-     "source_tag": "cores-ppsspp-r5",
-     "notes": "Save states made while a movie was playing now load instead of freezing the game. Save states made before this update still have this problem.\n\nIf your save folder itself is called PSP, the core and Furoshiki 0.8.0 now look for saves in the same place.\n\nWindows and Linux also get the script fixes from revision 4 and the CRT filter screen types.\n\nNeeds Furoshiki 0.7.0 or later."
+     "source_commit": "9482fabf0f6f3be16c6b88c17eac23440b1c44b0",
+     "source_tag": "cores-ppsspp-r6",
+     "notes": "The PSP core is now based on PPSSPP 2.0.2. Save states made with the older core still load.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "psp",
