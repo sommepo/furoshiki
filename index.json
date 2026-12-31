@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-31T10:40:00Z",
+ "generated": "2026-12-31T10:40:34Z",
  "cores": [
   {
    "id": "armsx2",
@@ -692,33 +692,33 @@
    "id": "xsystem4",
    "releases": [
     {
-     "revision": 4,
+     "revision": 5,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r4/xsystem4-r4-android-arm64.zip",
-       "size": 18427012,
-       "unpacked_size": 35818601,
-       "sha256": "5755dc6e3c60b2e15305db42dbfe3cdc92344e0ae0d7d1f1632f2f5ff4dc5cf4"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r5/xsystem4-r5-android-arm64.zip",
+       "size": 18427471,
+       "unpacked_size": 35818617,
+       "sha256": "74a6b162ea4b7d5805f212898f9b6883bbd36570244bce7a76e09aa691cb98cd"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r4/xsystem4-r4-linux-x64.zip",
-       "size": 19439961,
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r5/xsystem4-r5-linux-x64.zip",
+       "size": 19440390,
        "unpacked_size": 38975563,
-       "sha256": "13c52043abe1fe7337da63b0f918f9b4bf02387d2c9ca8f2355ef679695cc5ba"
+       "sha256": "7df34c2606afb02ca6b7a23bb9f6ae457b0c6f65660c2498b360acfe0b356767"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r4/xsystem4-r4-windows-x64.zip",
-       "size": 20811812,
-       "unpacked_size": 41308300,
-       "sha256": "8bdd62c34d4879e7a5572ebaa1e1e523bbedeb64ab1ddb342f4ac802a73b3b6a"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r5/xsystem4-r5-windows-x64.zip",
+       "size": 20811904,
+       "unpacked_size": 41308812,
+       "sha256": "769cf38ddda8818fd6ebf226ab24c3ae55dc166187bb9ee0885427f892a7ca17"
       }
      },
      "upstream_version": "xsystem4",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "845059ca14dbdba8db7a0b953a53ee169f0ba01d",
-     "source_tag": "cores-xsystem4-r4",
-     "notes": "Rance 01 now opens saves made in the Windows game, with the picture, message window and backlog.\n\nNeeds Furoshiki 0.7.0 or later."
+     "source_commit": "280c7efcea19e3acee4976833214d6f1e3cf4b71",
+     "source_tag": "cores-xsystem4-r5",
+     "notes": "Fixed audio gaps when a device is slow to draw a game. The sound now plays without cutting out. This was tested on a tablet with the game slowed down on purpose, not yet on a slow phone.\n\nPlays AliceSoft System 4 games.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "system4",
