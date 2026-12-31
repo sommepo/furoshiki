@@ -92,14 +92,25 @@ For pointer control on a gamepad, the Steam Controller and Steam Deck trackpads 
 
 ## Backlog
 
-The backlog stores every line read in the session (with speaker names when available), lets you look up words in past lines, replay line audio, make cards, and toggle whether a line counts toward your reading stats.
+The backlog keeps every line you've read in a game, with the speaker's name when the script reads it. Open it with `Ctrl+H` on desktop, or from the Game menu. Look up words in earlier lines, hear a line again, make a card, or choose whether a line counts toward your statistics.
 
-On desktop, select **Backlog** on a game's page to open the same backlog after you quit. You can still look up words, make cards, and use **More**. Lines from your last session keep their picture and audio until you start another game or close Furoshiki. Cards made from older lines have text only.
+- **Search:** Press `/` or `Ctrl+F` on desktop (or tap **Search backlog** on Android). Scroll up past the oldest line to load earlier ones.
+- **Clear duplicates:** Removes any line that repeats the line right before it, so it doesn't count twice in your statistics. A line you read again later stays.
 
-- **Search:** Press `/` or `Ctrl+F` on desktop (or tap **Search backlog** on Android) to filter past lines. Scrolling up past the oldest loaded line loads earlier lines automatically.
-- **Multi-line cards (desktop):** Tick several lines with `M`, `Shift`+click, or `L2` and press `D` or `R2` to make one Anki card combining all of them. The card has the game's audio when the lines follow each other and fit the maximum clip length.
-- **Remove repeats:** Clear duplicate lines from the backlog so repeated prompts don't skew your stats.
-- **New words (desktop):** **More › Show new words** filters your current session to lines with a word you don't have in Anki, with the word marked. When no game is running, it covers your last session instead. It uses the same frequency setting as Lookup mode. Add a card for a word or ignore it to remove it from the list.
+These features are on desktop only:
+
+- **Cards from several lines:** Select lines with `M`, `Shift`+click, or `L2`, then press `D` or `R2` to make one card from all of them. The card includes the game's audio when the lines follow each other and fit within the maximum clip length.
+- **Starred lines:** Press `S` or `L3` to star or unstar a line. **More › Show starred lines** shows only starred lines.
+- **New words:** **More › Show new words** shows only lines from this session that have a word not in Anki, with the word marked. Press `L1` or `R1` (`Page Up` or `Page Down`) to go to the previous or next new word. A word leaves the list when you add a card for it or ignore it with `Select` (`Delete`). It follows the same frequency setting as Lookup mode and needs Anki and at least one dictionary set up.
+- **Export:** Export all lines or only starred lines from **More**. Text files are for reading. CSV files open in a spreadsheet with the time, speaker, text, character count, and whether each line is counted or starred. Exports are saved in your Downloads folder.
+
+Open **More** with `O` or `R3`.
+
+### After you quit (desktop)
+
+Select **Backlog** on a game's page to open the same backlog without starting the game. Lookups, cards, and **More** all work. **Show new words** then covers your last session.
+
+Lines from the session you just finished keep their pictures and audio until you start another game or close Furoshiki. Make cards that need them before then. Older lines have text only.
 
 Furoshiki also tracks characters read, play time, and reading speed (characters per hour) locally per title.
 
@@ -107,12 +118,49 @@ Furoshiki also tracks characters read, play time, and reading speed (characters 
 
 ## After a session (desktop)
 
-When you quit a game, its page has options to save what you read. You can also save both while playing from **More** in the Backlog.
+You can save a session in two ways: as a page to read again, or as audio to listen to again. Both cover the lines read since you started the game.
 
-- **Reading log:** A web page with every line from the session, its pictures, and who said it. It opens in your browser, where you can look up words with dictionary extensions such as Yomitan. The first time, Furoshiki asks whether you want a light or dark background. Change it later under **Settings › Display › Reading log background**.
-- **Condensed audio:** A single audio file of only the voiced lines, with the pauses between them removed, along with a timed text file (`.lrc`) of the lines. It requires **Record game audio** in **Settings › Anki**. To save it after every game, turn on **Save condensed audio after quitting** in the same section.
+1. Quit the game. Its page in the library now shows **Save reading log** and **Save audio**.
+2. Select one or both. The buttons stay until you start another game or close Furoshiki.
+3. When a file is saved, the button changes to **Open reading logs** or **Open audio folder**.
 
-Both are saved in the Furoshiki folder.
+You can also save both while you play, from **More** in the Backlog.
+
+### Reading log
+
+A reading log is a web page with every line from the session in vertical text, read from right to left. It shows who is speaking, a picture where the scene changes, and readings above the words you looked up. A small circle marks each line with recorded sound: click the line to hear it. In a game without voices, that is the music and effects. In games that display text over the whole screen, the pictures include that text too.
+
+<p align="center"><img src="../home/publish/media/reading-log-dark.jpg" width="760" alt="The reading log of Tsukihime with a dark background: vertical text beside a picture of Aoko in the meadow"></p>
+
+- **Look up words:** Saving a log doesn't open it. Select **Open reading logs** to open a list of your logs in your browser. Dictionary extensions such as Yomitan work there only while Furoshiki is running. If you open the file directly, most browsers block extensions.
+- **Background:** The first time you save a log, Furoshiki asks whether you want a light or dark background. Change it later under **Settings › Display › Reading log background**. Logs you've already saved keep theirs.
+- **Keep or move it:** Each log is one `.html` file with its pictures and sound inside, so you can copy it to another device.
+
+### Condensed audio
+
+Condensed audio is one file with only the voiced lines of the session. Pauses, music between lines, and lines without a voice are left out. Next to it is a text file (`.lrc`) with the same name. Copy both to your phone, and a music player that supports `.lrc` lyrics shows each line as you hear it.
+
+- It requires **Record game audio** in **Settings › Anki**, which is on by default.
+- To save it after every session, turn on **Save condensed audio after quitting** in the same section.
+- The line on screen when you quit isn't included.
+
+### Where the files are
+
+| | Windows | Linux and Steam Deck |
+| --- | --- | --- |
+| Reading logs | `%LOCALAPPDATA%\Furoshiki\Reading logs` | `~/.local/share/Furoshiki/Reading logs` |
+| Condensed audio | `%LOCALAPPDATA%\Furoshiki\Condensed audio` | `~/.local/share/Furoshiki/Condensed audio` |
+
+Furoshiki never deletes these files. Delete any you no longer need.
+
+### Going over a session
+
+Here is one way to use these together:
+
+1. While you play, press `S` on lines in the Backlog that you want to come back to.
+2. After you quit, open **Backlog** on the game's page and use **More › Show new words** to make the cards you skipped. They still get their picture and audio.
+3. Save the reading log, then select **Open reading logs** to read through the scenes again in your browser.
+4. Save the condensed audio and listen to it on the way to work or while you cook.
 
 ## Replay a line (desktop)
 

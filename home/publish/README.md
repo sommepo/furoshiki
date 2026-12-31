@@ -60,11 +60,9 @@ Furoshiki ships without bundled emulators. Download, update, roll back, or remov
 
 ### Lookups and popups
 
-Small Lua **game scripts** read dialogue, speakers, furigana, and choices straight from game memory, paired with [VNDB](https://vndb.org) character cards with profiles and voice actors. Read with mouse, touch, or a controller. Search earlier lines in the **Backlog** (on desktop, also from a game's page after quitting, with starring, exports, and a filter for new words), and change how the popup looks in the **Popup editor**. On desktop, you can replay the current line's voice with a shortcut, and save a session as a **reading log** for your browser or **condensed audio** to listen to again. Some visual novels also have step-by-step guides from [VN Guide](https://github.com/kanjieater/VN-Guide). See [Reading, popups, and controller controls](docs/reading.md).
+Small Lua **game scripts** read dialogue, speakers, furigana, and choices straight from game memory, paired with [VNDB](https://vndb.org) character cards with profiles and voice actors. Read with mouse, touch, or a controller. Change how the popup looks in the **Popup editor**. On desktop, you can replay the current line's voice with a shortcut. Some visual novels also have step-by-step guides from [VN Guide](https://github.com/kanjieater/VN-Guide). See [Reading, popups, and controller controls](docs/reading.md).
 
 <p align="center"><img src="home/publish/media/popup-names.jpg" width="760" alt="Names tab popup for 哲志 in Corpse Party (PSP) on the desktop, showing the full name 持田 哲志, role, and an open profile with the voice actor, their other games, birthday, age, and height"></p>
-
-<p align="center"><img src="home/publish/media/backlog.jpg" width="760" alt="Furoshiki Backlog overlay over Danganronpa V3 showing timestamped lines with Counted and Uncounted badges, an inline dictionary popup for 今 with controller prompts, and footer controls for Look up, Replay, Uncount, Clear duplicates, and Close"></p>
 
 ### Lookup mode: reading with a controller
 
@@ -75,6 +73,21 @@ Tap `Select` in a game to look up words with just a controller. The D-pad moves 
 ### Anki cards and Lookup records
 
 Make cards in one press with the sentence, definition, screenshot, line audio, and [offline word audio](docs/word-audio.md). Set decks or tags per console or game, undo the last card, and save cards while Anki is closed so they send when it opens. Review words you've looked up repeatedly without a card in **Settings › Anki › Lookup records**. You can preview a card in your own note type, and format each field (bold, italic, underline, or highlight). On Windows and Linux, you can also add **scene links** that open the game at a card's line. See [Anki cards and Lookup records](docs/anki.md).
+
+### Backlog, reading logs, and condensed audio
+
+The **Backlog** keeps every line you've read. Search it, look up words in earlier lines, hear a line again, or make a card from it. On desktop, you can also star lines, show only lines with new words, export lines as text or CSV, and open the Backlog from a game's page after you quit.
+
+<p align="center"><img src="home/publish/media/backlog.jpg" width="760" alt="Furoshiki Backlog overlay over Danganronpa V3 showing timestamped lines with Counted and Uncounted badges, an inline dictionary popup for 今 with controller prompts, and footer controls for Look up, Replay, Uncount, Clear duplicates, and Close"></p>
+
+On desktop, you can save what you read in a session:
+
+- **Reading log:** a page for your browser with the session's lines in vertical text, pictures of the scenes, and the sound of each line. Dictionary extensions such as Yomitan work on it while Furoshiki is running.
+- **Condensed audio:** one audio file with only the voiced lines and timed text, for listening again later.
+
+See [Backlog](docs/reading.md#backlog) and [After a session](docs/reading.md#after-a-session-desktop).
+
+<p align="center"><img src="home/publish/media/reading-log.jpg" width="760" alt="A reading log of Tsukihime in a browser with a light background: vertical text from right to left beside a picture of Aoko in the meadow, with readings on words that were looked up and a small circle above each line that has sound"></p>
 
 ### Games without a script
 
@@ -263,7 +276,7 @@ See [Consoles and supported games](docs/supported-games.md) for the cores on eac
 | [Setup and installation](docs/setup.md) | Downloads, Scoop, BIOS folders, dictionaries, shared stats, logs |
 | [Cores and PC engine games](docs/cores.md) | **Settings › Cores** and System 4 / BGI / Lucifen / NScripter / Siglus PC games |
 | [Consoles and supported games](docs/supported-games.md) | Cores by platform, and what the scripts read |
-| [Reading, popups, and controller controls](docs/reading.md) | Lookups, character names, backlog, reading logs, guides, shortcuts, Lookup mode |
+| [Reading, popups, and controller controls](docs/reading.md) | Lookups, character names, backlog, reading logs, condensed audio, guides, shortcuts, Lookup mode |
 | [Anki cards and Lookup records](docs/anki.md) | AnkiConnect/AnkiDroid, fields, per-game decks, pending cards, undo, scene links, Lookup records |
 | [Game saves and save states](docs/saves.md) | Save folders, 3DS saves, keeping saves on Android, save states |
 | [Offline word audio](docs/word-audio.md) | Local Japanese word audio from Anki's Local Audio Server |
