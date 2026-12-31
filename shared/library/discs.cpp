@@ -135,6 +135,28 @@ int DiscNumber(std::string_view name) {
     return FindMark(name, 0).number;
 }
 
+std::string FloppyLabel(std::string_view name, int position) {
+    const int named = DiscNumber(name), number = named > 0 ? named : position;
+    std::string label;
+    for (std::size_t open = name.find('('); open != std::string_view::npos; open = name.find('(', open + 1)) {
+        const std::size_t close = name.find(')', open);
+        if (close == std::string_view::npos) {
+            break;
+        }
+        const std::string_view text = name.substr(open + 1, close - open - 1);
+        const std::string lower = Text::Lower(text);
+        if (lower.size() == 6 && lower.starts_with("disk ") && lower[5] >= 'a' && lower[5] <= 'z') {
+            label = std::string("Disk ") + static_cast<char>(lower[5] - 'a' + 'A');
+        } else if (lower.size() > 5 && lower.ends_with(" disk")) {
+            label = text;
+        }
+    }
+    if (label.empty() && number >= 1 && number <= 26) {
+        label = std::string("Disk ") + static_cast<char>('A' + number - 1);
+    }
+    return label.empty() ? "Disk " + std::to_string(number) : label + " (" + std::to_string(number) + ")";
+}
+
 std::string WithoutDisc(std::string_view title) {
     return Text::Trimmed(WithoutMarks(title));
 }

@@ -90,6 +90,8 @@ object GameNative {
     external fun discCount(): Int
     external fun discCurrent(): Int
     external fun discLabel(index: Int): ByteArray
+    /** The drive whose disk is changed, from 1, on a machine with several; else 0. */
+    external fun discDrive(): Int
     external fun insertDisc(index: Int): Boolean
     /** Appends another disc path for the active game; returns 0 on success. */
     external fun addDisc(path: String): Int

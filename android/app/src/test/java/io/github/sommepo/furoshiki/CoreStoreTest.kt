@@ -226,6 +226,10 @@ class CoreStoreTest {
             assertEquals(7, reader.yes)
             assertEquals(7, reader.touchButtons.getValue("a").code)
             assertTrue(reader.gameId.matches("0123456789ABCDEF"))
+            // The scripts of a console that has a published list are found for a core from a file too.
+            assertEquals("", reader.scriptIndexUrl)
+            assertEquals("${GameScriptsActivity.ROOT}/switch/index.json",
+                io.github.sommepo.furoshiki.reader.Console.fromManifest(about.copy(key = "switch")).scriptIndexUrl)
             assertFalse(Places.Registry(listOf(about.copy(apiVersion = 999)), "dev").files.containsKey("handheld"))
             assertFalse(Places.Registry(listOf(about.copy(minProgram = "1.0")), "0.7.0").files.containsKey("handheld"))
             assertEquals("libreader_core_station.so", Places.Registry(listOf(about.copy(key = "ps1")), "dev").files["ps1"])

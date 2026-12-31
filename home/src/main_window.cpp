@@ -12550,14 +12550,15 @@ void MainWindow::OpenDiscPicker() {
     };
     add(QStringLiteral("‹ Game"), [this] { OpenMenu(QStringLiteral("Change disc")); });
     CoreSession& session = *current->session;
-    const int32_t now = session.DiscCurrent();
+    const int32_t now = session.DiscCurrent(), drive = session.DiscDrive();
     int chosen = 1;
     for (uint32_t i = 0; i < session.DiscCount(); ++i) {
         const std::string label = session.DiscLabel(i);
         QString text = label.empty() ? QStringLiteral("Disc %1").arg(i + 1)
+                       : drive > 0   ? QString::fromStdString(label)
                                      : QStringLiteral("%1. %2").arg(i + 1).arg(QString::fromStdString(label));
         if (static_cast<int32_t>(i) == now) {
-            text += QStringLiteral("  ·  Active");
+            text += drive > 0 ? QStringLiteral("  ·  In drive %1").arg(drive) : QStringLiteral("  ·  Active");
             chosen = static_cast<int>(labels.size());
         }
         add(text, [this, i] {

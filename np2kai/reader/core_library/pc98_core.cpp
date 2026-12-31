@@ -17,6 +17,7 @@
 #include "libretro.h"
 #include "libretro_core.h"
 #include "identify/pc98.h"
+#include "library/discs.h"
 #include "reader/core/front.h"
 #include "reader/core/text_screen.h"
 
@@ -160,6 +161,16 @@ int32_t Identify(const char* path, char* id, size_t id_size, char* title, size_t
     return 0;
 }
 
+int32_t DiskDrive() {
+    return static_cast<int32_t>(ReaderDiskDrive());
+}
+
+/// The game asks for its disks by letter or by number: both are in the name.
+std::string DiskLabel(unsigned index) {
+    const std::string file = ReaderDiskFile(index);
+    return Library::FloppyLabel(file.substr(file.find_last_of("/\\") + 1), static_cast<int>(index) + 1);
+}
+
 // ---- The game's life ----
 
 /// The running game's ID and its folder of disks: set on the game's thread, asked for from the
@@ -256,6 +267,8 @@ ReaderLibretro::Glue MakeGlue() {
     glue.game_loaded = &GameLoaded;
     glue.game_unloading = &GameUnloading;
     glue.save_locations = &SaveLocations;
+    glue.disc_drive = &DiskDrive;
+    glue.disc_label = &DiskLabel;
     glue.says_why_not_loaded = true;
     glue.one_frame_a_run = true;
     glue.pointer_is_mouse = true;

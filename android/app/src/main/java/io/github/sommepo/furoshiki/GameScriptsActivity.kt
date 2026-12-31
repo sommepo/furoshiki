@@ -936,6 +936,8 @@ class GameScriptsActivity : ReaderScreen() {
             "psp" to "psp", "dc" to "dreamcast", "3ds" to "3ds", "nds" to "nds", "ps1" to "ps1", "ps2" to "ps2", "psvita" to "vita",
             "system4" to "system4", "bgi" to "bgi", "lucifen" to "lucifen", "kirikiri" to "kirikiri", "nscripter" to "nscripter",
             "catsystem2" to "catsystem2", "siglus" to "siglus", "pc98" to "pc98",
+            // Its core is never part of a published app, but can be installed from a file.
+            "switch" to "switch",
         )
 
         /** The console a game's ID is of, where neither a list nor the library says; one of [LISTS]. */

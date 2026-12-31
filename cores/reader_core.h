@@ -540,6 +540,9 @@ struct reader_core_api {
      *  a dump of a second processor's memory. Writes a null-terminated answer to `reply`, or the
      *  reason when it fails. Returns 0 when done, 1 when it failed, -1 for an unknown command. */
     int32_t (*development)(const char* command, char* reply, size_t reply_size);
+    /** Optional, READER_CORE_HAS_DISCS. Any thread. For a machine with several disk drives: the
+     *  drive that disc_current is in and disc_insert uses, from 1. */
+    int32_t (*disc_drive)(void);
 };
 
 /** The one function a core exports: its table, or null when it cannot serve this major

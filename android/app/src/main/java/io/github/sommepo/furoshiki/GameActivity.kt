@@ -2053,10 +2053,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     /** Another disc of the game put in, by its label. */
     private fun pickDisc(count: Int) {
         val now = GameNative.discCurrent()
+        val drive = GameNative.discDrive()
+        val chosen = if (drive > 0) getString(R.string.game_disc_in_drive, drive) else getString(R.string.menu_chosen)
         val list = menu(R.string.game_menu_disc)
         for (index in 0 until count) {
             val label = String(GameNative.discLabel(index), Charsets.UTF_8).ifEmpty { getString(R.string.game_disc, index + 1) }
-            list.row(label, if (index == now) getString(R.string.menu_chosen) else "") { if (index != now) GameNative.insertDisc(index) }
+            list.row(label, if (index == now) chosen else "") { if (index != now) GameNative.insertDisc(index) }
         }
         list.overGame(now.coerceAtLeast(0))
     }

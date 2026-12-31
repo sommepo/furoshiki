@@ -3,6 +3,7 @@
 
 package io.github.sommepo.furoshiki.reader
 
+import io.github.sommepo.furoshiki.GameScriptsActivity
 import io.github.sommepo.furoshiki.CoreStore
 import io.github.sommepo.furoshiki.Places
 import io.github.sommepo.furoshiki.reader.ui.TouchButtons
@@ -491,7 +492,8 @@ object Console {
         return Info(
             key = core.key, appName = core.name, appKey = core.id, mediaPrefix = core.id + "_",
             gameId = runCatching { Regex(pattern) }.getOrDefault(Regex("[A-Za-z0-9_-]+")),
-            scriptExample = "", gamePage = { "" }, scriptIndexUrl = "",
+            scriptExample = "", gamePage = { "" },
+            scriptIndexUrl = GameScriptsActivity.LISTS[core.key]?.let { "${GameScriptsActivity.ROOT}/$it/index.json" }.orEmpty(),
             yes = bit(8), no = bit(0), up = bit(4), down = bit(5), left = bit(6), right = bit(7),
             pressMs = 80L, pickStepMs = 220L,
             touchAll = DS.touchAll, touchLeft = DS.touchLeft, touchFace = DS.touchFace,

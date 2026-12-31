@@ -108,6 +108,10 @@ struct Glue {
     /// Host()->saves_opening / saves_written) and available patches.
     int32_t (*save_locations)(const char* game_id, reader_core_location_fn each, void* context) = nullptr;
     int32_t (*patches)(const char* game_id, reader_core_patch_fn each, void* context) = nullptr;
+    /// For a machine with several disk drives: the drive whose disk is changed, from 1, and the
+    /// name of a disk in the list. Called on the game's thread.
+    int32_t (*disc_drive)() = nullptr;
+    std::string (*disc_label)(unsigned index) = nullptr;
     /// Why the emulator refused a savestate, in words for the user; empty when it is not known.
     std::string (*state_problem)(const std::vector<uint8_t>& state) = nullptr;
     /// reader_core_api's, any thread; null when the core has none.

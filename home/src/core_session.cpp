@@ -404,6 +404,12 @@ std::string CoreSession::DiscLabel(uint32_t index) const {
     return core.api->disc_label(index, label, sizeof(label)) == 0 ? std::string(label) : std::string{};
 }
 
+int32_t CoreSession::DiscDrive() const {
+    return started && (Features() & READER_CORE_HAS_DISCS) != 0 && READER_CORE_HAS_FIELD(*core.api, disc_drive)
+               ? core.api->disc_drive()
+               : 0;
+}
+
 bool CoreSession::InsertDisc(int32_t index) {
     return started && (Features() & READER_CORE_HAS_DISCS) != 0 && core.api->disc_insert(index) == 0;
 }

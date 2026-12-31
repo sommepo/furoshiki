@@ -1062,6 +1062,10 @@ JNIEXPORT jint JNICALL GAME(discCurrent)(JNIEnv*, jobject) {
     return g_session ? g_session->DiscCurrent() : -1;
 }
 
+JNIEXPORT jint JNICALL GAME(discDrive)(JNIEnv*, jobject) {
+    return g_session ? g_session->DiscDrive() : 0;
+}
+
 JNIEXPORT jbyteArray JNICALL GAME(discLabel)(JNIEnv* env, jobject, jint index) {
     return ToBytes(env, g_session ? g_session->DiscLabel(static_cast<uint32_t>(index)) : std::string());
 }

@@ -43,6 +43,7 @@ object Places {
         "nscripter" to ("NScripter" to "NScripter"),
         "siglus" to ("Siglus" to "Siglus"),
         "pc98" to ("PC-98" to "PC-98"),
+        "switch" to ("Switch" to "Nintendo Switch"),
     )
 
     /**

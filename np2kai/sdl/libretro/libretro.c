@@ -138,6 +138,16 @@ bool setdskindex(unsigned index){
    return true;
 }
 
+/* Reader fork: the drive whose disk is changed, for the program's menu */
+unsigned ReaderDiskDrive(void){
+   return drvno + 1;
+}
+
+/* Reader fork: the file of a disk in the list */
+const char* ReaderDiskFile(unsigned index){
+   return index < np2_main_disk_images_count ? np2_main_disk_images_paths[index] : "";
+}
+
 /* Reader fork: the disk that is in the drive now, by its file */
 static void finddskindex(void){
    const OEMCHAR *file = fdd_diskname((REG8)drvno);

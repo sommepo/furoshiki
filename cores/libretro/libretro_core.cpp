@@ -686,6 +686,7 @@ bool g_has_discs = false;
 /// Thread-safe snapshot of disc state updated from the emulation thread.
 std::atomic<uint32_t> g_disc_count{0};
 std::atomic<int32_t> g_disc_current{-1};
+std::atomic<int32_t> g_disc_drive{0};
 std::mutex g_disc_labels_mutex;
 std::vector<std::string> g_disc_labels;
 
@@ -704,6 +705,9 @@ void RefreshDiscs() {
             label = text;
         }
 #endif
+        if (g_glue->disc_label != nullptr) {
+            label = g_glue->disc_label(i);
+        }
         labels.push_back(label.empty() ? "Disc " + std::to_string(i + 1) : label);
     }
     {
@@ -711,6 +715,7 @@ void RefreshDiscs() {
         g_disc_labels = std::move(labels);
     }
     g_disc_count = count;
+    g_disc_drive = g_glue->disc_drive != nullptr ? g_glue->disc_drive() : 0;
     g_disc_current = ejected || g_disc.get_image_index == nullptr ? -1 : static_cast<int32_t>(g_disc.get_image_index());
 }
 
@@ -2921,6 +2926,10 @@ int32_t DiscCurrent() {
     return g_disc_current.load();
 }
 
+int32_t DiscDrive() {
+    return g_disc_drive.load();
+}
+
 int32_t DiscLabel(uint32_t index, char* label, size_t size) {
     std::scoped_lock lock{g_disc_labels_mutex};
     if (index >= g_disc_labels.size() || label == nullptr || size == 0) {
@@ -3133,6 +3142,7 @@ const reader_core_api* MakeApi(const Glue& glue) {
     g_api.disc_count = &DiscCount;
     g_api.disc_current = &DiscCurrent;
     g_api.disc_label = &DiscLabel;
+    g_api.disc_drive = &DiscDrive;
     g_api.disc_insert = &DiscInsert;
     g_api.disc_add = &DiscAdd;
     g_api.set_port_device = &SetPortDevice;

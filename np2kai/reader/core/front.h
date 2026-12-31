@@ -17,6 +17,10 @@ int ReaderStart(const char* game, const char* saves, const char* system);
 /* The copy that is played of the disk `path`, which belongs to the running game; NULL when it could
  * not be made. The text stays until the next call. */
 const char* ReaderDisk(const char* path);
+/* The drive whose disk is changed, from 1 (libretro.c). */
+unsigned ReaderDiskDrive(void);
+/* The file of a disk in the list, or an empty text (libretro.c). */
+const char* ReaderDiskFile(unsigned index);
 /* Ends the game: another can be started then. */
 void ReaderStop(void);
 /* The controller and the pointer, once a frame. */

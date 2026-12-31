@@ -151,6 +151,8 @@ public:
     [[nodiscard]] uint32_t DiscCount() const;
     [[nodiscard]] int32_t DiscCurrent() const;
     [[nodiscard]] std::string DiscLabel(uint32_t index) const;
+    /// The drive whose disk is changed, from 1, on a machine with several; else 0.
+    [[nodiscard]] int32_t DiscDrive() const;
     /// Puts disc `index` in (-1: opens the tray); disc_changed answers. False when not asked.
     bool InsertDisc(int32_t index);
     /// Adds a disc by its file; its index, or -1.

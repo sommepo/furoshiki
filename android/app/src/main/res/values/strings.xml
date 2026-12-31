@@ -49,6 +49,7 @@
     <string name="game_state_slot">Slot %1$d</string>
     <string name="game_state_empty">Empty</string>
     <string name="game_disc">Disc %1$d</string>
+    <string name="game_disc_in_drive">In drive %1$d</string>
     <string name="game_menu_home">Quit game</string>
     <string name="game_quit_ask">Quit game?</string>
     <string name="game_quit_lost">Unsaved progress will be lost</string>

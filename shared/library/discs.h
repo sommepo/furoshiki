@@ -17,6 +17,12 @@ namespace Library {
 /// The disc's number in a file's name, or 0 for a game on one disc.
 [[nodiscard]] int DiscNumber(std::string_view name);
 
+/// A floppy disk as a game asks for it, by its letter, with its number: "Disk C (3)" for the third
+/// file. A name in brackets in the file's name takes the letter's place: "(Disk 2)(Disk A)" is
+/// "Disk A (2)" and "(Disk 1)(System Disk)" is "System Disk (1)". `position` counts from 1 and is the
+/// number of a file whose name has none.
+[[nodiscard]] std::string FloppyLabel(std::string_view name, int position);
+
 /// A title without its "(Disc N)".
 [[nodiscard]] std::string WithoutDisc(std::string_view title);
 

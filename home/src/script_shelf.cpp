@@ -62,10 +62,11 @@ constexpr ListConsole ListConsoles[] = {
     {"nscripter", "NScripter", "nscripter"},
     {"siglus", "Siglus", "siglus"},
     {"pc98", "PC-98", "pc98"},
+    // Its core is never part of a published program, but can be installed from a file.
+    {"switch", "Switch", "switch"},
 #ifndef HOME_PUBLIC
     {"kirikiri", "KiriKiri", "kirikiri"},
     {"catsystem2", "CatSystem2", "catsystem2"},
-    {"switch", "Switch", "switch"},
     {"saturn", "Saturn", "saturn"},
 #endif
 };

@@ -32,6 +32,16 @@ TEST_CASE("Discs: number, title and group key", "[library]") {
     }
 }
 
+TEST_CASE("Discs: a floppy disk by its letter and number", "[library]") {
+    CHECK(Library::FloppyLabel("Doukyuusei (Disk 3).fdi", 3) == "Disk C (3)");
+    CHECK(Library::FloppyLabel("Game (1992)(Elf)(Disk 3 of 9)(Disk C).FDI", 1) == "Disk C (3)");
+    CHECK(Library::FloppyLabel("Game (Disk b).d88", 1) == "Disk B (2)");
+    CHECK(Library::FloppyLabel("Game (Disk 2)(Disk A).hdm", 2) == "Disk A (2)");
+    CHECK(Library::FloppyLabel("Game (Disk 1 of 2)(System Disk).hdm", 1) == "System Disk (1)");
+    CHECK(Library::FloppyLabel("data.d88", 4) == "Disk D (4)");
+    CHECK(Library::FloppyLabel("Game (Disk 30).d88", 1) == "Disk 30");
+}
+
 TEST_CASE("Discs: files joined as games", "[library]") {
     for (const auto& c : CasesOf(SharedCases("discs"), "join")) {
         INFO(c.at("what"));
