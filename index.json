@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-31T11:00:13Z",
+ "generated": "2026-12-31T13:50:27Z",
  "cores": [
   {
    "id": "armsx2",
@@ -223,33 +223,33 @@
    "id": "pc98",
    "releases": [
     {
-     "revision": 6,
+     "revision": 7,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r6/pc98-r6-android-arm64.zip",
-       "size": 1113410,
-       "unpacked_size": 3362808,
-       "sha256": "592f029208b8c0e057a509f59311b43cb90aee012a0d988b1716c3efe80f5058"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r7/pc98-r7-android-arm64.zip",
+       "size": 1115312,
+       "unpacked_size": 3366088,
+       "sha256": "cff41b0c0b8ef9e06ed0d2b5bb5808d8ef50d2706b21705b61806e38ee3e7526"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r6/pc98-r6-linux-x64.zip",
-       "size": 1792277,
-       "unpacked_size": 4820396,
-       "sha256": "aec3d90dd69cd176f6431f82eafa50e9f8161f89e599a62469261f0273f61c3e"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r7/pc98-r7-linux-x64.zip",
+       "size": 1797374,
+       "unpacked_size": 4832684,
+       "sha256": "2c39a1e2d40415933ea08968ff5fabdfcc7eb8cac22e4b22c951ecfcc44f9853"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r6/pc98-r6-windows-x64.zip",
-       "size": 1679437,
-       "unpacked_size": 4302636,
-       "sha256": "0057427ca9663f25368bb01b43e69b17d9243946aeed39edb4f00474175752fc"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r7/pc98-r7-windows-x64.zip",
+       "size": 1683487,
+       "unpacked_size": 4312876,
+       "sha256": "3a33603fac1daf2c4900c0e6b2a732cddb36f21a8238e4dfa232aaa6a5f579b2"
       }
      },
      "upstream_version": "rev.22",
      "api_version": 1,
      "min_program": "0.9.0",
-     "source_commit": "9482fabf0f6f3be16c6b88c17eac23440b1c44b0",
-     "source_tag": "cores-pc98-r6",
-     "notes": "Plays NEC PC-98 games on Windows, Linux and Android from hard disk images (.hdi, .nhd, .thd, .hdn) and floppy images (.d88, .fdi, .hdm and others), with no BIOS needed. This core is experimental. There is no CD drive, so install a CD game to a hard disk image first.\n\nOne script reads text drawn with the PC-98's built-in font, so games need no script of their own. Text a game draws as its own graphics cannot be read, which is common in fan translations. It has been tried with Doukyuusei (同級生), Isaku (遺作), Pia Carrot (Pia♥キャロットへようこそ!!), YU-NO (この世の果てで恋を唄う少女YU-NO) and Giten Megami Tensei (偽典・女神転生 東京黙示録).\n\nSave states work. The original disk image is never changed; the game's own saves go into Furoshiki's copy.\n\nNeeds Furoshiki 0.9.0 or later."
+     "source_commit": "57709f152f31c6f289d20c0cc2fa6d506d232d5d",
+     "source_tag": "cores-pc98-r7",
+     "notes": "In the Game menu, Change disc now shows each floppy disk's letter and number, such as \"Disk C (3)\", because many games ask for a disk by letter while the disk files are numbered. With Furoshiki 0.9.1 or later, it also shows which drive a disk is in, such as \"In drive 2\". Nothing else changed, and saves and save states from the earlier version still work. This update requires Furoshiki 0.9.0 or later."
     }
    ],
    "console": "pc98",
