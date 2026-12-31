@@ -216,7 +216,7 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 | [Rance VI: Collapse of Zeth](https://vndb.org/v2047) | ランス6 ゼス崩壊 | RANCE6 | Dialogue, speakers, narration |
 | [Sengoku Rance](https://vndb.org/v487) | 戦国ランス | RANCE7 | Dialogue, speakers, narration |
 
-Other System 4 games from about 2003 to 2006 may be readable with the `system4-sact2` engine script, but they haven't been tested yet.
+Other System 4 games from about 2003 to 2006 may be readable with the `system4-sact2` engine script, but they haven't been tested yet (see [Trying a PC game that isn't on the list](cores.md#trying-a-pc-game-that-isnt-on-the-list)).
 
 </details>
 
@@ -228,7 +228,7 @@ Other System 4 games from about 2003 to 2006 may be readable with the `system4-s
 | [Sakura no Uta -Sakura no Mori no Ue o Mau-](https://vndb.org/v562) | サクラノ詩－櫻の森の上を舞う－ | SAKURANOUTA | Dialogue, speakers, narration |
 | [Subarashiki Hibi ~Furenzoku Sonzai~](https://vndb.org/v3144) | 素晴らしき日々～不連続存在～ (10th Anniversary) | SUBARASHIKIHIBI10TH | Dialogue, speakers, narration |
 
-Other BGI games may be readable with the `bgi` engine script, but they haven't been tested yet.
+Other BGI games may be readable with the `bgi` engine script, but they haven't been tested yet (see [Trying a PC game that isn't on the list](cores.md#trying-a-pc-game-that-isnt-on-the-list)).
 
 </details>
 
@@ -238,7 +238,7 @@ Other BGI games may be readable with the `bgi` engine script, but they haven't b
 | --- | --- | --- | --- |
 | [Oretachi ni Tsubasa wa Nai](https://vndb.org/v1141) | 俺たちに翼はない (2009 disc) | ORE_TUBA | Dialogue, speakers, narration and choices |
 
-Other Lucifen games may be readable with the `lucifen` engine script, but they haven't been tested yet.
+Other Lucifen games may be readable with the `lucifen` engine script, but they haven't been tested yet (see [Trying a PC game that isn't on the list](cores.md#trying-a-pc-game-that-isnt-on-the-list)).
 
 </details>
 
@@ -253,7 +253,7 @@ Other Lucifen games may be readable with the `lucifen` engine script, but they h
 | [Tsukihime](https://vndb.org/v7) | 月姫 (Tsuki-Bako set, 2003) | NS_DD3BC5CF | Dialogue, narration, and choices |
 | [Umineko When They Cry](https://vndb.org/v24) | うみねこのなく頃に (free trial of the 2019 PC edition, Episode 1) | NS_76C8204F | Dialogue and narration |
 
-Other NScripter games may be readable with the `nscripter` engine script, but they haven't been tested yet.
+Other NScripter games may be readable with the `nscripter` engine script, but they haven't been tested yet (see [Trying a PC game that isn't on the list](cores.md#trying-a-pc-game-that-isnt-on-the-list)).
 
 </details>
 
@@ -264,7 +264,7 @@ Other NScripter games may be readable with the `nscripter` engine script, but th
 | [Tsuki no Kanata de Aimashou](https://vndb.org/v24803) | 月の彼方で逢いましょう (first-press disc edition, 2019) | SIGLUS_A2CA8989 | Dialogue, narration, choices, phone messages, and backlog |
 | [Tsuki no Kanata de Aimashou](https://vndb.org/v24803) | 月の彼方で逢いましょう (free trial, 2019) | SIGLUS_68EEB1A2 | Dialogue, narration, choices, phone messages, and backlog |
 
-Other Siglus games may be readable with the `siglus` engine script, but they haven't been tested yet. Editions with copy protection of their own (such as the DLsite PlayDRM edition) don't work.
+Other Siglus games may be readable with the `siglus` engine script, but they haven't been tested yet (see [Trying a PC game that isn't on the list](cores.md#trying-a-pc-game-that-isnt-on-the-list)). Editions with copy protection of their own (such as the DLsite PlayDRM edition) don't work.
 
 </details>
 

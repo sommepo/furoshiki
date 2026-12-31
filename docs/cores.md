@@ -106,4 +106,79 @@ PC engine cores read the game's **installed files**. If your game came as an `.i
 ### Step 3: Install the core and scripts
 
 1. Open **Settings › Cores** and install **System 4** (`xsystem4`), **BGI** (`OpenBGI`), **Lucifen**, **NScripter**, or **Siglus**, or launch the game from the library and accept the core install prompt.
-2. On desktop, open **Settings › Game scripts** to download the game's script and VNDB character names dictionary (on Android, scripts and names download automatically). Engine scripts (`system4-sact2`, `bgi`, `lucifen`, `nscripter`, and `siglus`) install automatically alongside them, so other compatible titles on the same engine can often be read even without a per-game script.
+2. On desktop, open **Settings › Game scripts** to download the game's script and VNDB character names dictionary (on Android, scripts and names download automatically). Engine scripts (`system4-sact2`, `bgi`, `lucifen`, `nscripter`, and `siglus`) install automatically alongside them; see [Trying a PC game that isn't on the list](#trying-a-pc-game-that-isnt-on-the-list) for unlisted titles.
+
+---
+
+## Trying a PC game that isn't on the list
+
+This guide covers Furoshiki's five PC engine cores (**System 4**, **BGI**, **Lucifen**, **NScripter**, and **Siglus**) on **Windows, Linux, Steam Deck, and Android**. (PC-98 doesn't need these steps, since one script covers all games.)
+
+A game doesn't have to appear on the [supported games list](supported-games.md) before you try it. For **BGI**, **Lucifen**, **NScripter**, and **Siglus**, a single engine script installs automatically with the script lists and tries to read any game running on that engine. **System 4** is narrower: its engine script only handles titles from roughly 2003 to 2006 that share the text system of Rance VI and Sengoku Rance. Other System 4 games may launch in the core without any text you can look up.
+
+Nothing is guaranteed. Each core has only been tried on a small handful of titles so far (four for System 4, two readable games for BGI, one for Lucifen, six for NScripter, and one in two editions for Siglus). An untested game might work fully, start with issues, or fail to launch.
+
+### Identify the engine from the game folder
+
+Open the installed game's folder and check which files are inside:
+
+| Engine | Files to look for |
+| --- | --- |
+| **System 4** | A `.ain` file |
+| **BGI / Ethornell** | `sysprg.arc` next to the game's `.exe` |
+| **Lucifen** | `SCRIPT.LPK` next to the game's `.exe` |
+| **NScripter** | `nscript.dat`, `nscr_sec.dat`, `0.txt`, `00.txt`, or `pscript.dat` next to the `.exe` (`nscript.___` isn't supported) |
+| **Siglus** | `Scene.pck` and `Gameexe.dat` next to the `.exe` |
+
+A release's page on [VNDB](https://vndb.org) often names its engine, though separate editions of the same game can use different engines. Always go by the files in your folder.
+
+If none of those files are present, Furoshiki doesn't have a core for the game. On Windows, you can still read it with a text hook or OCR (see [Games without a script (Windows)](desktop.md#games-without-a-script-windows)). On Android, use GameNative with OCR (see [Android](android.md)).
+
+### Run a quick test
+
+1. **Prepare the folder:** Install or unpack the game and keep the entire folder intact (see [Step 1: Prepare the game folder](#step-1-prepare-the-game-folder)). If the files matter to you, test on a copy of the folder.
+2. **Add it to your library:** Add the game the same way as a listed title (see [Step 2: Add the game to Furoshiki](#step-2-add-the-game-to-furoshiki)). Furoshiki recognizes it from the files in the table above rather than its name, and groups it under its engine. Its library label may be the folder name or the file name.
+3. **If it doesn't show up:** Check that the `.exe` and the engine files from the table are in the same folder. Also open **Settings › Library** and make sure **Show games** isn't limited to games that can be read.
+4. **Install the core and engine script:** Install the matching core, then open **Settings › Game scripts** once while online so the engine script downloads (see [Step 3: Install the core and scripts](#step-3-install-the-core-and-scripts)).
+5. **Test for about ten minutes:** Start the game and check the essentials before playing on:
+   - Click words at both the start and the end of a few dialogue lines.
+   - Check a line with a speaker name, narration, a choice, and the backlog.
+   - Check a voiced line and music.
+   - Save in the game's own menu, quit, launch the game again, and load that save. None of the five PC engine cores (System 4, BGI, Lucifen, NScripter, and Siglus) support save states in Furoshiki, so always use the game's own save menu and verify saving works before continuing.
+
+### What can happen
+
+#### It plays and you can look up words
+
+Keep playing, and let us know below so the game can be added to the supported list.
+
+#### It plays, but text isn't read or is incomplete
+
+Read the text area with OCR by choosing **Set OCR text area** in the **Game** menu. Scripts can't read text that a game draws as images.
+
+#### It won't start or it stops
+
+When the core gives a reason, Furoshiki displays it. The usual causes are:
+
+- Missing files because only part of the game folder was copied.
+- Copy protection built into a specific edition (such as PlayDRM download editions), which doesn't work and isn't removed by Furoshiki.
+- An engine version that the core doesn't recognize.
+
+On Windows, you can still play the game normally and read it with a text hook or OCR (see [Games without a script (Windows)](desktop.md#games-without-a-script-windows)).
+
+### Telling us how it went
+
+- **Game plays (reads well or has missing text):** Open the [script request form](https://github.com/sommepo/furoshiki-scripts/issues/new/choose) and pick **Ask for a game** to have a working title listed or to report unreadable text.
+- **Game won't start or breaks:** Open the [bug report form](https://github.com/sommepo/furoshiki/issues/new/choose).
+
+Include these details:
+
+- Title and edition (disc or download, year, and shop)
+- Engine
+- The game ID shown on the game's page in Furoshiki
+- Your platform and Furoshiki version
+- What worked from the ten-minute test
+- A screenshot
+- Your log from **Settings › About › Share log**
+
+Never attach game files. If you want to write a script yourself, see [Adding a game](adding-a-game.md).
