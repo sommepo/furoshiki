@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-31T09:26:47Z",
+ "generated": "2026-12-31T10:40:00Z",
  "cores": [
   {
    "id": "armsx2",
@@ -548,33 +548,33 @@
    "id": "nscripter",
    "releases": [
     {
-     "revision": 1,
+     "revision": 2,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-nscripter-r1/nscripter-r1-android-arm64.zip",
-       "size": 4802597,
-       "unpacked_size": 8552572,
-       "sha256": "6e91419150f7987b4da2942251fee2bf55cc768cb9522824483ec09a1532f85f"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-nscripter-r2/nscripter-r2-android-arm64.zip",
+       "size": 4802635,
+       "unpacked_size": 8553028,
+       "sha256": "11ccd4cf6acd580a2a92e717104f16ea9a65ec006a14ae32c557ab6b19e492b9"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-nscripter-r1/nscripter-r1-linux-x64.zip",
-       "size": 5498562,
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-nscripter-r2/nscripter-r2-linux-x64.zip",
+       "size": 5498726,
        "unpacked_size": 9987512,
-       "sha256": "a8f435c9cf999bb0093bc4fc9e12a46e2c16f5db39cb79ed7126e7031e68c1ad"
+       "sha256": "f31e6c9151bcc898edb990a5b1afdf30aa578941311fe86538ac5617fc948895"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-nscripter-r1/nscripter-r1-windows-x64.zip",
-       "size": 5506373,
-       "unpacked_size": 10083222,
-       "sha256": "d475b22d7aeb7baf5801117381a8369cb193c219b337cdb2cc5418224ecaffdf"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-nscripter-r2/nscripter-r2-windows-x64.zip",
+       "size": 5506445,
+       "unpacked_size": 10083734,
+       "sha256": "e2c0f8ae960df3771633aeadaa4e37a59b20b35f4eb528552e865ec92071907b"
       }
      },
      "upstream_version": "0.1.0",
      "api_version": 1,
      "min_program": "0.8.2",
-     "source_commit": "845059ca14dbdba8db7a0b953a53ee169f0ba01d",
-     "source_tag": "cores-nscripter-r1",
-     "notes": "This new core plays NScripter visual novels on Windows, Linux and Android. Add the folder with the game's .exe and its script file to your games folder.\n\nScripts are available for Tsukihime (月姫), Kagetsu Tohya (歌月十夜), Kanwa Tsukihime (閑話月姫), Narcissu (ナルキッソス), Narcissu -Side 2nd- and the 2019 trial of Umineko (うみねこのなく頃に). The full Umineko has not been tried.\n\nThere are no save states, so save from the game's own menu. Open it by right-clicking, or by tapping the trackpad with two fingers on Android. Tsukihime and Kagetsu Tohya have no music unless the CD's audio tracks are saved in the game's folder.\n\nNeeds Furoshiki 0.8.2 or later."
+     "source_commit": "280c7efcea19e3acee4976833214d6f1e3cf4b71",
+     "source_tag": "cores-nscripter-r2",
+     "notes": "Fixed audio gaps when a device is slow to draw a game. The sound now plays without cutting out. This was tested on a tablet with the game slowed down on purpose, not yet on a slow phone.\n\nPlays NScripter visual novels. Add the folder containing the game's .exe and script file to your games folder. Scripts are available for Tsukihime (月姫), Kagetsu Tohya (歌月十夜), Kanwa Tsukihime (閑話月姫), Narcissu (ナルキッソス), Narcissu -Side 2nd-, and the 2019 trial of Umineko (うみねこのなく頃に). The full version of Umineko has not been tried.\n\nSave states are not supported, so save from the game's own menu. Right-click to open it, or tap the trackpad with two fingers on Android.\n\nTsukihime and Kagetsu Tohya have no music unless the CD's audio tracks are saved in the game's folder.\n\nNeeds Furoshiki 0.8.2 or later."
     }
    ],
    "console": "nscripter",
