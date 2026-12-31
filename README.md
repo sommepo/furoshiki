@@ -62,7 +62,7 @@ Furoshiki ships without bundled emulators. Download, update, roll back, or remov
 
 Small Lua **game scripts** read dialogue, speakers, furigana, and choices straight from game memory, paired with [VNDB](https://vndb.org) character cards with profiles and voice actors. Read with mouse, touch, or a controller. Change how the popup looks in the **Popup editor**. On desktop, you can replay the current line's voice with a shortcut. Some visual novels also have step-by-step guides from [VN Guide](https://github.com/kanjieater/VN-Guide). See [Reading, popups, and controller controls](docs/reading.md).
 
-<p align="center"><img src="home/publish/media/popup-names.jpg" width="760" alt="Names tab popup for 哲志 in Corpse Party (PSP) on the desktop, showing the full name 持田 哲志, role, and an open profile with the voice actor, their other games, birthday, age, and height"></p>
+<p align="center"><img src="home/publish/media/popup-names.jpg" width="760" alt="The popup's Names tab for まゆり in Steins;Gate 0 (PS Vita) on the desktop, showing the full name 椎名 まゆり, role, nicknames, and an open profile listing birthday, age, height, blood type, and voice actor 花澤 香菜 with their other games"></p>
 
 ### Lookup mode: reading with a controller
 
