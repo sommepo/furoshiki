@@ -89,18 +89,18 @@ pub struct SiglusInput {
     pub buttons: u32,
 }
 
-/// One picture of a 60 Hz display: 1 while the game goes on, 0 once it has ended itself, -1 when it
+/// One picture, `ticks` sixtieths of a second after the last one: 1 while the game goes on, 0 once it has ended itself, -1 when it
 /// failed (`siglus_error`).
 ///
 /// # Safety
 /// `player` is `siglus_open`'s.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn siglus_run(player: *mut Player, input: &SiglusInput) -> c_int {
+pub unsafe extern "C" fn siglus_run(player: *mut Player, input: &SiglusInput, ticks: u32) -> c_int {
     let input = Input {
         pointer: (input.has_pointer != 0).then_some([input.x, input.y]),
         wheel: input.wheel, buttons: input.buttons,
     };
-    guard(|| unsafe { &mut *player }.run(input)).map_or(-1, c_int::from)
+    guard(|| unsafe { &mut *player }.run(input, ticks)).map_or(-1, c_int::from)
 }
 
 /// The newest picture as XRGB8888 (blue in the lowest byte), `width * height` pixels: 1 when it was

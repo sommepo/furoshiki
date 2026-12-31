@@ -17,6 +17,8 @@ std::string SiglusGameFolder(const std::string& program);
 std::string SiglusSaveFolder(const std::string& program);
 /// Called before the engine opens the game: save sync puts the newest save in its folder.
 void SiglusStarting();
+/// How many sixtieths of a second the engine's next run covers: more than 1 when the game is late.
+unsigned SiglusTicks();
 /// The engine ran one frame: a script's on_frame runs now, with the text block as it left it.
 void SiglusFrame(uint32_t width, uint32_t height);
 void SiglusLogError(const std::string& message);

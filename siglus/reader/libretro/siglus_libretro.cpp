@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Furoshiki contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// The Siglus engine (siglus.h) as a libretro core: one retro_run is one picture of a 60 Hz
-// display and the sound of the same length.
+// The Siglus engine (siglus.h) as a libretro core: one retro_run is one picture and the
+// sound of the time since the last one: a sixtieth of a second, or several when the game is late.
 
 #include <algorithm>
 #include <cstdint>
@@ -21,6 +21,7 @@ namespace {
 constexpr double FrameRate = 60.0;
 constexpr unsigned SampleRate = 48000;
 constexpr size_t FrameSamples = SampleRate / 60;
+constexpr unsigned MaxTicks = 6;
 
 retro_environment_t g_environment{};
 retro_video_refresh_t g_video{};
@@ -195,15 +196,16 @@ RETRO_API void retro_run(void) {
         return;
     }
     const SiglusInput input = ReadInput();
-    const int going = siglus_run(g_player, &input);
+    const unsigned ticks = std::clamp(SiglusTicks(), 1u, MaxTicks);
+    const int going = siglus_run(g_player, &input, ticks);
     if (going < 0) {
         SiglusLogError(SiglusError());
     }
     siglus_picture(g_player, g_pixels.data(), g_width, g_height);
-    int16_t samples[FrameSamples * 2];
-    siglus_sound(g_player, samples, FrameSamples);
+    int16_t samples[FrameSamples * MaxTicks * 2];
+    siglus_sound(g_player, samples, FrameSamples * ticks);
     SiglusFrame(g_width, g_height);
-    g_audio(samples, FrameSamples);
+    g_audio(samples, FrameSamples * ticks);
     g_video(g_pixels.data(), g_width, g_height, static_cast<size_t>(g_width) * 4);
     if (going < 0) {
         g_environment(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);

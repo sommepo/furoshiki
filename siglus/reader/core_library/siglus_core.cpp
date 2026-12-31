@@ -272,7 +272,7 @@ ReaderLibretro::Glue MakeGlue() {
     glue.game_loaded = &GameLoaded;
     glue.game_unloading = &GameUnloading;
     glue.save_locations = &SaveLocations;
-    glue.one_frame_a_run = true;
+    glue.makes_up_late_frames = true;
     glue.pointer_is_mouse = true;
     return glue;
 }
@@ -293,6 +293,10 @@ std::string SiglusSaveFolder(const std::string& program) {
         return {};
     }
     return Utf8FromPath(PathFromUtf8(ReaderLibretro::SavesFolder()) / "Siglus" / id);
+}
+
+unsigned SiglusTicks() {
+    return ReaderLibretro::FramesDue();
 }
 
 /// The game's save folder is handed to save sync, which puts the newest save there before the

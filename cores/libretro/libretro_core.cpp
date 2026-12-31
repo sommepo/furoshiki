@@ -1019,6 +1019,8 @@ std::atomic<int> g_volume{100};
 /// Sound frames the core gave during the present retro_run: how much of the console's time it
 /// covered (the pace below).
 std::atomic<uint64_t> g_run_audio_frames{0};
+/// Frames' time that the present retro_run should cover (FramesDue).
+unsigned g_frames_due = 1;
 
 size_t AudioBatch(const int16_t* data, size_t frames) {
     g_run_audio_frames += frames;
@@ -2257,7 +2259,7 @@ void WaitUntil(std::chrono::steady_clock::time_point when) {
 class PaceAccount {
 public:
     using Clock = std::chrono::steady_clock;
-    void Frame(Clock::time_point began, Clock::time_point ran, Clock::time_point shown, bool paused) {
+    void Frame(Clock::time_point began, Clock::time_point ran, Clock::time_point shown, bool paused, uint64_t sound_frames) {
         if (paused) {
             start = {};
             return;
@@ -2268,11 +2270,13 @@ public:
             count = 0;
             run = present = longest = longest_run = lost = 0;
             stalls = 0;
+            sound = 0;
             return;
         }
         ++count;
         run += Ms(ran - began);
         present += Ms(shown - ran);
+        sound += sound_frames;
         longest = std::max(longest, Ms(began - last));
         longest_run = std::max(longest_run, Ms(ran - began));
         last = began;
@@ -2280,11 +2284,11 @@ public:
         if (seconds < 60) {
             return;
         }
-        char line[200];
+        char line[240];
         std::snprintf(line, sizeof line,
                       "pace: %.1f frames a second (a frame's run %.1f ms, showing it %.1f ms, longest frame %.0f ms, "
-                      "longest run %.0f ms; %d stalls lost %.0f ms)",
-                      count / seconds, run / count, present / count, longest, longest_run, stalls, lost);
+                      "longest run %.0f ms; %d stalls lost %.0f ms; %.0f sound frames a second)",
+                      count / seconds, run / count, present / count, longest, longest_run, stalls, lost, static_cast<double>(sound) / seconds);
         Log(READER_CORE_LOG_INFO, line);
         start = {};
     }
@@ -2306,6 +2310,7 @@ private:
     double longest{};
     double longest_run{};
     double lost{};
+    uint64_t sound{};
     int stalls{};
 };
 
@@ -2560,6 +2565,12 @@ void GameThread(std::string path) {
         g_run_audio_frames = 0;
         GrowFramebuffer();
         const auto began = Clock::now();
+        g_frames_due = 1;
+        if (g_glue->makes_up_late_frames && !g_paused.load() && g_frame_limit.load() && g_speed.load() > 0 && began > next) {
+            const double frame = 100.0 / g_speed.load() / (g_av.timing.fps > 1 ? g_av.timing.fps : 60.0);
+            const double late = std::chrono::duration<double>(began - next).count() / frame;
+            g_frames_due = 1 + static_cast<unsigned>(std::min(late, MaxFramesDue - 1.0));
+        }
         if (!g_paused.load()) {
             retro_run();
             rested = false;
@@ -2571,7 +2582,7 @@ void GameThread(std::string path) {
             RefreshDiscs(); // a game may change its disc itself
         }
         Present();
-        account.Frame(began, ran, Clock::now(), g_paused.load());
+        account.Frame(began, ran, Clock::now(), g_paused.load(), g_run_audio_frames.load());
         // At the console's own speed (or the speed the program says), unless as fast as it goes.
         const double fps = g_av.timing.fps > 1 ? g_av.timing.fps : 60.0;
         const float speed = g_speed.load();
@@ -2585,8 +2596,8 @@ void GameThread(std::string path) {
             // Between a third of a frame and four frames, so that a run that gave little or no
             // sound (a pause, a load) still goes by the frame.
             const double rate = g_av.timing.sample_rate > 0 ? g_av.timing.sample_rate : 44100.0;
-            double covered = 1.0 / fps;
-            if (const uint64_t sound = g_run_audio_frames.load(); sound > 0 && !g_glue->one_frame_a_run) {
+            double covered = g_frames_due / fps;
+            if (const uint64_t sound = g_run_audio_frames.load(); sound > 0 && !g_glue->one_frame_a_run && !g_glue->makes_up_late_frames) {
                 const double heard = static_cast<double>(sound) / rate;
                 if (heard > covered / 3 && heard < covered * 4) {
                     covered = heard;
@@ -3129,6 +3140,10 @@ const reader_core_api* MakeApi(const Glue& glue) {
     g_api.state_info = &StateInfo;
     g_api.patches = glue.patches != nullptr ? &Patches : nullptr;
     return &g_api;
+}
+
+unsigned FramesDue() {
+    return g_frames_due;
 }
 
 const reader_core_host* Host() {

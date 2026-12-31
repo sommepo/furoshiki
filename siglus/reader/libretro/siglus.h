@@ -39,7 +39,7 @@ typedef struct SiglusInput {
 SiglusPlayer* siglus_open(const char* root, const char* saves);
 void siglus_close(SiglusPlayer* player);
 void siglus_size(const SiglusPlayer* player, uint32_t* width, uint32_t* height);
-int siglus_run(SiglusPlayer* player, const SiglusInput* input);
+int siglus_run(SiglusPlayer* player, const SiglusInput* input, uint32_t ticks);
 int siglus_picture(SiglusPlayer* player, uint32_t* pixels, uint32_t width, uint32_t height);
 void siglus_sound(SiglusPlayer* player, int16_t* samples, size_t frames);
 void siglus_error(char* text, size_t size);

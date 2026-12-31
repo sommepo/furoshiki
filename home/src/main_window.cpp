@@ -66,6 +66,7 @@
 #include "scripts/script_store.h"
 #include "game_overlays.h"
 #include "backlog/choice_map.h"
+#include "reader/core/sound_buffer.h"
 #include "reader/core/emulator.h"
 #include "reader/core/engine.h"
 #include "reader/desktop/json_file.h"
@@ -304,57 +305,35 @@ QString ProfileTitle(const QString& game_id) {
 /// most: what comes beyond that pushes the oldest out (the output fell behind).
 class SoundOut final : public QIODevice {
 public:
-    // A core makes its sound by its own clock, the output plays it by the sound card's: the two
-    // never quite agree, so what waits grows or shrinks. Cutting what grew too much was a click,
-    // and what waited too long made the sound late. Instead each piece is played a hair faster or
-    // slower (at most MaxStretch, which nobody hears) so that what waits stays near TargetMs.
     void Push(const int16_t* samples, size_t frames, uint32_t rate) {
-        std::scoped_lock lock{mutex};
-        if (rate != sound_rate) {
-            sound_rate = rate;
-            buffer.clear();
-            primed = false;
-            phase = 0;
-        }
-        const double target = rate * TargetMs / 1000.0;
-        const double waiting = static_cast<double>(buffer.size() / 4);
-        // Above the target: more input per output frame, fewer frames out.
-        const double step = 1.0 + std::clamp((waiting - target) / target, -1.0, 1.0) * MaxStretch;
-        const auto at = [&](qint64 i, int channel) -> double {
-            return i == 0 ? last[channel] : samples[(i - 1) * 2 + channel];
-        };
-        QByteArray out;
-        out.reserve(static_cast<qsizetype>(frames / step + 2) * 4);
-        double position = phase; // 0 is the last frame of the piece before
-        const auto count = static_cast<qint64>(frames);
-        while (position < count) {
-            const auto i = static_cast<qint64>(position);
-            const double fraction = position - i;
-            for (int channel = 0; channel < 2; ++channel) {
-                const double value = at(i, channel) * (1 - fraction) + at(i + 1, channel) * fraction;
-                const auto sample = static_cast<int16_t>(std::clamp(value, -32768.0, 32767.0));
-                out.append(reinterpret_cast<const char*>(&sample), 2);
-            }
-            position += step;
-        }
-        phase = position - count;
-        if (count > 0) {
-            last[0] = samples[(count - 1) * 2];
-            last[1] = samples[(count - 1) * 2 + 1];
-        }
-        buffer.append(out);
-        given += count;
-        // Only if the two clocks are far apart (a core paused, a hitch) is anything cut.
-        const qsizetype most = static_cast<qsizetype>(rate) * 4 * MostMs / 1000 / 4 * 4;
-        if (buffer.size() > most) {
-            buffer.remove(0, (buffer.size() - most) / 4 * 4);
-            ++cuts;
-        }
-        Account();
+        sound.Push(samples, frames, rate);
+        Account(rate);
     }
+    void Clear() {
+        sound.Clear();
+    }
+    /// The output played all it had (its state went idle): it waits for the cushion again.
+    void RanDry() {
+        sound.RanDry();
+    }
+
+protected:
+    // Only the audio that is there: silence after it would be a gap when a piece arrives late,
+    // and the output's own 100 ms buffer absorbs that.
+    qint64 readData(char* data, qint64 size) override {
+        return static_cast<qint64>(sound.Pull(reinterpret_cast<int16_t*>(data), static_cast<size_t>(size / 4)) * 4);
+    }
+    qint64 writeData(const char*, qint64) override {
+        return -1;
+    }
+    [[nodiscard]] qint64 bytesAvailable() const override {
+        return static_cast<qint64>(sound.Ready() * 4) + QIODevice::bytesAvailable();
+    }
+
+private:
     /// Once a minute, in the log: how often the sound ran dry or had to be cut, and how much
     /// waited; what a click on someone's computer is to be read from.
-    void Account() {
+    void Account(uint32_t rate) {
         if (!counted.isValid()) {
             counted.start();
             return;
@@ -362,91 +341,19 @@ public:
         if (counted.elapsed() < 60000) {
             return;
         }
-        if (dry > 0 || cuts > 0) {
+        const Reader::SoundBuffer::Counts counts = sound.TakeCounts();
+        if (counts.dry > 0 || counts.cuts > 0) {
             // What the core gave, against its rate: below it, the core is slower than the console.
-            qInfo("sound: ran dry %d times, cut %d times in the last minute (%lld ms waiting; the core gave "
+            qInfo("sound: ran dry %d times, cut %d times in the last minute (%d ms waiting; the core gave "
                   "%lld frames a second at %u)",
-                  dry, cuts, static_cast<long long>(buffer.size() / 4 * 1000 / std::max<uint32_t>(sound_rate, 1)),
-                  static_cast<long long>(given * 1000 / std::max<qint64>(counted.elapsed(), 1)), sound_rate);
+                  counts.dry, counts.cuts, sound.WaitingMs(),
+                  static_cast<long long>(counts.given * 1000 / std::max<qint64>(counted.elapsed(), 1)), rate);
         }
-        dry = 0;
-        given = 0;
-        cuts = 0;
         counted.restart();
     }
-    void Clear() {
-        std::scoped_lock lock{mutex};
-        buffer.clear();
-        primed = false;
-    }
-    /// The output played all it had (its state went idle): it waits for the cushion again.
-    void RanDry() {
-        std::scoped_lock lock{mutex};
-        if (primed) {
-            ++dry;
-            primed = false;
-        }
-    }
 
-protected:
-    // Core audio arrives in uneven frame-sized chunks (for example, pairs of frames spaced
-    // roughly 1/30 s apart on Windows). The output's 100 ms buffer absorbs that jitter: return
-    // only available audio rather than padding with silence, which would create audible gaps when
-    // a chunk arrives late. Wait until CushionMs of audio is buffered on startup and after an
-    // underrun (RanDry), then fade in over FadeFrames.
-    qint64 readData(char* data, qint64 size) override {
-        std::scoped_lock lock{mutex};
-        if (!primed) {
-            return 0;
-        }
-        const qint64 have = std::min<qint64>(size / 4 * 4, buffer.size());
-        std::memcpy(data, buffer.constData(), static_cast<size_t>(have));
-        buffer.remove(0, have);
-        if (starting) {
-            auto* frames = reinterpret_cast<int16_t*>(data);
-            const qint64 fade = std::min<qint64>(FadeFrames, have / 4);
-            for (qint64 i = 0; i < fade; ++i) {
-                frames[i * 2] = static_cast<int16_t>(frames[i * 2] * i / fade);
-                frames[i * 2 + 1] = static_cast<int16_t>(frames[i * 2 + 1] * i / fade);
-            }
-            starting = have == 0;
-        }
-        return have;
-    }
-    qint64 writeData(const char*, qint64) override {
-        return -1;
-    }
-    [[nodiscard]] qint64 bytesAvailable() const override {
-        std::scoped_lock lock{mutex};
-        if (!primed) {
-            const qint64 cushion = static_cast<qint64>(sound_rate) * 4 * CushionMs / 1000 / 4 * 4;
-            if (buffer.size() < cushion) {
-                return QIODevice::bytesAvailable();
-            }
-            primed = true;
-            starting = true;
-        }
-        return buffer.size() / 4 * 4 + QIODevice::bytesAvailable();
-    }
-
-private:
-    static constexpr qint64 CushionMs = 80;
-    static constexpr qint64 FadeFrames = 64;
-    // What waits here beyond the output's own buffer, which it keeps full.
-    static constexpr double TargetMs = 20;
-    static constexpr qint64 MostMs = 250;
-    static constexpr double MaxStretch = 0.005;
-    double phase{};
-    double last[2]{};
-    int dry{};
-    int cuts{};
-    qint64 given{}; ///< Frames the core gave since the last account
+    mutable Reader::SoundBuffer sound{{.cushion_ms = 80, .target_ms = 20, .most_ms = 250}};
     QElapsedTimer counted;
-    mutable std::mutex mutex;
-    mutable bool starting{};
-    QByteArray buffer;
-    uint32_t sound_rate{44100};
-    mutable bool primed{};
 };
 
 void MainWindow::PlaySound(const int16_t* samples, size_t frames, uint32_t rate) {

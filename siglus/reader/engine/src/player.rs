@@ -31,7 +31,8 @@ const KEYS: [VmKey; 9] = [
 
 struct Slot {
     buffer: wgpu::Buffer,
-    ready: Option<mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>>,
+    /// The copy into the buffer, and what tells that it can be read.
+    ready: Option<(wgpu::SubmissionIndex, mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>)>,
 }
 
 struct Screen {
@@ -92,18 +93,20 @@ impl Screen {
             },
             wgpu::Extent3d { width: self.size[0], height: self.size[1], depth_or_array_layers: 1 },
         );
-        self.queue.submit([encoder.finish()]);
+        let copy = self.queue.submit([encoder.finish()]);
         let (tell, ready) = mpsc::channel();
         slot.buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| { let _ = tell.send(result); });
-        slot.ready = Some(ready);
+        slot.ready = Some((copy, ready));
         self.next = 1 - self.next;
     }
 
     /// The older of the pictures on their way, as blue, green, red and a fourth byte for each pixel.
     fn receive(&mut self, pixels: &mut [u8]) -> Result<bool> {
         let slot = &mut self.slots[self.next];
-        let Some(ready) = slot.ready.take() else { return Ok(false) };
-        self.device.poll(wgpu::PollType::wait_indefinitely()).context("the graphics device stopped")?;
+        let Some((copy, ready)) = slot.ready.take() else { return Ok(false) };
+        // Only this picture's copy: a wait without an index is for the newest submission, the picture
+        // that was sent a moment ago.
+        self.device.poll(wgpu::PollType::Wait { submission_index: Some(copy), timeout: None }).context("the graphics device stopped")?;
         ready.recv().context("the picture was lost")??;
         {
             let view = slot.buffer.slice(..).get_mapped_range()?;
@@ -122,7 +125,8 @@ pub struct Player {
     engine: SiglusHost,
     screen: Screen,
     input: Input,
-    pictures: u64,
+    /// Sixtieths of a second since the game was opened.
+    ticks: u64,
 }
 
 impl Player {
@@ -135,7 +139,7 @@ impl Player {
         log::info!("draws with {}", screen.name);
         let engine = SiglusHost::new_with_renderer_sync(config, renderer)?;
         crate::block::reset(screen.size);
-        Ok(Self { engine, screen, input: Input::default(), pictures: 0 })
+        Ok(Self { engine, screen, input: Input::default(), ticks: 0 })
     }
 
     pub fn size(&self) -> [u32; 2] { self.screen.size }
@@ -162,13 +166,14 @@ impl Player {
         self.input = Input { pointer: input.pointer.or(self.input.pointer), ..input };
     }
 
-    /// One picture of a 60 Hz display: false once the game has ended itself.
-    pub fn run(&mut self, input: Input) -> Result<bool> {
+    /// One picture, `ticks` sixtieths of a second after the last one: false once the game has ended itself.
+    pub fn run(&mut self, input: Input, ticks: u32) -> Result<bool> {
         self.apply(input);
-        // 16, 17 and 17 ms: 50 ms for three pictures.
-        let step = if self.pictures.is_multiple_of(3) { 16 } else { 17 };
-        self.pictures += 1;
-        if self.engine.step(step)? { return Ok(false); }
+        // Whole milliseconds that add up to 50 for three ticks.
+        let ms = |ticks: u64| ticks * 50 / 3;
+        let step = ms(self.ticks + u64::from(ticks)) - ms(self.ticks);
+        self.ticks += u64::from(ticks);
+        if self.engine.step(step as u32)? { return Ok(false); }
         self.screen.send();
         crate::block::publish(self.engine.reader_texts());
         Ok(true)

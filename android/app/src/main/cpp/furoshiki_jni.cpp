@@ -37,6 +37,7 @@
 #include "ocr/area_pad.h"
 #include "install_discs.h"
 #include "reader/core/audio_tap.h"
+#include "reader/core/sound_buffer.h"
 #include "reader/core/console.h"
 #include "reader/core/emulator.h"
 #include "reader/core/engine.h"
@@ -135,23 +136,21 @@ void FillPad(uint32_t port, reader_core_pad& state) {
 
 // ---- The game's sound ----
 
-/// What a core made from a libretro build plays (reader_core_host.play). A frame that does not
-/// fit is dropped rather than waited for: the core's thread keeps the game's time.
+/// What a core without a sound output of its own plays (reader_core_host.play). The core's pieces
+/// come unevenly, so they wait in a buffer from which the output takes what it needs.
 class Sound {
 public:
     void Play(const int16_t* samples, size_t frames, uint32_t rate) {
         std::scoped_lock lock{mutex};
-        if (stream == nullptr || rate != stream_rate) {
+        // Made again for another rate, and when the output was taken away (Bluetooth earbuds
+        // that connect or disconnect).
+        if (stream == nullptr || rate != stream_rate || AAudioStream_getState(stream) == AAUDIO_STREAM_STATE_DISCONNECTED) {
             Open(rate);
         }
-        if (stream != nullptr && !paused) {
-            const aaudio_result_t wrote = AAudioStream_write(stream, samples, static_cast<int32_t>(frames), 0);
-            // Reopen the AAudio stream if the output route disconnects (e.g. Bluetooth earbuds
-            // connecting or disconnecting), since writes to a disconnected stream keep failing.
-            if (wrote == AAUDIO_ERROR_DISCONNECTED || AAudioStream_getState(stream) == AAUDIO_STREAM_STATE_DISCONNECTED) {
-                Open(rate);
-            }
+        if (!paused) {
+            buffer.Push(samples, frames, rate);
         }
+        Account(rate);
     }
     void Pause(bool pause) {
         std::scoped_lock lock{mutex};
@@ -162,6 +161,18 @@ public:
     }
 
 private:
+    static aaudio_data_callback_result_t Fill(AAudioStream*, void* user, void* data, int32_t frames) {
+        auto& buffer = static_cast<Sound*>(user)->buffer;
+        auto* out = static_cast<int16_t*>(data);
+        const size_t wanted = static_cast<size_t>(frames);
+        const size_t have = buffer.Pull(out, wanted);
+        if (have < wanted) {
+            std::fill(out + have * 2, out + wanted * 2, int16_t{0});
+            buffer.RanDry();
+        }
+        return AAUDIO_CALLBACK_RESULT_CONTINUE;
+    }
+
     void Open(uint32_t rate) {
         if (stream != nullptr) {
             AAudioStream_close(stream);
@@ -176,6 +187,7 @@ private:
         AAudioStreamBuilder_setSampleRate(builder, static_cast<int32_t>(rate));
         AAudioStreamBuilder_setUsage(builder, AAUDIO_USAGE_GAME);
         AAudioStreamBuilder_setContentType(builder, AAUDIO_CONTENT_TYPE_SONIFICATION);
+        AAudioStreamBuilder_setDataCallback(builder, &Fill, this);
         if (AAudioStreamBuilder_openStream(builder, &stream) == AAUDIO_OK) {
             stream_rate = rate;
             if (!paused) {
@@ -187,10 +199,31 @@ private:
         AAudioStreamBuilder_delete(builder);
     }
 
+    /// Once a minute, in the log, when the sound had gaps or was cut.
+    void Account(uint32_t rate) {
+        const auto now = std::chrono::steady_clock::now();
+        const double seconds = std::chrono::duration<double>(now - counted).count();
+        if (seconds < 60) {
+            return;
+        }
+        const Reader::SoundBuffer::Counts counts = buffer.TakeCounts();
+        // Longer than a minute: the game was paused or has just started.
+        if (seconds < 62 && (counts.dry > 0 || counts.cuts > 0)) {
+            __android_log_print(ANDROID_LOG_INFO, "Furoshiki",
+                                "sound: ran dry %d times, cut %d times in the last minute (%d ms waiting; the core gave "
+                                "%.0f frames a second at %u)",
+                                counts.dry, counts.cuts, buffer.WaitingMs(), static_cast<double>(counts.given) / seconds, rate);
+        }
+        counted = now;
+    }
+
     std::mutex mutex;
     AAudioStream* stream = nullptr;
     uint32_t stream_rate = 0;
     bool paused = false;
+    std::chrono::steady_clock::time_point counted{};
+    // The output fills its own buffer with silence at the start, so the whole reserve is here.
+    Reader::SoundBuffer buffer{{.cushion_ms = 60, .target_ms = 60, .most_ms = 200}};
 };
 
 Sound g_sound;

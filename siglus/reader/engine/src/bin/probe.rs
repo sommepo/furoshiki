@@ -14,7 +14,7 @@ impl Probe {
         let (start, mut busy, mut slowest, mut loudest) = (Instant::now(), 0, 0, 0.0f32);
         for _ in 0..pictures {
             let before = Instant::now();
-            if !self.player.run(input)? { println!("the game ended itself"); return Ok(false); }
+            if !self.player.run(input, 1)? { println!("the game ended itself"); return Ok(false); }
             self.player.picture(&mut self.pixels)?;
             let mut sound = [[0.0; 2]; 800];
             self.player.sound(&mut sound)?;

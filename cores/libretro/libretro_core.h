@@ -95,6 +95,9 @@ struct Glue {
     /// Each retro_run is one of the console's frames, whatever sound it gave (PPSSPP's: its
     /// sound comes from a thread of its own, unevenly over the runs): paced by the frame alone.
     bool one_frame_a_run = false;
+    /// One retro_run can cover several frames' time: it asks FramesDue() and gives that much
+    /// sound. On a slow device the game then skips pictures and keeps its speed and its sound.
+    bool makes_up_late_frames = false;
     /// The pointer's buttons are also the mouse's (RETRO_DEVICE_MOUSE): its press the left
     /// button, its second button the right. For a core that takes the pointer's place and the
     /// mouse's buttons, as a PC game engine's does. The mouse's own moves stay 0.
@@ -127,6 +130,11 @@ const std::string& SavesFolder();
 const std::string& SystemFolder();
 /// The folder the core's own library is in (where a package puts files a core brings along).
 std::string CoreFolder();
+
+/// How many frames' time the retro_run in progress should cover, for a glue with
+/// makes_up_late_frames: 1 while the game keeps up, more when it is late.
+constexpr unsigned MaxFramesDue = 6;
+unsigned FramesDue();
 
 /// Queue a verified transition from the boot disc. Leave an open tray or a manual change alone.
 void RequestPlayDisc(const std::string& id);

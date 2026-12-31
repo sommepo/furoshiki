@@ -78,6 +78,7 @@ add_executable(reader_logic_tests EXCLUDE_FROM_ALL
 	${READER_SHARED}/backlog/tests/new_words.cpp
 	${READER_SHARED}/backlog/tests/session_audio.cpp
 	${READER_SHARED}/sound/tests/speech_detector.cpp
+	${READER_SHARED}/sound/tests/sound_buffer.cpp
 	${READER_SHARED}/guides/tests/vn_guide.cpp
 	${READER_SHARED}/jiten/tests/jiten_account.cpp
 	${READER_SHARED}/text/tests/open_line.cpp
