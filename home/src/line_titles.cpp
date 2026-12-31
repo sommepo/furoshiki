@@ -295,6 +295,21 @@ QList<Box> AreasOf(const CoreGame& game) {
     return out;
 }
 
+QList<Box> AreasForEditor(const CoreGame& game) {
+    if (HasAreas(game)) {
+        return AreasOf(game);
+    }
+    if (game.console == QStringLiteral("psp") && game.id == QStringLiteral("ULJM05941")) {
+        // Bullet Butlers: the dialogue box above the page indicator.
+        return {{QRectF(0.025, 0.63, 0.94, 0.30), false}};
+    }
+    if (game.console == QStringLiteral("siglus") && game.id == QStringLiteral("SIGLUS_67A89228")) {
+        // Summer Pockets REFLECTION BLUE: the opening captions are outside the message window.
+        return {{QRectF(0.08, 0.455, 0.84, 0.09), false}};
+    }
+    return {};
+}
+
 void SetAreas(CoreGame& game, const QList<Box>& drawn) {
     game.area = QRectF();
     game.more.clear();

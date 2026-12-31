@@ -5712,7 +5712,7 @@ void MainWindow::AskCoreArea() {
         }
         StopCoreOcr();
         const Lines::CoreGame game = PlayingCoreGame();
-        const QList<Lines::Box> boxes = Lines::AreasOf(game);
+        const QList<Lines::Box> boxes = Lines::AreasForEditor(game);
         // Furoshiki's page over the game, which stands still meanwhile (as its settings pages do).
         ReaderUi::ProgramPaused(true);
         ReaderUi::SetScreenShown(false);

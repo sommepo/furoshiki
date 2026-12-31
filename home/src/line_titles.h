@@ -156,6 +156,9 @@ struct Sources {
 /// A core game's text areas in the order they were drawn: `area` first where it has one (read by
 /// itself), then `more`.
 [[nodiscard]] QList<Box> AreasOf(const CoreGame& game);
+/// The area editor starts with the player's boxes, or a suggested area for known releases.
+/// A suggestion is saved only when the player accepts it.
+[[nodiscard]] QList<Box> AreasForEditor(const CoreGame& game);
 /// Puts drawn text areas into a core game: the first one read by itself becomes `area`, the others
 /// `more`. A game whose areas are all read on request (one that a game script reads too) has no
 /// `area`.

@@ -38,6 +38,8 @@ Engines are kept in Furoshiki's data folder, so updating Furoshiki (by hand or w
 
 If you start a console game without a script and no OCR engine is installed yet, Furoshiki offers to download `meikiocr` right inside the game and then asks where the text box is. You can also turn on OCR or edit text areas anytime in **Game menu** (`F1`) › **Reading** (*Use OCR for this game* and *Set OCR text area…*), including extra on-request areas triggered with `Ctrl+Shift+R` for menus or status screens.
 
+When you first choose *Set OCR text area…* for **Bullet Butlers** (PSP, `ULJM05941`), the box starts over the dialogue at the bottom. For **Summer Pockets REFLECTION BLUE** (Siglus, `SIGLUS_67A89228`), it covers the centered opening captions that the engine script misses. Adjust the box while the text is visible, then accept it. Reopening the editor shows your saved areas.
+
 ## Library, search, and themes
 
 Games appear as box spines on a shelf. Selecting a spine opens its cover, reading totals, recent activity, and a launch button. Press `Enter` to open the full detail page, and `Enter` again to launch. Switch between *Spine shelf*, *Case stage*, and *Cover flow* under **Settings › Library › Library layout**.

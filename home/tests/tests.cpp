@@ -1818,6 +1818,27 @@ int main(int argc, char** argv) {
                 moved = Lines::Load(old.path()).ocr;
                 CHECK(moved.where == Lines::OcrOnService && moved.builtin_engine == Lines::BuiltInScreenAi); // a choice made since stays
             }
+            // Area suggestions are local to the editor. A saved area, even one read only on
+            // request, takes precedence. Matching the ID on a different core is not enough.
+            {
+                Lines::CoreGame game;
+                game.console = QStringLiteral("psp");
+                game.id = QStringLiteral("ULJM05941");
+                const auto dialogue = Lines::AreasForEditor(game);
+                CHECK(dialogue.size() == 1 && !dialogue[0].ask && dialogue[0].rect == QRectF(0.025, 0.63, 0.94, 0.30));
+                CHECK(!Lines::HasAreas(game));
+                game.console = QStringLiteral("siglus");
+                CHECK(Lines::AreasForEditor(game).isEmpty());
+                game.id = QStringLiteral("SIGLUS_67A89228");
+                const auto captions = Lines::AreasForEditor(game);
+                CHECK(captions.size() == 1 && !captions[0].ask && captions[0].rect == QRectF(0.08, 0.455, 0.84, 0.09));
+                const QRectF custom(0.3, 0.2, 0.5, 0.4);
+                Lines::SetAreas(game, {{custom, true}});
+                const auto saved = Lines::AreasForEditor(game);
+                CHECK(saved.size() == 1 && saved[0].ask && saved[0].rect == custom);
+                Lines::SetAreas(game, {{custom, false}});
+                CHECK(Lines::AreasForEditor(game).value(0).rect == custom);
+            }
             // Drawn text areas: the first read by itself is the game's area; beside a game script
             // every area may be read on request, and the game then has no area of its own.
             {
