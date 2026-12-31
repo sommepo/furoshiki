@@ -19,6 +19,9 @@ if(HOME_PUBLIC)
 else()
 	set(HOME_BUNDLE_SCRIPTS_DEFAULT ON)
 endif()
+# Features that are on the roadmap: Open up the line, the earlier lines behind "Looked up" and Skip to
+# unread text (docs/guide/publishing.md). Off in every build that is used.
+option(HOME_ROADMAP_FEATURES "Features on the roadmap" OFF)
 option(HOME_BUNDLE_SCRIPTS "Game scripts and names dictionaries built in" ${HOME_BUNDLE_SCRIPTS_DEFAULT})
 # The version shown in Settings, in logs and in the Windows file's properties. A release passes
 # -DFUROSHIKI_VERSION=<semver>. Any other build is "<../VERSION's number> dev", which is no
@@ -40,7 +43,7 @@ add_library(home_core STATIC src/library.cpp src/library.h
 	# Reading statistics shared between devices through a synced folder.
 	src/shared_stats.cpp src/shared_stats.h
 	# Diagnostic log export for bug reports (Settings -> Share log).
-	src/downloads.cpp src/downloads.h src/settings_file.cpp src/settings_file.h src/log_report.cpp src/log_report.h
+	src/saved_pages.cpp src/saved_pages.h src/downloads.cpp src/downloads.h src/settings_file.cpp src/settings_file.h src/log_report.cpp src/log_report.h
 	src/popup_style.cpp src/popup_style.h
 	src/popup_controls.cpp src/popup_controls.h
 	# Visual popup customiser configuration without raw CSS.
@@ -128,11 +131,15 @@ set_source_files_properties(src/core_shelf.cpp src/feedback_dialog.cpp src/home_
 # App icon geometry and colours (icon/icon.json; tools/icon.py generates derived assets).
 # The other words a setting is found by, shared with the Android app.
 qt_add_resources(home_core "search_words" PREFIX "/settings" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/settings" FILES ../shared/settings/search_words.json)
+# The games that VN Guide has a guide for (tools/guides-index.py).
+qt_add_resources(home_core "vn_guides" PREFIX "/guides" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/guides" FILES ../shared/guides/vn_guides.json)
 qt_add_resources(home_core "icon" PREFIX "/icon" BASE "${CMAKE_CURRENT_SOURCE_DIR}/icon" FILES icon/icon.json)
 # Core setting groups shared with the Android app (cores/setting_groups.json) and the
 # Agent host shim (hooks/agent_host.js) prepended to bundled hook scripts.
 qt_add_resources(home_core "setting_groups" PREFIX "/cores" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../cores" FILES ../cores/setting_groups.json)
 qt_add_resources(home_core "hooks" PREFIX "/hooks" BASE "${CMAKE_CURRENT_SOURCE_DIR}/hooks" FILES hooks/agent_host.js)
+# What tells voices from music, for condensed audio.
+qt_add_resources(home_core "speech" PREFIX "/sound" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/sound" FILES ../shared/sound/speech_detector.bin)
 if(NOT HOME_PUBLIC)
 	target_sources(home_core PRIVATE src/pairing.cpp src/pairing.h)
 endif()
@@ -140,9 +147,9 @@ endif()
 # Use standard main() directly rather than Qt's Windows entry point (which previously hung on
 # startup); -mwindows suppresses the console window on Windows.
 add_executable(reader-home src/window_sizing.cpp src/window_sizing.h src/add_strip.cpp src/add_strip.h src/main.cpp src/home_window.cpp src/home_window.h
-	src/box_art_box.cpp src/box_art_box.h src/dictionary_panel.cpp src/dictionary_panel.h src/scripts_panel.cpp src/scripts_panel.h
+	src/box_art_box.cpp src/box_art_box.h src/dictionary_panel.cpp src/dictionary_panel.h src/filter_menu.cpp src/filter_menu.h src/scripts_panel.cpp src/scripts_panel.h
 	src/cores_panel.cpp src/cores_panel.h src/core_shelf.h src/saves_panel.cpp src/saves_panel.h src/ocr_panel.cpp src/ocr_panel.h
-	src/ask_card.cpp src/ask_card.h src/look_paint.cpp src/look_paint.h src/paint_util.h src/page_theme.h
+	src/session_sound.cpp src/session_sound.h src/reading_log.cpp src/reading_log.h src/ask_card.cpp src/ask_card.h src/look_paint.cpp src/look_paint.h src/paint_util.h src/page_theme.h
 	src/steam_pad.cpp src/steam_pad.h)
 target_link_libraries(reader-home PRIVATE home_core Qt6::Widgets)
 # Settings › Saves reads the consoles' folders through the shared index (saves_panel.cpp).
@@ -167,6 +174,7 @@ qt_add_resources(home_core "art_preview" PREFIX "/art" BASE "${CMAKE_CURRENT_SOU
 # Title metadata records (../titles/*.json, docs/titles.md) used to display English titles on the shelf.
 file(GLOB HOME_TITLE_RECORDS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../titles/*.json"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../titles/names/*.json"
+	"${CMAKE_CURRENT_SOURCE_DIR}/../titles/cast/vndb.json"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../titles/summaries-ja/*.json")
 if(NOT HOME_PUBLIC)
 	file(GLOB HOME_DEV_SUMMARIES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../titles/summaries/*.json")
@@ -200,9 +208,13 @@ qt_add_resources(reader-home "shelf" PREFIX "/shelf" BASE "${CMAKE_CURRENT_SOURC
 qt_add_resources(reader-home "controllers" PREFIX "/controllers" BASE "${CMAKE_CURRENT_SOURCE_DIR}/../shared/controllers" FILES ../shared/controllers/controllers.json ../shared/controllers/pads.bin)
 # Bundle SDL_GameControllerDB (zlib licence, copied from PPSSPP) beside the executable for MainWindow to load at startup.
 configure_file(../ppsspp/assets/gamecontrollerdb.txt "${CMAKE_CURRENT_BINARY_DIR}/gamecontrollerdb.txt" COPYONLY)
+if(HOME_ROADMAP_FEATURES AND NOT HOME_PUBLIC)
+	target_compile_definitions(home_core PUBLIC READER_ROADMAP_FEATURES)
+endif()
 if(HOME_PUBLIC)
-	# Line explanation, save sync, and the text server are dev-only.
-	target_compile_definitions(home_core PUBLIC HOME_PUBLIC READER_NO_SAVE_SYNC READER_NO_TEXT_SERVER READER_NO_EXPLAIN)
+	# Line explanation, save sync, the text server and the features of home/docs/guide/publishing.md,
+	# "Features of the dev line", are dev-only.
+	target_compile_definitions(home_core PUBLIC HOME_PUBLIC READER_NO_SAVE_SYNC READER_NO_TEXT_SERVER READER_NO_EXPLAIN READER_NO_DEV_FEATURES)
 endif()
 if(WIN32)
 	enable_language(RC)
@@ -342,7 +354,7 @@ endif()
 	# SDL2 for gamepad input (main_window.cpp) and the Steam Controller virtual joystick bridge (reader_steam.cpp).
 	find_package(SDL2 REQUIRED)
 	set(HOME_READER_QT)
-	foreach(name audio_prompt card_sample lookup_flow lookup_popup popup_web reader_control reader_controller
+	foreach(name audio_prompt card_sample line_voice lookup_flow lookup_popup new_word_lines open_line_flow open_line_view popup_web reader_control reader_controller
 			reader_crt_frame reader_crt_page reader_cursor reader_dialogs reader_games reader_link
 			reader_media reader_overlay reader_pad reader_session reader_steam)
 		list(APPEND HOME_READER_QT ${HOME_READER}/qt/${name}.cpp ${HOME_READER}/qt/${name}.h)
@@ -464,7 +476,7 @@ endif()
 		find_package(Python3 COMPONENTS Interpreter QUIET)
 		set(HOME_TITLES "${CMAKE_CURRENT_SOURCE_DIR}/../titles")
 		file(GLOB HOME_TITLE_FILES CONFIGURE_DEPENDS "${HOME_TITLES}/*.json" "${HOME_TITLES}/names/*.json"
-			"${HOME_TITLES}/notes/*.json")
+			"${HOME_TITLES}/notes/*.json" "${HOME_TITLES}/cast/*.json")
 		set(HOME_NAMES_DIR "${CMAKE_CURRENT_BINARY_DIR}/names")
 		if(Python3_Interpreter_FOUND AND HOME_TITLE_FILES)
 			file(REMOVE_RECURSE "${HOME_NAMES_DIR}")
@@ -491,7 +503,8 @@ endif()
 		src/hdr_display.cpp src/hdr_display.h
 		src/reader_rows.cpp src/reader_rows.h
 		src/line_source.cpp src/line_source.h src/text_strip.cpp src/text_strip.h src/companion_window.cpp src/companion_window.h
-		src/ocr_source.cpp src/ocr_source.h src/core_ocr.cpp src/core_ocr.h src/ocr_overlay.cpp src/ocr_overlay.h src/global_key.cpp src/global_key.h src/choice_picker.cpp src/choice_picker.h src/game_overlays.cpp src/game_overlays.h src/jiten_list.cpp src/jiten_list.h src/often_words.cpp src/often_words.h src/controller_map.cpp src/controller_map.h src/controller_screen.cpp src/controller_screen.h src/pad_picture.cpp src/pad_picture.h
+		src/ocr_source.cpp src/ocr_source.h src/core_ocr.cpp src/core_ocr.h src/ocr_overlay.cpp src/ocr_overlay.h src/global_key.cpp src/global_key.h src/choice_picker.cpp src/choice_picker.h src/section_menu.cpp src/section_menu.h src/game_overlays.cpp src/game_overlays.h src/choices_overlay.cpp src/choices_overlay.h src/jiten_list.cpp src/jiten_list.h src/often_words.cpp src/often_words.h src/controller_map.cpp src/controller_map.h src/controller_screen.cpp src/controller_screen.h src/pad_picture.cpp src/pad_picture.h
+		src/guide_window.cpp src/guide_window.h src/vn_guides.cpp src/vn_guides.h
 		src/pad_setup.cpp src/pad_setup.h
 		src/pad_shortcuts.cpp src/pad_shortcuts.h
 		src/hook_source.cpp src/hook_source.h src/hook_try.cpp src/hook_try.h
@@ -499,11 +512,11 @@ endif()
 		# System audio capture for Anki cards without OBS (Windows WASAPI loopback).
 		src/loopback_audio.cpp src/loopback_audio.h)
 	target_link_libraries(reader-home PRIVATE home_reader)
-	# Feedback submission dialog and paired playthrough guide viewer; dev-only and omitted
+	# Feedback submission dialog; dev-only and omitted
 	# from published builds.
 	if(NOT HOME_PUBLIC)
 		target_sources(reader-home PRIVATE src/settings_window.cpp src/settings_window.h src/settings_pages.cpp # save sync's window
-			src/feedback_dialog.cpp src/feedback_dialog.h src/guide_window.cpp src/guide_window.h)
+			src/feedback_dialog.cpp src/feedback_dialog.h)
 	endif()
 
 	add_executable(reader-home-cores-tests tests/cores_test.cpp
@@ -528,8 +541,9 @@ endif()
 	add_dependencies(reader-home-cores-tests reader_core_test)
 	# The settings panels that change or delete a reader's data, on files of the test's own.
 	add_executable(reader-home-panels-tests tests/panels_test.cpp src/ask_card.cpp src/ask_card.h
-		src/dictionary_panel.cpp src/dictionary_panel.h src/dictionary_shelf.cpp src/dictionary_shelf.h
-		src/saves_panel.cpp src/saves_panel.h src/jiten_list.cpp src/jiten_list.h)
+		src/dictionary_panel.cpp src/dictionary_panel.h src/dictionary_shelf.cpp src/dictionary_shelf.h src/filter_menu.cpp src/filter_menu.h
+		src/saves_panel.cpp src/saves_panel.h src/jiten_list.cpp src/jiten_list.h
+		src/choice_picker.cpp src/choice_picker.h src/section_menu.cpp src/section_menu.h)
 	target_link_libraries(reader-home-panels-tests PRIVATE home_reader QuaZip::QuaZip)
 	if(TARGET zlibstatic)
 		target_include_directories(reader-home-panels-tests PRIVATE "${HOME_CORE_ZLIB_SOURCE}" "${HOME_CORE_ZLIB_BINARY}")
@@ -542,7 +556,7 @@ endif()
 	target_link_libraries(identify-compare PRIVATE home_cores)
 	# Replays recordings through their scripts with no game (reader/core/recording.h).
 	add_executable(reader-replay tests/replay_tool.cpp)
-	target_link_libraries(reader-replay PRIVATE reader_engine)
+	target_link_libraries(reader-replay PRIVATE reader_engine reader_logic)
 	# A core's core.json, for its zip (tools/core-zip.py).
 	add_executable(core-json tests/core_json_tool.cpp)
 	target_link_libraries(core-json PRIVATE home_cores)

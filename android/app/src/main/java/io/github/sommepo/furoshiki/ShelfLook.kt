@@ -107,6 +107,8 @@ object ShelfLook {
     fun install() {
         ReaderFaces.text = { text(it) }
         ReaderFaces.mono = { mono(it) }
+        ReaderFaces.display = { display(it) }
+        ReaderFaces.look = { context -> of(context).let { ReaderFaces.Look(it.ground, it.raised, it.ink, it.muted, it.accent, it.rule) } }
         ReaderFaces.themed = { context ->
             ContextThemeWrapper(context, R.style.Theme_Reader).also { wrapped ->
                 ConsoleLook.overlay(context)?.let { wrapped.theme.applyStyle(it, true) }

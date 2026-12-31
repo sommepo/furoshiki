@@ -371,10 +371,12 @@ void IRJit::Compile(u32 em_address) {
 	const CompileResult result = CompileBlock(em_address, instructions, mipsBytes);
 	if (result != CompileResult::OK) {
 		if (result == CompileResult::ARENA_FULL) {
-			ERROR_LOG(Log::JIT, "IR arena full (%d blocks), clearing cache", blocks_.GetNumBlocks());
+			// Doesn't happen very often, so we can use NOTICE_LOG. It's not an error.
+			NOTICE_LOG(Log::JIT, "IR arena full (%d blocks), clearing cache", blocks_.GetNumBlocks());
 			irArenaFullClears_++;
 		} else {
-			ERROR_LOG(Log::JIT, "Native code space full (%d blocks), clearing cache", blocks_.GetNumBlocks());
+			// Doesn't happen very often, so we can use NOTICE_LOG. It's not an error.
+			NOTICE_LOG(Log::JIT, "Native code space full (%d blocks), clearing cache", blocks_.GetNumBlocks());
 			codeFullClears_++;
 		}
 		TimedClearCache();
@@ -536,6 +538,10 @@ IRJit::CompileResult IRJit::CompileBlock(u32 em_address, std::vector<IRInst> &in
 
 IRJit::CompileResult IRInterpreterJit::CompileTargetBlock(int block_num, const std::vector<IRInst> &instructions) {
 	if (arena_.empty()) {
+		// 8 MB, so a typical game doesn't regrow (and copy) it over and over. The ME runs far less code.
+		if (!mips_->IsMediaEngine()) {
+			arena_.reserve(1024 * 1024);
+		}
 		// Offset 0 would mean "no block" in the block shadow, and 1 a replacement hook.
 		arena_.push_back(IRInst{ IROp::Bad });
 		arena_.push_back(IRInst{ IROp::Bad });

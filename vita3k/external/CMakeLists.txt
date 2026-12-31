@@ -303,10 +303,11 @@ if(NOT OPENSSL_FOUND OR FORCE_BUILD_OPENSSL_MAC)
 
 		if(NOT EXISTS "${CMAKE_BINARY_DIR}/external/openssl.zip")
 			message(STATUS "Downloading openssl...")
-			file(DOWNLOAD https://download.firedaemon.com/FireDaemon-OpenSSL/openssl-4.0.1.zip
+			# Reader fork: 4.1.1, which has the security fixes of 1 December 2026 (upstream names 4.0.1).
+			file(DOWNLOAD https://download.firedaemon.com/FireDaemon-OpenSSL/openssl-4.1.1.zip
 				"${CMAKE_BINARY_DIR}/external/openssl.zip"
 				SHOW_PROGRESS
-				EXPECTED_HASH SHA256=b83e202841fc163f9fe18bbbd1e90e69117bf37cc41e1116701729c0c3bcd0b3)
+				EXPECTED_HASH SHA256=40c3411a5d5e1ad443fe47e1b14b8b028b18979b54adbcc49c85a0460d5680d5)
 		endif()
 
 		if(NOT EXISTS "${CMAKE_BINARY_DIR}/external/openssl")

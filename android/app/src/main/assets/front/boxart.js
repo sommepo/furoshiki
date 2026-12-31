@@ -390,7 +390,8 @@
     const distance = () => { const [a, b] = [...points.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
     area.addEventListener('pointerdown', event => {
       if (!box.frame) return;
-      area.setPointerCapture(event.pointerId);
+      // A finger on the second display has no pointer here to hold.
+      try { area.setPointerCapture(event.pointerId); } catch (e) { /* told from below.js */ }
       points.set(event.pointerId, {x: event.clientX, y: event.clientY});
       last = {x: event.clientX, y: event.clientY};
       if (points.size === 2) spread = distance();

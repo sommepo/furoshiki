@@ -80,7 +80,7 @@ Open **Settings › Anki › Anki setup** to see **Pending cards** waiting to be
 
 Made a card by mistake? Remove the last card you added:
 
-- **Desktop:** Press `Ctrl+Z` (or choose **Undo last card** from the Quick menu). If the card is still waiting for Anki to open, it's cancelled before it's sent.
+- **Desktop:** Press `Ctrl+Z` (or choose **Game menu › Reading › Undo last card**). If the card is still waiting for Anki to open, it's cancelled before it's sent.
 - **Android:** Open the **Game menu** and choose **Undo last card**, or bind it to a controller button. This works with AnkiDroid; Android's AnkiConnect mode can't delete notes remotely and will tell you so.
 
 If the lookup popup is still open when you undo a card, the add button returns right away.

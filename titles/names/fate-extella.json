@@ -1,0 +1,375 @@
+{
+ "source": {
+  "vndb": "v19119",
+  "fetched": "2026-12-30"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c3527",
+   "kind": "person",
+   "name": "岸波 白野",
+   "family": "岸波",
+   "given": "白野",
+   "reading": "きしなみ はくの",
+   "family_reading": "きしなみ",
+   "given_reading": "はくの",
+   "romaji": "Kishinami Hakuno",
+   "aliases": [],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c3528",
+   "kind": "person",
+   "name": "岸波 白野",
+   "family": "岸波",
+   "given": "白野",
+   "reading": "きしなみ はくの",
+   "family_reading": "きしなみ",
+   "given_reading": "はくの",
+   "romaji": "Kishinami Hakuno",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c3524",
+   "kind": "person",
+   "name": "セイバー",
+   "reading": "セイバー",
+   "romaji": "Saber",
+   "aliases": [
+    {
+     "text": "ネロ・クラウディウス・カエサル・アウグストゥス・ゲルマニクス",
+     "reading": "ネロ・クラウディウス・カエサル・アウグストゥス・ゲルマニクス"
+    },
+    {
+     "text": "ネロ・クラウディウス",
+     "reading": "ネロ・クラウディウス"
+    },
+    {
+     "text": "ネロ",
+     "reading": "ネロ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "ネロ・クラウディウス",
+     "ネロ"
+    ],
+    "not_aliases": [
+     "バビロンの妖婦士",
+     "赤セイバー"
+    ]
+   }
+  },
+  {
+   "id": "c3526",
+   "kind": "person",
+   "name": "キャスター",
+   "reading": "キャスター",
+   "romaji": "Caster",
+   "aliases": [
+    {
+     "text": "玉藻の前",
+     "reading": "たまものまえ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "玉藻の前"
+    ]
+   }
+  },
+  {
+   "id": "c88169",
+   "kind": "person",
+   "name": "アルテラ",
+   "reading": "アルテラ",
+   "romaji": "Altera",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13956",
+   "kind": "person",
+   "name": "ギルガメッシュ",
+   "reading": "ギルガメッシュ",
+   "romaji": "Gilgamesh",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c13963",
+   "kind": "person",
+   "name": "カルナ",
+   "reading": "カルナ",
+   "romaji": "Karna",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c14010",
+   "kind": "person",
+   "name": "ランサー",
+   "reading": "ランサー",
+   "romaji": "Lancer",
+   "aliases": [
+    {
+     "text": "エリザベート＝バートリー",
+     "reading": "エリザベート・バートリー"
+    },
+    {
+     "text": "エリザベート",
+     "reading": "エリザベート"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "エリザベート＝バートリー",
+     "エリザベート"
+    ]
+   }
+  },
+  {
+   "id": "c3525",
+   "kind": "person",
+   "name": "アーチャー",
+   "reading": "アーチャー",
+   "romaji": "Archer",
+   "aliases": [
+    {
+     "text": "無銘",
+     "reading": "むめい"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c3547",
+   "kind": "person",
+   "name": "ランサー",
+   "reading": "ランサー",
+   "romaji": "Lancer",
+   "aliases": [
+    {
+     "text": "セタンタ",
+     "reading": "セタンタ"
+    },
+    {
+     "text": "クー・フーリン",
+     "reading": "クー・フーリン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "クー・フーリン"
+    ]
+   }
+  },
+  {
+   "id": "c3548",
+   "kind": "person",
+   "name": "バーサーカー",
+   "reading": "バーサーカー",
+   "romaji": "Berserker",
+   "aliases": [
+    {
+     "text": "呂布奉先",
+     "reading": "りょふほうせん"
+    },
+    {
+     "text": "呂布",
+     "reading": "りょふ"
+    },
+    {
+     "text": "反覆の将",
+     "reading": "はんぷくのしょう"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "呂布奉先",
+     "呂布",
+     "反覆の将"
+    ]
+   }
+  },
+  {
+   "id": "c3550",
+   "kind": "person",
+   "name": "セイバー",
+   "reading": "セイバー",
+   "romaji": "Saber",
+   "aliases": [
+    {
+     "text": "ガウェイン",
+     "reading": "ガウェイン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "ガウェイン"
+    ]
+   }
+  },
+  {
+   "id": "c3553",
+   "kind": "person",
+   "name": "アサシン",
+   "reading": "アサシン",
+   "romaji": "Assassin",
+   "aliases": [
+    {
+     "text": "李書文",
+     "reading": "りしょぶん"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "李書文"
+    ]
+   }
+  },
+  {
+   "id": "c62869",
+   "kind": "person",
+   "name": "ルーラー",
+   "reading": "ルーラー",
+   "romaji": "Ruler",
+   "aliases": [
+    {
+     "text": "ジャンヌ・ダルク",
+     "reading": "ジャンヌ・ダルク"
+    },
+    {
+     "text": "ジャンヌ",
+     "reading": "ジャンヌ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "ジャンヌ・ダルク",
+     "ジャンヌ"
+    ]
+   }
+  },
+  {
+   "id": "c62871",
+   "kind": "person",
+   "name": "キャスター",
+   "reading": "キャスター",
+   "romaji": "Caster",
+   "aliases": [
+    {
+     "text": "アルキメデス",
+     "reading": "アルキメデス"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "アルキメデス"
+    ]
+   }
+  },
+  {
+   "id": "c62872",
+   "kind": "person",
+   "name": "イスカンダル",
+   "reading": "イスカンダル",
+   "romaji": "Iskandar",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c62873",
+   "kind": "person",
+   "name": "メドゥーサ",
+   "reading": "メドゥーサ",
+   "romaji": "Medusa",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c62874",
+   "kind": "person",
+   "name": "アルトリア",
+   "reading": "アルトリア",
+   "romaji": "Artoria",
+   "aliases": [
+    {
+     "text": "アルトリア・ペンドラゴン",
+     "reading": "アルトリア・ペンドラゴン"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "アルトリア・ペンドラゴン"
+    ]
+   }
+  }
+ ]
+}

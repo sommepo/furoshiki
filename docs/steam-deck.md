@@ -61,7 +61,7 @@ You can rebind any grip under **Settings › Controls › Button mapping**.
 ### Trackpads
 
 - **Right trackpad:** Moves the pointer with smoothing and flick inertia; press firmly to left-click.
-- **Left trackpad:** Scrolls; press firmly to right-click (opens the Quick menu).
+- **Left trackpad:** Scrolls; press firmly to right-click (opens the Game menu to **Reading**).
 - **Haptics & tuning:** Adjust trackpad speed, acceleration, scroll speed, inertia, and haptic tick strength under **Settings › Controls**.
 
 ### Pointer-free controller reading
@@ -78,7 +78,7 @@ Once configured, launching Furoshiki in **Game Mode** automatically starts Anki 
 
 ## 5. Supported consoles & performance
 
-The Steam Deck package comes without emulator cores. Download the ones you need from **Settings › Cores**: **PlayStation** (DuckStation), **PlayStation 2** (PCSX2), **PSP** (PPSSPP), **Dreamcast** (Flycast), **Nintendo 3DS** (Azahar), **PS Vita** (Vita3K), and the **System 4** (xsystem4), **BGI** (OpenBGI), **Lucifen**, and **NScripter** cores for Windows visual novels. They all use Vulkan/OpenGL through SteamOS's Mesa RADV drivers. The dictionary popup is GPU-accelerated at 60 fps on the Deck.
+The Steam Deck package comes without emulator cores. Download the ones you need from **Settings › Cores**: **PlayStation** (DuckStation), **PlayStation 2** (PCSX2), **PSP** (PPSSPP), **Dreamcast** (Flycast), **Nintendo 3DS** (Azahar), **PS Vita** (Vita3K), **NEC PC-98** (Neko Project II kai), and the **System 4** (xsystem4), **BGI** (OpenBGI), **Lucifen**, **NScripter**, and **Siglus** cores for Windows visual novels. They all use Vulkan/OpenGL through SteamOS's Mesa RADV drivers. The dictionary popup is GPU-accelerated at 60 fps on the Deck.
 
 ## 6. Steam launch options
 

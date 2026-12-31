@@ -36,7 +36,7 @@ OCR is built into Furoshiki on Windows and Linux, with nothing else to install. 
 
 Engines are kept in Furoshiki's data folder, so updating Furoshiki (by hand or with Scoop) keeps them. The separate OCR helper from earlier versions is gone; if you installed it before, Furoshiki reads with the built-in engine and you can delete the old helper folder.
 
-If you start a console game without a script and no OCR engine is installed yet, Furoshiki offers to download `meikiocr` right inside the game and then asks where the text box is. You can also turn on or edit OCR areas anytime from the **Game menu** (`Esc`) › *Use OCR for this game* › *Set text area…*, including extra on-request areas triggered with `Ctrl+Shift+R` for menus or status screens.
+If you start a console game without a script and no OCR engine is installed yet, Furoshiki offers to download `meikiocr` right inside the game and then asks where the text box is. You can also turn on OCR or edit text areas anytime in **Game menu** (`F1`) › **Reading** (*Use OCR for this game* and *Set OCR text area…*), including extra on-request areas triggered with `Ctrl+Shift+R` for menus or status screens.
 
 ## Library, search, and themes
 
@@ -45,6 +45,7 @@ Games appear as box spines on a shelf. Selecting a spine opens its cover, readin
 - **Search the library:** Search by English or Japanese title to jump straight to a game.
 - **Locate a moved game:** If you moved a game file, starting it offers **Locate game file…** so you can point Furoshiki to the new location without losing your resume point or reading history. Games stored on a disconnected external drive or SD card stay listed until the drive is connected again.
 - **Box art:** Press `F` on a game to fetch covers and spines (Steam art for Steam titles, [VNDB](https://vndb.org) and public collections for console games). Art is kept in `%LOCALAPPDATA%\Furoshiki\program\art` on Windows (`~/.local/share/Furoshiki/program/art` on Linux) as `<ID>.cover.jpg` and `<ID>.spine.jpg`, so you can drop in your own images anytime.
+- **Box art for games you don't have:** When **Show supported games not in the library** is turned on, use **Set box art for supported games not in library** to fetch covers for those games too.
 - **Themes:** Press `F4` to cycle through the five built-in themes: **Mono**, **Paper**, **Kon**, **Solarized**, and **Nocturne**.
 
 <p align="center"><img src="../home/publish/media/shelf-nocturne.jpg" width="760" alt="Furoshiki library shelf on the desktop in the Nocturne theme with Higurashi Matsuri: Kakera Asobi (PS2) open alongside PlayStation, PS2, PSP, and 3DS spines"></p>

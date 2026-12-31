@@ -26,6 +26,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -33,6 +34,8 @@ import io.github.sommepo.furoshiki.FaceButtons
 import io.github.sommepo.furoshiki.KeyRows
 import io.github.sommepo.furoshiki.R
 import io.github.sommepo.furoshiki.reader.ui.PadNames
+import io.github.sommepo.furoshiki.reader.ui.SheetKeys
+import io.github.sommepo.furoshiki.reader.ui.SheetPlace
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
@@ -65,8 +68,10 @@ class OcrSetup(
      */
     private val scripted: Boolean = false,
     private val padLogic: OcrPadLogic = NativeOcrPad,
+    /** Where the page opens: a second display's window ([SheetPlace]), or over the game. */
+    private val place: Context = activity,
 ) {
-    private val density = activity.resources.displayMetrics.density
+    private val density = place.resources.displayMetrics.density
     private val areas = start.areas.map { it }.toMutableList()
     private var on = scripted || start.on || start.areas.isEmpty()
     private var chosen = if (areas.isEmpty()) -1 else 0
@@ -75,7 +80,10 @@ class OcrSetup(
     private var onKey: TextView? = null
     private lateinit var askKey: TextView
     private lateinit var head: TextView
-    private var dialog: Dialog? = null
+    /** The open page: what shuts it, and where it takes the controller's keys. */
+    private var page: Page? = null
+
+    private class Page(val shut: () -> Unit, val key: (KeyEvent) -> Boolean, val motion: (MotionEvent) -> Boolean)
     private val pad = OcrPadState()
     /** The box that was there to begin with, not yet changed: a finger that draws one takes its place. */
     private var untouched = false
@@ -95,34 +103,29 @@ class OcrSetup(
     private fun firstBox() = OcrArea.LOWER_THIRD.copy(ask = scripted, screen = layout.screens.firstOrNull() ?: 0)
 
     fun show() {
-        val dialog = object : Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen) {
-            override fun dispatchKeyEvent(event: KeyEvent): Boolean = padKey(event) || super.dispatchKeyEvent(event)
-            override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean = padMotion(event) || super.dispatchGenericMotionEvent(event)
-        }
-        this.dialog = dialog
         padLogic.open()
         if (scripted && areas.isEmpty() && hasController()) {
             areas.add(firstBox())
             chosen = 0
             untouched = true
         }
-        board = Board(activity)
-        head = TextView(activity).apply {
+        board = Board(place)
+        head = TextView(place).apply {
             setTextColor(TEXT)
             textSize = 13f
             setPadding(dp(12), dp(6), dp(12), dp(6))
         }
-        said = TextView(activity).apply {
+        said = TextView(place).apply {
             setTextColor(TEXT)
             textSize = 16f
             setPadding(dp(12), dp(6), dp(12), dp(2))
             text = activity.getString(R.string.ocr_setup_read_here)
             ellipsize = TextUtils.TruncateAt.END
         }
-        keys = KeyRows(activity, dp(44), dp(6)).apply { setPadding(dp(8), dp(6), dp(8), dp(8)) }
+        keys = KeyRows(place, dp(44), dp(6)).apply { setPadding(dp(8), dp(6), dp(8), dp(8)) }
         // Save and Cancel first: the two that leave the screen are never looked for.
         key(keys, activity.getString(R.string.ocr_setup_save)) { save() }
-        key(keys, activity.getString(android.R.string.cancel)) { dialog.dismiss() }
+        key(keys, activity.getString(android.R.string.cancel)) { page?.shut?.invoke() }
         if (!scripted) onKey = key(keys, "") { on = !on; paint() }
         key(keys, activity.getString(R.string.ocr_setup_try)) { tryIt() }
         key(keys, activity.getString(R.string.ocr_setup_lower_third)) {
@@ -138,7 +141,7 @@ class OcrSetup(
         if (layout.screens.size > 1) screenKey = key(keys, activity.getString(R.string.ocr_setup_to_lower)) { otherScreen() }
         key(keys, activity.getString(R.string.ocr_setup_next_box)) { next(1) }
         key(keys, activity.getString(R.string.ocr_setup_remove)) { remove() }
-        val root = object : LinearLayout(activity) {
+        val root = object : LinearLayout(place) {
             override fun onConfigurationChanged(config: Configuration) {
                 super.onConfigurationChanged(config)
                 post { arrange(this) }
@@ -147,21 +150,47 @@ class OcrSetup(
         root.setBackgroundColor(Color.BLACK)
         arrange(root)
 
-        dialog.setContentView(root)
-        dialog.setOnDismissListener {
-            this.dialog = null
-            pad.leave()
-            later.removeCallbacks(tryLater)
-            reader.execute { frame.recycle() }
-            reader.shutdown()
-            onClosed()
-        }
-        dialog.show()
+        page = SheetPlace.of(place)?.let { below(root, it) } ?: over(root)
         sayPad()
         paint()
         if (on) readSoon()
         // A controller starts on the game's switch, or beside a script on the area's on request.
-        (onKey ?: askKey).requestFocus()
+        takeFocus()
+    }
+
+    /** Over the game, as a dialog of its activity. */
+    private fun over(root: LinearLayout): Page {
+        val dialog = object : Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean = padKey(event) || super.dispatchKeyEvent(event)
+            override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean = padMotion(event) || super.dispatchGenericMotionEvent(event)
+        }
+        dialog.setContentView(root)
+        dialog.setOnDismissListener { ended() }
+        dialog.show()
+        return Page(dialog::dismiss, dialog::dispatchKeyEvent, dialog::dispatchGenericMotionEvent)
+    }
+
+    /** On the second display, whose window has no focus: the activity hands the controller's events on. */
+    private fun below(root: LinearLayout, place: SheetPlace): Page {
+        val all = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        var shut = {}
+        val steps = SheetKeys({ keys }) { shut() }
+        val key = { event: KeyEvent -> padKey(event) || steps.key(FaceButtons.byPlace(event, nintendo)) }
+        shut = place.sheets.show(root, all, 0, Color.BLACK, keys = key, away = {}, gone = ::ended)::dismiss
+        return Page(shut, key, ::padMotion)
+    }
+
+    private fun ended() {
+        page = null
+        pad.leave()
+        later.removeCallbacks(tryLater)
+        reader.execute { frame.recycle() }
+        reader.shutdown()
+        onClosed()
+    }
+
+    private fun takeFocus() {
+        (onKey ?: askKey).let { if (SheetPlace.of(place) == null) it.requestFocus() else it.requestFocusFromTouch() }
     }
 
     /** The picture, its keys and what is said: beside each other on a low, wide screen, else one under the other. */
@@ -171,24 +200,24 @@ class OcrSetup(
         val config = root.resources.configuration
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         val match = ViewGroup.LayoutParams.MATCH_PARENT
-        beside = config.screenWidthDp > config.screenHeightDp && config.screenHeightDp < SHORT_DP
+        beside = config.screenWidthDp * 3 > config.screenHeightDp * 4 && config.screenHeightDp < SHORT_DP
         keys.keyHeight = dp(if (beside) 40 else 44)
         said.textSize = if (beside) 14f else 16f
         sayHint()
         if (beside) {
             root.orientation = LinearLayout.HORIZONTAL
             root.addView(board, LinearLayout.LayoutParams(0, match, 1f))
-            val words = LinearLayout(activity).apply {
+            val words = LinearLayout(place).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(head, LinearLayout.LayoutParams(match, wrap))
                 addView(said, LinearLayout.LayoutParams(match, wrap))
             }
             said.minLines = 1
             said.maxLines = Int.MAX_VALUE
-            root.addView(LinearLayout(activity).apply {
+            root.addView(LinearLayout(place).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(GROUND)
-                addView(ScrollView(activity).apply { isFocusable = false; addView(words) }, LinearLayout.LayoutParams(match, 0, 1f))
+                addView(ScrollView(place).apply { isFocusable = false; addView(words) }, LinearLayout.LayoutParams(match, 0, 1f))
                 addView(keys, LinearLayout.LayoutParams(match, wrap))
             }, LinearLayout.LayoutParams(dp(SIDE_DP), match))
         } else {
@@ -199,7 +228,7 @@ class OcrSetup(
             // Always two lines high, so that the picture stays where it is as text comes.
             said.minLines = 2
             said.maxLines = 2
-            root.addView(LinearLayout(activity).apply {
+            root.addView(LinearLayout(place).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(GROUND)
                 addView(said, LinearLayout.LayoutParams(match, wrap))
@@ -226,7 +255,7 @@ class OcrSetup(
 
     private fun save() {
         onSave(OcrGame(on, areas.map { it.fitted() }))
-        dialog?.dismiss()
+        page?.shut?.invoke()
     }
 
     private fun hasController() = InputDevice.getDeviceIds().any { id ->
@@ -273,9 +302,9 @@ class OcrSetup(
     // ---- The controller ----
 
     /** A controller's event that came to the activity instead (the Steam Controller's). */
-    fun sendKey(event: KeyEvent): Boolean = dialog?.dispatchKeyEvent(event) ?: false
+    fun sendKey(event: KeyEvent): Boolean = page?.key?.invoke(event) ?: false
 
-    fun sendMotion(event: MotionEvent): Boolean = dialog?.dispatchGenericMotionEvent(event) ?: false
+    fun sendMotion(event: MotionEvent): Boolean = page?.motion?.invoke(event) ?: false
 
     private fun padMotion(event: MotionEvent): Boolean {
         if (event.source and InputDevice.SOURCE_CLASS_JOYSTICK == 0) return false
@@ -310,7 +339,7 @@ class OcrSetup(
             KeyEvent.KEYCODE_BUTTON_B -> {
                 swallowB = true // its release closes nothing
                 pad.leave()
-                (onKey ?: askKey).requestFocus()
+                takeFocus()
                 sayPad()
             }
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_START -> save()
@@ -327,7 +356,7 @@ class OcrSetup(
 
     /** A frame of the area moved or sized, for as long as the controller has it. */
     private fun goOn() {
-        if (dialog == null || !pad.adjusting) return
+        if (page == null || !pad.adjusting) return
         val now = SystemClock.uptimeMillis()
         val seconds = if (steppedAt == 0L) 0f else (now - steppedAt) / 1000f
         steppedAt = now
@@ -357,7 +386,7 @@ class OcrSetup(
     }
 
     private fun key(row: ViewGroup, label: String, act: () -> Unit): TextView {
-        val view = TextView(activity).apply {
+        val view = TextView(place).apply {
             text = label.uppercase()
             typeface = Typeface.MONOSPACE
             textSize = 13f

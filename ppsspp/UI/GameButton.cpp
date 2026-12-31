@@ -63,6 +63,9 @@ void GameButton::UpdateVideo(const std::shared_ptr<GameInfo> &ginfo, bool wantVi
 
 // These are the built-in icons used for file types that don't have one (or simply files missing one).
 static ImageID ChooseGameIcon(const std::shared_ptr<GameInfo> &ginfo) {
+	if (ginfo->notDownloaded) {
+		return ImageID("I_CLOUD_DOWNLOAD");
+	}
 	if (ginfo->GetFilePath().Type() == PathType::HTTP) {
 		return ginfo->fileType == IdentifiedFileType::UNKNOWN ? ImageID("I_LINK_OUT_QUESTION") : ImageID("I_LINK_OUT");
 	}
@@ -300,7 +303,8 @@ void GameButton::Draw(UIContext &dc) {
 			dc.PushScissor(bounds);
 			const FontStyle *fontStyle = GetTextStyle(dc, UI::TextSize::Small);
 
-			int iconSize = imageIcon == ImageID("I_UP_DIRECTORY") ? (float)dc.Draw()->GetAtlas()->getImage(imageIcon)->h : bounds.h * 0.3f;
+			const AtlasImage *upImage = imageIcon == ImageID("I_UP_DIRECTORY") ? dc.Draw()->GetAtlas()->getImage(imageIcon) : nullptr;
+			int iconSize = upImage ? (float)upImage->h : bounds.h * 0.3f;
 			float textWidth = 0.0f;
 			float textHeight = 0;
 			dc.MeasureTextRect(*fontStyle, 1.0f, 1.0f, text, bounds.w - 10, &textWidth, &textHeight, ALIGN_HCENTER | FLAG_WRAP_TEXT | FLAG_DROP_SHADOW);

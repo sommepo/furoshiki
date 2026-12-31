@@ -10,6 +10,16 @@
         app:title="@string/reader_pref_panel_enabled"
         app:iconSpaceReserved="false" />
     <org.readers.app.reader.ui.SwitchRow
+        app:key="reader_lower_line"
+        app:defaultValue="true"
+        app:title="@string/reader_pref_lower_line"
+        app:iconSpaceReserved="false" />
+    <org.readers.app.reader.ui.SwitchRow
+        app:key="reader_lower_dim"
+        app:defaultValue="true"
+        app:title="@string/reader_pref_lower_dim"
+        app:iconSpaceReserved="false" />
+    <org.readers.app.reader.ui.SwitchRow
         app:key="reader_furigana"
         app:defaultValue="true"
         app:title="@string/reader_pref_furigana"

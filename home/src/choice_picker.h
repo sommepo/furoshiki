@@ -49,6 +49,22 @@ public:
         static std::function<QString()> foot;
         return foot;
     }
+    /// Called when a key of the keyboard itself is pressed in a picker. The program sets it.
+    static std::function<void()>& KeysUsed() {
+        static std::function<void()> used;
+        return used;
+    }
+    /// The name of a button (by the controller map's id: "south", "l1") on the controller that is the
+    /// input; empty while the keyboard and mouse are. The program sets it.
+    static std::function<QString(const QString&)>& PadButton() {
+        static std::function<QString(const QString&)> name;
+        return name;
+    }
+    /// What a hint calls a button: the controller's own name for it, or `key` with a keyboard.
+    static QString Cap(const QString& pad, const QString& key) {
+        const QString name = PadButton() ? PadButton()(pad) : QString();
+        return name.isEmpty() ? key : name.toUpper();
+    }
     static ChoicePicker* Open(QWidget* over, const QString& title, const QStringList& choices, int now,
                               const Colours& colours, std::function<void(int)> picked,
                               std::function<void(int)> focused = {}, const QString& note = {});
@@ -67,7 +83,7 @@ public:
     void Type(const QString& text);
     /// A key handed in by the window (a controller's, through its own key handling): true when
     /// the picker took it.
-    bool Key(int key);
+    virtual bool Key(int key);
     /// Taken or left, and fading out.
     [[nodiscard]] bool Leaving() const {
         return leaving;
@@ -90,16 +106,33 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
-private:
     ChoicePicker(QWidget* over, const QString& title, const QStringList& choices, int now, const Colours& colours,
                  std::function<void(int)> picked, std::function<void(int)> focused, const QString& note);
+    void Leave();
+    /// The window behind, the card rising into place, its title and the rule under it.
+    void PaintGround(QPainter& p, const QRectF& card);
+    /// The keys' line at the card's foot; `keys` are the keyboard's, or with `as_given` the ones
+    /// to show whatever the input is.
+    void PaintFoot(QPainter& p, const QRectF& card, const QString& keys, bool as_given = false);
+    [[nodiscard]] double Head() const;
+    [[nodiscard]] double Foot() const;
+    void Animate();
+
+    QString title;
+    int chosen{};
+    double top{};    ///< The first row shown, in rows (the wheel moves it smoothly)
+    double target{}; ///< Where `top` glides to
+    Colours colours;
+    bool leaving{};
+    QElapsedTimer clock;
+    qint64 left_at{}; ///< When it was taken or left (clock)
+
+private:
     /// At a row: a smaller list with neither title nor foot.
     [[nodiscard]] bool Beside() const {
         return !colours.beside.isEmpty();
     }
     [[nodiscard]] double RowHeight() const;
-    [[nodiscard]] double Head() const;
-    [[nodiscard]] double Foot() const;
     void Blur();
     void PlaceSearch();
     [[nodiscard]] double NoteHeight(double card_width) const;
@@ -108,27 +141,18 @@ private:
     [[nodiscard]] int RowAt(const QPointF& at) const;
     void Show(int index);
     void Take(int index);
-    void Leave();
 
-    QString title;
     QString note;
     QStringList choices;
     int now{};
-    int chosen{};
     int hover{-1};
-    double top{};    ///< The first row shown, in rows (the wheel moves it smoothly)
-    double target{}; ///< Where `top` glides to
-    Colours colours;
     std::function<void(int)> picked;
     std::function<void(int)> focused;
     QLineEdit* search{}; ///< SetSearch's
     std::function<QStringList(const QString&)> find;
     Sample sample;
     QPixmap behind;
-    QElapsedTimer clock;
     QTimer frames;
-    bool leaving{};
-    qint64 left_at{};
     qint64 stepped_at{-1000}; ///< when up or down last moved the choice (clock), for wrapping
 };
 

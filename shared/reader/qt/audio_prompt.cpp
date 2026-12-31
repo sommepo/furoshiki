@@ -96,7 +96,7 @@ AudioPrompt::AudioPrompt(QWidget* parent) : QWidget(parent, PromptFlags()) {
     drop->setAccessibleName(tr("Without audio"));
     for (QPushButton* button : {listen, keep, drop}) {
         button->setFocusPolicy(Qt::NoFocus);
-        button->setCursor(Style::PointerCursor(Style::PointerSize(parent), devicePixelRatioF()));
+        button->setCursor(Style::PointerCursorOver(parent));
     }
     auto* layout = new QHBoxLayout(this);
     layout->addWidget(listen);

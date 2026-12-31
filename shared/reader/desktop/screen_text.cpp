@@ -284,6 +284,37 @@ PlacedText::Hit PlacedText::HitAmong(const QList<PlacedText>& texts, const QPoin
     return box;
 }
 
+int PlacedText::AnswerAt(const QPointF& point) const {
+    if (!presented.line.IsChoice()) {
+        return -1;
+    }
+    QHash<int, QRectF> answers;
+    qreal height = 0;
+    for (const Glyph& glyph : characters) {
+        QRectF& answer = answers[static_cast<int>(QStringView(presented.line.text).left(glyph.offset).count(QLatin1Char('\n')))];
+        answer = answer.united(glyph.drawn);
+        height = std::max(height, glyph.drawn.height());
+    }
+    int nearest = -1;
+    qreal least = 0;
+    for (auto it = answers.cbegin(); it != answers.cend(); ++it) {
+        const QRectF& words = it.value();
+        // How far outside the words the press was, up and down and to the sides.
+        const qreal down = std::max({words.top() - point.y(), point.y() - words.bottom(), 0.0});
+        const qreal along = std::max({words.left() - point.x(), point.x() - words.right(), 0.0});
+        if (down > height || along > height * 8) {
+            continue;
+        }
+        // The row counts first: the words of a wide button may be far from its ends.
+        const qreal far = down * 8 + along;
+        if (nearest < 0 || far < least) {
+            nearest = it.key();
+            least = far;
+        }
+    }
+    return nearest;
+}
+
 QList<QRectF> PlacedText::Marks(int first, int last) const {
     QList<int> row_order;
     QHash<int, QRectF> by_row;

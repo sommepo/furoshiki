@@ -30,6 +30,10 @@ class ReaderHost(
     private val backlog: (() -> Unit)? = null,
     /** The app's own settings page, where it has one (Furoshiki's): Settings opens it, not the reader's first page. */
     private val settings: (() -> Unit)? = null,
+    /** Where questions open while a second display is the reader's: that display is the one that is touched. */
+    private val place: () -> android.content.Context? = { null },
+    /** Opens one of the reader's screens on that display; false where there is none, and it opens over the game. */
+    private val below: (Intent) -> Boolean = { false },
 ) : ReaderOverlay.Host {
     override fun openBacklog() = backlog?.invoke() ?: openBacklogScreen()
 
@@ -40,18 +44,15 @@ class ReaderHost(
     override fun openSettings() = settings?.invoke() ?: open(ReaderSettingsActivity::class.java)
 
     override fun openPanelSettings() {
-        onLeaving()
-        activity.startActivity(ReaderSettingsActivity.intent(activity, ReaderSettingsActivity.Section.TEXT_PANEL, ReaderSettings.KEY_PANEL_ENABLED))
+        start(ReaderSettingsActivity.intent(activity, ReaderSettingsActivity.Section.TEXT_PANEL, ReaderSettings.KEY_PANEL_ENABLED))
     }
 
     fun openPopupSettings() {
-        onLeaving()
-        activity.startActivity(ReaderSettingsActivity.intent(activity, ReaderSettingsActivity.Section.POPUP))
+        start(ReaderSettingsActivity.intent(activity, ReaderSettingsActivity.Section.POPUP))
     }
 
     fun openAnkiSettings() {
-        onLeaving()
-        activity.startActivity(ReaderSettingsActivity.intent(activity, ReaderSettingsActivity.Section.CARDS))
+        start(ReaderSettingsActivity.intent(activity, ReaderSettingsActivity.Section.CARDS))
     }
 
     override fun openDictionaries() = open(DictionaryManagerActivity::class.java)
@@ -133,13 +134,16 @@ class ReaderHost(
      * reader's theme over it.
      */
     private val themed: android.content.Context
-        get() = android.view.ContextThemeWrapper(activity, R.style.Theme_Reader)
+        get() = android.view.ContextThemeWrapper(place() ?: activity, R.style.Theme_Reader)
 
     override fun hasSecondaryScreen(): Boolean = secondaryActive()
 
-    private fun open(screen: Class<*>) {
+    private fun open(screen: Class<*>) = start(Intent(activity, screen))
+
+    private fun start(screen: Intent) {
+        if (below(screen)) return
         onLeaving()
-        activity.startActivity(Intent(activity, screen))
+        activity.startActivity(screen)
     }
 
     /**

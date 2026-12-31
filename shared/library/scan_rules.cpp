@@ -29,6 +29,8 @@ const std::vector<std::pair<std::string, Types>>& Table() {
         {"nscripter", {"exe"}},
         {"catsystem2", {"exe"}},
         {"siglus", {"exe"}},
+        {"pc98", {"hdi", "nhd", "thd", "hdn", "d88", "88d", "d98", "98d", "fdi", "xdf", "hdm", "nfd", "dcp", "dcu", "tfd", "2hd",
+                  "fdd", "m3u"}},
     };
     return table;
 }

@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <mutex>
+#include <random>
 #include <set>
 #include <type_traits>
 #include <sstream>
@@ -158,24 +159,36 @@ int DefaultDepthRaster() {
 #endif
 }
 
-std::string CreateRandMAC() {
-	std::stringstream randStream;
-	srand(time(nullptr));
-	for (int i = 0; i < 6; i++) {
-		u32 value = rand() % 256;
-		if (i == 0) {
-			// Making sure the 1st 2-bits on the 1st byte of OUI are zero to prevent issue with some games (ie. Gran Turismo)
-			value &= 0xfc;
-		}
-		if (value <= 15)
-			randStream << '0' << std::hex << value;
-		else
-			randStream << std::hex << value;
-		if (i < 5) {
-			randStream << ':'; //we need a : between every octet
-		}
+bool IsUsableMAC(const std::string &str) {
+	uint8_t mac[6];
+	if (str.size() != 17 || !ParseMacAddress(str, mac)) {
+		return false;
 	}
-	return randStream.str();
+	// The firmware's pspnet_adhoc refuses any address with the group (multicast) bit set, other than
+	// broadcast, so peers can't PDP send or PTP connect to it.
+	if (mac[0] & 1) {
+		return false;
+	}
+	return mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5];
+}
+
+std::string CreateRandMAC() {
+	// Seeding rand() with the time gave two instances started in the same second the same address.
+	std::random_device rd;
+	// Mix in the clock too, in case random_device is deterministic (as on some older MinGW).
+	uint64_t t = time_now_raw();
+	std::seed_seq seed{ rd(), rd(), (uint32_t)t, (uint32_t)(t >> 32) };
+	std::mt19937 gen(seed);
+	std::uniform_int_distribution<int> dist(0, 255);
+	uint8_t mac[6];
+	do {
+		for (int i = 0; i < 6; i++) {
+			mac[i] = (uint8_t)dist(gen);
+		}
+		// Clear the group bit (see IsUsableMAC) and the locally-administered bit (Gran Turismo has trouble with it).
+		mac[0] &= 0xfc;
+	} while ((mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5]) == 0);
+	return StringFromFormat("%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 }
 
 static int DefaultCpuCore() {
@@ -453,6 +466,8 @@ static constexpr ConfigSetting generalSettings[] = {
 	ConfigSetting("CacheFullIsoInRam", SETTING(g_Config, bCacheFullIsoInRam), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::SYSTEM, "Cache full ISO in RAM"),
 	ConfigSetting("AutoUpgradeFirmware", SETTING(g_Config, bAutoUpgradeFirmware), true, CfgFlag::DEFAULT),
+	ConfigSetting("LaunchXmbAtStartup", SETTING(g_Config, bLaunchXmbAtStartup), false, CfgFlag::DEFAULT)
+		.Label(I18NCat::SYSTEM, "Launch XMB at startup"),
 	ConfigSetting("CSOPreset", SETTING(g_Config, iCSOPreset), 0, CfgFlag::DEFAULT),
 	ConfigSetting("PackKeepOriginal", SETTING(g_Config, bPackKeepOriginal), false, CfgFlag::DEFAULT),
 	ConfigSetting("RemoteISOPort", SETTING(g_Config, iRemoteISOPort), 0, CfgFlag::DEFAULT)
@@ -531,12 +546,8 @@ static constexpr ConfigSetting generalSettings[] = {
 		.Label(I18NCat::SYSTEM, "UI size adjustment (DPI)").Range(-8, 8).ZeroLabel("Off"),
 
 	ConfigSetting("VulkanDisableImplicitLayers", SETTING(g_Config, bVulkanDisableImplicitLayers), false, CfgFlag::DEFAULT)
-		.Label(I18NCat::DEVELOPER, "Prevent loading overlays"),
+		.Label(I18NCat::DEVELOPER, "Prevent loading external Vulkan layers"),
 };
-
-static bool DefaultSasThread() {
-	return cpu_info.num_cores > 1;
-}
 
 static constexpr const char *achievementsLeaderboardTrackerPosNames[] = { "None", "Bottom Left", "Bottom Center", "Bottom Right", "Top Left", "Top Center", "Top Right", "Center Left", "Center Right" };
 
@@ -578,10 +589,13 @@ static constexpr const char *cPUCoreNames[] = { "Interpreter", "Dynarec/JIT (rec
 static constexpr ConfigSetting cpuSettings[] = {
 	ConfigSetting("CPUCore", SETTING(g_Config, iCpuCore), &DefaultCpuCore, CfgFlag::PER_GAME | CfgFlag::REPORT)
 		.Label(I18NCat::SYSTEM, "CPU Core").Choices(cPUCoreNames),
-	ConfigSetting("SeparateSASThread", SETTING(g_Config, bSeparateSASThread), &DefaultSasThread, CfgFlag::PER_GAME | CfgFlag::REPORT),
+	// Was SeparateSASThread, which defaulted to on. Renamed so that the new default also applies to old configs.
+	ConfigSetting("SASMixingThread", SETTING(g_Config, bSASMixingThread), false, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::DEVELOPER, "Mix SAS audio on a separate thread"),
 	ConfigSetting("IOTimingMethod", SETTING(g_Config, iIOTimingMethod), IOTIMING_FAST, CfgFlag::PER_GAME | CfgFlag::REPORT)
 		.Label(I18NCat::SYSTEM, "I/O timing method").Choices(iOTimingMethodNames),
-	ConfigSetting("FastMemoryAccess", SETTING(g_Config, bFastMemory), true, CfgFlag::PER_GAME)
+	// Was FastMemoryAccess, a user setting. Renamed so that everyone who turned it off gets it back on.
+	ConfigSetting("FastMemoryAccessDebug", SETTING(g_Config, bFastMemory), true, CfgFlag::PER_GAME)
 		.Label(I18NCat::SYSTEM, "Fast Memory"),
 	ConfigSetting("EmulateMediaEngine", SETTING(g_Config, bEmulateMediaEngine), true, CfgFlag::REPORT)
 		.Label(I18NCat::DEVELOPER, "Enable ME emulation for homebrew"),
@@ -995,6 +1009,9 @@ static constexpr ConfigSetting graphicsSettings[] = {
 		.Label(I18NCat::GRAPHICS, "Auto FrameSkip").OnChanged(&OnAutoFrameSkipChanged),
 	ConfigSetting("StereoRendering", SETTING(g_Config, bStereoRendering), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::GRAPHICS, "Stereo rendering"),
+	// Of the default, 6.5 cm at the game's world scale (compatvr.ini).
+	ConfigSetting("StereoSeparation", SETTING(g_Config, fStereoSeparation), 100.0f, CfgFlag::PER_GAME)
+		.Label(I18NCat::GRAPHICS, "Stereo separation").Range(0.0f, 500.0f, 10.0f).Units("%"),
 	ConfigSetting("StereoToMonoShader", SETTING(g_Config, sStereoToMonoShader), "RedBlue", CfgFlag::PER_GAME),
 	// Read before the new settings, which use them as defaults.
 	ConfigSetting("FrameRate", SETTING(g_Config, iLegacyFpsLimit1), 0, CfgFlag::PER_GAME | CfgFlag::DONT_SAVE),
@@ -1058,6 +1075,13 @@ static constexpr ConfigSetting graphicsSettings[] = {
 		.Label(I18NCat::GRAPHICS, "Low latency display"),
 	ConfigSetting("BloomHack", SETTING(g_Config, iBloomHack), 0, CfgFlag::PER_GAME | CfgFlag::REPORT)
 		.Label(I18NCat::GRAPHICS, "Lower resolution for effects").Choices(bloomHackNames),
+	// The 3D camera hacks. The camera offsets are in [VR], shared with headsets.
+	ConfigSetting("3DCameraHacks", SETTING(g_Config, b3DCameraHacks), false, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::GRAPHICS, "Enable 3D camera hacks"),
+	ConfigSetting("FieldOfViewPercentage", SETTING(g_Config, fFieldOfViewPercentage), 100.0f, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::GRAPHICS, "Field of view scale").Range(50.0f, 200.0f, 10.0f).Units("%"),
+	ConfigSetting("ProjectionAspectRatio", SETTING(g_Config, fProjectionAspectRatio), 1.0f, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::GRAPHICS, "Aspect Ratio").Range(0.5f, 2.0f, 0.05f),
 
 	ConfigSetting("TextureShader", SETTING(g_Config, sTextureShaderName), "Off", CfgFlag::PER_GAME),
 	ConfigSetting("ShaderChainRequires60FPS", SETTING(g_Config, bShaderChainRequires60FPS), false, CfgFlag::PER_GAME),
@@ -1443,7 +1467,7 @@ static constexpr const char *chatScreenPositionNames[] = { "Bottom Left", "Botto
 
 static constexpr ConfigSetting networkSettings[] = {
 	ConfigSetting("EnableWlan", SETTING(g_Config, bEnableWlan), false, CfgFlag::PER_GAME)
-		.Label(I18NCat::NETWORKING, "Enable networking", "Enable networking/wlan (beta)"),
+		.Label(I18NCat::NETWORKING, "Enable networking", "Enable networking/WLAN"),
 	ConfigSetting("EnableAdhocServer", SETTING(g_Config, bEnableAdhocServer), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::NETWORKING, "Enable built-in ad hoc server"),
 	ConfigSetting("proAdhocServer", SETTING(g_Config, sProAdhocServer), &DefaultProAdhocServer, CfgFlag::PER_GAME),
@@ -1479,7 +1503,7 @@ static constexpr ConfigSetting networkSettings[] = {
 		.Label(I18NCat::DEVELOPER, "Don't download infra-dns.json"),
 	ConfigSetting("proAdhocServerList", SETTING(g_Config, vCustomAdhocServerList), &emptyList, CfgFlag::DEFAULT),  // Customizable server list.
 	ConfigSetting("RelayAdhocServerList", SETTING(g_Config, vCustomAdhocServerListWithRelay), &emptyList, CfgFlag::DEFAULT),  // Customizable server list.
-	ConfigSetting("AdhocServerListUrl", SETTING(g_Config, sAdhocServerListUrl), "http://metadata.ppsspp.org/adhoc-servers.json", CfgFlag::DEFAULT),  // URL for the server list. Can be set to a local path too.
+	ConfigSetting("AdhocServerListUrl", SETTING(g_Config, sAdhocServerListUrl), Config::ADHOC_SERVER_LIST_URL, CfgFlag::DEFAULT),  // URL for the server list. Can be set to a local path too.
 	ConfigSetting("EnableNetworkChat", SETTING(g_Config, bEnableNetworkChat), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::NETWORKING, "Enable network chat"),
 	ConfigSetting("ChatButtonPosition", SETTING(g_Config, iChatButtonPosition), (int)ScreenEdgePosition::BOTTOM_LEFT, CfgFlag::PER_GAME)
@@ -1537,6 +1561,7 @@ static constexpr ConfigSetting systemParamSettings[] = {
 	ConfigSetting("WlanPowerSave", SETTING(g_Config, bWlanPowerSave), (bool) PSP_SYSTEMPARAM_WLAN_POWERSAVE_OFF, CfgFlag::PER_GAME),
 	ConfigSetting("EncryptSave", SETTING(g_Config, bEncryptSave), true, CfgFlag::PER_GAME | CfgFlag::REPORT),
 	ConfigSetting("VshUmdAutoboot", SETTING(g_Config, bVshUmdAutoboot), false, CfgFlag::DEFAULT),
+	ConfigSetting("XmbDiscImageSource", SETTING(g_Config, iXmbDiscImageSource), (int)XmbDiscImageSource::CURRENT_FOLDER, CfgFlag::DEFAULT),
 	ConfigSetting("XmbThemeType", SETTING(g_Config, iXmbThemeType), 0, CfgFlag::DEFAULT),
 	ConfigSetting("XmbThemeColorMode", SETTING(g_Config, iXmbThemeColorMode), 0, CfgFlag::DEFAULT),
 	ConfigSetting("XmbThemeWallpaperMode", SETTING(g_Config, iXmbThemeWallpaperMode), 0, CfgFlag::DEFAULT),
@@ -1606,10 +1631,10 @@ static constexpr ConfigSetting vrSettings[] = {
 		.Label(I18NCat::VR, "6DoF movement"),
 	ConfigSetting("VREnableStereo", SETTING(g_Config, bEnableStereo), false, CfgFlag::PER_GAME)
 		.Label(I18NCat::VR, "Stereoscopic vision (Experimental)"),
+	ConfigSetting("VRSwapStereoEyes", SETTING(g_Config, bSwapStereoEyes), false, CfgFlag::PER_GAME)
+		.Label(I18NCat::VR, "Swap left and right eyes"),
 	ConfigSetting("VRForce72Hz", SETTING(g_Config, bForce72Hz), true, CfgFlag::PER_GAME)
 		.Label(I18NCat::VR, "Force 72Hz update"),
-	ConfigSetting("VRForce", SETTING(g_Config, bForceVR), false, CfgFlag::DEFAULT)
-		.Label(I18NCat::VR, "VR camera"),
 	ConfigSetting("VRImmersiveMode", SETTING(g_Config, bEnableImmersiveVR), true, CfgFlag::PER_GAME)
 		.Label(I18NCat::VR, "Enable immersive mode"),
 	ConfigSetting("VRManualForceVR", SETTING(g_Config, bManualForceVR), false, CfgFlag::PER_GAME)
@@ -1618,16 +1643,21 @@ static constexpr ConfigSetting vrSettings[] = {
 		.Label(I18NCat::VR, "Enable passthrough"),
 	ConfigSetting("VRRescaleHUD", SETTING(g_Config, bRescaleHUD), true, CfgFlag::PER_GAME)
 		.Label(I18NCat::VR, "Heads-up display detection"),
-	ConfigSetting("VRCameraDistance", SETTING(g_Config, fCameraDistance), 0.0f, CfgFlag::PER_GAME),
-	ConfigSetting("VRCameraHeight", SETTING(g_Config, fCameraHeight), 0.0f, CfgFlag::PER_GAME),
-	ConfigSetting("VRCameraSide", SETTING(g_Config, fCameraSide), 0.0f, CfgFlag::PER_GAME),
-	ConfigSetting("VRCameraPitch", SETTING(g_Config, fCameraPitch), 0.0f, CfgFlag::PER_GAME),
+	ConfigSetting("VRFieldOfView", SETTING(g_Config, fVRFieldOfViewPercentage), 100.0f, CfgFlag::PER_GAME)
+		.Label(I18NCat::VR, "Field of view scale").Range(100.0f, 200.0f, 10.0f).Units("% of native FoV"),
+	// Also used by the 3D camera hacks, without a headset (GetRenderViewMatrix).
+	ConfigSetting("VRCameraDistance", SETTING(g_Config, fCameraDistance), 0.0f, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::VR, "Camera distance").Range(-150.0f, 150.0f, 0.1f),
+	ConfigSetting("VRCameraHeight", SETTING(g_Config, fCameraHeight), 0.0f, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::VR, "Camera up/down").Range(-150.0f, 150.0f, 0.1f),
+	ConfigSetting("VRCameraSide", SETTING(g_Config, fCameraSide), 0.0f, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::VR, "Camera left/right").Range(-150.0f, 150.0f, 0.1f),
+	ConfigSetting("VRCameraPitch", SETTING(g_Config, fCameraPitch), 0.0f, CfgFlag::PER_GAME | CfgFlag::REPORT)
+		.Label(I18NCat::VR, "Camera tilt").Range(-90.0f, 90.0f, 0.5f).Units("°"),
 	ConfigSetting("VRCanvasDistance", SETTING(g_Config, fCanvasDistance), 12.0f, CfgFlag::DEFAULT)
 		.Label(I18NCat::VR, "Distance to 2D menus and scenes").Range(1.0f, 15.0f, 1.0f),
 	ConfigSetting("VRCanvas3DDistance", SETTING(g_Config, fCanvas3DDistance), 3.0f, CfgFlag::DEFAULT)
 		.Label(I18NCat::VR, "Distance to 3D scenes when VR disabled").Range(1.0f, 15.0f, 1.0f),
-	ConfigSetting("VRFieldOfView", SETTING(g_Config, fFieldOfViewPercentage), 100.0f, CfgFlag::PER_GAME)
-		.Label(I18NCat::VR, "Field of view scale").Range(100.0f, 200.0f, 10.0f).Units("% of native FoV"),
 	ConfigSetting("VRHeadUpDisplayScale", SETTING(g_Config, fHeadUpDisplayScale), 0.3f, CfgFlag::PER_GAME)
 		.Label(I18NCat::VR, "Heads-up display scale").Range(0.0f, 1.5f, 0.1f),
 };
@@ -1899,6 +1929,11 @@ void Config::Load(const char *iniFileName, const char *controllerIniFilename) {
 			WARN_LOG(Log::Config, "Forcing JIT off due to unavailablility");
 			iCpuCore = (int)CPUCore::IR_INTERPRETER;
 		}
+	}
+
+	// The ini keeps the old default URL, so move it to the new one. A URL the user set stays.
+	if (sAdhocServerListUrl == ADHOC_SERVER_LIST_URL_STATIC) {
+		sAdhocServerListUrl = ADHOC_SERVER_LIST_URL;
 	}
 
 	if (iMaxRecent > 0) {

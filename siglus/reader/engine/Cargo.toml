@@ -1,0 +1,17 @@
+[package]
+name = "reader-siglus"
+description = "Furoshiki's side of the Siglus core: a C interface for the front, and a probe"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+anyhow.workspace = true
+log.workspace = true
+pollster.workspace = true
+wgpu.workspace = true
+image.workspace = true
+siglus_scene_vm = { path = "../../crates/siglus_scene_vm", default-features = false, features = ["embedded"] }

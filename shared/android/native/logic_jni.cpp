@@ -18,6 +18,7 @@
 #include "cores/core_folder.h"
 #include "cores/core_index.h"
 #include "cores/ed25519.h"
+#include "guides/vn_guide.h"
 #include "jni_text.h"
 #include "library/console_rules.h"
 #include "library/discs.h"
@@ -39,6 +40,7 @@
 #include "scripts/script_store.h"
 #include "stats/reading_history.h"
 #include "stats/reading_time.h"
+#include "text/pitch.h"
 
 #define JOIN_NAME(package, name) Java_##package##_reader_NativeLogic_##name
 #define JOIN(package, name) JOIN_NAME(package, name)
@@ -288,6 +290,63 @@ JNIEXPORT jintArray JNICALL LOGIC(repairPspStick)(JNIEnv* env, jclass, jstring s
 
 // ---- library/discs.h ----
 
+JNIEXPORT jstring JNICALL LOGIC(guideBase)(JNIEnv* env, jclass) {
+    return ToJava(env, VnGuide::Base);
+}
+
+JNIEXPORT jstring JNICALL LOGIC(guideSlug)(JNIEnv* env, jclass, jstring list, jstring vndb) {
+    return ToJava(env, VnGuide::SlugOf(FromJava(env, list), FromJava(env, vndb)));
+}
+
+JNIEXPORT jstring JNICALL LOGIC(guidePath)(JNIEnv* env, jclass, jstring slug) {
+    return ToJava(env, VnGuide::GuidePath(FromJava(env, slug)));
+}
+
+JNIEXPORT jstring JNICALL LOGIC(guideRoutePath)(JNIEnv* env, jclass, jstring slug, jstring route) {
+    return ToJava(env, VnGuide::RoutePath(FromJava(env, slug), FromJava(env, route)));
+}
+
+JNIEXPORT jstring JNICALL LOGIC(guidePage)(JNIEnv* env, jclass, jstring slug) {
+    return ToJava(env, std::string(VnGuide::Site) + VnGuide::Escaped(FromJava(env, slug)) + "/");
+}
+
+JNIEXPORT jobjectArray JNICALL LOGIC(guideRead)(JNIEnv* env, jclass, jstring guide) {
+    const auto read = VnGuide::ReadGuide(FromJava(env, guide));
+    if (!read) {
+        return nullptr;
+    }
+    std::vector<std::string> out{read->title, read->edition};
+    for (const VnGuide::Route& route : read->routes) {
+        out.insert(out.end(), {route.id, route.title, route.after});
+    }
+    return ToJava(env, out);
+}
+
+JNIEXPORT jobjectArray JNICALL LOGIC(guideSteps)(JNIEnv* env, jclass, jstring route) {
+    std::vector<std::string> out;
+    for (const VnGuide::Step& step : VnGuide::ReadRoute(FromJava(env, route))) {
+        out.insert(out.end(), {step.text, step.note});
+    }
+    return ToJava(env, out);
+}
+
+JNIEXPORT jstring JNICALL LOGIC(guideRouteIn)(JNIEnv* env, jclass, jstring place, jstring guide) {
+    const auto read = VnGuide::ReadGuide(FromJava(env, guide));
+    return ToJava(env, read ? VnGuide::RouteIn(FromJava(env, place), *read) : std::string());
+}
+
+JNIEXPORT jstring JNICALL LOGIC(guideWithRoute)(JNIEnv* env, jclass, jstring place, jstring id) {
+    return ToJava(env, VnGuide::WithRoute(FromJava(env, place), FromJava(env, id)));
+}
+
+JNIEXPORT jint JNICALL LOGIC(guideDone)(JNIEnv* env, jclass, jstring place, jstring id, jstring route) {
+    return VnGuide::DoneIn(FromJava(env, place), FromJava(env, id), VnGuide::ReadRoute(FromJava(env, route)));
+}
+
+JNIEXPORT jstring JNICALL LOGIC(guideWithDone)(JNIEnv* env, jclass, jstring place, jstring id, jstring route, jint done) {
+    return ToJava(env, VnGuide::WithDone(FromJava(env, place), FromJava(env, id), VnGuide::ReadRoute(FromJava(env, route)), done));
+}
+
 JNIEXPORT jint JNICALL LOGIC(discNumber)(JNIEnv* env, jclass, jstring name) {
     return Library::DiscNumber(FromJava(env, name));
 }
@@ -432,6 +491,12 @@ JNIEXPORT jstring JNICALL LOGIC(fieldsPage)(JNIEnv* env, jclass, jobjectArray fi
 }
 JNIEXPORT jboolean JNICALL LOGIC(cardHasScript)(JNIEnv* env, jclass, jstring front, jstring back) {
     return Anki::HasScript({{}, FromJava(env, front), FromJava(env, back)});
+}
+
+// ---- text/pitch.h ----
+
+JNIEXPORT jint JNICALL LOGIC(pitchPosition)(JNIEnv* env, jclass, jstring written, jstring reading) {
+    return Text::PitchPosition(FromJava(env, written), FromJava(env, reading));
 }
 
 // ---- anki/refusals.h ----

@@ -15,6 +15,7 @@ The program's parts and their terms:
 | --- | --- | --- | --- |
 | Furoshiki, the reader layer, the cores' interface | `home/`, `shared/`, `cores/` | GPL-2.0-or-later files, distributed as GPL-3.0 in the program (a core that is built with them is distributed under that core's licence) | `COPYING` |
 | ONNX Runtime's C interface (a header), which the built-in OCR is compiled against. ONNX Runtime itself and meikiocr's models are not in the package: Settings › OCR downloads them from their publishers (`shared/ocr/engines.json`: the runtime from its PyPI release, the models, LGPL-3.0, from rtr46's pages on Hugging Face) | `shared/ocr/third_party/onnxruntime` | MIT | `licenses/ONNXRuntime-LICENSE.txt` |
+| Silero VAD v5's weights (Silero Team, `https://github.com/snakers4/silero-vad`), which tell speech from music for Condensed audio. The code that computes the network is Furoshiki's own | `shared/sound/speech_detector.bin` | MIT | `licenses/SileroVAD-LICENSE.txt` |
 | The VOCR6 reader (`shared/ocr/vocr_reader.cpp`, and `VocrReader.kt` on Android), a port of vita-vn-ocr's ONNX reader (bee-san, `https://github.com/bee-san/vita-vn-ocr`). Its model is not in the package: Settings › OCR downloads it, with its attribution file, from that project's releases when VOCR6 is chosen. The model is for non-commercial use only | `shared/ocr/vocr_reader.*` | GPL-3.0-or-later (the port); non-commercial (the model) | `COPYING` |
 | The Screen AI, OneOCR and Google Lens readers (`shared/ocr/screen_ai.*`, `one_ocr.*`, `google_lens.*`), Furoshiki's own code that calls them. None of their libraries is in the package. Screen AI's library and models are Google's, part of Chrome: Settings › OCR downloads them from Chrome's package server when Screen AI is chosen, under Google's own terms. OneOCR's library and model are Microsoft's, part of Windows 11's Snipping Tool: Settings › OCR copies them from the Snipping Tool installed on the same computer. Google Lens is Google's service: each text area is sent to it when it is chosen | `shared/ocr` | GPL-2.0-or-later (Furoshiki's code); the vendors' own terms (their libraries and service) | `COPYING` |
 | Qt 6 (Core, Gui, Widgets, Multimedia, Network), as its own DLLs | the package's `Qt6*.dll` and plugins | LGPL-3.0 | `licenses/LGPL-3.0.txt` with `COPYING` |
@@ -33,7 +34,7 @@ The program's parts and their terms:
 | libdeflate, which unpacks dictionaries | built in | MIT | `licenses/libdeflate-COPYING.txt` |
 | UniDic 2.1.2, whose words and grammar costs divide a line into words | built in, in a shorter form | BSD-3-Clause (The UniDic Consortium's) | `licenses/UniDic-BSD.txt` |
 | libchdr, which reads CHD discs to find a game's console and ID, with the zstd and LZMA SDK code it bundles | built in | BSD-3-Clause (libchdr, zstd), public domain (LZMA SDK) | `licenses/libchdr-LICENSE.txt`, `licenses/zstd-LICENSE.txt`, `licenses/LZMA-SDK-LICENSE.txt` |
-| DotGothic16, Zen Kaku Gothic New, Zen Old Mincho, M PLUS Rounded 1c, IBM Plex Mono, Michroma (the program's typefaces) | built in | SIL Open Font License 1.1 | `licenses/OFL-DotGothic16.txt`, `OFL-ZenKakuGothicNew.txt`, `OFL-ZenOldMincho.txt`, `OFL-MPLUSRounded1c.txt`, `OFL-IBMPlexMono.txt`, `OFL-Michroma.txt` |
+| DotGothic16, Zen Kaku Gothic New, Zen Old Mincho, M PLUS Rounded 1c, IBM Plex Mono, Michroma, Chakra Petch, Space Grotesk (the program's typefaces) | built in | SIL Open Font License 1.1 | `licenses/OFL-DotGothic16.txt`, `OFL-ZenKakuGothicNew.txt`, `OFL-ZenOldMincho.txt`, `OFL-MPLUSRounded1c.txt`, `OFL-IBMPlexMono.txt`, `OFL-Michroma.txt`, `OFL-ChakraPetch.txt`, `OFL-SpaceGrotesk.txt` |
 | The titles' names data, made from VNDB's (`https://vndb.org`) | `titles/`, built in | Open Database License 1.0, contents under the Database Contents License 1.0 | `titles/LICENSE`, `licenses/Names-data-ODbL-DbCL.txt` |
 | Japanese game summaries, shortened from the opening of each game's Japanese Wikipedia article by Wikipedia's contributors | `titles/summaries-ja/`, built in | Creative Commons Attribution-ShareAlike 4.0 International (`https://creativecommons.org/licenses/by-sa/4.0/`) | `licenses/Japanese-summaries-CC-BY-SA-4.0.txt` (Android: `credits/japanese-summaries.txt`) |
 | Controller pictures in the button mapping screens, adapted and redrawn from models by GSSA, Ilya Ostrovsky, Knighthart, Ahad4940 and Blueblaze97 | built in | Creative Commons Attribution 4.0 International (`https://creativecommons.org/licenses/by/4.0/`) | below, "Controller pictures" |
@@ -61,7 +62,9 @@ distribution of its own under the licence in this table, with that licence's tex
 | Dreamcast: Flycast | `flycast/` | GPLv2 text with no version stated ("Flycast under version 3" below) | GPL-3.0 | `licenses/third-party/flycast.txt` |
 | Nintendo 3DS: Azahar | `azahar/` | GPL-2.0-or-later | GPL-3.0 | `licenses/third-party/azahar.txt` |
 | PS Vita: Vita3K, with FFmpeg built into it (Vita3K's prebuilt libraries, `vita3k/external/ffmpeg`, from `https://github.com/Vita3K/ffmpeg-core`, LGPL-2.1-or-later) and, on Windows, OpenSSL's two DLLs (Apache-2.0) | `vita3k/` | GPL-2.0-or-later | GPL-3.0 | `licenses/FFmpeg-LGPL-2.1.txt`, `licenses/OpenSSL-LICENSE.txt`, `licenses/third-party/vita3k.txt` |
-| Nintendo DS (Android): melonDS, with its own free replacement BIOS and firmware, so no file of Nintendo's | `melonds/` | GPL-3.0-or-later | GPL-3.0 | `licenses/third-party/melonds.txt` |
+| Nintendo DS: melonDS, with its own free replacement BIOS and firmware, so no file of Nintendo's | `melonds/` | GPL-3.0-or-later | GPL-3.0 | `licenses/third-party/melonds.txt` |
+| Siglus: siglus_rs (`https://github.com/xmoezzz/siglus_rs`, at `db56ecd`), with changes to its files | `siglus/` | MPL-2.0 | GPL-3.0 | `licenses/Siglus-LICENSE.txt`, `licenses/third-party/siglus.txt`, `licenses/LIBRARIES-RUST.txt`, the typeface's licence |
+| NEC PC-98: Neko Project II kai (`https://github.com/libretro/NP2kai`, at `1f9d90c`), with a free replacement font, so no file of NEC's | `np2kai/` | MIT, with GPL and BSD parts | GPL-3.0 | `licenses/NP2kai-LICENSE.txt`, `licenses/third-party/pc98.txt`, the typeface's licence |
 | System 4 (AliceSoft's engine): xsystem4 (`https://github.com/nunuhara/xsystem4`) | `xsystem4-upstream/` | GPL-2.0-or-later | GPL-2.0-or-later | `licenses/third-party/xsystem4.txt`, `licenses/LIBRARIES.txt`, the two typefaces and their licences |
 | BGI (Ethornell): OpenBGI (`https://github.com/Cytlan/openbgi`) | `openbgi/` | GPL-2.0-only | GPL-2.0-only | `licenses/third-party/openbgi.txt`, `licenses/LIBRARIES.txt` |
 | Lucifen: shinki-emu-lucifen (`https://github.com/Project-Shinkirou/shinki-emu-lucifen`, at `3f6bb57`), with the part of ShinkiEMU-CoreKit it is built on | `lucifen/` | MIT or Apache-2.0 | GPL-3.0 | `licenses/third-party/lucifen.txt`, `licenses/LIBRARIES-RUST.txt`, the two typefaces' licences |
@@ -135,6 +138,33 @@ has in it.
 - Ponscripter includes the Better String Library (BSD licence or the GPL, used here under the GPL).
 - `nscripter/reader/patches/` has the changes that make single games play, each with its reason.
 
+### The Siglus core
+
+siglus_rs is under the Mozilla Public License 2.0 (`siglus/LICENSE-MPL-2.0`), whose section 3.3 lets it be
+part of a work under the GPL. The files that Furoshiki changed stay under the MPL, and their source is in
+`siglus/`. The core is distributed under the GPL version 3. `siglus/THIRD_PARTY_NOTICES.md` has the details.
+
+- **Films**: the decoder of Windows Media films (`siglus/crates/na_wmv_player`) follows FFmpeg's and has
+  tables from it (LGPL-2.1-or-later). The decoder of `.omv` films is a translation of Xiph.Org's libtheora
+  (BSD-3-Clause).
+- **Libraries**, linked into the core and unchanged: Rust libraries under licences that go with the GPL
+  version 3. `licenses/LIBRARIES-RUST.txt` in the zip lists each with its version and where its source is,
+  and `licenses/libraries/rust/` has their texts.
+- **Typeface**, built into the core: BIZ UDGothic (SIL Open Font License 1.1).
+- Only the parts of siglus_rs that the core is built from are here. The rest is in its own repository.
+
+### The PC-98 core
+
+Neko Project II kai is under the MIT licence (`np2kai/LICENSE`), with parts under the GPL (version 2
+or later, and version 3 or later) and BSD licences. The core is distributed under the GPL version 3.
+`np2kai/THIRD_PARTY_NOTICES.md` is the whole list of what it has in it.
+
+- **Changed from upstream:** cisc's fmgen and SoftFloat 2c were removed because of their licence
+  terms (fmgen forbids commercial use). FM sound is played by ymfm (BSD-3-Clause) through
+  `np2kai/sound/opna_ymfm.cpp`.
+- **Font**, built into the core (`np2kai/reader/font/font.bmp`): Shinonome (public domain), the
+  emulator's own glyphs (MIT) and BIZ UDGothic (SIL Open Font License 1.1).
+
 ### The BGI core
 
 OpenBGI is under the GPL version 2, with no later version offered (`openbgi/LICENSE`; its files
@@ -166,8 +196,8 @@ source, and each core's, is in this repository at the commit the core's `SOURCE.
 
 Furoshiki for Android carries the same reader layer under the same terms. Since 0.7 its APK
 carries no cores either: Settings › Cores downloads the Android builds of the cores above
-(PPSSPP, Flycast, Azahar, DuckStation, ARMSX2 for the PS2, Vita3K, melonDS, and the System 4 and
-BGI cores), each a zip with its own `COPYING.txt`, `SOURCE.txt` and `licenses/`. The app's own
+(PPSSPP, Flycast, Azahar, DuckStation, ARMSX2 for the PS2, Vita3K, melonDS, Neko Project II kai, and the System 4,
+BGI, Lucifen and NScripter cores), each a zip with its own `COPYING.txt`, `SOURCE.txt` and `licenses/`. The app's own
 libraries from AndroidX, Google's Material Components, Kotlin and kotlinx.coroutines are
 Apache-2.0 (`licenses/Apache-2.0.txt`); Lua, SQLite, zlib and libchdr are built in as in the
 program. Its typefaces are the program's (OFL, as above). Settings › About › Open-source licences
@@ -250,7 +280,7 @@ names. Both come with:
 - the prebuilt libraries some cores are built with, each from its project at the version its
   build names: PCSX2's Windows dependencies (`pcsx2/.github/workflows/scripts/windows/build-dependencies.bat`
   lists their sources), Vita3K's FFmpeg (`vita3k/external/ffmpeg`: Vita3K's ffmpeg-core, built
-  from FFmpeg's source with its `ffmpeg.patch`), OpenSSL 4.0.1 for Vita3K, the BGI core's
+  from FFmpeg's source with its `ffmpeg.patch`), OpenSSL 4.1.1 for Vita3K, the BGI core's
   FFmpeg (on Windows the FFmpeg release that OpenBGI's `make ffmpeg` names and checks by its
   SHA-256; on Linux and Android Vita3K's, as above), and the System 4 and BGI cores' linked
   libraries, which their `licenses/LIBRARIES.txt` names (conda-forge's packages on Linux, MSYS2's

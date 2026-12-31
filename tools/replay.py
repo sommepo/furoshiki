@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Replays every recording of the game scripts and says which scripts changed their output.
 
-    tools/replay.py [--show] [--scripts DIR] [PATH...]
+    tools/replay.py [--show] [--choices] [--scripts DIR] [PATH...]
 
 A recording (<ID>.<label>.rec, beside its script) holds what a script read from a game during
 one session and the texts it produced (shared/reader/core/recording.h). The replay runs the
@@ -10,6 +10,7 @@ script again on what it read then, with no game and no emulator, and compares th
 With no PATH: every folder of scripts in this repository. A PATH is a recording or a folder.
 --scripts DIR: scripts found there are used in place of the repository's (a changed copy to try).
 --show prints each recording's texts as the script produces them now.
+--choices prints each choice and whether the answer given to it is known (the backlog's Choices page).
 
 The work is done by reader-replay, built with the desktop program
 (home/tools/build-desktop.sh reader-replay). The exit status is 0 when every recording is
@@ -46,9 +47,9 @@ def main():
     if tool is None:
         sys.exit("reader-replay is not built: home/tools/build-desktop.sh reader-replay")
     arguments = sys.argv[1:]
-    show = [a for a in arguments if a == "--show"]
+    show = [a for a in arguments if a in ("--show", "--choices")]
     paths, own = [], []
-    rest = iter(a for a in arguments if a != "--show")
+    rest = iter(a for a in arguments if a not in show)
     for argument in rest:
         if argument == "--scripts":
             folder = next(rest, None)

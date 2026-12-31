@@ -30,6 +30,7 @@ class Library {};
 #include "reader/lookup/frequency.h"
 #include "reader/lookup/spellings.h"
 #include "reader/lookup/word_split.h"
+#include "text/pitch.h"
 
 namespace ReaderApp {
 
@@ -1008,24 +1009,6 @@ QList<Frequency> Frequencies(const QList<FrequencyRow>& rows, const QString& rea
     return out;
 }
 
-/// Where a pattern of high and low morae ("LHHL") falls: after which mora, 0 for none; -1 for no pattern.
-int PatternPosition(const QString& pattern) {
-    if (pattern.isEmpty()) {
-        return -1;
-    }
-    for (const QChar c : pattern) {
-        if (c != u'H' && c != u'L') {
-            return -1;
-        }
-    }
-    for (qsizetype i = 0; i + 1 < pattern.size(); ++i) {
-        if (pattern.at(i) == u'H' && pattern.at(i + 1) == u'L') {
-            return static_cast<int>(i) + 1;
-        }
-    }
-    return 0;
-}
-
 QList<PitchAccent> Pitches(const QList<TermMeta>& meta, const QString& reading) {
     QList<PitchAccent> out;
     const QString wanted = JapaneseText::KatakanaToHiragana(reading);
@@ -1047,8 +1030,8 @@ QList<PitchAccent> Pitches(const QList<TermMeta>& meta, const QString& reading) 
             const QJsonValue position = pitch.toObject().value(QStringLiteral("position"));
             if (position.isDouble()) {
                 positions.append(position.toInt());
-            } else if (const int from_pattern = PatternPosition(position.toString()); from_pattern >= 0) {
-                positions.append(from_pattern); // Yomitan's other form: high and low by mora ("LHHL")
+            } else if (const int from_text = Text::PitchPosition(position.toString().toStdString(), for_reading.toStdString()); from_text >= 0) {
+                positions.append(from_text);
             }
         }
         if (!positions.isEmpty()) {

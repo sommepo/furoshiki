@@ -314,6 +314,7 @@ constexpr SettingRow SettingRows[] = {
     {"Line audio", "", nullptr, 0, 0, 0, 0, "Anki", 1, false, "Group: Audio on cards"},
     {"Cut the clip to the voice", "", nullptr, 0, 0, 0, 0, "Anki", 1, false, "Group: Audio on cards"},
     {"Keep the game's audio", "", nullptr, 0, 0, 0, 0, "Anki", 1, true, "Group: Audio on cards"},
+    {"Session audio", "condensed voices quit immersion listening", nullptr, 0, 0, 0, 0, "Anki", 1, true, "Group: Audio on cards"},
     {"Clip, at most", "", nullptr, 0, 0, 0, 0, "Anki", 3, true, "Group: Audio on cards"},
     {"Start the clip earlier by", "", nullptr, 0, 0, 0, 0, "Anki", 3, true, "Group: Audio on cards"},
     {"Often looked up", "Words without a card yet", nullptr, 0, 0, 0, 0, "Anki", 2, false},
@@ -339,6 +340,9 @@ constexpr SettingRow SettingRows[] = {
     {"Game folders", "", nullptr, 0, 0, 0, 0, "Library", 0, false, "Group: Game folders"},
     // Found by the search only: it opens the Saves page (GoToSetting), which has no rows of this table.
     {"Save folders", "", nullptr, 0, 0, 0, 0, "Saves", 0, false},
+#ifndef READER_NO_DEV_FEATURES
+    {"Save state at each choice", "go back branch", nullptr, 0, 0, 0, 0, "Saves", 0, false},
+#endif
     // Found by the search only: it opens the Dictionaries page, whose toolbar has the switch.
     {"Import several dictionaries at once", "parallel several", nullptr, 0, 0, 0, 0, "Dictionaries", 0, false},
     // Found by the search only: each opens the OCR page (GoToSetting) at its tab.
@@ -350,6 +354,7 @@ constexpr SettingRow SettingRows[] = {
 #endif
     {"Group: Box art", "", nullptr, 0, 0, 0, 0, "Library", 4, false},
     {"Set box art", "", nullptr, 0, 0, 0, 0, "Library", 0, false, "Group: Box art"},
+    {"Set box art for supported games not in library", "missing games", nullptr, 0, 0, 0, 0, "Library", 0, false, "Group: Box art"}, // only while those are shown (RowAbsent)
     {"Box art from VNDB", "", nullptr, 0, 0, 0, 0, "Library", 0, false, "Group: Box art"},
     {"Box art from public collections", "", nullptr, 0, 0, 0, 0, "Library", 0, false, "Group: Box art"},
     {"Box art from ScreenScraper", "", nullptr, 0, 0, 0, 0, "Library", 0, false, "Group: Box art"},
@@ -393,6 +398,13 @@ constexpr SettingRow SettingRows[] = {
     // Trackpad haptic feedback settings (Steam Controller and Steam Deck).
 #endif
     // Keyboard shortcuts reference (controller bindings are on the Controls page).
+    {"Game's d-pad", "Arrow keys", nullptr, 0, 0, 0, 0, "Keys", 0, false},
+    {"Game's confirm button", "Space", nullptr, 0, 0, 0, 0, "Keys", 0, false},
+    {"Game's face buttons", "Z, X, A, S", nullptr, 0, 0, 0, 0, "Keys", 0, false},
+    {"Game's L1 and R1", "Q, W", nullptr, 0, 0, 0, 0, "Keys", 0, false},
+    {"Game's L2 and R2", "1, 2", nullptr, 0, 0, 0, 0, "Keys", 0, false},
+    {"Game's L3 and R3", "3, 4", nullptr, 0, 0, 0, 0, "Keys", 0, false},
+    {"Game's Start and Select", "Enter, Backspace", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"A card of the sentence", "Ctrl+D", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"A card of the word looked up", "Ctrl+W", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Play word audio", "Ctrl+P · Controller: L3", nullptr, 0, 0, 0, 0, "Keys", 0, false},
@@ -408,10 +420,9 @@ constexpr SettingRow SettingRows[] = {
     {"Next choice", "Ctrl+N", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Lookup mode", "Controller: Select", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Read the on-request boxes (OCR)", "Ctrl+Shift+R", nullptr, 0, 0, 0, 0, "Keys", 0, false},
-#ifndef READER_NO_SAVE_SYNC
     {"Guide's next step over the game", "Ctrl+Shift+G · Select+L1", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Tick the guide's step shown", "Ctrl+Shift+N · Select+R1", nullptr, 0, 0, 0, 0, "Keys", 0, false},
-#endif
+    {"Previous guide step", "Ctrl+Shift+B", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Reader menu", "F1 · Right-click", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Menu over the game", "Esc · Guide button", nullptr, 0, 0, 0, 0, "Keys", 0, false},
     {"Settings", "F2", nullptr, 0, 0, 0, 0, "Keys", 0, false},
@@ -432,6 +443,7 @@ constexpr SettingRow SettingRows[] = {
     {"Icon", "", nullptr, 0, 0, 0, 0, "Display", 0, false},
     {"CRT picture", "scan lines television monitor retro", nullptr, 0, 0, 0, 0, "Display", 4, false},
     {"Backlog font", "", nullptr, 0, 0, 0, 0, "Display", 1, false},
+    {"Picture scroll colours", "backlog session export colours paper theme", nullptr, 0, 0, 0, 0, "Display", 1, false},
     {"Group: Window", "", nullptr, 0, 0, 0, 0, "Display", 4, false},
     {"Full screen", "", nullptr, 0, 0, 0, 0, "Display", 0, false, "Group: Window"},
     {"Window size", "monitor remember", nullptr, 0, 0, 0, 0, "Display", 0, false, "Group: Window"},
@@ -566,6 +578,8 @@ constexpr RowLabel RowLabels[] = {
     {"Cut the clip to the voice", "Trim audio to the voice"},
     {"Lines before, in {context}", "Context lines"},
     {"Keep the game's audio", "Record game audio"},
+    {"Session audio", "Save condensed audio after quitting"},
+    {"Picture scroll colours", "Reading log background"},
     {"Clip, at most", "Maximum clip length"},
     {"Start the clip earlier by", "Clip lead-in"},
     {"Pictures kept", "Screenshots kept"},
@@ -601,6 +615,13 @@ constexpr RowLabel RowLabels[] = {
     {"Pad ticks", "Trackpad haptics"},
     {"Tick strength", "Haptic tick strength"},
     {"Click strength", "Haptic click strength"},
+    {"Game's d-pad", "D-pad in games"},
+    {"Game's confirm button", "Confirm in games"},
+    {"Game's face buttons", "Face buttons (bottom, right, left, top)"},
+    {"Game's L1 and R1", "L1 and R1 in games"},
+    {"Game's L2 and R2", "L2 and R2 in games"},
+    {"Game's L3 and R3", "L3 and R3 in games"},
+    {"Game's Start and Select", "Start and Select in games"},
     {"A card of the sentence", "Add sentence card"},
     {"A card of the word looked up", "Add word card"},
     {"Go through a word's dictionaries", "Switch dictionaries"},
@@ -609,9 +630,9 @@ constexpr RowLabel RowLabels[] = {
     {"Pause the game", "Pause game"},
     {"Next choice", "Skip to next choice"},
     {"Read the on-request boxes (OCR)", "Read text now"},
-    {"Guide's next step over the game", "Show next guide step"},
+    {"Guide's next step over the game", "Show guide step"},
     {"Tick the guide's step shown", "Check off guide step"},
-    {"Reader menu", "Quick menu"},
+    {"Reader menu", "Game menu › Reading"},
     {"Menu over the game", "Game menu"},
     {"Find a setting", "Search settings"},
     {"Next look", "Next theme"},
@@ -682,7 +703,7 @@ bool RowUnused(const SettingRow& row) {
     static const QSet<QString> sections{QStringLiteral("Popup"), QStringLiteral("Anki"), QStringLiteral("Dictionaries"),
                                         QStringLiteral("OCR"), QStringLiteral("Statistics")};
     static const QSet<QString> names{
-        QStringLiteral("Add a title"), QStringLiteral("Add a texthooker title"), QStringLiteral("Hook a console game"), QStringLiteral("Show games"), QStringLiteral("Show supported games not in the library"), QStringLiteral("Read again what the reader apps say"),
+        QStringLiteral("Add a title"), QStringLiteral("Add a texthooker title"), QStringLiteral("Hook a console game"), QStringLiteral("Show games"), QStringLiteral("Show supported games not in the library"), QStringLiteral("Set box art for supported games not in library"), QStringLiteral("Read again what the reader apps say"),
         QStringLiteral("Pointer button: press once"), QStringLiteral("Pointer speed"), QStringLiteral("Lookup mode with"),
         QStringLiteral("Lookup mode mark"), QStringLiteral("Lookup mode hints"), QStringLiteral("Frequency threshold for Lookup mode"),
         QStringLiteral("D-pad frequency threshold for Lookup mode"), QStringLiteral("Show controller input"),
@@ -692,7 +713,7 @@ bool RowUnused(const SettingRow& row) {
         QStringLiteral("Go through a word's dictionaries"), QStringLiteral("Take the last card back"), QStringLiteral("Explain the line"),
         QStringLiteral("Backlog"), QStringLiteral("Pause the reading clock"), QStringLiteral("Next choice"), QStringLiteral("Lookup mode"),
         QStringLiteral("Read the on-request boxes (OCR)"), QStringLiteral("Guide's next step over the game"),
-        QStringLiteral("Tick the guide's step shown"), QStringLiteral("Reader menu"), QStringLiteral("Backlog font"),
+        QStringLiteral("Tick the guide's step shown"), QStringLiteral("Reader menu"), QStringLiteral("Backlog font"), QStringLiteral("Picture scroll colours"),
         QStringLiteral("Home server's services"), QStringLiteral("Lines address"), QStringLiteral("Copy each line to the clipboard"),
         QStringLiteral("Text server"), QStringLiteral("Text server's port"), QStringLiteral("Other devices may connect"),
         QStringLiteral("Text server's format"), QStringLiteral("Speaker's name before the line"), QStringLiteral("Setup")};
@@ -1439,9 +1460,12 @@ QString HomeWindow::SettingSaid(int i) {
                 : found_folders.size() == 1   ? QStringLiteral("ON · 1 FOLDER")
                 : !found_folders.isEmpty()    ? QStringLiteral("ON · %1 FOLDERS").arg(found_folders.size())
                                               : QStringLiteral("ON");
-    } else if (name == QStringLiteral("Set box art")) {
-        const qsizetype missing = GamesWithoutArt().size();
-        value = missing == 0 ? QString() : QStringLiteral("%1 MISSING").arg(missing);
+    } else if (name == QStringLiteral("Set box art") || name == QStringLiteral("Set box art for supported games not in library")) {
+        const qsizetype missing = GamesWithoutArt(name == QStringLiteral("Set box art") ? ArtGames::Library : ArtGames::NotInLibrary).size();
+        value = name != QStringLiteral("Set box art") && FindingArt() && !script_art_quiet
+                    ? QStringLiteral("FINDING · %1 OF %2").arg(std::min(script_art_done + 1, script_art_total)).arg(script_art_total)
+                : missing == 0 ? QString()
+                               : QStringLiteral("%1 MISSING").arg(missing);
     } else if (name == QStringLiteral("Box art from VNDB")) {
         value = Art::LoadSources().vndb ? QStringLiteral("ON") : QStringLiteral("OFF");
     } else if (name == QStringLiteral("Box art from public collections")) {
@@ -1497,13 +1521,18 @@ QString HomeWindow::GroupSaid(int i) {
     return {};
 }
 
+bool HomeWindow::RowAbsent(int index) const {
+    return (deleted_chars <= 0 && IsSetting(index, "Restore deleted statistics")) ||
+           (!missing_on && IsSetting(index, "Set box art for supported games not in library"));
+}
+
 QList<HomeWindow::SettingLine> HomeWindow::SettingLines(const Item& item) const {
     QList<SettingLine> lines;
     if (item.kind != Item::Settings) {
         return lines;
     }
     for (int i = 0; i < SettingCount; ++i) {
-        if (deleted_chars <= 0 && IsSetting(i, "Restore deleted statistics")) {
+        if (RowAbsent(i)) {
             continue;
         }
         if (SettingShown(i, item.system, more_open.contains(item.system))) {
@@ -2902,7 +2931,9 @@ void HomeWindow::Accept() {
             sounds.Play(Sound::Select);
             ScreenScraperAccount();
         } else if (name == QStringLiteral("Set box art")) {
-            SetBoxArt();
+            SetBoxArt(ArtGames::Library);
+        } else if (name == QStringLiteral("Set box art for supported games not in library")) {
+            SetBoxArt(ArtGames::NotInLibrary);
         } else if (name == QStringLiteral("Game folders")) {
             if (play != nullptr) {
                 GameFolders(QStringLiteral("all"), QString(), false);
@@ -3144,11 +3175,21 @@ void HomeWindow::Finished() {
     Changed();
 }
 
+bool HomeWindow::focusNextPrevChild(bool next) {
+    // Tab goes along the sections (Key). Qt would give the keyboard to the search line of the page
+    // shown instead, and Tab would never leave Dictionaries, Game scripts, Cores, Saves or OCR.
+    return !hasFocus() && QWidget::focusNextPrevChild(next);
+}
+
 void HomeWindow::keyPressEvent(QKeyEvent* event) {
     // A key of the keyboard itself (a controller's come posted by the program): the feet show keys again.
     if (event->spontaneous() && keyboard_used && PadStyle() >= 0) {
         keyboard_used();
         update();
+    }
+    if (event->key() == Qt::Key_Backtab) {
+        Key(Qt::Key_PageUp); // Shift+Tab: Tab's way back
+        return;
     }
     if (event->key() == Qt::Key_Q && (event->modifiers() & Qt::ControlModifier) != 0) {
         window()->close(); // Ctrl+Q: out of the program, as the Furoshiki page's Quit Furoshiki
@@ -3185,7 +3226,7 @@ void HomeWindow::mousePressEvent(QMouseEvent* event) {
         keyboard_used();
         update();
     }
-    if (event->button() == Qt::BackButton || (event->button() == Qt::RightButton && (shelf_pages || shelf_stage || shelf_log || wizard_on))) {
+    if (event->button() == Qt::BackButton || (event->button() == Qt::RightButton && (shelf_pages || shelf_stage || wizard_on))) {
         Key(Qt::Key_Escape);
         return;
     }
@@ -3240,7 +3281,7 @@ void HomeWindow::wheelEvent(QWheelEvent* event) {
     if (event->modifiers() & Qt::ShiftModifier) {
         wheel_side += by;
         const int shelves = static_cast<int>(wheel_side / 120);
-        if (shelves != 0 && running.isEmpty() && !playing_game && !shelf_stage && !shelf_pages && !wizard_on) {
+        if (shelves != 0 && running.isEmpty() && !playing_game && !shelf_stage && !shelf_pages && shelf_ext_tab < 0 && !wizard_on) {
             wheel_side -= shelves * 120;
             ShelfKey(shelves > 0 ? Qt::Key_Up : Qt::Key_Down);
         }
@@ -3301,10 +3342,6 @@ void HomeWindow::wheelEvent(QWheelEvent* event) {
         wheel_side -= steps * 120;
         if (wizard_on) {
             ShelfKey(steps > 0 ? Qt::Key_Up : Qt::Key_Down); // the wizard's rows
-        } else if (shelf_log) {
-            for (int i = 0; i < std::abs(steps) * 2; ++i) {
-                ShelfKey(steps > 0 ? Qt::Key_Up : Qt::Key_Down); // the Log's lines
-            }
         } else {
             ShelfMove(-steps);
         }
@@ -3588,7 +3625,6 @@ void HomeWindow::NextScriptLine() {
         shelf_at = shelf_choice;
         stage_at = shelf_stage ? 1 : 0;
         pages_at = shelf_pages ? 1 : 0;
-        log_at = shelf_log ? 1 : 0;
         wizard_at = wizard_on ? 1 : 0;
         repaint();
         grab().save(rest);
@@ -3656,8 +3692,9 @@ void HomeWindow::NextScriptLine() {
         // The box art window for the title in hand on the shelf.
         FindArt();
     } else if (word == QStringLiteral("boxart-run")) {
-        // As Enter on the Library page's "Set box art" ("boxart-run every": its second choice).
-        BoxArtRun(rest == QStringLiteral("every"));
+        // As Enter on the Library page's "Set box art" ("boxart-run every": its second choice), and
+        // with "missing" first on the row for the supported games that are not in the library.
+        BoxArtRun(rest.startsWith(QStringLiteral("missing")) ? ArtGames::NotInLibrary : ArtGames::Library, rest.endsWith(QStringLiteral("every")));
     } else if (word == QStringLiteral("boxart-click") && box_art) {
         // boxart-click X Y: in the box's own units (1120 by 640), from its corner.
         const QStringList parts = rest.split(QLatin1Char(' '), Qt::SkipEmptyParts);

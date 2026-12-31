@@ -104,6 +104,23 @@ class ScriptStoreTest {
         folder.installNames(entry, names)
         assertFalse(folder.needsNames(entry))
         assertTrue(File(folder.dir, "names-made-up.zip").readBytes().contentEquals(names))
+        // An older file is fetched again with the list, once for all the games that share it.
+        val kept = ScriptStore.fetcher
+        try {
+            val asked = ArrayList<String>()
+            ScriptStore.fetcher = { asked.add(it); names }
+            val index = "https://example.invalid/x/index.json"
+            assertEquals(emptyList<String>(), ScriptStore.refreshNames(listOf(entry), folder, index))
+            File(folder.dir, "names-made-up.zip").writeText("older")
+            assertEquals(listOf("names-made-up.zip"), ScriptStore.refreshNames(listOf(entry, entry), folder, index))
+            assertEquals(listOf("https://example.invalid/x/names-made-up.zip"), asked)
+            assertTrue(File(folder.dir, "names-made-up.zip").readBytes().contentEquals(names))
+            // Nothing for a game whose script is not installed from the list.
+            File(folder.dir, "names-made-up.zip").delete()
+            assertEquals(emptyList<String>(), ScriptStore.refreshNames(listOf(entry.copy(id = "ULJM00001")), folder, index))
+        } finally {
+            ScriptStore.fetcher = kept
+        }
         assertTrue(folder.remove(game))
         assertFalse(File(folder.dir, "$game.charset").exists())
         assertFalse(folder.remove(game))

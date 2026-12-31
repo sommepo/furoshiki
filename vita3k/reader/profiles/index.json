@@ -14,8 +14,24 @@
       "sha256": "9f7f52925957b7dc0a98a6ce8c0e59dbfa5a88c32dc39cff165e8802ba38a5b0",
       "names": {
         "file": "names-virtues-last-reward.zip",
-        "size": 4023,
-        "sha256": "a19cbc152cbed18fe341f78f46ffcb95f73e932987e7a2cc682ce3691368de74"
+        "size": 5972,
+        "sha256": "144275a026612921e3572f3fdca2b14fd7beeda2b3f75e02c9f6fb1d559cff1f"
+      }
+    },
+    {
+      "id": "PCSG00172",
+      "title": "神咒神威神楽 曙之光 (Kajiri Kamui Kagura)",
+      "reads": "Vertical story text in the right-hand panel. Excludes image letters, choices and ruby.",
+      "version": "PCSG00172 8F2068D9",
+      "api": 1,
+      "script_api": 1,
+      "file": "PCSG00172.lua",
+      "size": 1726,
+      "sha256": "4fe6bd6eb1a203721e5d349e9ade7c6e85a4ba916b1e4d4e47f32c7b67db17c9",
+      "names": {
+        "file": "names-kajiri-kamui-kagura.zip",
+        "size": 17276,
+        "sha256": "173a845e90bea1f52474ca06be413a74dfa407bf11100441f5523bb4de777d84"
       }
     },
     {
@@ -30,8 +46,8 @@
       "sha256": "57701e1340590b38c51b910288186a4b5b08d2e1a14f369a581c2d2a416378a0",
       "names": {
         "file": "names-danganronpa-1-2-reload.zip",
-        "size": 17548,
-        "sha256": "24024fb637717b4957b0905ee00808bd2e63d1d66b7795eebb49153df3a32636"
+        "size": 27329,
+        "sha256": "4a2e6c21fb73dc96bee79152b3063bf79ed05a3c1e424c62ba476423e4c75ee6"
       }
     },
     {
@@ -46,8 +62,8 @@
       "sha256": "738defc40474e0437215a332a587570a167f31508ccb889b24584b18141188ad",
       "names": {
         "file": "names-white-album-2.zip",
-        "size": 8700,
-        "sha256": "96df3e980b19fba270e1cd1b166346600cb9d190987207c5014630beb7fd98d1"
+        "size": 13883,
+        "sha256": "0f17e0755e993a636f2d30cdc8ebcd37707b97796c33ef43459870605572d5c7"
       }
     },
     {
@@ -62,8 +78,24 @@
       "sha256": "acedd8cad8124c5fc599228d20770683df1222af8d22c042cb5a24d838a9b046",
       "names": {
         "file": "names-oretachi-ni-tsubasa-wa-nai.zip",
-        "size": 10090,
-        "sha256": "508a8036f1db6a3d30613d96ac5a2dd4e56d0ab304716b306f6367670d59584b"
+        "size": 16399,
+        "sha256": "29d4d3300314718b43fbb20ec6d39713d672303bb01133098bf69d35a3815748"
+      }
+    },
+    {
+      "id": "PCSG00386",
+      "title": "Fate/hollow ataraxia",
+      "reads": "Full-page story narration and ruby",
+      "version": "Japanese Vita PCSG00386, build E3AE7001",
+      "api": 1,
+      "script_api": 1,
+      "file": "PCSG00386.lua",
+      "size": 4142,
+      "sha256": "1e0b2fbcc967565a2f7941d969bf8a6b765e474fae177ffb1430e9f4a9a695f1",
+      "names": {
+        "file": "names-fate-hollow-ataraxia.zip",
+        "size": 16820,
+        "sha256": "268ec4d83c8f43ab1a96f71936ce15968a8ccdfcd86bef4af7ee14052038ec8b"
       }
     },
     {
@@ -78,8 +110,8 @@
       "sha256": "320334b94759a604d019471ed954d6ca098946a629f3390410c12b51df21a84b",
       "names": {
         "file": "names-rewrite.zip",
-        "size": 9483,
-        "sha256": "b6f9252bbf2e604fc3fd5726b555f823ca99e5cbb279d2489e1cad65798feda5"
+        "size": 13085,
+        "sha256": "1fc9b97f4319d19dab2019a54b01d0d94f57ad0281f7e150a73b3facfdba76f0"
       }
     },
     {
@@ -94,8 +126,8 @@
       "sha256": "8b309c2ebbc1649eef0a8a32b9185e5ebf1b45406fb1039ee5a5cdc1953c9a3b",
       "names": {
         "file": "names-chaos-head-noah.zip",
-        "size": 7586,
-        "sha256": "368ab3fe001b7a1b8e36685641d4018f56fe8c1d819c304773ab7ce3c8402e17"
+        "size": 13214,
+        "sha256": "933b45d40b4d05e4e1c1415c28d66da610e2d41cdc85b34ef770a91c22284d7d"
       }
     },
     {
@@ -115,6 +147,54 @@
       }
     },
     {
+      "id": "PCSG00600",
+      "title": "Fate/EXTELLA",
+      "reads": "Opening story narration with ruby",
+      "version": "Japanese Vita PCSG00600, build 203C1326",
+      "api": 1,
+      "script_api": 1,
+      "file": "PCSG00600.lua",
+      "size": 3502,
+      "sha256": "60eeb43e10114bf24ed87a09550a068b0a1da897c62978aa0e1453670960da54",
+      "names": {
+        "file": "names-fate-extella.zip",
+        "size": 9306,
+        "sha256": "a63afdc4221d1d9165811f0d18847cc7654d214a759b3410747de26af736a155"
+      }
+    },
+    {
+      "id": "PCSG00689",
+      "title": "To LOVEる ダークネス トゥループリンセス (To LOVE-Ru Darkness True Princess)",
+      "reads": "Dialogue and speaker names",
+      "version": "Japanese Vita PCSG00689, build 145287E1",
+      "api": 1,
+      "script_api": 1,
+      "file": "PCSG00689.lua",
+      "size": 3616,
+      "sha256": "4dda5063b3decbb6a25bdcf06d2fd73507a43e236b6a918e5de23d07f71dd6ca",
+      "names": {
+        "file": "names-to-love-ru-darkness-true-princess.zip",
+        "size": 9569,
+        "sha256": "8a81cf901965b6e2a3caa50cc7b1e194a5208022262d6ba4af41faf566e00035"
+      }
+    },
+    {
+      "id": "PCSG00866",
+      "title": "Collar×Malice",
+      "reads": "Full-page story narration",
+      "version": "Japanese Vita PCSG00866, build A1D383EB",
+      "api": 1,
+      "script_api": 1,
+      "file": "PCSG00866.lua",
+      "size": 3534,
+      "sha256": "535f6364e272c98b8f36989b676a8fc160fba428ef4a4f4ead11ebe4edb1f0ef",
+      "names": {
+        "file": "names-collar-x-malice.zip",
+        "size": 11739,
+        "sha256": "0b682120341ca943d52c891c1db547bcde88ab513617d5c69928a4f3e21dc7ed"
+      }
+    },
+    {
       "id": "PCSG01015",
       "title": "時計仕掛けのレイライン -陽炎に彷徨う魔女- (Tokeijikake no Ley Line: Kagerou ni Samayou Majo)",
       "reads": "Dialogue, narration, speakers, furigana, and choices",
@@ -126,8 +206,24 @@
       "sha256": "f855bf21509c6a6b93c0d12948e68e2fbdaa074897816b6abf314148b08eb6a1",
       "names": {
         "file": "names-tokeijikake-no-ley-line.zip",
-        "size": 10582,
-        "sha256": "88c4ded449f26242d72b8bf660ccbc227b1bb4ef4dada9675cc5216b45ec31e2"
+        "size": 13818,
+        "sha256": "722494c855bf32f5fb4987b0843a82d88fa9210088743f254351262d133460ec"
+      }
+    },
+    {
+      "id": "PCSG01162",
+      "title": "Collar×Malice -Unlimited-",
+      "reads": "Story captions",
+      "version": "Japanese Vita PCSG01162, build 822DA043",
+      "api": 1,
+      "script_api": 1,
+      "file": "PCSG01162.lua",
+      "size": 3595,
+      "sha256": "b89b5b624713d5f655d615321d0b5d2fff8d24c4129ac8aadcfb29f198bbe967",
+      "names": {
+        "file": "names-collar-x-malice-unlimited.zip",
+        "size": 12268,
+        "sha256": "b861626e014edbac3f9ae0854ff06b21ee2a9adfe0c4e3f6f671616d73c934e9"
       }
     }
   ]

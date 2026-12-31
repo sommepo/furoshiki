@@ -99,6 +99,7 @@
 #include "Core/ConfigSettings.h"
 #include "Core/ELF/ParamSFO.h"
 #include "Core/HW/StereoResampler.h"
+#include "Core/HW/SasReverb.h"
 #include "Common/Data/Convert/ColorConv.h"
 #include "Common/File/VFS/VFS.h"
 #include "Common/File/VFS/DirectoryReader.h"
@@ -133,6 +134,7 @@
 #include "Core/KeyMap.h"
 #include "Core/ControlMapper.h"
 #include "Core/HLE/sceCtrl.h"
+#include "Core/HLE/sceKernelThread.h"
 #include "Core/HLE/sceUsbMic.h"
 #include "Core/Util/MemStick.h"
 #include "Core/Util/StorageTest.h"
@@ -149,8 +151,8 @@
 #include "Common/File/AndroidContentURI.h"
 #include "Common/System/Request.h"
 #include "Common/Render/Text/draw_text.h"
-// On Mac, USE_SDL3_TTF is defined but the Cocoa drawer is used, and draw_text_sdl.cpp isn't built.
-#if defined(USE_SDL3_TTF) && !PPSSPP_PLATFORM(MAC) && !PPSSPP_PLATFORM(IOS)
+// On Mac and Windows, USE_SDL3_TTF can be defined but the platform's own drawer is used, and draw_text_sdl.cpp isn't built.
+#if defined(USE_SDL3_TTF) && !PPSSPP_PLATFORM(MAC) && !PPSSPP_PLATFORM(IOS) && !defined(_WIN32)
 #define HAVE_TEXT_DRAWER_SDL
 #include "Common/Render/Text/draw_text_sdl.h"
 #endif
@@ -453,6 +455,21 @@ bool TestParsers() {
 	EXPECT_TRUE(mac[3] == 255);
 	EXPECT_TRUE(mac[4] == 254);
 	EXPECT_TRUE(mac[5] == 253);
+
+	// Group bit set (odd first byte): pspnet_adhoc rejects it as a destination.
+	EXPECT_FALSE(IsUsableMAC(macstr));
+	EXPECT_FALSE(IsUsableMAC("ff:ff:ff:ff:ff:ff"));
+	EXPECT_FALSE(IsUsableMAC("00:00:00:00:00:00"));
+	EXPECT_FALSE(IsUsableMAC("00:1d:0d:12:34"));
+	EXPECT_TRUE(IsUsableMAC("00:1d:0d:12:34:56"));
+	EXPECT_TRUE(IsUsableMAC("fe:1d:0d:12:34:56"));
+	for (int i = 0; i < 1000; i++) {
+		std::string rand = CreateRandMAC();
+		EXPECT_TRUE(IsUsableMAC(rand));
+		ParseMacAddress(rand, mac);
+		EXPECT_EQ_INT(mac[0] & 3, 0);
+	}
+	EXPECT_TRUE(CreateRandMAC() != CreateRandMAC());
 	return true;
 }
 
@@ -741,7 +758,69 @@ static std::vector<u8> SerializerBufferWithCount(int count, size_t totalSize) {
 	return buf;
 }
 
+// Two action types, for picking a pending action's type from a savestate by its section name.
+struct SerializerTestActionA : public PSPAction {
+	static PSPAction *Create() { return new SerializerTestActionA(); }
+	void run(MipsCall &call) override {}
+	void DoState(PointerWrap &p) override {
+		auto s = p.Section("TestActionA", 1);
+		if (!s)
+			return;
+		Do(p, value);
+	}
+	u32 value = 0;
+};
+
+struct SerializerTestActionB : public PSPAction {
+	static PSPAction *Create() { return new SerializerTestActionB(); }
+	void run(MipsCall &call) override {}
+	void DoState(PointerWrap &p) override {
+		auto s = p.Section("TestActionB", 1);
+		if (!s)
+			return;
+		Do(p, value);
+	}
+	u32 value = 0;
+};
+
+static bool TestSavestateActionTypes() {
+	const int typeA = __KernelRegisterActionType(&SerializerTestActionA::Create);
+	const int typeB = __KernelRegisterActionType(&SerializerTestActionB::Create);
+
+	SerializerTestActionB saved;
+	saved.value = 1234;
+	std::vector<u8> buf;
+	EXPECT_TRUE(SerializerWrite(&buf, [&](PointerWrap &p) { saved.DoState(p); }));
+
+	// The saved type ID is the one this session numbers B with: nothing changes.
+	PSPAction *action = __KernelCreateActionForState(typeB, buf.data());
+	EXPECT_TRUE(action != nullptr && action->actionTypeID == typeB);
+	delete action;
+
+	// The saved ID is A's here, as when a version numbered the types differently: the section name picks B.
+	action = __KernelCreateActionForState(typeA, buf.data());
+	EXPECT_TRUE(action != nullptr && action->actionTypeID == typeB);
+	if (action) {
+		EXPECT_EQ_INT((int)SerializerRead(buf, [&](PointerWrap &p) { action->DoState(p); }), (int)PointerWrap::ERROR_NONE);
+		EXPECT_EQ_INT((int)((SerializerTestActionB *)action)->value, 1234);
+	}
+	delete action;
+
+	// No type has the section: the saved ID is used, as before.
+	std::vector<u8> other;
+	SerializerTestState unknown;
+	EXPECT_TRUE(SerializerWrite(&other, [&](PointerWrap &p) { unknown.DoState(p); }));
+	action = __KernelCreateActionForState(typeA, other.data());
+	EXPECT_TRUE(action != nullptr && action->actionTypeID == typeA);
+	delete action;
+	return true;
+}
+
 bool TestSerializer() {
+	if (!TestSavestateActionTypes()) {
+		return false;
+	}
+
 	// Plain values and PODs survive a measure/write/read round trip, and the measure pass agrees
 	// with the write pass about the size.
 	{
@@ -2729,6 +2808,31 @@ void TestGetMatrix(int matrix, MatrixSize sz) {
 	}
 }
 
+bool TestVersionStrings() {
+	const Version release("v1.12.3");
+	EXPECT_TRUE(release.IsValid());
+	EXPECT_EQ_INT(release.major, 1);
+	EXPECT_EQ_INT(release.minor, 12);
+	EXPECT_EQ_INT(release.sub, 3);
+	EXPECT_EQ_INT(release.commits, 0);
+
+	const Version gitBuild("v1.12.3-456-gabcdef01");
+	EXPECT_TRUE(gitBuild == release);
+	EXPECT_EQ_INT(gitBuild.commits, 456);
+
+	const Version twoPart("v2.0");
+	EXPECT_EQ_INT(twoPart.sub, 0);
+	EXPECT_TRUE(release < twoPart);
+	EXPECT_TRUE(Version("v1.9.4") < release);
+
+	// Not octal.
+	EXPECT_EQ_INT(Version("1.08.09").minor, 8);
+	EXPECT_EQ_INT(Version("v1.2.3-gabcdef").commits, 0);
+	EXPECT_FALSE(Version("").IsValid());
+	EXPECT_FALSE(Version("unknown").IsValid());
+	return true;
+}
+
 bool TestParseLBN() {
 	const char *validStrings[] = {
 		"/sce_lbn0x5fa0_size0x1428",
@@ -3357,6 +3461,10 @@ static bool TestPathMore() {
 	EXPECT_TRUE(Path("/a/b/c").StartsWith(Path("/a/b")));
 	EXPECT_TRUE(Path("/a/b").StartsWith(Path()));
 	EXPECT_TRUE(Path("/a/bc").StartsWith(Path("/a/b")));
+	// An SD card folder as Android hands it over ('-' unescaped), and a file in it built with operator/ ('-' escaped).
+	const Path sdFolder("content://com.android.externalstorage.documents/tree/1234-ABCD%3AGames/document/1234-ABCD%3AGames");
+	EXPECT_TRUE((sdFolder / "/Game.iso").StartsWith(sdFolder));
+	EXPECT_FALSE(Path("content://com.android.externalstorage.documents/tree/1234-ABCD%3AOther/document/1234-ABCD%3AOther").StartsWith(sdFolder));
 	EXPECT_TRUE(Path("/a/b/c").StartsWithGlobalAndNotEqual(Path("/a/b")));
 	EXPECT_FALSE(Path("/a/b").StartsWithGlobalAndNotEqual(Path("/a/b")));
 	std::string diff;
@@ -5245,6 +5353,72 @@ static bool TestIconCacheLoad() {
 
 // When the resampler drops a lasting excess of buffered audio, the waveform has to carry on
 // smoothly across the skip: jumping straight ahead was a click.
+// The reverb's resampling filters, fed sines a grain at a time. Each output frame has to be the
+// sine at the time it stands for, within the filters' ripple.
+static bool TestSasReverbFilters() {
+	const int history = SasReverb::UPSAMPLE_HISTORY;
+	const int grain = 128;
+	const int calls = 6;
+	const double amplitude = 10000.0;
+	const double twoPi = 2.0 * 3.14159265358979;
+	for (double freq : { 1000.0, 5000.0, 8000.0 }) {
+		// Upsampling 22khz to 44khz. Output frame g is centered on input frame g - (history - halfTaps + 1).
+		std::vector<int32_t> wet((history + grain) * 2);
+		const int upDelay = history - SasReverb::UPSAMPLE_HALF_TAPS + 1;
+		int worst = 0;
+		for (int c = 0; c < calls; c++) {
+			for (int i = 0; i < grain; i++) {
+				const int32_t v = (int32_t)lround(amplitude * sin(twoPi * freq * (c * grain + i) / 22050.0));
+				wet[(history + i) * 2] = v;
+				wet[(history + i) * 2 + 1] = -v;
+			}
+			int16_t out[grain * 4];
+			SasReverb::Upsample(out, wet.data(), grain);
+			for (int i = 0; i < grain * 2; i++) {
+				const double t = (c * grain * 2 + i) / 2.0 - upDelay;
+				if (t < history) {
+					continue;
+				}
+				const int expected = (int)lround(amplitude * sin(twoPi * freq * t / 22050.0));
+				worst = std::max(worst, abs(out[i * 2] - expected));
+				worst = std::max(worst, abs(out[i * 2 + 1] + expected));
+			}
+		}
+		if (worst > 16) {
+			printf("Upsample at %d Hz: off by up to %d\n", (int)freq, worst);
+			return false;
+		}
+
+		// Downsampling 44khz to 22khz. Output frame n is centered on input pair n - halfTaps, at its even frame.
+		std::vector<int32_t> even((history + grain) * 2), odd((history + grain) * 2);
+		worst = 0;
+		for (int c = 0; c < calls; c++) {
+			int32_t in[grain * 4];
+			for (int i = 0; i < grain * 2; i++) {
+				const int32_t v = (int32_t)lround(amplitude * sin(twoPi * freq * (c * grain * 2 + i) / 44100.0));
+				in[i * 2] = v;
+				in[i * 2 + 1] = -v;
+			}
+			int16_t out[grain * 2];
+			SasReverb::Downsample(out, in, grain, even.data(), odd.data());
+			for (int n = 0; n < grain; n++) {
+				const int t = (c * grain + n - SasReverb::UPSAMPLE_HALF_TAPS) * 2;
+				if (t < history * 2) {
+					continue;
+				}
+				const int expected = (int)lround(amplitude * sin(twoPi * freq * t / 44100.0));
+				worst = std::max(worst, abs(out[n * 2] - expected));
+				worst = std::max(worst, abs(out[n * 2 + 1] + expected));
+			}
+		}
+		if (worst > 16) {
+			printf("Downsample at %d Hz: off by up to %d\n", (int)freq, worst);
+			return false;
+		}
+	}
+	return true;
+}
+
 static bool TestStereoResamplerExcessDrop() {
 	// Fast-forward caps the buffer at the target, and extra buffering raises the target. Other
 	// tests (the JIT harness) leave fast-forward on.
@@ -5357,6 +5531,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(VFPUDotJit),
 	TEST_ITEM(VFPUMatrixTranspose),
 	TEST_ITEM(ParseLBN),
+	TEST_ITEM(VersionStrings),
 	TEST_ITEM(CachingFileLoader),
 	TEST_ITEM(QuickTexHash),
 	TEST_ITEM(CLZ),
@@ -5389,6 +5564,7 @@ TestItem availableTests[] = {
 	TEST_ITEM(SIMD),
 	TEST_ITEM(CrossSIMD),
 	TEST_ITEM(VolumeFunc),
+	TEST_ITEM(SasReverbFilters),
 	TEST_ITEM(ConfigSettings),
 	TEST_ITEM(SplitSearch),
 	TEST_ITEM(FriendlyPath),

@@ -106,7 +106,7 @@ TEST_CASE("PopupModel: a name of the running game is a card", "[reader][popup][n
     const QString glossary = Q(
         u"[{\"type\":\"structured-content\",\"content\":{\"tag\":\"div\",\"data\":{\"furoshiki\":\"name\",\"id\":\"c53392\","
         u"\"kind\":\"person\",\"name\":\"真宮寺 是清\",\"reading\":\"しんぐうじ これきよ\",\"romaji\":\"Shinguuji Korekiyo\","
-        u"\"role\":\"Main character\",\"also\":\"超高校級の「民俗学者」、是清\",\"about\":\"He studies folklore.\","
+        u"\"role\":\"Main character\",\"voice\":\"石田 彰\",\"games\":\"Other\\t誰か\\nThird\\t\",\"also\":\"超高校級の「民俗学者」、是清\",\"about\":\"He studies folklore.\","
         u"\"image\":\"img/c53392.jpg\"},\"content\":[{\"tag\":\"div\",\"content\":\"真宮寺 是清（しんぐうじ これきよ）\"},"
         u"{\"tag\":\"div\",\"content\":\"Main character\"}]}}]");
     const Names::Card card = Names::CardOf(glossary);
@@ -133,6 +133,8 @@ TEST_CASE("PopupModel: a name of the running game is a card", "[reader][popup][n
     REQUIRE(shown.value(QStringLiteral("reading")).toString() == Q(u"しんぐうじ これきよ"));
     REQUIRE(shown.value(QStringLiteral("role")).toString() == QStringLiteral("Main character"));
     REQUIRE(shown.value(QStringLiteral("also")).toArray().size() == 2);
+    REQUIRE(shown.value(QStringLiteral("voice")).toString() == Q(u"石田 彰"));
+    REQUIRE(shown.value(QStringLiteral("games")).toString() == Q(u"Other\t誰か\nThird"));
     REQUIRE(shown.value(QStringLiteral("about")).toString() == QStringLiteral("He studies folklore."));
     REQUIRE_FALSE(shown.contains(QStringLiteral("others")));
     // Two people written and read the same: the second is a card too, in the first's "others".

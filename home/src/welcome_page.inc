@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // First-run setup flow: on first launch with nothing configured, opens a 4-step setup flow styled
-// like the Add game wizard (each step skippable with Escape): 1) game folders, 2) cores,
-// 3) dictionaries, and 4) optional Anki setup. Reuses the wizard container (Wizard::welcome) for
+// like the Add game wizard: 1) game folders, 2) cores, 3) dictionaries, and 4) optional Anki setup.
+// The four are named along the top, and a click on one goes to it. Escape goes back a step. Reuses the wizard container (Wizard::welcome) for
 // input and transitions.
 // Can be reopened from Settings › About › Run setup again.
 // Included by home_window.cpp after wizard_page.inc, inside namespace Home.
 
 namespace {
+
+constexpr const char* WelcomeNames[] = {"GAME FOLDERS", "CORES", "DICTIONARIES", "ANKI"};
 
 struct WelcomeCorePlan {
     QStringList ids;
@@ -60,14 +62,14 @@ void HomeWindow::OpenWelcome() {
     OpenWelcomeAt(0);
 }
 
-void HomeWindow::OpenWelcomeAt(int step) {
+void HomeWindow::OpenWelcomeAt(int step, bool add) {
     OpenWizard();
     Wizard& w = *wizard;
     w.welcome = true;
     // Setup has its own Cores step. Do not ask a second time on the next launch.
     QSettings().setValue(QStringLiteral("cores/migration_offered"), true);
     w.welcome_step = std::clamp(step, 0, 3);
-    w.welcome_add = false;
+    w.welcome_add = add;
     w.welcome_dict_started = false;
     w.welcome_cores_started = false;
     w.row = 0;
@@ -196,6 +198,7 @@ void HomeWindow::WelcomeAccept() {
         }
         // Choose cores / Open cores (works offline for From file…): return to Setup when closed.
         cores_from_welcome = true;
+        cores_from_welcome_add = w.welcome_add;
         CloseWizard();
         ShowCores();
         update();
@@ -244,20 +247,28 @@ void HomeWindow::WelcomeAccept() {
     }
 }
 
+void HomeWindow::WelcomeGoTo(int step) {
+    Wizard& w = *wizard;
+    if (step == w.welcome_step || step < 0 || step >= static_cast<int>(std::size(WelcomeNames))) {
+        return;
+    }
+    sounds.Play(step < w.welcome_step ? Sound::Back : Sound::Select);
+    w.welcome_step = step;
+    QSettings().setValue(QStringLiteral("welcome/step"), step);
+    w.row = 0;
+    wizard_seen_step = -1; // it comes in as a step does
+    update();
+}
+
 bool HomeWindow::WelcomeKey(int key) {
     Wizard& w = *wizard;
     if (key == Qt::Key_Return || key == Qt::Key_Enter) {
         WelcomeAccept();
-    } else if (key == Qt::Key_Escape) {
-        WelcomeNext(); // each step can be skipped
-    } else if (key == Qt::Key_Backspace || key == Qt::Key_Left) {
+    } else if (key == Qt::Key_Escape || key == Qt::Key_Backspace || key == Qt::Key_Left) {
         if (w.welcome_step > 0) {
-            --w.welcome_step;
-            QSettings().setValue(QStringLiteral("welcome/step"), w.welcome_step);
-            w.row = 0;
-            wizard_seen_step = -1;
-            sounds.Play(Sound::Back);
-            update();
+            WelcomeGoTo(w.welcome_step - 1);
+        } else if (key == Qt::Key_Escape) {
+            WizardBack(); // out to the library; the next start offers the setup again
         }
     } else if (key == Qt::Key_Up || key == Qt::Key_Down) {
         const int next = std::clamp(w.row + (key == Qt::Key_Up ? -1 : 1), 0, WelcomeRows() - 1);
@@ -283,18 +294,29 @@ void HomeWindow::PaintWelcome(QPainter& p) {
     const int rows = WelcomeRows();
     w.row = std::clamp(w.row, 0, rows - 1);
 
-    // The head: the way out, which of the four steps this is.
+    // The head: the way out.
     double x = ShelfLeft;
     x += Put(p, small, x, 49, QStringLiteral("‹  LIBRARY"), Mix(l.muted, l.ink, Ease(20, 0, ShelfHovered(20, 0))));
     x += Put(p, small, x, 49, QStringLiteral(" · "), l.muted);
     Put(p, small, x, 49, QStringLiteral("SETUP"), l.ink);
-    static const char* const names[] = {"GAME FOLDERS", "CORES", "DICTIONARIES", "ANKI"};
-    double right = ShelfRight;
-    right -= Put(p, small, right, 49, shelf_minute, l.ink, 1);
-    right -= Put(p, small, right, 49, QStringLiteral("STEP %1 OF 4 · ").arg(w.welcome_step + 1), l.muted, 1);
-    Put(p, small, right, 49, QLatin1String(names[w.welcome_step]) + QStringLiteral(" · "), l.muted, 1);
-    p.fillRect(QRectF(ShelfLeft, 64, ShelfRight - ShelfLeft, 1), l.rule);
+    Put(p, small, ShelfRight, 49, shelf_minute, l.ink, 1);
     shelf_hits.append({QRectF(ShelfLeft, 30, 140, 30), 20, 0});
+
+    // The steps along the top, each its share of the width: the bar over those behind in the ink,
+    // over this one in the accent, over those to come faint.
+    constexpr int Steps = static_cast<int>(std::size(WelcomeNames));
+    constexpr double StepGap = 12, StepWidth = (ShelfRight - ShelfLeft - (Steps - 1) * StepGap) / Steps;
+    const QFont step_face = ShelfFont(l.display, 14, 0.12);
+    for (int i = 0; i < Steps; ++i) {
+        const double left = ShelfLeft + i * (StepWidth + StepGap);
+        const bool here = i == w.welcome_step, behind = i < w.welcome_step;
+        const double lit = here ? 0 : Ease(StepHit, i, ShelfHovered(StepHit, i));
+        p.fillRect(QRectF(left, 64, StepWidth, here ? 5 : 3), here ? l.accent : behind ? l.ink : Mix(l.rule, l.ink, 0.5 * lit));
+        const QColor said = here || behind ? l.ink : Mix(l.muted, l.ink, lit);
+        const double number = Put(p, step_face, left, 92, QString::number(i + 1), here ? l.accent : said);
+        Put(p, step_face, left + number + 12, 92, QLatin1String(WelcomeNames[i]), said);
+        shelf_hits.append({QRectF(left, 62, StepWidth, 40), StepHit, i});
+    }
 
     QString question, note, key_label;
     QList<QPair<QString, QString>> list, facts;
@@ -314,6 +336,11 @@ void HomeWindow::PaintWelcome(QPainter& p) {
         working = {dict_work.doing.isEmpty() ? QStringLiteral("WORKING") : dict_work.doing, QString()};
         if (dict_work.total > 0) {
             working_share = std::clamp(static_cast<double>(dict_work.done) / dict_work.total, 0.0, 1.0);
+        }
+    } else if (const ScriptWork script_work = FoundScriptWork(); script_work.busy) {
+        working = {script_work.doing, QString()};
+        if (script_work.total > 0) {
+            working_share = std::clamp(static_cast<double>(script_work.done) / script_work.total, 0.0, 1.0);
         }
     }
 
@@ -373,12 +400,19 @@ void HomeWindow::PaintWelcome(QPainter& p) {
         for (const DictionaryEntry& entry : this->dictionaries != nullptr ? this->dictionaries->List() : QList<DictionaryEntry>()) {
             installed.append(entry.title);
         }
-        const QString offered = ReaderApp::RecommendedSummary(ReaderApp::RecommendedToFetch(installed));
+        const auto to_fetch = ReaderApp::RecommendedToFetch(installed);
+        const QString offered = ReaderApp::RecommendedSummary(to_fetch);
         list = {{QStringLiteral("Download recommended dictionaries"),
                  offered.isEmpty() ? QStringLiteral("INSTALLED") : offered.toUpper()},
                 {QStringLiteral("Choose your own…"), QStringLiteral("YOMITAN .ZIP FILES")},
                 {has_dict ? QStringLiteral("Continue") : QStringLiteral("Not now"), QString()}};
-        facts = {{QStringLiteral("DICTIONARIES"), dictionaries.isEmpty() ? QStringLiteral("NONE INSTALLED") : dictionaries}};
+        // Each recommended one with what it gives and whether it is there already.
+        for (const ReaderApp::RecommendedDictionary& one : ReaderApp::RecommendedDictionaries) {
+            facts.append({QStringLiteral("%1 · %2").arg(QLatin1String(one.name), QLatin1String(one.gives)).toUpper(),
+                          !to_fetch.contains(&one)          ? QStringLiteral("INSTALLED")
+                          : dict_work.busy                  ? QString()
+                                                            : QStringLiteral("%1 MB").arg(one.megabytes)});
+        }
         key_label = w.row == 0 ? QStringLiteral("DOWNLOAD") : w.row == 1 ? QStringLiteral("CHOOSE FILES…") : has_dict ? QStringLiteral("NEXT") : QStringLiteral("SKIP");
     } else {
         question = QStringLiteral("ANKI");
@@ -411,9 +445,20 @@ void HomeWindow::PaintWelcome(QPainter& p) {
     p.save();
     p.setOpacity(p.opacity() * wizard_t);
     p.translate(14 * (1 - wizard_t) * (1 - wizard_t), 0);
-    Put(p, ShelfFont(l.display, 27, 0.02), ShelfLeft, ShelfTop + 44, question, l.ink);
+    Put(p, ShelfFont(l.display, 27, 0.02), ShelfLeft, ShelfTop + 62, question, l.ink);
 
-    const QRectF key(WizardSide, bottom - 44, ShelfRight - WizardSide, 44);
+    // Back beside the main key, on every step that has one behind it.
+    const double back_width = w.welcome_step > 0 ? 116 : 0;
+    if (back_width > 0) {
+        const QRectF back(WizardSide, bottom - 44, back_width - 12, 44);
+        const double lit = Ease(BackHit, 0, ShelfHovered(BackHit, 0));
+        p.setPen(QPen(Mix(l.muted, l.ink, lit), 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(back.adjusted(0.5, 0.5, -0.5, -0.5));
+        Put(p, key_face, back.center().x(), back.center().y() + 4.6, QStringLiteral("‹  BACK"), Mix(l.muted, l.ink, 0.5 + 0.5 * lit), 2);
+        shelf_hits.append({back, BackHit, 0});
+    }
+    const QRectF key(WizardSide + back_width, bottom - 44, ShelfRight - WizardSide - back_width, 44);
     {
         const double lit = Ease(22, 0, ShelfHovered(22, 0));
         p.fillRect(key, l.ink);
@@ -474,8 +519,7 @@ void HomeWindow::PaintWelcome(QPainter& p) {
         Put(p, say, SheetW / 2, 676, Paint::Fit(notice, say, ShelfRight - ShelfLeft), l.ink, 2);
         return;
     }
-    const QString foot = w.welcome_step == 0 ? QStringLiteral("↑ ↓ CHOOSE   ENTER SELECT   ESC SKIP")
-                         : w.welcome_step < 3 ? QStringLiteral("↑ ↓ CHOOSE   ENTER SELECT   ← BACK   ESC SKIP")
-                                              : QStringLiteral("↑ ↓ CHOOSE   ENTER SELECT   ← BACK   ESC FINISH");
+    const QString foot = w.welcome_step == 0 ? QStringLiteral("↑ ↓ CHOOSE   ENTER SELECT   ESC LIBRARY")
+                                             : QStringLiteral("↑ ↓ CHOOSE   ENTER SELECT   ESC BACK");
     PutFoot(p, tiny, foot);
 }

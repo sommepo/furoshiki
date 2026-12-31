@@ -31,6 +31,7 @@
 #include "reader/qt/reader_media.h"
 #include "reader/qt/reader_crt_page.h"
 #include "reader/qt/reader_link.h"
+#include "backlog/choice_map.h"
 #include "reader/desktop/names.h"
 #include "reader/qt/reader_session.h"
 
@@ -75,6 +76,8 @@ TextLine FromEvent(const Reader::TextEvent& event) {
         }
     }
     line.window = QString::fromStdString(event.window);
+    line.answered = event.answered;
+    line.states_loaded = static_cast<qint64>(event.states_loaded);
     return line;
 }
 
@@ -601,6 +604,9 @@ void ReaderSession::Start(const QString& game_id_, const QString& title_, Readin
     current_choices.reset();
     session_activity.reset();
     recent.clear();
+    first_of_run = -1;
+    run_of = key;
+    looked_up.clear();
     ClearScreenTexts();
     // A profile may have been loaded already: the engine reports that as soon as the game is
     // in memory, which is before the frontend knows what the game is called.
@@ -625,6 +631,16 @@ void ReaderSession::Start(const QString& game_id_, const QString& title_, Readin
         published_today.reset();
         last_flush = Now();
         worker_title_id = key;
+        open_choice.reset();
+        state_expected.reset();
+        line_before = 0;
+        states_seen = 0;
+        try {
+            choice_before_start = database->LastChoice(key);
+        } catch (const ReaderApp::SqliteError&) {
+            choice_before_start = 0;
+        }
+        choice_place = {static_cast<int>(ChoiceMap::Came::Started), choice_before_start};
         PublishActivity();
     });
 
@@ -649,7 +665,34 @@ void ReaderSession::Start(const QString& game_id_, const QString& title_, Readin
         }
     });
 
+    // Who speaks its characters, and whom of the same voices the player has read in other games.
+    OnWorker([this, key, names_key = NamesKey(), clips = DataDirectory() + QStringLiteral("/voices"), of = generation.load()] {
+        std::shared_ptr<const ReaderApp::VoiceBook> book;
+        QStringList kept;
+        try {
+            book = ReaderApp::VoiceBook::Load(key, names_key, QStringLiteral(":/titles"), clips, *database);
+            kept = book ? book->KeptSpeakers() : QStringList{};
+        } catch (const ReaderApp::SqliteError& error) {
+            LOG_ERROR(Frontend, "[Reader] Could not read the speakers of other games: {}", error.what());
+            return;
+        }
+        QMetaObject::invokeMethod(this, [this, book, kept, of] {
+            if (of == generation) {
+                voices = book;
+                voices_kept = QSet<QString>(kept.cbegin(), kept.cend());
+            }
+        }, Qt::QueuedConnection);
+    });
+
+    past_media.reset(); // before the new one, which empties their folder
     media = std::make_unique<MediaCapture>(*settings);
+    media->on_clip_kept = [this](qint64 backlog_id, const MediaCapture::Clip& clip) {
+        const double seconds = clip.samples ? static_cast<double>(clip.samples->size()) / 2.0 / Reader::AudioTap::SampleRate : 0.0;
+        if (voices && clip.whole && seconds >= ReaderApp::VoiceBook::ShortestSeconds &&
+            seconds <= ReaderApp::VoiceBook::LongestSeconds) {
+            KeepVoice(backlog_id, clip.ogg);
+        }
+    };
     Reader::AudioTap::Instance().SetEnabled(settings->CaptureAudio(),
                                             static_cast<u32>(settings->AudioHistorySeconds()));
     ApplyTextHookSettings();
@@ -685,7 +728,12 @@ void ReaderSession::Stop() {
 #ifndef READER_NO_TEXT_SERVER
     hook_server.reset();
 #endif
-    media.reset();
+    if (media) {
+        media->Rest();
+        past_media = std::move(media);
+    }
+    voices.reset();
+    voices_kept.clear();
     Reader::AudioTap::Instance().SetEnabled(false, 0);
     title_id.clear();
     active_source.clear();
@@ -701,6 +749,24 @@ void ReaderSession::Stop() {
         emit SessionActivityChanged();
     }
     emit ProfileStatusChanged();
+}
+
+void ReaderSession::KeepVoice(qint64 backlog_id, const QByteArray& ogg) {
+    const std::optional<PresentedLine> presented = RecentLine(backlog_id);
+    if (!presented) {
+        return;
+    }
+    const QString speaker = presented->line.speaker;
+    const QString name = ReaderApp::VoiceBook::FileNameOf(speaker);
+    if (voices_kept.contains(name) || !voices->KnowsActorOf(speaker)) {
+        return;
+    }
+    voices_kept.insert(name);
+    OnWorker([book = voices, speaker, backlog_id, ogg] {
+        if (!book->Keep(speaker, backlog_id, ogg)) {
+            LOG_WARNING(Frontend, "[Reader] Could not keep a line of a speaker");
+        }
+    });
 }
 
 void ReaderSession::SetReading(bool value) {
@@ -991,6 +1057,84 @@ void ReaderSession::FlushTracker() {
     }
 }
 
+void ReaderSession::FollowChoices(const TextLine& line) {
+    if (line.states_loaded >= 0 && line.states_loaded != states_seen) {
+        states_seen = line.states_loaded;
+        choice_place = state_expected && state_expected->first == states_seen
+                           ? state_expected->second
+                           : ChoicePlace{static_cast<int>(ChoiceMap::Came::Loaded), 0};
+        state_expected.reset();
+        open_choice.reset();
+        answer_left = false;
+        line_before = 0;
+    }
+    if (!open_choice || !line.answered) {
+        return;
+    }
+    const auto& [id, answers] = *open_choice;
+    if (line.IsChoice()) {
+        const auto now = ChoiceMap::Answers(line.text.toStdString());
+        if (const int left = ChoiceMap::AnswerLeft(answers, now); left >= 0) {
+            database->SetChoiceAnswer(id, left);
+            answer_left = true;
+            return;
+        }
+        if (answer_left && now == answers) {
+            database->SetChoiceAnswer(id, -1); // the whole list is back: nothing was answered
+            answer_left = false;
+        }
+        if (ChoiceMap::Grew(answers, now) || ChoiceMap::Grew(now, answers)) {
+            return; // the same list, more of it shown
+        }
+    }
+    int answer = *line.answered < static_cast<int>(answers.size()) ? *line.answered : -1;
+    if (answer < 0 && !line.IsChoice()) {
+        answer = ChoiceMap::AnswerFromNext(answers, line.text.toStdString());
+    }
+    if (answer >= 0 && !answer_left) {
+        database->SetChoiceAnswer(id, answer);
+    }
+    open_choice.reset();
+    answer_left = false;
+}
+
+void ReaderSession::KeepChoice([[maybe_unused]] const TextLine& line, [[maybe_unused]] qint64 id) {
+#ifndef READER_NO_DEV_FEATURES
+    if (!line.IsChoice()) {
+        line_before = id;
+        if (open_choice) {
+            database->SetChoiceBefore(open_choice->first, id); // the question came after its answers
+        }
+        return;
+    }
+    if (answer_left) {
+        return;
+    }
+    database->AddChoice(id, line_before, choice_place.came, choice_place.origin);
+    open_choice = {id, ChoiceMap::Answers(line.text.toStdString())};
+    choice_place = {static_cast<int>(ChoiceMap::Came::On), id};
+#endif
+}
+
+void ReaderSession::AskChoicePlace(std::function<void(const ChoicePlace&)> then) {
+    OnWorker([this, then = std::move(then)] {
+        QMetaObject::invokeMethod(this, [then, place = choice_place] { then(place); }, Qt::QueuedConnection);
+    });
+}
+
+void ReaderSession::ExpectState(const std::optional<ChoicePlace>& place) {
+    const auto count = static_cast<qint64>(Reader::Engine::Instance().StatesLoaded()) + 1;
+    OnWorker([this, place, count] {
+        state_expected.reset();
+        if (place) {
+            state_expected = {count, *place};
+            if (place->came == static_cast<int>(ChoiceMap::Came::Started) && place->origin == 0) {
+                state_expected->second.origin = choice_before_start;
+            }
+        }
+    });
+}
+
 void ReaderSession::HandleLine(const TextLine& line, qint64 now) {
     if (!tracker) {
         return;
@@ -1011,11 +1155,21 @@ void ReaderSession::HandleLine(const TextLine& line, qint64 now) {
             Qt::QueuedConnection);
         return;
     }
-    if (last_line && last_line->source_id == line.source_id &&
+    try {
+        FollowChoices(line);
+    } catch (const ReaderApp::SqliteError& error) {
+        LOG_ERROR(Frontend, "[Reader] Could not store an answer: {}", error.what());
+    }
+    // A choice asked again from a state may be answered in another way, so it has a line of its own.
+    const bool from_state = line.IsChoice() && last_line && last_line->states_loaded != line.states_loaded;
+    if (last_line && !from_state && last_line->source_id == line.source_id &&
         last_line->channel == line.channel && last_line->text == line.text &&
         now - last_line->timestamp < DuplicateWindowMs) {
         // The game laid the same text out again. Not a new line to read, but layouts from now
         // on are reported for this event.
+        if (!line.IsChoice() && last_presented) {
+            line_before = last_presented->backlog_id; // also where a state just loaded shows it again
+        }
         if (!line.window.isEmpty() && last_presented) {
             const PresentedLine again{line, last_presented->accounting, last_presented->backlog_id};
             QMetaObject::invokeMethod(
@@ -1036,6 +1190,8 @@ void ReaderSession::HandleLine(const TextLine& line, qint64 now) {
         presented.accounting = tracker->OnLine(line, now);
         PublishActivity();
         presented.backlog_id = database->InsertLine(worker_title_id, line, presented.accounting);
+        KeepChoice(line, presented.backlog_id);
+        presented.answer_left = line.IsChoice() && answer_left;
         if (now - last_flush > FlushIntervalMs) {
             tracker->Flush();
             last_flush = now;
@@ -1098,6 +1254,9 @@ void ReaderSession::Present(const PresentedLine& presented) {
         return;
     }
     const TextLine& line = presented.line;
+    if (first_of_run < 0) {
+        first_of_run = presented.backlog_id;
+    }
     if (line.IsChoice()) {
         current_choices = presented;
     } else {
@@ -1109,7 +1268,10 @@ void ReaderSession::Present(const PresentedLine& presented) {
                             line.audio_position, AudioFloorFor(current->backlog_id));
         }
         current = presented;
-        current_choices.reset();
+        // The question of a choice that a run went on to is sent after its answers, which are still up.
+        if (!current_choices || line.sequence >= current_choices->line.sequence) {
+            current_choices.reset();
+        }
         recent.append(presented);
         while (recent.size() > RecentLimit) {
             recent.removeFirst();

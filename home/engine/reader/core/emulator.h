@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #ifndef READER_NO_SAVE_SYNC
 #include "reader/save_sync/console_host.h"
@@ -19,6 +20,10 @@
 
 namespace Home {
 class CoreSession;
+}
+
+namespace Reader {
+class ReadLines;
 }
 
 namespace Reader::Emu {
@@ -41,8 +46,18 @@ bool DumpMemory(const std::string& path);
 /// Going on to the next choice (reader/core/next_choice.h): no core offers it yet
 /// (ConsoleTraits::HasNextChoice is false); these do nothing.
 void ToggleNextChoice();
+/// The player has the game run as fast as it goes: a run that changes the speed gives this one back.
+void SetFast(bool fast);
 [[nodiscard]] bool GoingToNextChoice();
 void SetNextChoiceCallback(std::function<void(bool running, int end, std::uint64_t passed)> callback);
+/// Going through text that was read before, to the first line that was not
+/// (reader/core/skip_read.h): `read` says which was. Does nothing while a choice is up. Going on to
+/// the next choice and this end one another.
+void SkipToUnread(std::shared_ptr<const ReadLines> read);
+void StopSkipToUnread();
+[[nodiscard]] bool SkippingToUnread();
+/// `end` is a SkipRead::End, -1 as it begins. Called on the game's thread.
+void SetSkipToUnreadCallback(std::function<void(bool running, int end, std::uint64_t passed)> callback);
 /// Whether save sync is there (the Save sync window asks; the program starts it for each
 /// console as its core is started: main_window.cpp).
 bool EnsureSaveSync();

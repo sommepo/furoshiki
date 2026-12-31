@@ -6,6 +6,8 @@
 
 #include "reader/core/engine.h"
 #include "reader/core/next_choice.h"
+#include "reader/core/read_lines.h"
+#include "reader/core/skip_read.h"
 #include <mutex>
 #include <atomic>
 #include <cstdio>
@@ -23,15 +25,15 @@ namespace {
 std::atomic<Home::CoreSession*> g_session{nullptr};
 } // namespace
 
-void NextChoiceFrame();
-void NextChoicePlayerInput();
-void NextChoiceGameGone();
+void RunFrame();
+void RunPlayerInput();
+void RunGameGone();
 
 void SetSession(Home::CoreSession* session) {
     g_session = session;
-    Home::SessionHooks::frame = &NextChoiceFrame;
-    Home::SessionHooks::player_input = &NextChoicePlayerInput;
-    Home::SessionHooks::game_gone = &NextChoiceGameGone;
+    Home::SessionHooks::frame = &RunFrame;
+    Home::SessionHooks::player_input = &RunPlayerInput;
+    Home::SessionHooks::game_gone = &RunGameGone;
 }
 
 Home::CoreSession* Session() {
@@ -41,6 +43,9 @@ Home::CoreSession* Session() {
 void PressButton(int bit, bool down) {
     Home::CoreSession* session = g_session.load();
     if (session != nullptr && bit >= 0 && session->Api().press_button != nullptr) {
+        if (down) {
+            RunPlayerInput(); // pressed for the player: it ends a run like a button of theirs
+        }
         session->Api().press_button(bit, down ? 1 : 0);
     }
 }
@@ -115,6 +120,13 @@ void HoldYes(Home::CoreSession& session, bool down) {
     }
 }
 
+std::atomic<bool> g_fast{false};
+
+/// The speed that the player has chosen, once a run is over.
+void SpeedBack(Home::CoreSession& session) {
+    session.ApplySettings({{READER_CORE_SETTING_SPEED, g_fast ? "0" : "100"}});
+}
+
 void EndNextChoice(Home::CoreSession& session, NextChoice::End end) {
     if (!g_next_choice_running.exchange(false)) {
         return;
@@ -122,19 +134,90 @@ void EndNextChoice(Home::CoreSession& session, NextChoice::End end) {
     const std::uint64_t passed = g_next_choice.Passed();
     g_next_choice.Cancel();
     HoldYes(session, false);
-    session.ApplySettings({{READER_CORE_SETTING_SPEED, "100"}});
+    SpeedBack(session);
     Engine::Instance().SetQuiet(false);
     TellNextChoice(false, static_cast<int>(end), passed);
 }
 } // namespace
 
-void NextChoiceFrame() {
+// ---- On to the first line that was not read before (reader/core/skip_read.h), with the same speed
+// setting and button. ----
+
+namespace {
+SkipRead g_skip;
+std::atomic<bool> g_skip_running{false};
+std::atomic<bool> g_skip_stop{false};
+/// A run ended with the game or by a loaded state: the core keeps its speed and the button through
+/// both, and gets the player's speed back at its next frame.
+std::atomic<bool> g_speed_back{false};
+std::atomic<bool> g_skip_wanted{false};
+std::shared_ptr<const ReadLines> g_skip_lines;                    ///< Under g_next_choice_mutex
+std::function<void(bool, int, std::uint64_t)> g_skip_callback;    ///< Under g_next_choice_mutex
+
+void TellSkip(bool running, int end, std::uint64_t passed) {
+    std::function<void(bool, int, std::uint64_t)> callback;
+    {
+        std::scoped_lock lock{g_next_choice_mutex};
+        callback = g_skip_callback;
+    }
+    if (callback) {
+        callback(running, end, passed);
+    }
+}
+
+void EndSkip(Home::CoreSession& session, SkipRead::End end) {
+    if (!g_skip_running.exchange(false)) {
+        return;
+    }
+    const std::uint64_t passed = g_skip.Passed();
+    g_skip.Cancel();
+    HoldYes(session, false);
+    SpeedBack(session);
+    Engine::Instance().EndSkip(end == SkipRead::End::NewLine);
+    TellSkip(false, static_cast<int>(end), passed);
+}
+
+/// Taken at the game's next frame, on the thread the engine's counts are the game's on.
+void BeginSkip(Home::CoreSession& session, Engine& engine) {
+    std::shared_ptr<const ReadLines> read;
+    {
+        std::scoped_lock lock{g_next_choice_mutex};
+        read = std::move(g_skip_lines);
+        g_skip_lines.reset();
+    }
+    if (!read || !engine.HasProfile() || engine.ChoiceShown()) {
+        TellSkip(false, static_cast<int>(SkipRead::End::Stopped), 0);
+        return;
+    }
+    EndNextChoice(session, NextChoice::End::Stopped);
+    engine.SkipFrom(std::move(read));
+    g_player_pressed = false;
+    g_skip.Begin(engine.Frame(), engine.Skipped());
+    g_skip_running = true;
+    session.ApplySettings({{READER_CORE_SETTING_SPEED, "0"}});
+    TellSkip(true, -1, 0);
+}
+} // namespace
+
+void RunFrame() {
     Home::CoreSession* session = g_session.load();
     if (session == nullptr) {
         return;
     }
+    if (g_speed_back.exchange(false)) {
+        HoldYes(*session, false);
+        SpeedBack(*session);
+    }
     Engine& engine = Engine::Instance();
+    if (g_skip_stop.exchange(false)) {
+        EndSkip(*session, SkipRead::End::Stopped);
+    }
+    if (g_skip_wanted.exchange(false)) {
+        BeginSkip(*session, engine);
+        return;
+    }
     if (g_next_choice_wanted.exchange(false)) {
+        EndSkip(*session, SkipRead::End::Stopped);
         if (g_next_choice_running) {
             EndNextChoice(*session, NextChoice::End::Stopped);
         } else if (engine.HasProfile() && !engine.ChoiceShown()) {
@@ -144,6 +227,15 @@ void NextChoiceFrame() {
             g_next_choice_running = true;
             session->ApplySettings({{READER_CORE_SETTING_SPEED, "0"}});
             TellNextChoice(true, -1, 0);
+        }
+        return;
+    }
+    if (g_skip_running) {
+        const SkipRead::Step step = g_skip.OnFrame(engine.Frame(), engine.Skipped(), g_player_pressed.exchange(false));
+        if (step.end) {
+            EndSkip(*session, *step.end);
+        } else {
+            HoldYes(*session, step.press);
         }
         return;
     }
@@ -159,19 +251,52 @@ void NextChoiceFrame() {
     HoldYes(*session, step.press);
 }
 
-void NextChoicePlayerInput() {
-    if (g_next_choice_running) {
+void RunPlayerInput() {
+    if (g_next_choice_running || g_skip_running) {
         g_player_pressed = true;
     }
 }
 
-void NextChoiceGameGone() {
+void RunGameGone() {
     if (g_next_choice_running.exchange(false)) {
         g_next_choice.Cancel();
-        g_yes_held = false;
+        g_speed_back = true;
         Engine::Instance().SetQuiet(false);
         TellNextChoice(false, static_cast<int>(NextChoice::End::GameGone), 0);
     }
+    g_skip_wanted = false;
+    if (g_skip_running.exchange(false)) {
+        g_skip.Cancel();
+        g_speed_back = true;
+        Engine::Instance().EndSkip(false);
+        TellSkip(false, static_cast<int>(SkipRead::End::GameGone), 0);
+    }
+}
+
+void SkipToUnread(std::shared_ptr<const ReadLines> read) {
+    {
+        std::scoped_lock lock{g_next_choice_mutex};
+        g_skip_lines = std::move(read);
+    }
+    g_skip_wanted = true;
+}
+
+void StopSkipToUnread() {
+    g_skip_wanted = false;
+    g_skip_stop = g_skip_running.load();
+}
+
+bool SkippingToUnread() {
+    return g_skip_running;
+}
+
+void SetSkipToUnreadCallback(std::function<void(bool, int, std::uint64_t)> callback) {
+    std::scoped_lock lock{g_next_choice_mutex};
+    g_skip_callback = std::move(callback);
+}
+
+void SetFast(bool fast) {
+    g_fast = fast;
 }
 
 void ToggleNextChoice() {

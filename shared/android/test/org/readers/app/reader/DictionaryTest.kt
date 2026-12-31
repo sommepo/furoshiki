@@ -194,7 +194,7 @@ class DictionaryTest {
                         ["線","せん",null,"",2.0,["line \"quoted\" \u7dda"],2,""],
                         ["円","円","n","",3,["yen"],3,"P"]]""",
                     "dict/term_meta_bank_1.json" to """[["絵","pitch",{"reading":"え","pitches":[{"position":"HL"}]}],
-                        ["線","pitch",{"reading":"せん","pitches":[{"position":"LHH"}]}],
+                        ["線","pitch",{"reading":"せん","pitches":[{"position":"LHH"},{"position":"2 セン"},{"position":"H.L"}]}],
                         ["線","freq",120],["円","freq","rank 3"]]"""
                 )
             )
@@ -218,7 +218,7 @@ class DictionaryTest {
             assertEquals("\"rank 3\"", meta["円freq"])
             val looked = DictionaryLookup(fresh)
             assertEquals(listOf(1), looked.lookup("絵").first().pitches.first().positions)
-            assertEquals(listOf(0), looked.lookup("線").first().pitches.first().positions)
+            assertEquals(listOf(0, 2), looked.lookup("線").first().pitches.first().positions)
             val id = fresh.dictionaries().single().id
             fresh.delete(id)
             assertEquals(0, fresh.readableDatabase.rawQuery("SELECT COUNT(*) FROM media", emptyArray()).use { it.moveToFirst(); it.getInt(0) })

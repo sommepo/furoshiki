@@ -73,6 +73,19 @@ static Path PrivateMemstickFolder() {
 #endif
 }
 
+// Call after switching to a new memstick folder. If it already has a config, loads that. Otherwise keeps
+// the current settings, and writes them there. Returns false if that failed.
+static bool SetupConfigInNewFolder() {
+	if (File::Exists(g_Config.IniFilename())) {
+		ReloadConfigInPlace();
+		return true;
+	}
+	INFO_LOG(Log::System, "No config at '%s', keeping the current settings", g_Config.IniFilename().c_str());
+	// Creates the PSP folder and its subfolders. The config goes in one of them, so this has to be first.
+	PostLoadConfig();
+	return g_Config.Save("MemstickPathChanged");
+}
+
 std::string GetMemstickFolderDisplayName(const Path &folder) {
 	auto ms = GetI18NCategory(I18NCat::MEMSTICK);
 	if (!folder.empty() && folder == PrivateMemstickFolder()) {
@@ -339,7 +352,7 @@ void MemStickScreen::SetFolderManually(UI::EventParams &params) {
 	// The old way, from before scoped storage. Write in the full path.
 #if PPSSPP_PLATFORM(ANDROID) || PPSSPP_PLATFORM(SWITCH)
 	auto sy = GetI18NCategory(I18NCat::SYSTEM);
-	System_InputBoxGetString(GetRequesterToken(), sy->T("Memory Stick Folder"), g_Config.memStickDirectory.ToString(), false, [this](std::string_view value, int) {
+	System_InputBoxGetString(GetRequesterToken(), sy->T("Memory Stick folder"), g_Config.memStickDirectory.ToString(), false, [this](std::string_view value, int) {
 		auto sy = GetI18NCategory(I18NCat::SYSTEM);
 		auto di = GetI18NCategory(I18NCat::DIALOG);
 
@@ -405,6 +418,10 @@ void MemStickScreen::UseInternalStorage(UI::EventParams &params) {
 			g_OSD.Show(OSDType::MESSAGE_ERROR, T(I18NCat::MEMSTICK, "That folder doesn't work as a memstick folder."));
 			return;
 		}
+		if (!SetupConfigInNewFolder()) {
+			g_OSD.Show(OSDType::MESSAGE_ERROR, T(I18NCat::MEMSTICK, "Failed to save config"));
+			return;
+		}
 		// Don't have a confirmation dialog that would otherwise do it for us, need to just switch directly to the main screen.
 		screenManager()->switchScreen(new MainScreen());
 	} else if (pendingMemStickFolder != g_Config.memStickDirectory) {
@@ -423,6 +440,10 @@ void MemStickScreen::UseStorageRoot(UI::EventParams &params) {
 		// There's not gonna be any files here in this case since it's a fresh install.
 		// Let's just accept it and move on. No need to move files either.
 		if (SwitchMemstickFolderTo(pendingMemStickFolder)) {
+			if (!SetupConfigInNewFolder()) {
+				g_OSD.Show(OSDType::MESSAGE_ERROR, T(I18NCat::MEMSTICK, "Failed to save config"));
+				return;
+			}
 			TriggerFinish(DialogResult::DR_OK);
 		} else {
 			// This can't really happen?? Not worth making an error message.
@@ -842,15 +863,8 @@ void ConfirmMemstickMoveScreen::FinishFolderMove() {
 
 	INFO_LOG(Log::System, "Move from '%s' to '%s' complete. Updating config.", oldMemstickFolder.c_str(), newMemstickFolder_.c_str());
 
-	// If the chosen folder already had a config, reload it! Otherwise keep the current settings, and
-	// write them there.
-	if (File::Exists(g_Config.IniFilename())) {
-		ReloadConfigInPlace();
-	} else {
-		INFO_LOG(Log::System, "No config at '%s', keeping the current settings", g_Config.IniFilename().c_str());
-		g_Config.Save("MemstickPathChanged");
-		PostLoadConfig();
-	}
+	// If this fails to save, the save below in the initial setup does too, and shows the error.
+	SetupConfigInNewFolder();
 
 	// If the current browser directory is the old memstick folder, drop it.
 	if (g_Config.currentDirectory == oldMemstickFolder) {

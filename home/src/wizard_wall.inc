@@ -1135,7 +1135,7 @@ void HomeWindow::WallAdd() {
     shelf_want = id;
     shelf_section = 0;
     shelf_stale = true;
-    shelf_stage = shelf_log = false;
+    shelf_stage = false;
     // Its game is open: it is read from now on, and is in front again.
     const Windows::Entry window = w.window;
     qInfo("add game: added, read by %s", s.answer == WallSteps::Hook ? "text hook" : "OCR");

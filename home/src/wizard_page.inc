@@ -239,6 +239,7 @@ bool PathUnder(const QString& path, const QString& folder) {
 }
 
 
+constexpr int StepHit = 50, BackHit = 51; // the first steps' own: a step along the top, back
 constexpr double WizardTop = 196;     // Top offset below the step heading
 constexpr double WizardSide = 850;    // Left edge of the right-hand summary and action column
 /// Draws a single-line text input field with placeholder text, an active caret, and an underline.
@@ -756,7 +757,7 @@ void HomeWindow::WizardAccept() {
             shelf_want = id;
             shelf_section = 0;
             shelf_stale = true;
-            shelf_stage = shelf_log = false;
+            shelf_stage = false;
             CloseWizard();
             SetPages(false);
             const Lines::Sources sources = Lines::Load(SharedFolder());
@@ -1231,6 +1232,10 @@ bool HomeWindow::WizardPress(const QPointF& at) {
             WallRow(hit.index);
         } else if (hit.kind == 43) {
             WallEdit(hit.index);
+        } else if (hit.kind == StepHit) {
+            WelcomeGoTo(hit.index);
+        } else if (hit.kind == BackHit) {
+            WelcomeKey(Qt::Key_Escape);
         } else if (hit.kind == 22) {
             WizardAccept();
         } else if (hit.kind == 21) {

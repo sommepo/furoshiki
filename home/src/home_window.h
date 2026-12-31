@@ -189,6 +189,8 @@ public:
         anki_decks = std::move(hooks);
     }
     [[nodiscard]] static QString TitleRecordKey(const QString& id);
+    /// The VNDB entry of the game's title record; empty: none.
+    [[nodiscard]] static QString VndbOf(const QString& id);
     /// Active shelf theme palette for in-game overlays (Game menu, Backlog, Explain).
     [[nodiscard]] ChoicePicker::Colours ShelfThemeColours(int win_w, int win_h) const;
     /// The same for a card that asks (ask_card.h) over `over`, at that widget's size.
@@ -265,8 +267,23 @@ public:
     /// A box of the program's over the pages (the Anki setup, anki_box.h): its keys first,
     /// whether it is up, the pages' look when that changes, and script words the pages do not know.
     std::function<bool(int key)> over_key;
+    /// The backlog of a game over the library, searched for `search` where that is not empty.
+    std::function<void(const QString& game, const QString& search)> open_backlog;
+    /// What was read of the games is asked for again: lines were counted or removed.
+    void ForgetReadings() {
+        title_readings.clear();
+        update();
+    }
     /// Asks for a title's status on Jiten (jiten_list.h), by its deck there.
     std::function<void(qint64 deck, const QString& title)> jiten_status;
+    /// Whether something of the game's last session can still be saved, or was.
+    enum class SessionSave { None, Unsaved, Saved };
+    /// Its clips as one recording, and saving that; where it was saved, opening its folder.
+    std::function<SessionSave(const QString& id)> session_audio;
+    std::function<void()> save_session_audio;
+    /// Its reading log, and saving that; where it was saved, opening the list of them.
+    std::function<SessionSave(const QString& id)> session_log;
+    std::function<void()> save_session_log;
     /// The deck on Jiten that is this game and no more; 0 where there is none.
     [[nodiscard]] static qint64 JitenDeckOf(const QString& game);
     /// What is drawn over each finished frame costs this many milliseconds more (the CRT filter).
@@ -587,7 +604,7 @@ public:
     void OpenWelcome();
     bool WelcomeIfFirst();
     /// The first steps from `step` on.
-    void OpenWelcomeAt(int step);
+    void OpenWelcomeAt(int step, bool add = false);
     /// No welcome by itself in this run (a test's, a picture's).
     void SetWelcomeOff(bool off) {
         dry_welcome_off = off;
@@ -639,6 +656,7 @@ public:
 protected:
     void paintEvent(QPaintEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    bool focusNextPrevChild(bool next) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
@@ -793,9 +811,8 @@ private:
     /// The library's games by their names (F or / on the shelf): the one chosen is in hand on its shelf.
     void SearchGames(const QString& typed = {});
     void GoToGame(const QString& path);
-    /// Paints the reading Log overlay for the currently selected title.
-    void PaintLog(QPainter& p);
-    void SetLog(bool on);
+    /// The backlog of the title in hand (open_backlog).
+    void OpenBacklog();
     [[nodiscard]] const TitleReading& ReadingOf(const QString& game);
     /// What the study tracker says of a title (its GET /api/media): read and whole length in
     /// characters, Jiten's figures, time, pace. Asked when the shelf loads, on F5 and every five
@@ -822,8 +839,9 @@ private:
     /// With a keyboard nothing is drawn (no line of keys at the foot) unless `button`: a way out
     /// the mouse needs, said without its key.
     double PutKeys(QPainter& p, const QFont& font, double right, double baseline, const QList<QPair<QString, int>>& keys, bool button = false);
-    /// A small mark of work going on: bars that rise and fall.
-    void PaintHum(QPainter& p, const QRectF& box, const QColor& colour);
+    /// The work on the scripts of games just found (their lists, then the scripts), for the bars at
+    /// the shelf's foot and in setup; none while every game has its script.
+    [[nodiscard]] ScriptWork FoundScriptWork() const;
     /// A wizard step's foot: its keys as one line ("↑ ↓ CHOOSE   ENTER NEXT   ESC BACK"), or, while
     /// a controller is the input, the same with the controller's buttons.
     void PutFoot(QPainter& p, const QFont& font, const QString& keys);
@@ -868,21 +886,37 @@ private:
     void OpenBoxArt(const QString& id, const QString& title, const QString& system, const QString& path, const Game& shelved);
     /// The button on the game page's box that opens its box art window.
     void PaintBoxArtKey(QPainter& p, const QRectF& box, const Game& game);
+    /// The keys under a game's play key, each with its place from the first one's corner, in rows
+    /// at most `width` wide.
+    struct GameKey {
+        QString said;
+        int kind;
+        QRectF box{};
+    };
+    [[nodiscard]] QList<GameKey> GameKeys(double width, const Game& game, bool opened);
     /// BACKLOG, GAME SETTINGS and REMOVE FROM LIBRARY under a game page's play key, from (x, y),
-    /// going on to a second line past `right`; hits only when `live`. Returns the bottom.
+    /// in the rows of GameKeys; hits only when `live`. Returns the bottom.
     /// `opened`: on a game's own page, which also has RESUME FROM LAST STATE; false on the panel
     /// beside a shelf, where the game is only in hand.
     double PaintGameKeys(QPainter& p, double x, double y, double right, int index, const Game& game, bool live, bool opened = true);
     /// The box art window over the library, for one game or a run through several.
     void ShowBoxArt(const BoxArtBox::Game& game);
     [[nodiscard]] BoxArtBox::Game BoxArtGameOf(const QString& id, const QString& title, const QString& system, const QString& path, const Game& shelved);
-    /// Every shelved game that shows no cover, section by section.
-    [[nodiscard]] QList<ShelfTitle> GamesWithoutArt();
+    [[nodiscard]] BoxArtBox::Game BoxArtGameOf(const ShelfTitle& title);
+    /// Which games a run of the box art window goes through: the library's, or the supported games
+    /// shown beside them (MissingGames).
+    enum class ArtGames { Library, NotInLibrary };
+    /// Those games, console by console.
+    [[nodiscard]] QList<ShelfTitle> GamesForArt(ArtGames which) const;
+    /// Those of them that show no cover.
+    [[nodiscard]] QList<ShelfTitle> GamesWithoutArt(ArtGames which);
     /// The box art window for each game without a cover in turn (`every`: then every other
     /// game too): kept or skipped, the next comes.
-    void BoxArtRun(bool every);
-    /// The Library page's "Set box art": the games without a cover, or every game.
-    void SetBoxArt();
+    void BoxArtRun(ArtGames which, bool every);
+    /// The Library page's "Set box art" and "Set box art for supported games not in library": the
+    /// games without a cover, or every game. For games not in the library, first the choice to have
+    /// their box art found without choosing it.
+    void SetBoxArt(ArtGames which);
     /// What the box art sources are told of a game.
     [[nodiscard]] Art::Want WantOf(const QString& id, const QString& title, const QString& system, const QString& path) const;
     /// The settings pages' look, for the lists and boxes drawn over them.
@@ -1025,6 +1059,7 @@ public:
     void WelcomeNext();
     void WelcomeAccept();
     bool WelcomeKey(int key);
+    void WelcomeGoTo(int step);
     void PaintWelcome(QPainter& p);
     void PaintCoreHook(QPainter& p);
     std::function<QList<UnscriptedGame>(const QString&)> unscripted_games;
@@ -1063,15 +1098,18 @@ private:
     bool shelf_pages{};    ///< The pages are shown
     bool shelf_stats{};    ///< The top-level Statistics dashboard is shown
     double stats_at{};     ///< 0 hidden, 1 shown
+    int shelf_ext_tab{-1};   ///< Edition launcher tab currently open (-1 when none)
+    int shelf_ext_shown{-1}; ///< Last edition launcher tab shown (for slide-out animation)
+    double ext_at{};         ///< 0 hidden, 1 shown
     int tab_dir{1};        ///< Horizontal tab slide direction: +1 right, -1 left
     double tab_body_dx{};  ///< Current horizontal slide offset for tab content body (header/footer stay pinned)
     /// A page drawn once when a change of tab starts, then faded and slid as a picture until the
-    /// change ends (`PaintShelf`): 0 the library, 1 the settings pages, 2 Statistics.
+    /// change ends (`PaintShelf`): 0 the library, 1 the settings pages, 2 Statistics, 3 edition tab.
     struct TabPicture {
         QImage image;
         QList<Hit> hits; ///< Its hits as drawn, before the slide
     };
-    TabPicture tab_pictures[3];
+    TabPicture tab_pictures[4];
     int stats_range{2};    ///< Period selector: 0 week, 1 month, 2 year, 3 all time (drives Characters + Arc graph)
     double stats_range_at{2.0}; ///< Smooth vertical slide position for the period word drum
     bool stats_period_open{false}; ///< True when the period word is selected for vertical sliding
@@ -1172,6 +1210,12 @@ private:
     qint64 tracker_looked{-1000}; ///< When ShelfStep last looked whether to ask the tracker
     void SetStats(bool on);
     void PaintStats(QPainter& p);
+    void SetExtTab(int index);
+    void PaintExtTab(QPainter& p);
+    [[nodiscard]] int ActiveTopTab() const;
+    [[nodiscard]] QList<int> TopTabOrder() const;
+    void SetTopTab(int id);
+    void StepTopTab(int by);
     void OpenHistory(History::View view, const QString& day = {});
     void OpenHistoryDot();
     void OpenHistoryRow(int at);     ///< A game's or a day's own rows, from the list
@@ -1336,6 +1380,8 @@ private:
         int sub{-1};
     };
     [[nodiscard]] QList<SettingLine> SettingLines(const Item& item) const;
+    /// A row that has nothing to act on now, so neither its page nor the search has it.
+    [[nodiscard]] bool RowAbsent(int index) const;
     [[nodiscard]] QString SettingSaid(int index);  ///< A row's value
     [[nodiscard]] QString GroupSaid(int index);    ///< What a group's row says, open or closed
     void OpenGroup(const Item& item, int group, bool open);
@@ -1421,9 +1467,6 @@ private:
     /// The wide picture of the consoles that have one (ps2.wide, switch.wide), as one row.
     void PagesDrag(const QPointF& at);
     std::function<void()> pages_back; ///< Where leaving the pages goes, when they stand over a game
-    bool shelf_log{};      ///< The Log is shown
-    double log_at{};       ///< 0 the stage, 1 the Log
-    int log_line{-1};      ///< Selected line index in the Log (-1 for the newest line)
     std::function<TitleReading(const QString& game)> title_reading;
     QHash<QString, TitleReading> title_readings;
     bool shelf_passing{};  ///< A key of the pages is being handed to the rows' own handling
@@ -1588,6 +1631,8 @@ private:
     void OpenGameFolders();
     /// Starts the edition's music program (edition.h) as another program, and comes back as it ends.
     void RunMusic();
+    /// Starts an edition launcher tab's program (edition.h) and comes back when it ends.
+    void RunEditionTab(int index);
     /// Asks before leaving the program; the edition's own ways out (turning the machine off) with it.
     void AskQuit(const char* from);
     [[nodiscard]] bool HiddenItem(const Item& item) const {
@@ -1656,7 +1701,8 @@ private:
     [[nodiscard]] bool ScriptsShown() const;
     void ScriptArtNext();
     /// Queues every library game with no cover for a search (script_art), each at most once a
-    /// week; run a few seconds after the library is read (missing_art_timer).
+    /// week; run a few seconds after the library is read (missing_art_timer). Nothing is looked for
+    /// here for the supported games that are not in the library: only SetBoxArt does that.
     void FetchMissingArt();
     /// Fetches what tells which games are missing: the published script lists, and the catalogue of
     /// cores where none is kept.
@@ -1674,6 +1720,10 @@ private:
     QPointer<OcrPanel> ocr_panel;
     bool licences_program_only{}; ///< OpenLicences: the program's own, without asking which
     [[nodiscard]] bool CoresShown() const;
+    /// Box art looked for by itself for each of `games`, one after another (ScriptArtNext).
+    void FindArtOfAll(const QList<ScriptGame>& games);
+    void StopFindingArt();
+    [[nodiscard]] bool FindingArt() const;
     Art::Finder* script_art{}; ///< Box art the Game scripts page asked for, one game after another
     QList<ScriptGame> script_art_queue;
     int script_art_done{}, script_art_total{}, script_art_found{};
@@ -1682,6 +1732,7 @@ private:
     QString dictionary_style; ///< What the panel was dressed for last (theme and scale)
     bool anki_from_welcome{};  ///< The Anki setup was opened by the first steps, which wait for it
     bool cores_from_welcome{}; ///< Settings › Cores was opened by the first steps, which resume when it closes
+    bool cores_from_welcome_add{}; ///< "Add game another way" was chosen before that
     QPointer<ChoicePicker> picker;
     QPointer<BoxArtBox> box_art; ///< Choosing a game's cover, made when first asked
     QList<ShelfTitle> art_run;    ///< The games of a run through those without a cover

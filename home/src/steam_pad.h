@@ -100,6 +100,9 @@ signals:
     /// an axis (SteamBridge::Axis) moved; from the reading thread.
     void ButtonChanged(int button, bool down);
     void AxisChanged(int axis, int value);
+    /// One of the controller's back buttons (1 to 4 the grips, 5 the "..." button) went down or up,
+    /// in game mode or not; from the reading thread.
+    void BackChanged(int button, bool down);
 
 private:
     struct Private;

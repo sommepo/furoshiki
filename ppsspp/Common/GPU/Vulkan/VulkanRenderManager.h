@@ -550,6 +550,10 @@ public:
 		return frameData_[vulkan_->GetCurFrame()].profile.profileSummary;
 	}
 
+	int GetCurrentPassDrawCount() const {
+		return curRenderStep_ && curRenderStep_->stepType == VKRStepType::RENDER ? curRenderStep_->render.numDraws : -1;
+	}
+
 	bool NeedsSwapchainRecreate() const {
 		// Accepting a few of these makes shutdown simpler.
 		return outOfDateFrames_ > VulkanContext::MAX_INFLIGHT_FRAMES;
@@ -562,7 +566,9 @@ public:
 	void ResetStats();
 
 	void StartThreads();
-	void StopThreads();
+	// cancelPendingCompiles skips the queued pipeline compiles (they're left null). Only for when every pipeline is
+	// about to be destroyed anyway, since a null one is never compiled again.
+	void StopThreads(bool cancelPendingCompiles = false);
 
 	size_t GetNumSteps() const {
 		return steps_.size();

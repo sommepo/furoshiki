@@ -52,7 +52,7 @@ Furoshiki checks for new releases and lets you know when one is out. Open **Sett
 3. Download the cores your games need. Setup lists them with their total download size. **Choose cores…** opens **Settings › Cores** (press `Esc` to return to Setup), and **Not now** leaves it for later (starting a game whose core isn't installed offers to open **Settings › Cores**). Place any required BIOS or firmware files in the folders below, or choose your own folder under **Settings › Cores** › the console › *System files* › *Choose folder…*.
 4. Download the recommended dictionaries (JMdict, KANJIDIC, and Jiten word frequency; free, about 24 MB) or import your own Yomitan `.zip` files (individual files or a whole folder). You can finish Setup while they download; the Library shows a progress bar at the bottom-left. Manage dictionaries anytime under **Settings › Dictionaries**.
 5. For optional Anki cards, open Anki with [AnkiConnect](https://ankiweb.net/shared/info/2055492159) (`2055492159`) and choose **Anki setup** (see [Anki cards and Lookup records](anki.md)).
-6. Install game scripts under **Settings › Game scripts** (or from the in-game Quick menu with `F1` or right-click › *Game scripts…*), then restart the game.
+6. Install game scripts under **Settings › Game scripts**, then restart the game.
 
 <p align="center"><img src="../home/publish/media/dictionaries-import.gif" width="760" alt="Importing a folder of 12 Yomitan dictionaries in Settings › Dictionaries on the desktop in the Nocturne theme, showing live progress and the summary list"></p>
 
@@ -64,7 +64,8 @@ Furoshiki checks for new releases and lets you know when one is out. Open **Sett
 | Dreamcast | None (`dc_boot.bin` optional) | `program/consoles/dc/system/dc` |
 | Nintendo 3DS | Decrypted games (`aes_keys.txt` only if a game needs it) | `program/consoles/3ds/system` |
 | PS Vita | Firmware (`PSP2UPDAT.PUP`, plus `PSVUPDAT.PUP` if available) | `program/consoles/psvita/system` |
-| System 4, BGI, Lucifen, NScripter | None (the game's installed folder is all they need) | Not needed |
+| NEC PC-98 | None ([font and drum sounds](cores.md#pc-98-games) optional) | `program/consoles/pc98/system/np2kai` |
+| System 4, BGI, Lucifen, NScripter, Siglus | None (the game's installed folder is all they need) | Not needed |
 
 For save locations, save states, and 3DS save migration, see [Game saves and save states](saves.md).
 

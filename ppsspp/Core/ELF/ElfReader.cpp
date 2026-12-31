@@ -42,7 +42,7 @@ const char *ElfReader::GetSectionName(int section) const {
 
 	int stringsOffset = GetSectionDataOffset(header->e_shstrndx);
 	int nameOffset = sections[section].sh_name;
-	if (nameOffset < 0 || (size_t)nameOffset + stringsOffset >= size_) {
+	if (nameOffset < 0 || (u64)nameOffset + (u32)stringsOffset >= size_) {
 		ERROR_LOG(Log::Loader, "ELF: Bad name offset %d + %d in section %d (max = %d)", nameOffset, stringsOffset, section, (int)size_);
 		return nullptr;
 	}
@@ -331,7 +331,7 @@ void ElfReader::LoadRelocations2(int rel_seg)
 		return;
 	}
 	// GetSegmentPtr only vouches for where the segment starts - p_filesz comes from the file too.
-	if ((size_t)ph->p_offset + ph->p_filesz > size_) {
+	if ((u64)ph->p_offset + ph->p_filesz > size_) {
 		ERROR_LOG_REPORT(Log::Loader, "Rel2 segment extends past the end of the file");
 		return;
 	}
@@ -630,11 +630,11 @@ int ElfReader::LoadInto(u32 loadAddress, bool fromTop) {
 	for (int i = 0; i < GetNumSections(); i++) {
 		const Elf32_Shdr *s = &sections[i];
 		const char *name = GetSectionName(i);
-		if (name && !strcmp(name, ".rodata.sceModuleInfo") && s->sh_offset + sizeof(PspModuleInfo) <= size_) {
+		if (name && !strcmp(name, ".rodata.sceModuleInfo") && (u64)s->sh_offset + sizeof(PspModuleInfo) <= size_) {
 			modInfo = (const PspModuleInfo *)GetPtr(s->sh_offset);
 		}
 	}
-	if (!modInfo && GetNumSegments() >= 1 && (segments[0].p_paddr & 0x7FFFFFFF) + sizeof(PspModuleInfo) <= size_) {
+	if (!modInfo && GetNumSegments() >= 1 && (u64)(segments[0].p_paddr & 0x7FFFFFFF) + sizeof(PspModuleInfo) <= size_) {
 		modInfo = (const PspModuleInfo *)GetPtr(segments[0].p_paddr & 0x7FFFFFFF);
 	}
 
@@ -990,7 +990,7 @@ bool ElfReader::LoadSymbols()
 		u32 symtabOffset = GetSectionDataOffset(sec);
 
 		int numSymbols = sections[sec].sh_size / sizeof(Elf32_Sym);
-		if (!stringBase || !symtab || (size_t)symtabOffset + sections[sec].sh_size > size_) {
+		if (!stringBase || !symtab || (u64)symtabOffset + sections[sec].sh_size > size_) {
 			ERROR_LOG(Log::Loader, "Symbols truncated - ignoring");
 			return false;
 		}
@@ -1010,7 +1010,7 @@ bool ElfReader::LoadSymbols()
 			int type = symtab[sym].st_info & 0xF;
 			int sectionIndex = symtab[sym].st_shndx;
 			int value = symtab[sym].st_value;
-			const size_t nameOffset = (size_t)stringOffset + symtab[sym].st_name;
+			const u64 nameOffset = (u64)stringOffset + symtab[sym].st_name;
 			if (nameOffset >= size_)
 				continue;
 			const char *name = stringBase + symtab[sym].st_name;
@@ -1058,11 +1058,38 @@ bool ElfReader::LoadSymbols()
 // Does this ELF describe the module we just loaded? Split out from the symbol loader so line info
 // can reuse it: the two want the same identity check but different sections, and an ELF built with
 // -g but stripped of its symbol table still has usable line numbers.
+static bool CompanionElfHeadersMatch(const Elf32_Ehdr *header, const u8 *sectionHeaders, u64 fileSize, u32 moduleSize, const char **why);
+
 static bool CompanionElfMatchesModule(const std::string &data, u32 moduleSize, const char **why) {
 	*why = "too small";
 	if (data.size() < sizeof(Elf32_Ehdr))
 		return false;
 	const Elf32_Ehdr *header = (const Elf32_Ehdr *)data.data();
+	const u8 *sectionHeaders = header->e_shoff <= data.size() ? (const u8 *)data.data() + header->e_shoff : nullptr;
+	return CompanionElfHeadersMatch(header, sectionHeaders, data.size(), moduleSize, why);
+}
+
+// Checks just the headers, so that a big unrelated ELF in the folder isn't read whole (which ran 32-bit devices out of memory).
+static bool CompanionElfFileMatchesModule(const Path &path, u64 fileSize, u32 moduleSize, const char **why) {
+	*why = "can't read";
+	FILE *f = File::OpenCFile(path, "rb");
+	if (!f)
+		return false;
+	Elf32_Ehdr header;
+	std::vector<u8> sectionHeaders;
+	bool ok = fread(&header, sizeof(header), 1, f) == 1;
+	if (ok && header.e_shoff && (u64)header.e_shoff + (u64)header.e_shnum * header.e_shentsize <= fileSize) {
+		sectionHeaders.resize((size_t)header.e_shnum * header.e_shentsize);
+		ok = File::Fseek(f, header.e_shoff, SEEK_SET) == 0 && (sectionHeaders.empty() || fread(sectionHeaders.data(), sectionHeaders.size(), 1, f) == 1);
+	}
+	fclose(f);
+	if (!ok)
+		return false;
+	// If the table was out of bounds and not read, this fails on the same check before using it.
+	return CompanionElfHeadersMatch(&header, sectionHeaders.data(), fileSize, moduleSize, why);
+}
+
+static bool CompanionElfHeadersMatch(const Elf32_Ehdr *header, const u8 *sectionHeaders, u64 fileSize, u32 moduleSize, const char **why) {
 	*why = "not an ELF";
 	if (header->e_ident[EI_MAG0] != ELFMAG0 || header->e_ident[EI_MAG1] != ELFMAG1
 		|| header->e_ident[EI_MAG2] != ELFMAG2 || header->e_ident[EI_MAG3] != ELFMAG3)
@@ -1073,7 +1100,7 @@ static bool CompanionElfMatchesModule(const std::string &data, u32 moduleSize, c
 	*why = "no section headers";
 	if (!header->e_shoff || header->e_shentsize < sizeof(Elf32_Shdr))
 		return false;
-	if ((size_t)header->e_shoff + (size_t)header->e_shnum * header->e_shentsize > data.size())
+	if ((u64)header->e_shoff + (u64)header->e_shnum * header->e_shentsize > fileSize)
 		return false;
 
 	// Identity check. The companion links at base 0 and covers the same image the module was
@@ -1082,7 +1109,7 @@ static bool CompanionElfMatchesModule(const std::string &data, u32 moduleSize, c
 	// nonsense names at real addresses, which is worse than having none.
 	u32 top = 0;
 	for (int i = 0; i < header->e_shnum; i++) {
-		const Elf32_Shdr *s = (const Elf32_Shdr *)(data.data() + header->e_shoff + (size_t)i * header->e_shentsize);
+		const Elf32_Shdr *s = (const Elf32_Shdr *)(sectionHeaders + (size_t)i * header->e_shentsize);
 		if (s->sh_addr)
 			top = std::max(top, s->sh_addr + s->sh_size);
 	}
@@ -1116,9 +1143,9 @@ static int LoadSymbolsFromCompanion(const std::string &data, u32 moduleBase, u32
 	if (symtab->sh_link >= header->e_shnum || symtab->sh_entsize < sizeof(Elf32_Sym))
 		return 0;
 	const Elf32_Shdr *strtab = section(symtab->sh_link);
-	if ((size_t)symtab->sh_offset + symtab->sh_size > data.size())
+	if ((u64)symtab->sh_offset + symtab->sh_size > data.size())
 		return 0;
-	if ((size_t)strtab->sh_offset + strtab->sh_size > data.size())
+	if ((u64)strtab->sh_offset + strtab->sh_size > data.size())
 		return 0;
 
 	const char *strings = data.data() + strtab->sh_offset;
@@ -1174,11 +1201,9 @@ int LoadCompanionElfDebugInfo(const Path &gameFile, u32 moduleBase, u32 moduleSi
 	for (const File::FileInfo &file : files) {
 		if (file.isDirectory || file.size < sizeof(Elf32_Ehdr) || file.size > 256 * 1024 * 1024)
 			continue;
-		std::string data;
-		if (!File::ReadBinaryFileToString(file.fullName, &data))
-			continue;
 		const char *why = "";
-		if (!CompanionElfMatchesModule(data, moduleSize, &why)) {
+		std::string data;
+		if (!CompanionElfFileMatchesModule(file.fullName, file.size, moduleSize, &why) || !File::ReadBinaryFileToString(file.fullName, &data) || !CompanionElfMatchesModule(data, moduleSize, &why)) {
 			DEBUG_LOG(Log::Loader, "Companion ELF '%s' skipped: %s", file.name.c_str(), why);
 			continue;
 		}

@@ -41,6 +41,8 @@ object Places {
         "bgi" to ("BGI" to "BGI"),
         "lucifen" to ("Lucifen" to "Lucifen"),
         "nscripter" to ("NScripter" to "NScripter"),
+        "siglus" to ("Siglus" to "Siglus"),
+        "pc98" to ("PC-98" to "PC-98"),
     )
 
     /**
@@ -80,6 +82,8 @@ object Places {
         "bgi" to "libreader_core_openbgi.so",
         "lucifen" to "libreader_core_lucifen.so",
         "nscripter" to "libreader_core_nscripter.so",
+        "siglus" to "libreader_core_siglus.so",
+        "pc98" to "libreader_core_pc98.so",
     )
 
     // Each process takes its own snapshot. A scan process may outlive a change in Settings.

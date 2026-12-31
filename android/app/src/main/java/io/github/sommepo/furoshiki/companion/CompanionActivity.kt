@@ -8,7 +8,6 @@ import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.util.TypedValue
@@ -23,6 +22,7 @@ import android.widget.Toast
 import io.github.sommepo.furoshiki.HomeScreen
 import io.github.sommepo.furoshiki.LowerKeys
 import io.github.sommepo.furoshiki.R
+import io.github.sommepo.furoshiki.ShelfLook
 import io.github.sommepo.furoshiki.ocr.OcrLayout
 import io.github.sommepo.furoshiki.ocr.OcrSetup
 import io.github.sommepo.furoshiki.ocr.OcrSource
@@ -135,14 +135,15 @@ class CompanionActivity : Activity() {
         ReaderSession.media?.cleanFrameSource = { maxWidth, done -> copyClean(maxWidth, done) }
 
         val density = resources.displayMetrics.density
+        val look = ShelfLook.of(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(look.ground)
         }
         status = TextView(this).apply {
-            setTextColor(0xFF8A93B5.toInt())
+            setTextColor(look.muted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.MONOSPACE
+            typeface = ShelfLook.mono(this@CompanionActivity)
             letterSpacing = .12f
             gravity = Gravity.CENTER_VERTICAL
             val pad = (16 * density).toInt()
@@ -157,7 +158,8 @@ class CompanionActivity : Activity() {
         }
         hint = TextView(this).apply {
             text = getString(R.string.companion_page_hint)
-            setTextColor(0xFFECE5D3.toInt())
+            setTextColor(look.ink)
+            typeface = ShelfLook.text(this@CompanionActivity)
             textSize = 16f
             gravity = Gravity.CENTER
             val pad = (28 * density).toInt()
@@ -225,8 +227,6 @@ class CompanionActivity : Activity() {
         }
         val saved = getSharedPreferences("game", MODE_PRIVATE)
         over = oneScreen || saved.getBoolean(KEY_OVER, true)
-        // Independent toggle for displaying the OCR text panel on the bottom screen.
-        line = !oneScreen && saved.getBoolean(KEY_LINE, !over)
         applyWay()
         say()
         showKeys()
@@ -295,10 +295,14 @@ class CompanionActivity : Activity() {
     private var over = false
 
     /**
-     * Toggles displaying the OCR text panel on the secondary display independently of *Show over
-     * game*. When both are off, OCR still runs in the background to track reading stats.
+     * The line is shown on this display, the second one: the switch that the line under a console's
+     * game has, whatever *Show over game* says. When both are off, OCR still runs in the background
+     * to track reading stats.
      */
-    private var line = false
+    private val line: Boolean get() = !oneScreen && io.github.sommepo.furoshiki.reader.ReaderSettings(this).lowerLine
+
+    /** This display's overlay: the line and the trackpad. */
+    private var lower: ReaderOverlay? = null
 
     /** One of the reader's own screens (the backlog...) opened here: the game is given the keys back after. */
     private var ownScreen = false
@@ -313,8 +317,12 @@ class CompanionActivity : Activity() {
         // panel (and hides it while the text read has its places), this one the trackpad alone. With
         // one display this page, when it is in front, shows the line as the second display would.
         val host = ReaderHost(this, { line }, onLeaving = { ownScreen = true }, backlog = { showBacklog(true) })
+        lower = ReaderOverlay(this, if (oneScreen) ReaderHost(this, { true }) else host, secondary = true, overGame = oneScreen).also {
+            it.onUncover = { showBacklog(false) }
+            if (!oneScreen) it.dims = findViewById(android.R.id.content)
+        }
         stage.addView(
-            ReaderOverlay(this, if (oneScreen) ReaderHost(this, { true }) else host, secondary = true),
+            lower,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
         if (over) {
@@ -393,14 +401,15 @@ class CompanionActivity : Activity() {
         val size = (44 * density).toInt()
         val back = android.widget.ImageView(layer.context).apply {
             setImageResource(R.drawable.ic_furoshiki_mark)
-            imageTintList = android.content.res.ColorStateList.valueOf(0xFFECE5D3.toInt())
+            val look = ShelfLook.of(this@CompanionActivity)
+            imageTintList = android.content.res.ColorStateList.valueOf(look.ink)
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             val pad = (3 * density).toInt()
             setPadding(pad, pad, pad, pad)
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 8 * density
-                setColor(0xE6101A3A.toInt())
-                setStroke((1 * density).toInt().coerceAtLeast(1), 0x66ECE5D3)
+                setColor((look.ground and 0x00FFFFFF) or (0xE6 shl 24))
+                setStroke((1 * density).toInt().coerceAtLeast(1), (look.ink and 0x00FFFFFF) or (0x66 shl 24))
             }
             contentDescription = getString(R.string.companion_back_to_page)
         }
@@ -582,7 +591,7 @@ class CompanionActivity : Activity() {
             return
         }
         if (backlog != null) return
-        val themed = android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
+        val themed = io.github.sommepo.furoshiki.reader.ui.ReaderFaces.themed(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
         val view = io.github.sommepo.furoshiki.reader.ui.BacklogView(themed, gameId, searchable = false) {}
         val density = resources.displayMetrics.density
         val sheet = LinearLayout(themed).apply {
@@ -592,17 +601,22 @@ class CompanionActivity : Activity() {
         }
         val close = TextView(themed).apply {
             text = getString(R.string.companion_backlog_close).uppercase()
-            setTextColor(0xFFECE5D3.toInt())
-            typeface = Typeface.MONOSPACE
+            setTextColor(ShelfLook.of(context).ink)
+            typeface = ShelfLook.mono(context)
             letterSpacing = .12f
             gravity = Gravity.CENTER
             val pad = (12 * density).toInt()
             setPadding(pad, pad, pad, pad)
             setOnClickListener { showBacklog(false) }
         }
-        sheet.addView(close, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // On a second display the bar at its foot, and the key, put it away.
+        if (oneScreen) sheet.addView(close, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         sheet.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        stage.addView(sheet, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val tall = if (oneScreen) ViewGroup.LayoutParams.MATCH_PARENT 
+            else lower?.roomForBacklog() ?: (stage.height * io.github.sommepo.furoshiki.reader.ui.SecondScreen.BACKLOG_PERCENT / 100)
+        stage.addView(sheet, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, tall, Gravity.BOTTOM))
+        if (!oneScreen) lower?.coverHeight = tall
+        io.github.sommepo.furoshiki.reader.ui.Motion.slideIn(sheet, (if (oneScreen) stage.height else tall).toFloat(), fade = false)
         backlog = sheet
         backlogView = view
         layPage()
@@ -612,16 +626,11 @@ class CompanionActivity : Activity() {
     private fun closeBacklog() {
         backlogView?.release()
         backlogView = null
-        backlog?.let { stage.removeView(it) }
+        backlog?.let { sheet ->
+            lower?.coverHeight = 0
+            io.github.sommepo.furoshiki.reader.ui.Motion.slideOut(sheet, sheet.height.toFloat(), fade = false) { stage.removeView(sheet) }
+        }
         backlog = null
-    }
-
-    /** The *Line* key: the line read on this display, or not. */
-    private fun toggleLine() {
-        line = !line
-        getSharedPreferences("game", MODE_PRIVATE).edit().putBoolean(KEY_LINE, line).apply()
-        applyWay()
-        showKeys()
     }
 
     /**
@@ -819,6 +828,11 @@ class CompanionActivity : Activity() {
     }
 
     /** A controller's buttons are the game's, never this page's (no B closing it meanwhile). */
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN || event.actionMasked == android.view.MotionEvent.ACTION_UP) lower?.stir()
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val pad = event.source and (android.view.InputDevice.SOURCE_GAMEPAD or android.view.InputDevice.SOURCE_JOYSTICK) != 0
         if (!oneScreen && (pad || android.view.KeyEvent.isGamepadButton(event.keyCode))) {
@@ -936,7 +950,6 @@ class CompanionActivity : Activity() {
         keys.removeAllViews()
         val list = if (frames.capturing) listOf(
             LowerKeys.Key(getString(R.string.companion_key_over), { over }) { toggleWay() }.takeIf { !oneScreen },
-            LowerKeys.Key(getString(R.string.lower_key_line), { line }) { toggleLine() }.takeIf { !oneScreen },
             LowerKeys.Key(getString(R.string.lower_key_read)) { ocr?.readNow() },
             // "Set text area" while the game still has the first guess of where its text is (the lower third).
             LowerKeys.Key(getString(if (ocr?.areaSet == false) R.string.companion_key_area_unset else R.string.companion_key_area)) { setUpArea() },
@@ -951,7 +964,7 @@ class CompanionActivity : Activity() {
             LowerKeys.Key(getString(R.string.companion_key_allow)) { if (oneScreen && !android.provider.Settings.canDrawOverlays(this)) askLayer() else askCapture() },
             LowerKeys.Key(getString(R.string.companion_key_end)) { finish() },
         )
-        keys.addView(LowerKeys.view(this, list, rows = oneScreen))
+        keys.addView(LowerKeys.view(this, list))
     }
 
     /** The text area drawn over the screen as it stands (the same setup as over a console's game). */
@@ -1005,7 +1018,6 @@ class CompanionActivity : Activity() {
         private const val KEY_OVER = "companion_over"
         private const val KEY_BUTTON_X = "companion_button_x"
         private const val KEY_BUTTON_Y = "companion_button_y"
-        private const val KEY_LINE = "companion_line"
         private const val FOLLOW_MS = 200L
         /** From hiding the windows over the game to a captured frame without them, on a slow phone. */
         private const val CLEAN_FRAME_MS = 160L

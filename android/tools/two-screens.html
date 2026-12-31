@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: Furoshiki contributors
+     SPDX-License-Identifier: GPL-2.0-or-later
+
+  Both displays of a handheld with two, in a browser: the page above and its second display under it,
+  at the AYN Thor's sizes, telling each other what the app would (HomeActivity). Served beside the
+  page's files by tools/preview.sh. The part after # is the first page's, as in made_up (front.js):
+  two-screens.html#solarized,0,two,playing   `away` shows the second display with another app in front. -->
+<html lang="en"><meta charset="utf-8"><title>Two displays</title>
+<style>
+  body { margin: 0; background: #000; display: grid; justify-items: center; gap: 12px; }
+  iframe { border: 0; display: block; }
+  #upper { width: 835px; height: 470px; }
+  #lower { width: 539px; height: 470px; }
+</style>
+<iframe id="upper"></iframe>
+<iframe id="lower"></iframe>
+<script>
+  const at = id => document.getElementById(id).contentWindow;
+  const away = location.hash.includes('away');
+  let last = '';
+  function toLower(json) { last = json; at('lower').Lower?.tell(json, away); }
+  function toUpper(what) { setTimeout(() => at('upper').Front?.remote(what)); }
+  document.getElementById('upper').src = 'index.html' + location.hash;
+  document.getElementById('lower').src = 'index.html#lower' + (location.hash.includes('playing') ? ',playing' : '');
+</script>
+</html>

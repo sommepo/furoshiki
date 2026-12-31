@@ -17,6 +17,12 @@ export TMPDIR="${TMPDIR_CORE:-$build}"
 export READER_CASE_LINKS="$build/case-links"
 mkdir -p "$READER_CASE_LINKS/lib"
 ln -sfn "$READER_XWIN/sdk/include/um/ws2tcpip.h" "$READER_CASE_LINKS/Ws2tcpip.h"
+# CMake keeps the OpenSSL that a build folder already has, so an older one is taken out here and
+# external/CMakeLists.txt fetches the version it names.
+openssl="$(sed -n 's|.*/openssl-\([0-9.]*\)\.zip.*|\1|p' "$root/external/CMakeLists.txt" | head -1)"
+if [ -d "$build/external/openssl" ] && ! grep -aq "OpenSSL $openssl " "$build/external/openssl/x64/bin/libcrypto-4-x64.dll"; then
+  rm -rf "$build/external/openssl" "$build/external/openssl.zip" "$build/build.ninja" "$build/CMakeCache.txt"
+fi
 if [ ! -f "$build/build.ninja" ]; then
   "${limit[@]}" "$READER_CMAKE" -S "$root" -B "$build" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$here/cmake/windows-toolchain.cmake" \

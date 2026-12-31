@@ -1,0 +1,337 @@
+{
+ "source": {
+  "vndb": "v18027",
+  "fetched": "2026-12-30"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c42582",
+   "kind": "person",
+   "name": "結城 梨斗",
+   "family": "結城",
+   "given": "梨斗",
+   "reading": "ゆうき りと",
+   "family_reading": "ゆうき",
+   "given_reading": "りと",
+   "romaji": "Yuuki Rito",
+   "aliases": [
+    {
+     "text": "リト",
+     "reading": "リト"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "リト"
+    ]
+   }
+  },
+  {
+   "id": "c42583",
+   "kind": "person",
+   "name": "ララ・サタリン・デビルーク",
+   "reading": "ララ・サタリン・デビルーク",
+   "romaji": "Lala Satalin Deviluke",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c42584",
+   "kind": "person",
+   "name": "西連寺 春菜",
+   "family": "西連寺",
+   "given": "春菜",
+   "reading": "さいれんじ はるな",
+   "family_reading": "さいれんじ",
+   "given_reading": "はるな",
+   "romaji": "Sairenji Haruna",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c42585",
+   "kind": "person",
+   "name": "古手川 唯",
+   "reading": "こてがわ ゆい",
+   "romaji": "Kotegawa Yui",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "family": "古手川",
+   "given": "唯",
+   "family_reading": "こてがわ",
+   "given_reading": "ゆい",
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading",
+     "family_reading",
+     "given_reading"
+    ]
+   }
+  },
+  {
+   "id": "c42586",
+   "kind": "person",
+   "name": "モモ・ベリア・デビルーク",
+   "reading": "モモ・ベリア・デビルーク",
+   "romaji": "Momo Belia Deviluke",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c42587",
+   "kind": "person",
+   "name": "金色の闇",
+   "reading": "こんじきのやみ",
+   "romaji": "Konjiki no Yami",
+   "aliases": [
+    {
+     "text": "ヤミ",
+     "reading": "ヤミ"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "ヤミ"
+    ],
+    "not_aliases": [
+     "Yami (闇)"
+    ]
+   }
+  },
+  {
+   "id": "c42588",
+   "kind": "person",
+   "name": "ナナ・アスタ・デビルーク",
+   "reading": "ナナ・アスタ・デビルーク",
+   "romaji": "Nana Asta Deviluke",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c42589",
+   "kind": "person",
+   "name": "結城 美柑",
+   "family": "結城",
+   "given": "美柑",
+   "reading": "ゆうき みかん",
+   "family_reading": "ゆうき",
+   "given_reading": "みかん",
+   "romaji": "Yuuki Mikan",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c42590",
+   "kind": "person",
+   "name": "黒咲 芽亜",
+   "family": "黒咲",
+   "given": "芽亜",
+   "reading": "くろさき めあ",
+   "family_reading": "くろさき",
+   "given_reading": "めあ",
+   "romaji": "Kurosaki Mea",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c42591",
+   "kind": "person",
+   "name": "ネメシス",
+   "reading": "ネメシス",
+   "romaji": "Nemesis",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c42592",
+   "kind": "person",
+   "name": "ルン・エルシ・ジュエリア",
+   "reading": "ルン・エルシ・ジュエリア",
+   "romaji": "Run Elise Jewelria",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c42593",
+   "kind": "person",
+   "name": "九条 凛",
+   "family": "九条",
+   "given": "凛",
+   "reading": "くじょう りん",
+   "family_reading": "くじょう",
+   "given_reading": "りん",
+   "romaji": "Kujou Rin",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c43670",
+   "kind": "person",
+   "name": "天条院 沙姫",
+   "family": "天条院",
+   "given": "沙姫",
+   "reading": "てんじょういん さき",
+   "family_reading": "てんじょういん",
+   "given_reading": "さき",
+   "romaji": "Tenjouin Saki",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c43671",
+   "kind": "person",
+   "name": "籾岡 里紗",
+   "family": "籾岡",
+   "given": "里紗",
+   "reading": "もみおか りさ",
+   "family_reading": "もみおか",
+   "given_reading": "りさ",
+   "romaji": "Momioka Risa",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c43672",
+   "kind": "person",
+   "name": "御門 涼子",
+   "family": "御門",
+   "given": "涼子",
+   "reading": "みかど りょうこ",
+   "family_reading": "みかど",
+   "given_reading": "りょうこ",
+   "romaji": "Mikado Ryouko",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c43673",
+   "kind": "person",
+   "name": "ティアーユ・ルナティーク",
+   "reading": "ティアーユ・ルナティーク",
+   "romaji": "Tearju Lunatique",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c43675",
+   "kind": "person",
+   "name": "霧崎 恭子",
+   "family": "霧崎",
+   "given": "恭子",
+   "reading": "きりさき きょうこ",
+   "family_reading": "きりさき",
+   "given_reading": "きょうこ",
+   "romaji": "Kirisaki Kyouko",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c43676",
+   "kind": "person",
+   "name": "村雨 静",
+   "reading": "むらさめ しず",
+   "romaji": "Murasame Shizu",
+   "aliases": [
+    {
+     "text": "お静",
+     "reading": "おしず"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "family": "村雨",
+   "given": "静",
+   "family_reading": "むらさめ",
+   "given_reading": "しず",
+   "hand": {
+    "fields": [
+     "name",
+     "family",
+     "given",
+     "reading",
+     "family_reading",
+     "given_reading"
+    ],
+    "aliases": [
+     "お静"
+    ]
+   }
+  },
+  {
+   "id": "c49430",
+   "kind": "person",
+   "name": "校長",
+   "romaji": "Principal",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "reading": "こうちょう",
+   "hand": {
+    "fields": [
+     "reading"
+    ]
+   }
+  }
+ ]
+}

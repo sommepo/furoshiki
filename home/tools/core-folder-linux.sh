@@ -43,7 +43,7 @@ case "$id" in
   siglus) core="$forks/siglus/build-core/out/reader_core_siglus.so" ;;
   catsystem2) core="$forks/catsystem2/build-core/out/reader_core_catsystem2.so" ;;
   ymir) core="$forks/ymir/build-core/bin/reader_core_saturn.so" ;;
-  np2kai) core="$forks/np2kai/build-core/bin/reader_core_pc98.so" ;;
+  pc98) core="$forks/np2kai/build-core/bin/reader_core_pc98.so" ;;
   openbgi) core="$forks/openbgi/build-core/out/reader_core_openbgi.so" ;;
   *) echo "core-folder-linux: no core called $id" >&2; exit 1 ;;
 esac

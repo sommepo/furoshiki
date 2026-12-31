@@ -57,6 +57,9 @@ public:
     std::function<void()> program_licences;
     /// A loaded core's options page, by its console's key: false when it has none here.
     std::function<bool(const QString& console)> options;
+    /// Whether the first steps opened this page: Escape then goes back to them at once, whatever is
+    /// marked, and lets an install go on.
+    std::function<bool()> from_setup;
     /// Opens the Library filtered to this core's system.
     std::function<void(const QString& console, const QString& system)> open_library;
     /// Opens Settings › Game scripts filtered to this core's console.

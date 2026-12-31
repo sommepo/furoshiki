@@ -61,6 +61,12 @@ void DrawPointer(QPainter& painter, const QPointF& centre, qreal size);
 /// The pointer's size over `over`: its window's "readerPointerSize" property where set, else from
 /// its height.
 [[nodiscard]] qreal PointerSize(const QWidget* over);
+/// Whether the window of `over` keeps the system's mouse pointer (its "readerSystemPointer" property:
+/// a game that is played with a mouse), the pointer that belongs there, and the same arrow drawn for
+/// a pointer that a controller moves.
+[[nodiscard]] bool SystemPointerOver(const QWidget* over);
+[[nodiscard]] QCursor PointerCursorOver(const QWidget* over);
+void DrawArrow(QPainter& painter, const QPointF& tip, qreal size);
 /// Dresses one of the reader's windows in the console's look, where it has one for them
 /// (reader_look.cpp); nothing otherwise.
 void DressDialog(QWidget* dialog);
@@ -119,6 +125,10 @@ public:
     /// Something of the host's drawn over the picture with the rest (Furoshiki's state mark and
     /// hint bar while reading with a controller): `paint` draws into this window. Nothing: none.
     void SetHud(std::function<void(QPainter& painter, const QRect& window)> paint);
+
+    /// A line of the game opened up (open_line_view.h), `progress` of the way; null for none. The
+    /// view stays the caller's.
+    void SetOpened(const class OpenLineView* view, qreal progress);
 
     /// Everything this window shows, for another one of the same size and place.
     void Paint(QPainter& painter);
@@ -179,6 +189,9 @@ private:
     QPointF cursor_position;
     std::optional<QRectF> cursor_character;
     std::function<void(QPainter&, const QRect&)> hud;
+    const class OpenLineView* opened{};
+    qreal opened_progress{};
+    QRectF opened_area; ///< What it was last drawn on
     QString message;
     QRectF message_picture;
     QTimer message_timer;

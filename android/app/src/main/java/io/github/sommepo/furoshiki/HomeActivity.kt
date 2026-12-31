@@ -14,8 +14,6 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.KeyEvent
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -48,7 +46,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.concurrent.thread
 import io.github.sommepo.furoshiki.reader.ui.SearchWords
+import io.github.sommepo.furoshiki.reader.ui.SecondScreen
 import io.github.sommepo.furoshiki.reader.ui.SheetBuilder
+import io.github.sommepo.furoshiki.reader.ui.SystemBars
 
 /**
  * The home page: a web page (assets/front), since Furoshiki's look is written as CSS (the
@@ -65,7 +65,7 @@ class HomeActivity : AppCompatActivity() {
         override fun onReceive(context: Context, intent: Intent) {
             // Add a game's name was asked on the second display (AddTitleActivity): its page is back.
             val added = intent.getBooleanExtra(AddTitleActivity.EXTRA_DONE, false)
-            if (added) runCatching { lower?.show() }
+            if (added) bringLower()
             callPage(if (added) "Front.reload()" else "Front.listed()")
             if (intent.getBooleanExtra(ScanService.EXTRA_LISTED, false)) return
             val key = intent.getStringExtra(ScanService.EXTRA_CONSOLE).orEmpty()
@@ -124,10 +124,7 @@ class HomeActivity : AppCompatActivity() {
         // The keyboard comes over the page without changing its size, so that its text and lists stay
         // as they are. The page is told how high it is, and puts what is typed in above it.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            page.setOnApplyWindowInsetsListener { view, insets ->
-                callPage("window.Front && Front.keyboard && Front.keyboard(${insets.getInsets(WindowInsets.Type.ime()).bottom})")
-                view.onApplyWindowInsets(insets)
-            }
+            page.followKeyboard(::callPage)
         }
         setContentView(page)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
@@ -168,8 +165,12 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
+    /** The page comes to the front only for the keys (LowerActivity), having never left the display. */
+    private var onlyKeys = false
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        onlyKeys = intent.action == HomeScreen.ACTION_FOCUS && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
         homeAsked(intent)
         playPinned(intent)
         // The Home key: the shelf, at the game in play, from wherever it was pressed.
@@ -194,7 +195,7 @@ class HomeActivity : AppCompatActivity() {
     /** ScreenScraper's account for box art (ArtSources): nothing of ScreenScraper's is built in. */
     private fun askScreenScraperAccount() {
         val now = ArtSources.load(this)
-        val themed = android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
+        val themed = asking()
         val box = android.widget.LinearLayout(themed).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             val pad = (20 * resources.displayMetrics.density).toInt()
@@ -232,7 +233,7 @@ class HomeActivity : AppCompatActivity() {
     /** Prompts for RetroAchievements credentials and exchanges them once with retroachievements.org for a token. */
     private fun askAchievements() {
         val kept = Places.playSettings(this)
-        val themed = android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
+        val themed = asking()
         val user = android.widget.EditText(themed).apply {
             hint = "Username"
             setText(kept.raw("achievements.user"))
@@ -374,7 +375,7 @@ class HomeActivity : AppCompatActivity() {
 
     /** One line of text, typed: [keep] is given it without the spaces around it. */
     private fun askLine(title: String, message: String, now: String, keep: (String) -> Unit) {
-        val themed = android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
+        val themed = asking()
         val field = android.widget.EditText(themed).apply {
             setText(now)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -416,7 +417,7 @@ class HomeActivity : AppCompatActivity() {
             val first = said.size
             said += decks
             val now = decks.indexOf(kept.raw(PlaySetting.ANKI_DECK, console, game))
-            SheetBuilder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
+            SheetBuilder(asking())
                 .setTitle("Deck")
                 .setSingleChoiceItems(said.toTypedArray(), if (now >= 0) now + first else 0) { dialog, at ->
                     dialog.dismiss()
@@ -434,7 +435,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun typeStatsFolder() {
-        val themed = android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
+        val themed = asking()
         val field = android.widget.EditText(themed).apply {
             hint = SharedStats.folder(this@HomeActivity).path
             setText(SharedStats.folder(this@HomeActivity).path)
@@ -495,7 +496,7 @@ class HomeActivity : AppCompatActivity() {
         // The page asks the same (front.js, play), but it may not be loaded yet.
         val other = titleOf(running, playing.optString("console"), "Another game")
         val said = arrayOf("Resume $other", "Quit and start ${titleOf(path, console, "the other game")}")
-        SheetBuilder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
+        SheetBuilder(asking())
             .setTitle("$other is running")
             .setItems(said) { _, at ->
                 if (at == 0) startGame(running, playing.optString("console"), playing.optString("game"))
@@ -505,24 +506,9 @@ class HomeActivity : AppCompatActivity() {
             .show()
     }
 
-    /** What the library calls the game at [path], or [unknown]. */
-    private fun titleOf(path: String, console: String, unknown: String): String {
-        val list = runCatching {
-            if (console == io.github.sommepo.furoshiki.companion.AppTitles.CONSOLE) io.github.sommepo.furoshiki.companion.AppTitles.list(this)
-            else JSONArray(Places.gamesFile(this, console).readText())
-        }.getOrDefault(JSONArray())
-        return (0 until list.length()).mapNotNull { list.optJSONObject(it) }
-            .firstOrNull { it.optString("path") == path }?.optString("title").orEmpty().ifEmpty { unknown }
-    }
+    private fun titleOf(path: String, console: String, unknown: String): String = HomeScreen.titleOf(this, path, console, unknown)
 
-    /** The game in play in this app in front again, as it stands; false when there is none. */
-    private fun gameInFront(): Boolean {
-        val playing = HomeScreen.playing(this) ?: return false
-        if (playing.optString("console") == io.github.sommepo.furoshiki.companion.AppTitles.CONSOLE) return false
-        if (!HomeScreen.gameProcess(this)) return false
-        startActivity(HomeScreen.apart(this, Intent(this, GameActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-        return true
-    }
+    private fun gameInFront(): Boolean = HomeScreen.gameInFront(this)
 
     private fun startGame(path: String, console: String, game: String) {
         // Another app's game in play (its companion in the game's process): the companion is told
@@ -556,7 +542,7 @@ class HomeActivity : AppCompatActivity() {
             val cached = cachedCoreForConsole(console)
             val system = cached?.first?.system?.ifEmpty { null } ?: Places.fullName(console)
             val pick = cached?.second
-            val dialog = SheetBuilder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
+            val dialog = SheetBuilder(asking())
                 .setMessage("Needs the $system core to play.")
                 .setNegativeButton(android.R.string.cancel, null)
             if (pick?.release != null && pick.asset != null) {
@@ -601,7 +587,7 @@ class HomeActivity : AppCompatActivity() {
         // the folder and the kind of file. The game's process is not started for it.
         Bios.problem(this, console)?.let { problem ->
             if (isFinishing || isDestroyed) return
-            SheetBuilder(android.view.ContextThemeWrapper(this, R.style.Theme_Reader))
+            SheetBuilder(asking())
                 .setMessage(problem)
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
@@ -614,6 +600,7 @@ class HomeActivity : AppCompatActivity() {
         this,
         Intent(this, GameActivity::class.java).putExtra(GameActivity.EXTRA_PATH, path)
             .putExtra(GameActivity.EXTRA_CONSOLE, console).putExtra(GameActivity.EXTRA_GAME, game)
+            .putExtra(GameActivity.EXTRA_BELOW, lowerView() != null && !byKeys)
     )
 
     /**
@@ -651,7 +638,7 @@ class HomeActivity : AppCompatActivity() {
         val display = lower?.takeIf { it.isShowing }?.display
         val asked = display != null && runCatching {
             // The page there steps aside meanwhile: its window lies over any screen on that display.
-            lower?.hide()
+            lower?.putAside()
             startActivity(
                 Intent(this, AddTitleActivity::class.java).putExtra(AddTitleActivity.EXTRA_APP, app)
                     .putExtra(AddTitleActivity.EXTRA_ACTIVITY, activity).putExtra(AddTitleActivity.EXTRA_LABEL, label)
@@ -660,7 +647,7 @@ class HomeActivity : AppCompatActivity() {
             )
         }.isSuccess
         if (!asked) {
-            lower?.show()
+            bringLower()
             askTitleOn(this, app, activity, label)
         }
     }
@@ -724,6 +711,8 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onStop() {
         page.onPause()
+        // Only once what covers this page is there: the second display is never empty between the two.
+        restLower()
         super.onStop()
     }
 
@@ -735,6 +724,7 @@ class HomeActivity : AppCompatActivity() {
             Scans.inFlight = null
         }
         unregisterReceiver(scanned)
+        hideLower()
         super.onDestroy()
     }
 
@@ -749,12 +739,17 @@ class HomeActivity : AppCompatActivity() {
         if (scriptsOpened) Places.refreshCores(this)
         AudioFocus.take(this, game = false)
         steam.start()
-        window.insetsController?.let {
-            it.hide(WindowInsets.Type.systemBars())
-            it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        SystemBars.hide(window)
         front = this
         isHome = HomeScreen.chosen(this)
+        // Given the keys again after a touch on the second display: the page is as it was.
+        if (onlyKeys) {
+            onlyKeys = false
+            getSystemService(android.hardware.display.DisplayManager::class.java)
+                .registerDisplayListener(displays, android.os.Handler(android.os.Looper.getMainLooper()))
+            LowerActivity.live?.tell()
+            return
+        }
         // Lock dual-display handhelds to landscape since their secondary display does not rotate.
         requestedOrientation = if (wideDevice()) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -792,6 +787,7 @@ class HomeActivity : AppCompatActivity() {
         }
         offerGettingStarted()
         checkRelease()
+        if (HomeScreen.lostByUpdate(this)) askHomeAgain()
         // Back from Android's "install unknown apps" switch, turned on: the update goes on.
         if (installWaiting && Updater.mayInstall(this)) {
             installWaiting = false
@@ -800,6 +796,25 @@ class HomeActivity : AppCompatActivity() {
         backFromScripts()
         resumePendingPlay()
         if (installedCoreCount() == 0) prefetchCoreIndexIfNeeded()
+    }
+
+    /** After an update Android may have gone back to its own home app: asked once whether Furoshiki is to be it again. */
+    private fun askHomeAgain() {
+        if (isFinishing || isDestroyed) return
+        SheetBuilder(asking())
+            .setTitle("Use Furoshiki as your home app?")
+            .setMessage("Android reset your home app after the update.")
+            .setNegativeButton("Not now", null)
+            .setPositiveButton("Use Furoshiki") { _, _ ->
+                HomeScreen.offer(this, true)
+                val asked = runCatching {
+                    val roles = getSystemService(android.app.role.RoleManager::class.java)
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME), 0)
+                }.isSuccess
+                if (!asked) Device.open(this, "home")
+            }
+            .show()
     }
 
     private fun resumePendingPlay() {
@@ -921,36 +936,10 @@ class HomeActivity : AppCompatActivity() {
         if (scriptsStamp() != scriptsBefore) scan(quiet = true)
     }
 
-    /**
-     * Started from the second display's own launcher, the app's task is put on that display, with
-     * the first showing the launcher: it is moved to the first display, where the shelf belongs.
-     * True when it will move (it is resumed there again). Asked once the window is shown: asked
-     * while Android still starts the activity, both starts are dropped and nothing is shown.
-     */
-    private fun toFirstDisplay(): Boolean {
-        if (!onOtherDisplay()) return false
-        page.postDelayed({
-            if (front !== this) return@postDelayed
-            // There already (Android said the old display at first): the second display's page.
-            if (!onOtherDisplay()) {
-                if (lower == null && onLower == null) showLower()
-                return@postDelayed
-            }
-            runCatching {
-                startActivity(
-                    Intent().setComponent(componentName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    android.app.ActivityOptions.makeBasic().setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY).toBundle()
-                )
-            }
-        }, 600)
-        return true
-    }
-
-    private fun onOtherDisplay(): Boolean {
-        val here = display?.displayId ?: return false
-        if (here == android.view.Display.DEFAULT_DISPLAY || isHome) return false
-        val main = getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)
-        return main != null && main.state == android.view.Display.STATE_ON
+    /** Moves the shelf to the first display when it was started on the second; as the home app Android places it. */
+    private fun toFirstDisplay(): Boolean = !isHome && DisplayMove.toFirst(this, { front === this }) {
+        // There already: the second display's page.
+        if (lower == null && onLower == null) showLower()
     }
 
     /** The second display turned on, or came, while the shelf is in front: its page is put there. */
@@ -984,7 +973,6 @@ class HomeActivity : AppCompatActivity() {
         // The second display is a game's from here (its trackpad, a 3DS's lower screen).
         if (front === this) front = null
         getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displays)
-        hideLower()
         LowerActivity.live?.tell()
         super.onPause()
     }
@@ -1021,7 +1009,8 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun callPage(script: String) = runOnUiThread {
-        if (!isFinishing && !isDestroyed) page.evaluateJavascript(script, null)
+        // Before the page's scripts have run there is nothing to tell: it reads everything as it starts.
+        if (!isFinishing && !isDestroyed) page.evaluateJavascript("if (window.Front) { $script }", null)
     }
 
     /** Set while Android's "install unknown apps" switch is open for an update. */
@@ -1079,71 +1068,79 @@ class HomeActivity : AppCompatActivity() {
 
     // ---- Secondary display: selected title details and controls ----
 
-    /** The page of the second display, while this page is in front and there is one. */
+    /** The page of the second display, where there is one and Furoshiki is not the home app. Kept, out of sight, behind a game. */
     private var lower: LowerPage? = null
-
-    /** What the first page last said the second shows: a page shown later starts with it. */
-    private var lowerShown = ""
 
     private fun secondDisplay(): android.view.Display? =
         io.github.sommepo.furoshiki.reader.ReaderSettings.secondDisplayOf(this, display?.displayId)
 
-    @SuppressLint("SetJavaScriptEnabled")
     private inner class LowerPage(display: android.view.Display) : android.app.Presentation(this@HomeActivity, display) {
-        val view = WebView(context)
+        val view = LowerView(context, this@HomeActivity) { this@HomeActivity.recreate() }
 
         override fun onCreate(state: Bundle?) {
             super.onCreate(state)
-            view.setBackgroundColor(android.graphics.Color.BLACK)
-            view.defaultFocusHighlightEnabled = false
-            view.settings.javaScriptEnabled = true
-            view.settings.allowFileAccess = true
-            view.isVerticalScrollBarEnabled = false
-            view.addJavascriptInterface(LowerBridge(), "FuroshikiHost")
-            view.webViewClient = object : android.webkit.WebViewClient() {
-                override fun onPageFinished(page: WebView, url: String) = tell(lowerShown)
-                override fun onRenderProcessGone(page: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-                    this@HomeActivity.recreate()
-                    return true
-                }
-            }
-            setContentView(view)
-            view.loadUrl("file:///android_asset/front/index.html#lower")
-            CrtMenus.dress(view, bends = false)
+            setCancelable(false)
+            view.putIn(window!!)
         }
 
-        fun tell(json: String) {
-            if (json.isNotEmpty()) view.evaluateJavascript("if (window.Lower) Lower.show(${org.json.JSONObject.quote(json)})", null)
+        /** Out of the way of another screen on this display, until [bring]. */
+        fun putAside() {
+            // Newer Androids take a hidden window off the display without a word: it is given up
+            // there and made again. Elsewhere it is only hidden, and is back at once.
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.BAKLAVA) dismiss() else hide()
         }
 
-        // Keep both displays acting as one shelf: forward controller keys and joystick motion to
-        // HomeActivity, and return input focus to the primary display shortly after touch release.
-        override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean = this@HomeActivity.dispatchKeyEvent(event)
+        /** Shows it; false when Android refuses it now. */
+        fun bring(): Boolean = runCatching { show() }.isSuccess
+
+        // Both displays act as one page: a controller's keys and sticks are the first's, and the
+        // first has the input focus again shortly after a touch here.
+        override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+            if (view.isShelfs(event)) this@HomeActivity.dispatchKeyEvent(event) else super.dispatchKeyEvent(event)
 
         override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean =
-            if (event.source and android.view.InputDevice.SOURCE_CLASS_JOYSTICK != 0) this@HomeActivity.dispatchGenericMotionEvent(event)
-            else super.dispatchGenericMotionEvent(event)
+            if (LowerView.isStick(event)) this@HomeActivity.dispatchGenericMotionEvent(event) else super.dispatchGenericMotionEvent(event)
+
+        private val keysBack = Runnable {
+            // Not where the touch opened a screen on this display, whose keys are then its own, nor while a field is typed in.
+            if (isShowing && onLower == null && !view.typing && !this@HomeActivity.hasWindowFocus()) runCatching {
+                getSystemService(android.app.ActivityManager::class.java).moveTaskToFront(taskId, 0)
+            }
+        }
 
         override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
             val taken = super.dispatchTouchEvent(event)
             if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
-                view.postDelayed({
-                    // Skip refocusing when this touch opened a settings screen on the lower display
-                    // so Back and navigation keys remain on that settings screen.
-                    if (isShowing && onLower == null && !this@HomeActivity.hasWindowFocus()) runCatching {
-                        getSystemService(android.app.ActivityManager::class.java).moveTaskToFront(taskId, 0)
-                    }
-                }, 250)
+                view.removeCallbacks(keysBack)
+                view.postDelayed(keysBack, 250)
             }
             return taken
         }
     }
 
-    /** What the second display's page may ask: only to tell the first what a finger did. */
-    private inner class LowerBridge {
-        @JavascriptInterface
-        fun remote(what: String) = callPage("Front.remote(${org.json.JSONObject.quote(what)})")
+    /** The second display's page in front, whichever window it is in; null with one display. */
+    private fun lowerView(): LowerView? = LowerActivity.live?.view ?: lower?.takeIf { it.isShowing }?.view
+
+    /** The last thing done was a key or a stick, not a finger on the second display: the eyes are on this page. */
+    private var byKeys = false
+
+    /** What a question is asked with: on the second display, where the finger is, or over this page. */
+    private fun asking(): Context =
+        lowerView()?.sheetContext?.takeUnless { byKeys } ?: android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
+
+    /** A key by the page's name for it (Front.key): a question's on the second display while one is open there. */
+    private fun shelfKey(name: String) {
+        byKeys = true
+        if (lowerView()?.sheetKey(name) != true) callPage("Front.key('$name')")
     }
+
+    /** Behind a game or another app the second display's page is out of sight and draws nothing. */
+    private fun restLower() {
+        lower?.let { it.putAside(); it.view.onPause() }
+    }
+
+    /** The other apps' icons were drawn, or an app came or went. */
+    fun appsChanged() = callPage("if (window.Front) Front.appsChanged()")
 
     /** A handheld of two displays, one over the other: held on its side, always. */
     private fun wideDevice(): Boolean = secondDisplay() != null
@@ -1171,18 +1168,44 @@ class HomeActivity : AppCompatActivity() {
             }
             return false
         }
-        if (lower != null) return false
+        lower?.let {
+            if (it.display.isValid) {
+                // Not over a screen that is open there (startOnLowerNow brings the page back after it).
+                if (onLower == null) bringLower()
+                return false
+            }
+            hideLower()
+        }
         val display = secondDisplay() ?: return false
-        lower = runCatching { LowerPage(display).also { it.show() } }.getOrNull()
+        val made = runCatching { LowerPage(display) }.getOrNull() ?: return false
+        lower = made
+        bringLower()
         callPage("if (window.Front) { fit(); Front.reload(); }")
         return true
+    }
+
+    /** How many times in a row Android has not let the second display's page on it. */
+    private var refused = 0
+
+    /**
+     * The second display's page in front there, new or put away before. Where the game's window is
+     * still there, newer Androids refuse this one: it is tried again.
+     */
+    private fun bringLower() {
+        val page = lower ?: return
+        page.view.onResume()
+        if (page.bring()) refused = 0
+        else if (refused++ < SecondScreen.REFUSED_MOST) this.page.postDelayed({ if (front === this && lower === page && !page.isShowing) bringLower() }, SecondScreen.REFUSED_WAIT_MS)
     }
 
     /** The second display's own page has come: this one is all shelf from here. */
     fun lowerCame() = callPage("if (window.Front) { fit(); Front.reload(); }")
 
     /** What a finger did on the second display's page. */
-    fun remote(what: String) = callPage("Front.remote(${org.json.JSONObject.quote(what)})")
+    fun remote(what: String) {
+        byKeys = false
+        callPage("Front.remote(${org.json.JSONObject.quote(what)})")
+    }
 
     private fun hideLower() {
         lower?.dismiss()
@@ -1422,7 +1445,7 @@ class HomeActivity : AppCompatActivity() {
                 val down = value > 0.5f
                 if (down != triggerAsKey[at]) {
                     triggerAsKey[at] = down
-                    if (down) callPage("Front.key('$name')")
+                    if (down) shelfKey(name)
                 }
             }
         }
@@ -1455,11 +1478,11 @@ class HomeActivity : AppCompatActivity() {
             stickAsKey[at] = now[at]
             if (now[at]) {
                 stickRepeat?.let { page.removeCallbacks(it) }
-                callPage("Front.key('${names[at]}')")
+                shelfKey(names[at])
                 val again = object : Runnable {
                     override fun run() {
                         if (!stickAsKey[at]) return
-                        callPage("Front.key('${names[at]}')")
+                        shelfKey(names[at])
                         page.postDelayed(this, STICK_REPEAT_STEP_MS)
                     }
                 }
@@ -1487,7 +1510,7 @@ class HomeActivity : AppCompatActivity() {
         // app only from the top level (never when acting as the home launcher).
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
-                if (closeOnLower()) return true
+                if (closeOnLower() || lowerView()?.sheetKey("Escape") == true) return true
                 page.evaluateJavascript("(window.Front && Front.back) ? Front.back() : false") { took ->
                     if (took != "true" && !isHome) leaveByBack()
                 }
@@ -1515,7 +1538,7 @@ class HomeActivity : AppCompatActivity() {
         // Ignore key-repeat events for action buttons so holding A/Start does not repeatedly launch games.
         val once = name == "Enter" || name == "Play" || name == "Other" || name == "Escape" || name == "Art" ||
             name == "TabLeft" || name == "TabRight"
-        if (event.action == KeyEvent.ACTION_DOWN && !(once && event.repeatCount > 0)) callPage("Front.key('$name')")
+        if (event.action == KeyEvent.ACTION_DOWN && !(once && event.repeatCount > 0)) shelfKey(name)
         return true
     }
 
@@ -1933,7 +1956,7 @@ class HomeActivity : AppCompatActivity() {
 
         /** Returns true if a secondary display is showing the selected title panel so the primary screen shows only the shelf. */
         @JavascriptInterface
-        fun twoScreens(): Boolean = lower != null || LowerActivity.live != null
+        fun twoScreens(): Boolean = lower?.display?.isValid == true || LowerActivity.live != null
 
         /** Whether the device has a second display at all (no on-screen controls there, map.js). */
         @JavascriptInterface
@@ -1941,10 +1964,9 @@ class HomeActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun lower(json: String) {
-            lowerShown = json
-            LowerActivity.lastShown = json
+            LowerView.lastShown = json
             runOnUiThread {
-                lower?.tell(json)
+                lower?.view?.tell()
                 LowerActivity.live?.tell()
             }
         }
@@ -2282,12 +2304,23 @@ class HomeActivity : AppCompatActivity() {
         @JavascriptInterface
         fun play(path: String, console: String, game: String) = runOnUiThread { startGame(path, console, game) }
 
-        /** Another app's game in play: its companion ended, back to the shelf. */
+        /** What the shelf calls each game, by its path (HomeScreen.titleOf). */
+        @JavascriptInterface
+        fun shelfNames(names: String) = HomeScreen.setNames(this@HomeActivity, names)
+
+        /** The game held in play ended, its place saved: this app's, or another app's by its companion. */
         @JavascriptInterface
         fun quitPlaying() = runOnUiThread {
             if (!HomeScreen.gameProcess(this@HomeActivity)) {
                 HomeScreen.setPlaying(this@HomeActivity, null)
                 callPage("Front.reload()")
+                return@runOnUiThread
+            }
+            if (HomeScreen.playing(this@HomeActivity)?.let { HomeScreen.isCompanion(it) } == false) {
+                startActivity(
+                    HomeScreen.apart(this@HomeActivity, Intent(this@HomeActivity, GameActivity::class.java))
+                        .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtra(GameActivity.EXTRA_QUIT, true)
+                )
                 return@runOnUiThread
             }
             startActivity(
@@ -2378,20 +2411,25 @@ class HomeActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun status(): String = Device.status(this@HomeActivity).put("dim", Device.mayDim(this@HomeActivity))
-            .put("storage", Device.storage(this@HomeActivity)).toString()
+        fun status(): String = Device.status(this@HomeActivity).put("storage", Device.storage(this@HomeActivity)).toString()
+
+        /** The volume of games and the brightness, 0 to 100. */
+        @JavascriptInterface
+        fun setVolume(level: Int) = Device.setVolume(this@HomeActivity, level)
 
         @JavascriptInterface
-        fun volume(direction: Int): Int = Device.stepVolume(this@HomeActivity, direction)
+        fun setBrightness(level: Int) = Device.setBrightness(this@HomeActivity, level)
 
         @JavascriptInterface
-        fun brightness(direction: Int): Int = Device.stepBrightness(this@HomeActivity, direction)
+        fun apps(): String = AppList.of(this@HomeActivity).toString()
+
+        /** Another app opened: on the second display where [below]. */
+        @JavascriptInterface
+        fun openAppOn(name: String, activity: String, below: Boolean) =
+            runOnUiThread { AppList.open(this@HomeActivity, name, activity, below) }
 
         @JavascriptInterface
-        fun apps(): String = Device.apps(this@HomeActivity).toString()
-
-        @JavascriptInterface
-        fun openApp(name: String, activity: String) = runOnUiThread { Device.openApp(this@HomeActivity, name, activity) }
+        fun pinApp(id: String, on: Boolean) = AppList.pin(this@HomeActivity, id, on)
 
         /** One of Android's own screens, by a name of ours (Device.open). */
         @JavascriptInterface
@@ -2545,12 +2583,12 @@ class HomeActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setSteamPad(key: String, value: String) = io.github.sommepo.furoshiki.steam.SteamSettings.set(this@HomeActivity, key, value)
 
-        /** Where box art is looked for (ArtSources): `{vndb, collections, screenscraper, account}`. */
+        /** Where box art is looked for (ArtSources): `{vndb, collections, screenscraper, ready, account}`, `ready` where ScreenScraper can be asked. */
         @JavascriptInterface
         fun artSources(): String {
             val now = ArtSources.load(this@HomeActivity)
             return JSONObject().put("vndb", now.vndb).put("collections", now.collections).put("screenscraper", now.screenScraper)
-                .put("account", now.ssUser).toString()
+                .put("ready", now.screenScraperReady).put("account", now.ssUser).toString()
         }
 
         @JavascriptInterface
@@ -2563,6 +2601,21 @@ class HomeActivity : AppCompatActivity() {
                 else -> null
             }?.save(this@HomeActivity)
         }
+
+        /** How far the box art of the games not in the library is (MissingArt.work). */
+        @JavascriptInterface
+        fun missingArtWork(): String = MissingArt.work()
+
+        /** Finds the box art of [games], which are not in the library: `[{id, console, title}]`. */
+        @JavascriptInterface
+        fun findMissingArt(games: String) {
+            MissingArt.find(this@HomeActivity, JSONArray(games), { callPage("window.Front?.artFound?.()") }) { found, all ->
+                callPage("say('Found box art for $found of $all games'); window.Front?.reload()")
+            }
+        }
+
+        @JavascriptInterface
+        fun stopMissingArt() = MissingArt.stop()
 
         /** Opens the ScreenScraper account dialog (username, password, developer ID, and developer password). */
         @JavascriptInterface
@@ -2737,7 +2790,7 @@ class HomeActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun askLabel(key: String, now: String) = runOnUiThread {
-            val themed = android.view.ContextThemeWrapper(this@HomeActivity, R.style.Theme_Reader)
+            val themed = asking()
             val field = android.widget.EditText(themed).apply {
                 setText(now)
                 isSingleLine = true
@@ -3134,45 +3187,43 @@ class HomeActivity : AppCompatActivity() {
             // aside while the page of settings is open, and comes back when that page is left.
             val target = names
             onLower = target
-            this@HomeActivity.lower?.let { page ->
-                page.hide()
-                // The page of settings may run in another of the app's processes: its task is
-                // watched (the app's own tasks), and once it is gone the shelf comes back.
-                val tasks = getSystemService(android.app.ActivityManager::class.java)
-                val main = android.os.Handler(android.os.Looper.getMainLooper())
-                var seen = false
-                var waited = 0
-                val watch = object : Runnable {
-                    override fun run() {
-                        if (isDestroyed || isFinishing) return
-                        waited++
-                        val open = runCatching {
-                            tasks.appTasks.any { it.taskInfo.baseActivity?.className in names || it.taskInfo.topActivity?.className in names }
-                        }.getOrDefault(false)
-                        if (open) seen = true
-                        if (open || (!seen && waited < 20)) {
-                            main.postDelayed(this, 500)
-                            return
-                        }
-                        // Back to the shelf: its second display's page again (made anew if the shelf
-                        // let it go meanwhile), and the shelf in front, so the controller works it.
-                        if (onLower == target) onLower = null
-                        // The shelf was not paused while that screen was on the second display, so
-                        // it is not resumed either: the cores that screen installed or removed are
-                        // read here, before the page asks for them.
-                        if (scriptsOpened) Places.refreshCores(this@HomeActivity)
-                        // The page reads again what that screen may have changed (and its setup goes on).
-                        callPage("if (window.Front) Front.reload()")
-                        backFromScripts()
-                        if (this@HomeActivity.lower === page) runCatching { page.show() }
-                        else if (this@HomeActivity.lower == null) showLower()
-                        runCatching { tasks.moveTaskToFront(taskId, 0) }
+            this@HomeActivity.lower?.putAside()
+            // The page of settings may run in another of the app's processes: its task is
+            // watched (the app's own tasks), and once it is gone the shelf comes back.
+            val tasks = getSystemService(android.app.ActivityManager::class.java)
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            var seen = false
+            var waited = 0
+            val watch = object : Runnable {
+                override fun run() {
+                    if (isDestroyed || isFinishing) return
+                    waited++
+                    val open = runCatching {
+                        tasks.appTasks.any { it.taskInfo.baseActivity?.className in names || it.taskInfo.topActivity?.className in names }
+                    }.getOrDefault(false)
+                    if (open) seen = true
+                    if (open || (!seen && waited < 20)) {
+                        main.postDelayed(this, 500)
+                        return
                     }
+                    // Back to the shelf: its second display's page again (made anew if the shelf
+                    // let it go meanwhile), and the shelf in front, so the controller works it.
+                    if (onLower == target) onLower = null
+                    // The shelf was not paused while that screen was on the second display, so
+                    // it is not resumed either: the cores that screen installed or removed are
+                    // read here, before the page asks for them.
+                    if (scriptsOpened) Places.refreshCores(this@HomeActivity)
+                    // The page reads again what that screen may have changed (and its setup goes on).
+                    callPage("if (window.Front) Front.reload()")
+                    backFromScripts()
+                    if (this@HomeActivity.lower == null) showLower() else bringLower()
+                    // As the home screen, the second display's page gives the keys back by itself.
+                    if (!isHome) runCatching { tasks.moveTaskToFront(taskId, 0) }
                 }
-                main.postDelayed(watch, 500)
             }
+            main.postDelayed(watch, 500)
             runCatching { startActivity(intent, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(lower).toBundle()) }
-                .onFailure { onLower = null; this@HomeActivity.lower?.show(); startActivity(intent) }
+                .onFailure { onLower = null; bringLower(); startActivity(intent) }
         }
     }
 }

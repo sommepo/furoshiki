@@ -15,7 +15,7 @@ endif()
 include("${READER_SHARED}/third_party/lua.cmake")
 
 set(READER_ENGINE_SOURCES)
-foreach(name audio_tap crt engine input_filter lua_api next_choice recording recording_run text_codec)
+foreach(name audio_tap crt engine input_filter lua_api next_choice recording recording_run skip_read text_codec)
 	list(APPEND READER_ENGINE_SOURCES "${READER_SHARED}/reader/core/${name}.cpp")
 endforeach()
 add_library(reader_engine STATIC ${READER_ENGINE_SOURCES})

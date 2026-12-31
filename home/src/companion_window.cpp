@@ -26,9 +26,8 @@
 #include "reader/qt/reader_session.h"
 #include "reader/qt/reader_word_mark.h"
 #include "services.h"
-#ifndef READER_NO_SAVE_SYNC
 #include "guide_window.h"
-#endif
+#include "vn_guides.h"
 
 namespace Home {
 
@@ -589,7 +588,7 @@ QList<CompanionWindow::Tab> CompanionWindow::Tabs() const {
     if (!source.isEmpty()) {
         tabs.append(Source);
     }
-    if (!actions.guide_service.isEmpty() && !actions.game_id.isEmpty()) {
+    if ((!actions.guide_service.isEmpty() && !actions.game_id.isEmpty()) || actions.guide) {
         tabs.append(Guide);
     }
     if (actions.menu) {
@@ -649,10 +648,30 @@ void CompanionWindow::Tick() {
     update();
 }
 
-// ---- The guide (the dev line's) ----
+// ---- The guide ----
+
+void CompanionWindow::GuideChanged() {
+    if (!actions.guide || own_guide == nullptr) {
+        return;
+    }
+    const GuidePlace place = own_guide->Place();
+    guide_slug = place.slug;
+    guide_head = place.section;
+    guide_said = place.slug.isEmpty() ? own_guide->Said() : QStringLiteral("%1 OF %2 DONE").arg(place.done).arg(place.total);
+    guide_steps.clear();
+    for (const GuidePlace::Step& step : place.steps) {
+        guide_steps.append({step.id, step.text, step.note, QString(), QString(), step.done});
+    }
+    update();
+}
 
 void CompanionWindow::AskGuide() {
-#ifndef READER_NO_SAVE_SYNC
+    if (actions.guide) {
+        guide_asked.start();
+        own_guide = actions.guide();
+        GuideChanged();
+        return;
+    }
     if (actions.guide_service.isEmpty() || actions.game_id.isEmpty() || guide_asking) {
         return;
     }
@@ -687,12 +706,15 @@ void CompanionWindow::AskGuide() {
         }
         update();
     });
-#endif
 }
 
 void CompanionWindow::TickStep(int index) {
-#ifndef READER_NO_SAVE_SYNC
     if (index < 0 || index >= guide_steps.size() || guide_slug.isEmpty()) {
+        return;
+    }
+    if (actions.guide && own_guide != nullptr) {
+        // The steps of a route are done in order: a step's box is the place in it.
+        own_guide->GoTo(guide_steps[index].done ? index : index + 1);
         return;
     }
     Step& step = guide_steps[index];
@@ -707,9 +729,6 @@ void CompanionWindow::TickStep(int index) {
         guide_asking = false;
         AskGuide();
     });
-#else
-    (void)index;
-#endif
 }
 
 void CompanionWindow::GuideTick() {

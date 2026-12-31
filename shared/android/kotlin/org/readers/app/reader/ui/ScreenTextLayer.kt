@@ -54,6 +54,9 @@ class ScreenTextLayer(
 
         /** Touch play: answer [answer] (from 0) of the choice [text] was tapped. */
         fun onAnswerTap(text: PlacedText, answer: Int) {}
+
+        /** A tap at ([x], [y]) in a choice whose answers the game's mouse clicks ([answersTakeClicks]). */
+        fun onAnswerClick(x: Float, y: Float) {}
     }
 
     var listener: Listener? = null
@@ -105,6 +108,12 @@ class ScreenTextLayer(
      */
     var besideWordsIsGames: () -> Boolean = { false }
 
+    /**
+     * Whether a choice's answers are clicked, as in a game with a mouse: a tap on an answer, on its
+     * words or beside them, is [Listener.onAnswerClick], and a held finger looks the word up.
+     */
+    var answersTakeClicks: () -> Boolean = { false }
+
     private val playing get() = touchPlay && touchMode().isNotEmpty()
     private fun gameTakesTouch() = touchMode() == ReaderCatalog.TOUCH_GAME
 
@@ -135,6 +144,8 @@ class ScreenTextLayer(
 
     /** Touch play: the touch going on began on the picture, beside any text. */
     private var downOnPicture = false
+    /** The touch began in a choice whose answers are clicked. */
+    private var downOnClicked = false
     private val longPress = ViewConfiguration.getLongPressTimeout().toLong()
 
     private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -264,6 +275,10 @@ class ScreenTextLayer(
     private fun onSpace(hit: PlacedText.Hit.OnCharacter): Boolean =
         hit.text.presented.line.text.getOrNull(hit.character.offset)?.isWhitespace() == true
 
+    /** Whether the place is in a choice (a menu, or a backlog on its channel, is none). */
+    private fun isAnswerText(hit: PlacedText.Hit): Boolean =
+        textOf(hit)?.presented?.line?.let { it.isChoice && !it.isMenu } == true
+
     private fun textOf(hit: PlacedText.Hit?): PlacedText? = when (hit) {
         is PlacedText.Hit.OnCharacter -> hit.text
         is PlacedText.Hit.Box -> hit.text
@@ -283,6 +298,7 @@ class ScreenTextLayer(
                 refresh()
                 val hit = hitAt(event.x, event.y)
                 downOnPicture = false
+                downOnClicked = !playing && isAnswerText(hit) && answersTakeClicks()
                 if (hit is PlacedText.Hit.Outside && screenAreas(ScreenLayout.SCREEN_LOWER).any { it.contains(event.x, event.y) }) {
                     // A console's lower screen is its touch screen: a touch there beside the
                     // text is the game's, also while playing by touch.
@@ -290,7 +306,7 @@ class ScreenTextLayer(
                     return false
                 }
                 val besideWords = hit is PlacedText.Hit.Box || hit is PlacedText.Hit.OnCharacter && onSpace(hit)
-                if (besideWords && !playing && besideWordsIsGames()) {
+                if (besideWords && !playing && !downOnClicked && besideWordsIsGames()) {
                     down = null
                     return false
                 }
@@ -332,6 +348,7 @@ class ScreenTextLayer(
                     val besideWords = hit is PlacedText.Hit.Box || hit is PlacedText.Hit.OnCharacter && onSpace(hit)
                     when {
                         onPicture -> listener?.onPictureTap()
+                        downOnClicked && (besideWords || !held) -> listener?.onAnswerClick(event.x, event.y)
                         hit is PlacedText.Hit.OnCharacter && playing && !gameTakesTouch() && isAnswer(hit) && !held ->
                             listener?.onAnswerTap(hit.text, answerAt(hit.text, hit.character))
                         besideWords && playing && !gameTakesTouch() && !textOf(hit)!!.presented.line.isChoice ->

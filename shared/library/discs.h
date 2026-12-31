@@ -4,7 +4,8 @@
 #pragma once
 
 // The discs of one game as one entry of the library. Discs are files in one folder whose names
-// differ only in "(Disc N)", as Redump names them. Paths are UTF-8 with '/' between folders.
+// differ only in "(Disc N)", as Redump names them, or as floppy sets do in "(Disk 3 of 9)(Disk C)" or
+// "(Disk C)". Paths are UTF-8 with '/' between folders.
 
 #include <cstddef>
 #include <string>

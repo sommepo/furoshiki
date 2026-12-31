@@ -57,10 +57,15 @@ struct Card {
     QString romaji;
     QString role;    ///< In words: "Main character", "Place"...
     QStringList also; ///< The other names
+    QString voice;    ///< Who speaks them, where no other person of the game has the same voice
+    QMap<QString, QString> facts; ///< Of `CardFacts`, in words; what the dictionary does not say is left out
     QString about;   ///< A sentence or two (the dev line's dictionaries only)
     QString image;   ///< Its picture's path in the zip ("img/c6487.jpg"), or empty
 };
 [[nodiscard]] Card CardOf(const QString& glossary_json);
+/// What a card may say of a person apart from their names, by its name in the dictionary and in the page's model.
+/// `games` is their actor's other games: a line for each, its title, a tab and their characters there.
+inline constexpr const char* CardFacts[] = {"birthday", "age", "height", "blood", "games"};
 
 /**
  * A picture of the names dictionary titled `dictionary`, as a "data:" address a page can show:

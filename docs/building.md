@@ -15,6 +15,8 @@
 | `openbgi/` | BGI core (OpenBGI with the reading layer) and its game scripts |
 | `lucifen/` | Lucifen core (shinki-emu-lucifen with the reading layer) and its game scripts. `tools/reader/build-core.sh` needs Rust 1.99 |
 | `nscripter/` | NScripter core (OnscripterYuri and Ponscripter with the reading layer) and its game scripts. `tools/reader/build-deps.sh` builds its libraries first |
+| `siglus/` | Siglus core (siglus_rs with the reading layer) and its game scripts. `tools/reader/build-core.sh` needs Rust 1.99 |
+| `np2kai/` | PC-98 core (Neko Project II kai with the reading layer) and its game script |
 
 ## Build and test on Linux
 
@@ -52,9 +54,9 @@ These steps don't build any cores. To play a game in your build, install a core 
 
 ## Build the packages and cores
 
-All build scripts run on Linux. `home/tools/setup.sh` only sets up Linux desktop builds and doesn't download what is needed for Windows, Android, or the cores. Each emulator lists the compilers and toolchains it needs in its `tools/reader/env.sh`, and the System 4, BGI, Lucifen, and NScripter cores list theirs at the top of their build scripts.
+All build scripts run on Linux. `home/tools/setup.sh` only sets up Linux desktop builds and doesn't download what is needed for Windows, Android, or the cores. Each emulator lists the compilers and toolchains it needs in its `tools/reader/env.sh`, and the System 4, BGI, Lucifen, NScripter, and Siglus cores list theirs at the top of their build scripts.
 
-1. Fetch the submodule both apps need, and those of each emulator you want to build (`pcsx2`, `armsx2`, `melonds`, `xsystem4-upstream`, `openbgi`, `lucifen`, and `nscripter` have none):
+1. Fetch the submodule both apps need, and those of each emulator you want to build (`pcsx2`, `armsx2`, `melonds`, `xsystem4-upstream`, `openbgi`, `lucifen`, `nscripter`, `siglus`, and `np2kai` have none):
    ```bash
    git submodule update --init --recursive -- shared/identify/libchdr <folder>
    ```

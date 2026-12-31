@@ -134,9 +134,13 @@ bool VKRGraphicsPipeline::Create(VulkanContext *vulkan, VkRenderPass compatibleR
 	pipe.basePipelineIndex = 0;
 	pipe.subpass = 0;
 
+	std::unique_lock<std::mutex> compileLock = vulkan->LockShaderCompile();
 	double start = time_now_d();
 	VkPipeline vkpipeline;
 	VkResult result = vkCreateGraphicsPipelines(vulkan->GetDevice(), desc->pipelineCache, 1, &pipe, nullptr, &vkpipeline);
+	if (compileLock.owns_lock()) {
+		compileLock.unlock();
+	}
 
 	double now = time_now_d();
 	double taken_ms_since_scheduling = (now - scheduleTime) * 1000.0;
@@ -285,6 +289,10 @@ public:
 
 	void Run() override {
 		for (auto &task : tasks_) {
+			if (cancel_.load()) {
+				task.pipeline->pipeline[(size_t)task.rpType]->Post(VK_NULL_HANDLE);
+				continue;
+			}
 			task.pipeline->Create(vulkan_, task.compatibleRenderPass, task.rpType, task.sampleCount, task.scheduleTime, task.countToCompile);
 		}
 		tasksInFlight_.fetch_sub(1);
@@ -298,6 +306,9 @@ public:
 	// Returns the maximum value of tasks in flight seen during the wait.
 	static int WaitForAll();
 	static std::atomic<int> tasksInFlight_;
+	// Set while shutting down: the compiles left in the queue are skipped. On PowerVR they run one at a time,
+	// and waiting for all of them has been slow enough to ANR.
+	static std::atomic<bool> cancel_;
 };
 
 int CreateMultiPipelinesTask::WaitForAll() {
@@ -313,6 +324,7 @@ int CreateMultiPipelinesTask::WaitForAll() {
 }
 
 std::atomic<int> CreateMultiPipelinesTask::tasksInFlight_;
+std::atomic<bool> CreateMultiPipelinesTask::cancel_;
 
 VulkanRenderManager::VulkanRenderManager(VulkanContext *vulkan, bool useThread, HistoryBuffer<FrameTimeData, FRAME_TIME_HISTORY_LENGTH> &frameTimeHistory)
 	: vulkan_(vulkan), queueRunner_(vulkan),
@@ -348,7 +360,12 @@ bool VulkanRenderManager::CreateBackbuffers() {
 
 	if (vulkan_->HasRealSwapchain() || vulkan_->GetPresentation()) {
 		if (!CreateSwapchainViewsAndDepth(cmdInit, &postInitBarrier_, frameDataShared_)) {
-			return false;
+			if (vulkan_->GetPresentation()) {
+				return false;
+			}
+			// Carry on without images, as if minimized. The threads have to run, and the skipped frames make us
+			// try with a new swapchain.
+			frameDataShared_.swapchainImageCount_ = 0;
 		}
 	}
 
@@ -426,6 +443,13 @@ bool VulkanRenderManager::CreateSwapchainViewsAndDepth(VkCommandBuffer cmdInit, 
 			ERROR_LOG(Log::G3D, "vkGetSwapchainImagesKHR failed");
 			return false;
 		}
+		for (VkImage image : swapchainImages) {
+			// Android gives us these for a swapchain that has been replaced or has failed to present.
+			if (image == VK_NULL_HANDLE) {
+				ERROR_LOG(Log::G3D, "vkGetSwapchainImagesKHR returned a null image");
+				return false;
+			}
+		}
 	}
 
 	for (uint32_t i = 0; i < frameDataShared.swapchainImageCount_; i++) {
@@ -486,7 +510,7 @@ void VulkanRenderManager::StartThreads() {
 }
 
 // MUST be called from emuthread!
-void VulkanRenderManager::StopThreads() {
+void VulkanRenderManager::StopThreads(bool cancelPendingCompiles) {
 	INFO_LOG(Log::G3D, "VulkanRenderManager::StopThreads");
 	// Make sure we don't have an open non-backbuffer render pass
 	if (curRenderStep_ && curRenderStep_->render.framebuffer != nullptr) {
@@ -534,7 +558,11 @@ void VulkanRenderManager::StopThreads() {
 	}
 
 	INFO_LOG(Log::G3D, "Vulkan compiler thread joined. Now wait for any straggling compile tasks. runCompileThread_ = %d", (int)runCompileThread_);
+	if (cancelPendingCompiles) {
+		CreateMultiPipelinesTask::cancel_ = true;
+	}
 	CreateMultiPipelinesTask::WaitForAll();
+	CreateMultiPipelinesTask::cancel_ = false;
 
 	{
 		std::unique_lock<std::mutex> lock(compileQueueMutex_);
@@ -829,11 +857,17 @@ void VulkanRenderManager::CompileThreadFunc() {
 		// Those with the same pairs of shaders should be on the same thread, at least on NVIDIA.
 		// I don't think PowerVR cares though, it doesn't seem to reuse information between the compiles,
 		// so we might want a different splitting algorithm there.
+		// If they can't compile in parallel anyway, use a single task, to not block a lot of worker threads.
+		const bool singleTask = vulkan_->SerializeShaderCompiles();
 		for (auto &entry : toCompile) {
 			switch (entry.type) {
 			case CompileQueueEntry::Type::GRAPHICS:
 			{
-				map[std::make_pair(entry.graphics->desc->vertexShader, entry.graphics->desc->fragmentShader)].push_back(
+				std::pair<Promise<VkShaderModule> *, Promise<VkShaderModule> *> key{};
+				if (!singleTask) {
+					key = std::make_pair(entry.graphics->desc->vertexShader, entry.graphics->desc->fragmentShader);
+				}
+				map[key].push_back(
 					SinglePipelineTask{
 						entry.graphics,
 						entry.compatibleRenderPass,
@@ -1468,29 +1502,7 @@ bool VulkanRenderManager::CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAs
 		return false;
 	}
 
-	for (int i = (int)steps_.size() - 1; i >= 0; i--) {
-		if (steps_[i]->stepType == VKRStepType::RENDER && steps_[i]->render.framebuffer == src) {
-			steps_[i]->render.numReads++;
-			break;
-		}
-	}
-
-	EndCurRenderStep();
-
-	VKRStep *step = new VKRStep{ VKRStepType::READBACK };
-	step->readback.aspectMask = aspectBits;
-	step->readback.src = src;
-	step->readback.srcRect.offset = { x, y };
-	step->readback.srcRect.extent = { (uint32_t)w, (uint32_t)h };
-	step->readback.delayed = mode == Draw::ReadbackMode::OLD_DATA_OK;
-	step->dependencies.insert(src);
-	step->tag = tag;
-	steps_.push_back(step);
-
-	if (mode == Draw::ReadbackMode::BLOCK) {
-		FlushSync();
-	}
-
+	// Work out the format first: a backbuffer we can't read must fail before the render pass is ended.
 	Draw::DataFormat srcFormat = Draw::DataFormat::UNDEFINED;
 	if (aspectBits & VK_IMAGE_ASPECT_COLOR_BIT) {
 		if (src) {
@@ -1525,6 +1537,29 @@ bool VulkanRenderManager::CopyFramebufferToMemory(VKRFramebuffer *src, VkImageAs
 		}
 	} else {
 		_assert_(false);
+	}
+
+	for (int i = (int)steps_.size() - 1; i >= 0; i--) {
+		if (steps_[i]->stepType == VKRStepType::RENDER && steps_[i]->render.framebuffer == src) {
+			steps_[i]->render.numReads++;
+			break;
+		}
+	}
+
+	EndCurRenderStep();
+
+	VKRStep *step = new VKRStep{ VKRStepType::READBACK };
+	step->readback.aspectMask = aspectBits;
+	step->readback.src = src;
+	step->readback.srcRect.offset = { x, y };
+	step->readback.srcRect.extent = { (uint32_t)w, (uint32_t)h };
+	step->readback.delayed = mode == Draw::ReadbackMode::OLD_DATA_OK;
+	step->dependencies.insert(src);
+	step->tag = tag;
+	steps_.push_back(step);
+
+	if (mode == Draw::ReadbackMode::BLOCK) {
+		FlushSync();
 	}
 
 	// Need to call this after FlushSync so the pixels are guaranteed to be ready in CPU-accessible VRAM.
@@ -1975,17 +2010,21 @@ void VulkanRenderManager::Run(VKRRenderThreadTask &task) {
 				// away from on Android or something.
 				outOfDateFrames_++;
 			} else if (res != VK_SUCCESS) {
-				_assert_msg_(false, "vkQueuePresentKHR failed! result=%s", VulkanResultToString(res));
+				// See AcquireNextImage.
+				_assert_msg_(res != VK_ERROR_DEVICE_LOST, "vkQueuePresentKHR failed! result=%s", VulkanResultToString(res));
+				ERROR_LOG(Log::G3D, "vkQueuePresentKHR failed! result=%s", VulkanResultToString(res));
+				outOfDateFrames_++;
 			} else {
 				// Success
 				outOfDateFrames_ = 0;
 			}
 		} else {
-			// We only get here if vkAcquireNextImage returned VK_ERROR_OUT_OF_DATE.
-			if (vulkan_->HasRealSwapchain()) {
+			// We only get here if vkAcquireNextImage returned VK_ERROR_OUT_OF_DATE, or timed out.
+			if (vulkan_->HasRealSwapchain() && !frameData.acquireTimedOut) {
 				outOfDateFrames_++;
 			}
 			frameData.skipSwap = false;
+			frameData.acquireTimedOut = false;
 		}
 		// Even when the main swapchain skipped this frame.
 		frameData.PresentExtraSwapchains(vulkan_);

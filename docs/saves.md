@@ -50,7 +50,7 @@ Open **Settings › Saves › Game saves** on Windows or Linux to view every gam
 Save states capture the exact moment you stopped playing so you can jump right back into a line of dialogue.
 
 - **Automatic Resume:** When you quit a game to the library, Furoshiki saves a Resume state so choosing **Continue** puts you back where you left off.
-- **Manual slots:** Open the **Game menu** (`Esc` on desktop) to save or load numbered slots, or press `F5` (Quick save) and `F8` (Quick load) on desktop.
+- **Manual slots:** Open the **Game menu** (`Esc` on desktop) to save or load numbered slots, or press `F5` (Quick save) and `F8` (Quick load) on desktop. On desktop, the Game menu asks before loading a state or saving over one; `F5` and `F8` don't.
 - **Managing states:** Open **Settings › Saves › Save states** to see every slot with its thumbnail. From there you can choose **Load state** to launch directly into that slot, **Show in folder** (desktop), or **Delete…** to free space.
 
 Save states are tied to the emulator core version and the game version. A state saved on an older core or a different version of the game may not load (for example, 3DS states from an earlier version show a message instead of loading). Always keep regular in-game saves too.
@@ -63,3 +63,12 @@ Because each console keeps its saves in standard emulator formats under `saves`,
 - **With your own sync tool:** Use [Syncthing](https://syncthing.net/) or a shared folder, and point **Settings › Saves › Game saves** to it on each device (using **Save folders…** on desktop and **Keep saves in another folder…** on Android). Avoid running the same game on two devices at once.
 
 Stick to in-game saves when moving between devices. Save states aren't portable across different cores (such as PCSX2 on desktop and ARMSX2 on Android).
+
+### Siglus games
+
+Siglus games have no save states, and their own saves are the same on every platform. To move saves between devices, close the game and copy the whole folder named after the game's ID:
+
+- **Windows and Linux:** Open **Settings › Saves › Game saves**, select the game, and choose **Show in folder**.
+- **Android:** After choosing **Keep saves in another folder…**, the folder is `Furoshiki/Saves/Siglus/Siglus/<ID>`.
+
+Copying the folder replaces what was unlocked and read on the other device; it doesn't combine them.

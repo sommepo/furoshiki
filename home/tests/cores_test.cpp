@@ -36,7 +36,10 @@
 #include <quazipnewinfo.h>
 #include <QHash>
 #include <QSet>
+#include <QUrl>
 #include "controller_map.h"
+#include "downloads.h"
+#include "saved_pages.h"
 #include "core_json.h"
 #include "core_library.h"
 #include "core_manifest.h"
@@ -529,6 +532,70 @@ void TestDeckGrips() {
     CHECK(ReaderPad::DeckGrips(report, sizeof(report)) == 0);
     report[2] = 0x09;
     CHECK(ReaderPad::DeckGrips(report, 12) == 0);
+}
+
+/// A back button given one of a console's buttons, and an action again; and what the Steam
+/// Controller's bytes say of a grip, in a game or not.
+void TestGripsAsGameButtons() {
+    using namespace Home;
+    QHash<QString, QString> kept;
+    ControllerMap::Store store;
+    store.get = [&](const QString& key, const QString& console) { return kept.value(console + QLatin1Char('|') + key); };
+    store.set = [&](const QString& key, const QString& value, const QString& console) { kept.insert(console + QLatin1Char('|') + key, value); };
+    QString grip;
+    for (const ControllerMap::Input& input : ControllerMap::Load().inputs) {
+        grip = input.back == 2 ? input.id : grip;
+    }
+    const QString psp = QStringLiteral("psp"), south = QStringLiteral("south"), on_grip = QStringLiteral("reader_back_button_2");
+    CHECK(!grip.isEmpty());
+    CHECK(!ControllerMap::AssignGame(store, south, grip, psp)); // a controller that never says it was let go
+    CHECK(ControllerMap::GameSource(store, south, psp) == south);
+    CHECK(ControllerMap::AssignGame(store, south, grip, psp, true));
+    CHECK(ControllerMap::GameSource(store, south, psp) == grip && ControllerMap::Resolved(store, on_grip, psp) == QStringLiteral("none"));
+    CHECK(ControllerMap::GameSource(store, south, {}) == south); // that console's only
+    // An action put on the grip: the game's button is on its own again.
+    for (const ControllerMap::Action& action : ControllerMap::Load().actions) {
+        if (action.id == QStringLiteral("reader_backlog")) {
+            CHECK(ControllerMap::Assign(store, action, grip, psp));
+        }
+    }
+    CHECK(ControllerMap::GameSource(store, south, psp) == south && ControllerMap::Resolved(store, on_grip, psp) == QStringLiteral("reader_backlog"));
+    // Several learnt at once.
+    ControllerMap::SetGame(store, {{QStringLiteral("east"), grip}}, psp);
+    CHECK(ControllerMap::GameSource(store, QStringLiteral("east"), psp) == grip && ControllerMap::Resolved(store, on_grip, psp) == QStringLiteral("none"));
+}
+
+/// The address that reading logs are opened at: the list, its files and nothing else.
+void TestSavedPages() {
+    using namespace Home;
+    QTemporaryDir outer;
+    const QString folder = outer.filePath(QStringLiteral("Reading logs"));
+    const auto write = [](const QString& path, const QByteArray& text) {
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
+    };
+    const QString first = SaveIn(folder, QStringLiteral("雪 & 花"), {{QStringLiteral(".html"), "<p>one"}});
+    const QString second = SaveIn(folder, QStringLiteral("雪 & 花"), {{QStringLiteral(".html"), "<p>two"}});
+    CHECK(QFileInfo(first).fileName() == QStringLiteral("雪 & 花.html") && QFileInfo(second).fileName() == QStringLiteral("雪 & 花 (2).html"));
+    CHECK(write(outer.filePath(QStringLiteral("secret.html")), "secret") && write(folder + QStringLiteral("/notes.txt"), "secret"));
+    const SavedPages::Colours colours{QStringLiteral("#111111"), QStringLiteral("#eeeeee"), QStringLiteral("#888888"), QStringLiteral("#ffaa00")};
+    const auto ask = [&](const QByteArray& path, const QByteArray& host = "127.0.0.1:4000", const QByteArray& method = "GET") {
+        return SavedPages::Answer(method + ' ' + path + " HTTP/1.1\r\nHost: " + host + "\r\n\r\n", QStringLiteral("key"), 4000, folder, colours);
+    };
+    const QByteArray list = ask("/key/");
+    CHECK(list.startsWith("HTTP/1.1 200") && list.contains("雪 &amp; 花") && list.contains("#ffaa00") && !list.contains("notes"));
+    const QByteArray name = QUrl::toPercentEncoding(QStringLiteral("雪 & 花.html"));
+    CHECK(list.contains("href=\"" + name + '"'));
+    CHECK(ask("/key/" + name).endsWith("\r\n\r\n<p>one") && ask("/key/" + name, "localhost:4000").endsWith("<p>one"));
+    CHECK(ask("/key/" + name, "127.0.0.1:4000", "HEAD").endsWith("\r\n\r\n"));
+    for (const QByteArray& path : {QByteArray("/"), QByteArray("/other/"), QByteArray("/other/") + name, QByteArray("/key/notes.txt"), QByteArray("/key/../secret.html"),
+                                   QByteArray("/key/%2e%2e%2fsecret.html"), QByteArray("/key/..%5csecret.html")}) {
+        CHECK(ask(path).startsWith("HTTP/1.1 404") && !ask(path).contains("secret"));
+    }
+    CHECK(ask("/key/", "example.com:4000").startsWith("HTTP/1.1 403") && ask("/key/", "127.0.0.1").startsWith("HTTP/1.1 403"));
+    CHECK(ask("/key/", "127.0.0.1:4000", "POST").startsWith("HTTP/1.1 405"));
+    CHECK(SavedPages::Answer("\r\n\r\n", QStringLiteral("key"), 4000, folder, colours).startsWith("HTTP/1.1 405"));
+    CHECK(!SavedPages::Answer("GET // HTTP/1.1\r\nHost: 127.0.0.1:4000\r\n\r\n", {}, 4000, folder, colours).startsWith("HTTP/1.1 200"));
 }
 
 /// Engine::CloseLayout -> Engine::Emit backdates audio_position within the typewriter window so
@@ -1049,6 +1116,7 @@ void TestIdentify() {
             return Identify::EngineOfProgram(games.filePath(name).toStdString());
         };
         const QByteArray plain = QByteArray("MZ") + QByteArray(62, '\0');
+        Identify::Game game;
 
         // NScripter games: the engine's program beside its script. nscript.___ needs a key from
         // the program and is not taken.
@@ -1069,6 +1137,50 @@ void TestIdentify() {
         write(QStringLiteral("seven/pscript.dat"), QByteArray("x"));
         write(QStringLiteral("seven/game.exe"), plain + QByteArray("\0pscript.dat\0", 13));
         CHECK(engine(QStringLiteral("seven/game.exe")) == "nscripter");
+
+        // PC-98 disks: the title without what stands in brackets, and an ID of the name, the size and
+        // the disk's start, whichever way the disk is reached.
+        const auto disk = [&](const char* name, Identify::Result expected) {
+            CHECK(Identify::IdentifyFile(games.filePath(QString::fromLatin1(name)).toStdString(), game) == expected);
+            return game;
+        };
+        write(QStringLiteral("pc98/Yume (Disk 1).d88"), QByteArray(80000, 'a'));
+        write(QStringLiteral("pc98/Yume (Disk 2).d88"), QByteArray(80000, 'b'));
+        write(QStringLiteral("pc98/yume.m3u"), QByteArray("Yume (Disk 1).d88\nYume (Disk 2).d88\n"));
+        write(QStringLiteral("pc98/short.hdi"), QByteArray(100, 'a'));
+        const Identify::Game one = disk("pc98/Yume (Disk 1).d88", Identify::Result::Found);
+        CHECK(one.console == "pc98" && one.title == "Yume" && one.id.starts_with("YUME_") && one.id.size() == 13);
+        CHECK(disk("pc98/Yume (Disk 2).d88", Identify::Result::Found).id != one.id);
+        CHECK(disk("pc98/yume.m3u", Identify::Result::Found).id == one.id);
+        disk("pc98/short.hdi", Identify::Result::NotAGame);
+        CHECK(Identify::ConsoleOfExtension("hdi") == "pc98" && Identify::ConsoleOfExtension("iso").empty());
+        // SiglusEngine games: the engine's program, whatever it is called, beside Scene.pck and
+        // Gameexe.dat. The ID comes from the start of the locked settings, after their sizes.
+        const auto siglus = [&games](const QString& path) {
+            return Identify::Siglus::GameOf(std::filesystem::path(games.filePath(path).toStdString()));
+        };
+        const auto locked = [](char length, char end, char header = '\0') {
+            QByteArray data(8, '\0');
+            data[0] = header;
+            data[4] = 1;
+            return data + QByteArray(8, length) + QByteArray(48, 's') + QByteArray(64, end);
+        };
+        const QString data = QStringLiteral("\u6708/StartData/GameData/");
+        write(data + QStringLiteral("SiglusEngine.exe"), plain + QByteArray(8192, 'e'));
+        write(data + QStringLiteral("Scene.pck"), QByteArray("x"));
+        CHECK(engine(data + QStringLiteral("SiglusEngine.exe")).empty());
+        write(data + QStringLiteral("Gameexe.dat"), locked('a', '1', 'x'));
+        CHECK(engine(data + QStringLiteral("SiglusEngine.exe")).empty());
+        write(data + QStringLiteral("Gameexe.dat"), locked('a', '1'));
+        write(data + QStringLiteral("viewer.exe"), plain);
+        write(data + QStringLiteral("uninstall.exe"), plain + QByteArray(16384, 'u'));
+        CHECK(engine(data + QStringLiteral("SiglusEngine.exe")) == "siglus");
+        CHECK(engine(data + QStringLiteral("viewer.exe")).empty());
+        CHECK(engine(data + QStringLiteral("uninstall.exe")).empty());
+        const auto moon = siglus(data + QStringLiteral("SiglusEngine.exe"));
+        CHECK(moon.id.starts_with("SIGLUS_") && moon.title == "\xe6\x9c\x88");
+        write(data + QStringLiteral("Gameexe.dat"), locked('b', '2'));
+        CHECK(siglus(data + QStringLiteral("SiglusEngine.exe")).id == moon.id);
 
 
         // The PC engines' IDs: two games whose programs have the same name have IDs of their own, which a
@@ -1799,6 +1911,36 @@ void TestScenes() {
     CHECK(Scenes::Look(root, Scenes::NewId()) == Scenes::Found::Unknown && Scenes::Look(root, {}) == Scenes::Found::Unknown);
     Scenes::Drop(root, oldest);
     CHECK(read(beside) == "mine" && read(save_like) == "another slot");
+
+    // A choice's state and the place kept before going back to it, each through its own slot.
+    const QString choices = folder.filePath(QStringLiteral("choices")), places = choices + QStringLiteral("/places");
+    const auto keep_place = [&](qint64 made, const QString& game) {
+        Scenes::Scene place = scene;
+        place.id = Scenes::NewId();
+        place.made_ms = made;
+        place.game = game;
+        place.came = 3;
+        place.origin = 77;
+        write(states + u'/' + name(Scenes::PlaceSlot), "place");
+        CHECK(Scenes::Keep(places, place, states, Scenes::PlaceSlot).isEmpty());
+        return place.id;
+    };
+    write(in_slot, "scene");
+    write(states + u'/' + name(Scenes::ChoiceSlot), "choice");
+    CHECK(Scenes::Keep(choices, scene, states, Scenes::ChoiceSlot).isEmpty());
+    CHECK(read(in_slot) == "scene" && !QFile::exists(states + u'/' + name(Scenes::ChoiceSlot)));
+    CHECK(!Scenes::Newest(places, scene.game));
+    const QString before = keep_place(10, scene.game), last = keep_place(20, scene.game);
+    keep_place(30, QStringLiteral("TEST-00002"));
+    const auto place = Scenes::Newest(places, scene.game);
+    CHECK(place && place->id == last && place->came == 3 && place->origin == 77);
+    Scenes::Drop(places, last);
+    CHECK(Scenes::Newest(places, scene.game)->id == before);
+    Scenes::Tidy(choices, 0); // the places are not the choices'
+    CHECK(Scenes::Find(places, before) && Scenes::Fetch(choices, id, states, Scenes::ChoiceSlot));
+    CHECK(read(states + u'/' + name(Scenes::ChoiceSlot)) == "choice" && read(in_slot) == "scene");
+    Scenes::Clear(states, Scenes::ChoiceSlot);
+    Scenes::Clear(states);
     // The player's own states were left alone throughout.
     CHECK(read(own) == "own" && read(resume) == "resume");
 }
@@ -1812,6 +1954,8 @@ int main(int argc, char** argv) {
     TestOldSaves();
     TestDiscList();
     TestDeckGrips();
+    TestGripsAsGameButtons();
+    TestSavedPages();
     TestLayoutCloseAudioBackdate();
     TestIdentify();
     TestScriptChoice();

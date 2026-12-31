@@ -21,6 +21,7 @@
 #include "saves_index.h"
 #include "paint_util.h"
 #include "panel_paint.h"
+#include "play_settings.h"
 #include "state_trash.h"
 #include "saves_panel.h"
 
@@ -102,6 +103,13 @@ SavesPanel::SavesPanel(QWidget* parent) : QWidget(parent) {
     search->setClearButtonEnabled(true);
     search->setFrame(false);
     search->installEventFilter(this);
+    menu.take = [this](const QString& key) {
+        console = key;
+        first = 0;
+        Filter();
+        update();
+    };
+    menu.sound = [this](int which) { Play(which); };
     connect(search, &QLineEdit::textChanged, this, [this] {
         first = 0;
         Filter();
@@ -170,6 +178,7 @@ void SavesPanel::showEvent(QShowEvent*) {
 }
 
 void SavesPanel::hideEvent(QHideEvent*) {
+    menu.Close();
     watch.stop();
 }
 
@@ -380,9 +389,10 @@ void SavesPanel::Reload() {
     // The title records are the page's: asked here, on this thread, never on the worker.
     index.title_of = nullptr;
     QPointer<SavesPanel> self(this);
-    QThreadPool::globalInstance()->start([self, asked, folders, index, scenes = scene_bytes] {
+    QThreadPool::globalInstance()->start([self, asked, folders, index, scenes = scene_bytes, choices = choice_bytes] {
         Read read = ReadFolders(folders, index);
         read.scenes = scenes ? scenes() : 0;
+        read.choices = choices ? choices() : 0;
         QMetaObject::invokeMethod(qApp, [self, asked, read = std::move(read)]() mutable {
             if (self && self->reading == asked) {
                 self->Apply(std::move(read));
@@ -396,6 +406,7 @@ void SavesPanel::Apply(Read read) {
     states = std::move(read.states);
     saves = std::move(read.saves);
     scenes = read.scenes;
+    choices = read.choices;
     // A game that is not in the library takes its title record's name.
     if (title_of) {
         for (QList<Row>* rows : {&states, &saves}) {
@@ -824,7 +835,8 @@ void SavesPanel::Reveal() {
 
 void SavesPanel::Actions() {
     const Row* row = Current();
-    if ((row == nullptr && marked.isEmpty()) || !ask) {
+    const bool at_choices = tab == States && choices_on && set_choices_on;
+    if ((row == nullptr && marked.isEmpty() && !at_choices) || !ask) {
         Play(3);
         return;
     }
@@ -837,7 +849,7 @@ void SavesPanel::Actions() {
     if (row != nullptr) {
         add(marked.contains(row->key) ? QStringLiteral("Deselect") : QStringLiteral("Select"), [this] { ToggleMark(current); });
     }
-    if (tab == States) {
+    if (tab == States && (row != nullptr || !marked.isEmpty())) {
         add(QStringLiteral("Load state"), [this] { PlayCurrent(); });
         add(QStringLiteral("Delete…"), [this] { QTimer::singleShot(0, this, [this] { AskDelete(); }); });
     }
@@ -851,13 +863,27 @@ void SavesPanel::Actions() {
     if (reveal && row != nullptr && (!row->paths.isEmpty() || !row->kept.isEmpty())) {
         add(QStringLiteral("Show in folder"), [this] { Reveal(); });
     }
+    if (tab != Sync) {
+        add(QStringLiteral("Filter by console…"), [this] {
+            menu.Show();
+            update();
+        });
+    }
     if (tab == States) {
-        add(QStringLiteral("Select all shown"), [this] { MarkAll(true); });
+        if (row != nullptr) {
+            add(QStringLiteral("Select all shown"), [this] { MarkAll(true); });
+        }
         if (!marked.isEmpty()) {
             add(QStringLiteral("Deselect all"), [this] { MarkAll(false); });
         }
+        if (at_choices) {
+            add(choices_on() ? QStringLiteral("Stop saving at choices") : QStringLiteral("Save state at each choice"), [this] {
+                set_choices_on(!choices_on());
+                update();
+            });
+        }
     }
-    ask(!marked.isEmpty() ? QStringLiteral("%1 SELECTED").arg(marked.size()) : row != nullptr ? row->title.toUpper() : QString(), said, -1,
+    ask(!marked.isEmpty() ? QStringLiteral("%1 SELECTED").arg(marked.size()) : row != nullptr ? row->title.toUpper() : QStringLiteral("STATES"), said, -1,
         [does](int index) {
             if (index >= 0 && index < does.size()) {
                 does[index]();
@@ -891,6 +917,10 @@ void SavesPanel::ChooseFolder() {
 bool SavesPanel::Key(int key) {
     const Qt::KeyboardModifiers held = QGuiApplication::keyboardModifiers();
     const bool shift = held & Qt::ShiftModifier, ctrl = held & Qt::ControlModifier;
+    if (menu.Key(key)) {
+        update();
+        return true;
+    }
     const QList<Row>& rows = Rows(tab);
     int at = -1;
     for (int i = 0; i < shown.size(); ++i) {
@@ -956,6 +986,13 @@ bool SavesPanel::Key(int key) {
     case Qt::Key_P:
         PlayCurrent();
         return true;
+    case Qt::Key_C:
+        if (tab == States && choices_on && set_choices_on) {
+            set_choices_on(!choices_on());
+            Play(1);
+            update();
+        }
+        return true;
     case Qt::Key_Backspace:
     case Qt::Key_Delete:
         AskDelete();
@@ -982,6 +1019,9 @@ QList<QPair<QString, int>> SavesPanel::KeyHints() const {
     QList<QPair<QString, int>> out{{QStringLiteral("↑"), Qt::Key_Up}, {QStringLiteral("↓ ROW"), Qt::Key_Down}, {QStringLiteral("TAB SWITCH TAB"), Qt::Key_Tab}};
     if (tab == States) {
         out += {{QStringLiteral("← → SLOT"), Qt::Key_Right}, {QStringLiteral("P PLAY"), Qt::Key_P}, {QStringLiteral("DEL DELETE"), Qt::Key_Delete}};
+        if (choices_on && set_choices_on) {
+            out.append({QStringLiteral("C SAVE AT CHOICES"), Qt::Key_C});
+        }
     }
     out += {{QStringLiteral("ENTER ACTIONS"), Qt::Key_Return},
             {QStringLiteral("/ SEARCH"), Qt::Key_Slash},
@@ -999,6 +1039,10 @@ void SavesPanel::ClickAt(const QPointF& sheet, const QString& modifiers) {
 }
 
 bool SavesPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == search && event->type() == QEvent::FocusIn && menu.Open()) {
+        menu.Close();
+        update();
+    }
     if (watched == search && event->type() == QEvent::KeyPress) {
         const auto* key = static_cast<QKeyEvent*>(event);
         if (key->key() == Qt::Key_Escape) {
@@ -1092,10 +1136,22 @@ void SavesPanel::paintEvent(QPaintEvent*) {
             }
         });
     } else {
-        button(right, 3, QStringLiteral("REFRESH"), false, true, [this] {
+        const double x = button(right, 3, QStringLiteral("REFRESH"), false, true, [this] {
             Play(1);
             Reload();
         });
+        if (tab == States && choices_on && set_choices_on) {
+            const bool on = choices_on();
+            const QRectF pill(x - 14 - SwitchWide, 3 + (24 - SwitchTall) / 2, SwitchWide, SwitchTall);
+            PaintSwitch(p, pill, on, style);
+            const QString label = QStringLiteral("SAVE STATE AT EACH CHOICE");
+            const bool over = hover_hit == hits.size();
+            const double wide = Put(p, style.mono_small, pill.left() - 8, 19, label, over ? style.ink : style.muted, 1);
+            hits.append({QRectF(pill.left() - 14 - wide, 3, wide + 14 + SwitchWide + 6, 24), [this, on] {
+                             set_choices_on(!on);
+                             Play(1);
+                         }});
+        }
     }
 
     // The tabs, a strip of boxes as the Game scripts page's consoles.
@@ -1129,6 +1185,7 @@ void SavesPanel::paintEvent(QPaintEvent*) {
     {
         double sx = 0;
         if (tab == Sync) {
+            menu.Leave();
             const auto set = [this](SyncFilter to) {
                 return [this, to] {
                     sync_filter = to;
@@ -1148,21 +1205,14 @@ void SavesPanel::paintEvent(QPaintEvent*) {
             for (const Row& row : rows) {
                 ++per_console[row.console];
             }
-            const auto set = [this](const QString& key) {
-                return [this, key] {
-                    console = key;
-                    first = 0;
-                    Filter();
-                    Play(0);
-                    update();
-                };
-            };
-            sx += chip(sx, FiltersTop + 12, QStringLiteral("ALL %1").arg(rows.size()), console.isEmpty(), false, set({}));
+            QList<FilterMenu::Item> list;
             for (const Console& c : known) {
                 if (per_console.value(c.key) > 0 || console == c.key) {
-                    sx += chip(sx, FiltersTop + 12, QStringLiteral("%1 %2").arg(c.name.toUpper()).arg(per_console.value(c.key)), console == c.key, false, set(c.key));
+                    list.append({c.key, c.name.toUpper(), per_console.value(c.key), IsPcEngine(c.key)});
                 }
             }
+            menu.Set(QStringLiteral("ALL CONSOLES"), static_cast<int>(rows.size()), list, console, QStringLiteral("CONSOLES"), QStringLiteral("PC"));
+            menu.PaintButton(p, QPointF(0, FiltersTop - 1), 24, right, style.mono_small, style);
         }
     }
 
@@ -1172,25 +1222,30 @@ void SavesPanel::paintEvent(QPaintEvent*) {
         console_names.insert(c.key, c.name.toUpper());
     }
     const bool with_sync_column = tab == GameSaves && sync_shown;
+    // As wide as the longest name in the list: the title has the rest.
+    double console_wide = QFontMetricsF(style.head).horizontalAdvance(QStringLiteral("CONSOLE"));
+    for (const Row& row : rows) {
+        console_wide = std::max(console_wide, QFontMetricsF(style.mono_small).horizontalAdvance(console_names.value(row.console, row.console.toUpper())));
+    }
     double id_right = 0, console_left = 0, a_left = 0, b_left = 0, c_right = 0, d_left = 0;
     if (tab == States) {
         c_right = right;                 // SIZE
         b_left = right - 170;            // NEWEST
         a_left = right - 300;            // STATES
-        console_left = right - 360;
+        console_left = a_left - 14 - console_wide;
         id_right = console_left - 12;
     } else if (tab == GameSaves) {
         d_left = right - 110;                                  // SYNC
         c_right = with_sync_column ? d_left - 16 : right;      // SIZE
         b_left = c_right - 200;                                // SAVED
         a_left = b_left - 110;                                 // KIND
-        console_left = a_left - 62;
+        console_left = a_left - 14 - console_wide;
         id_right = console_left - 12;
     } else {
         c_right = right;                 // BACKUPS
         b_left = right - 240;            // STATE
         a_left = right - 400;            // SAVED HERE
-        console_left = a_left - 62;
+        console_left = a_left - 14 - console_wide;
         id_right = console_left - 12;
     }
     const bool can_mark = tab == States;
@@ -1431,9 +1486,15 @@ void SavesPanel::paintEvent(QPaintEvent*) {
             }
         }
     }
-    if (tab == States && scenes > 0) {
-        Put(p, style.mono_small, 0, foot + 36,
-            Fit(QStringLiteral("ANKI SCENES · %1 OF %2").arg(Size(scenes), Size(scene_limit)), style.mono_small, std::max(40.0, right - counts_wide - 20)), style.muted);
+    if (tab == States && (scenes > 0 || choices > 0)) {
+        QStringList kept;
+        if (scenes > 0) {
+            kept.append(QStringLiteral("ANKI SCENES · %1 OF %2").arg(Size(scenes), Size(scene_limit)));
+        }
+        if (choices > 0) {
+            kept.append(QStringLiteral("CHOICES · %1 OF %2").arg(Size(choices), Size(choice_limit)));
+        }
+        Put(p, style.mono_small, 0, foot + 36, Fit(kept.join(QStringLiteral("   ")), style.mono_small, std::max(40.0, right - counts_wide - 20)), style.muted);
     }
     if (tab == Sync && status) {
         const QStringList lines = status().split(QLatin1Char('\n'), Qt::SkipEmptyParts);
@@ -1441,6 +1502,7 @@ void SavesPanel::paintEvent(QPaintEvent*) {
             Put(p, style.mono_small, 0, foot + 36, Fit(lines.last().toUpper(), style.mono_small, std::max(40.0, right - counts_wide - 20)), style.muted);
         }
     }
+    menu.PaintList(p, H, style.mono_small, style.head, style);
 }
 
 void SavesPanel::mousePressEvent(QMouseEvent* event) {
@@ -1454,6 +1516,10 @@ void SavesPanel::mousePressEvent(QMouseEvent* event) {
         return;
     }
     const QPointF at = Sheet(event->position());
+    if (menu.Press(at)) {
+        update();
+        return;
+    }
     for (const Hit& hit : hits) {
         if (hit.area.contains(at) && hit.act) {
             hit.act();
@@ -1487,21 +1553,23 @@ void SavesPanel::mousePressEvent(QMouseEvent* event) {
 
 void SavesPanel::mouseMoveEvent(QMouseEvent* event) {
     const QPointF at = Sheet(event->position());
+    bool changed = false;
+    const bool on_menu = menu.Hover(at, changed);
     int over = -1;
-    for (int i = 0; i < hits.size(); ++i) {
+    for (int i = 0; i < hits.size() && !menu.Open(); ++i) {
         over = hits[i].act && hits[i].area.contains(at) ? i : over;
     }
-    const int row = RowAt(at.y());
-    if (over != hover_hit || row != hover_row) {
+    const int row = menu.Open() ? -1 : RowAt(at.y());
+    if (changed || over != hover_hit || row != hover_row) {
         hover_hit = over;
         hover_row = row;
-        setCursor(over >= 0 || row >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        setCursor(on_menu || over >= 0 || row >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
         update();
     }
 }
 
 void SavesPanel::mouseDoubleClickEvent(QMouseEvent* event) {
-    if (event->button() != Qt::LeftButton) {
+    if (event->button() != Qt::LeftButton || menu.Open()) {
         return;
     }
     const QPointF at = Sheet(event->position());
@@ -1517,6 +1585,9 @@ void SavesPanel::leaveEvent(QEvent*) {
 }
 
 void SavesPanel::wheelEvent(QWheelEvent* event) {
+    if (menu.Open()) {
+        return;
+    }
     const int steps = -event->angleDelta().y() / 40;
     first = std::clamp(first + (steps == 0 ? (event->angleDelta().y() < 0 ? 1 : -1) : steps), 0,
                        std::max(0, static_cast<int>(shown.size()) - ListRows()));

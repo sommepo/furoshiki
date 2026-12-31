@@ -4,7 +4,6 @@
 package io.github.sommepo.furoshiki
 
 import android.app.Activity
-import android.app.Dialog
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.KeyEvent
@@ -28,15 +27,15 @@ import org.robolectric.shadows.ShadowLooper
 class ShelfMenuTest {
     private val activity: Activity get() = Robolectric.buildActivity(Activity::class.java).setup().get()
 
-    private fun press(dialog: Dialog, code: Int) {
+    private fun press(dialog: ShelfMenu.Open, code: Int) {
         dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
         dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
         ShadowLooper.idleMainLooper()
     }
 
-    private fun picture(dialog: Dialog, name: String) {
+    private fun picture(dialog: ShelfMenu.Open, name: String) {
         val dir = System.getenv("READER_PREVIEW_DIR") ?: return
-        val root = dialog.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
+        val root = dialog.box.parent as android.view.ViewGroup
         root.measure(View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(activity.resources.displayMetrics.heightPixels, View.MeasureSpec.EXACTLY))
         root.layout(0, 0, root.measuredWidth, root.measuredHeight)
         val bitmap = Bitmap.createBitmap(root.measuredWidth, root.measuredHeight, Bitmap.Config.ARGB_8888)
@@ -118,6 +117,32 @@ class ShelfMenuTest {
         assertFalse(on)
     }
 
+    /** Only a row that opens another list has the arrow, after its value where it has one. */
+    @Test
+    fun aRowThatOpensAListHasAnArrow() {
+        val done = ArrayList<String>()
+        val dialog = ShelfMenu(activity).title("Game menu")
+            .row("Resume") { done += "resume" }
+            .keep("Fast forward", { "Off" }) {}
+            .opens("Save state") { done += "save" }
+            .opens("Route", "Common route") { done += "route" }
+            .onClosed { it?.invoke() }
+            .show()
+        picture(dialog, "menu-arrows")
+        fun arrows(view: View): Int = when (view) {
+            is ShelfMenu.Arrow -> 1
+            is android.view.ViewGroup -> (0 until view.childCount).sumOf { arrows(view.getChildAt(it)) }
+            else -> 0
+        }
+        fun line(name: String): View = ArrayList<View>().also { dialog.box.findViewsWithText(it, name, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }.first()
+        assertEquals(listOf(0, 0, 1, 1), listOf("Resume", "Fast forward", "Save state", "Route").map { arrows(line(it)) })
+        press(dialog, KeyEvent.KEYCODE_DPAD_DOWN)
+        press(dialog, KeyEvent.KEYCODE_DPAD_DOWN)
+        press(dialog, KeyEvent.KEYCODE_BUTTON_A)
+        assertEquals(listOf("save"), done)
+        assertFalse(dialog.isShowing)
+    }
+
     @Test
     fun aThemesFileIsReadAsItsColours() {
         val paper = ShelfLook.read("paper", """{"ground":"#e8e3d6","raised":"#dcd6c6","ink":"#121212","muted":"#6d6a61","accent":"#1f3a8a","rule":"rgba(18,18,18,0.3)"}""")
@@ -143,5 +168,48 @@ class ShelfMenuTest {
         press(dialog, KeyEvent.KEYCODE_DPAD_RIGHT)
         press(dialog, KeyEvent.KEYCODE_BUTTON_A)
         assertEquals(listOf("10"), done) // nine rows in the first column, the second of the other
+    }
+
+    @Test
+    fun aListOfStepsStaysOpenAndPassesItsTitles() {
+        val steps = listOf(ShelfMenu.Check("", "Chapter 1", "", false), ShelfMenu.Check("a", "駅前へ移動", "Move to the station", true), ShelfMenu.Check("b", "話す", "", true),
+            ShelfMenu.Check("", "Chapter 2", "", false), ShelfMenu.Check("c", "「はい」を選ぶ", "", false), ShelfMenu.Check("d", "セーブ1", "", false))
+        val pressed = ArrayList<Int>()
+        lateinit var list: ShelfMenu.Checks
+        list = ShelfMenu.Checks(steps) { pressed += it; list.steps[it].done = !list.steps[it].done }
+        assertEquals(4, list.start())
+        assertEquals(5, list.start(5))
+        var closed = 0
+        val dialog = ShelfMenu(activity).title("Guide").checks(list).onClosed { closed++ }.show(list.start())
+        press(dialog, KeyEvent.KEYCODE_BUTTON_A)
+        press(dialog, KeyEvent.KEYCODE_DPAD_UP) // past the title to the step before it
+        press(dialog, KeyEvent.KEYCODE_BUTTON_A)
+        picture(dialog, "menu-guide-steps")
+        assertEquals(listOf(4, 2), pressed)
+        assertEquals(listOf(false, true, false, false, true, false), steps.map { it.done })
+        press(dialog, KeyEvent.KEYCODE_DPAD_UP)
+        press(dialog, KeyEvent.KEYCODE_DPAD_UP) // the first step: nothing above it
+        press(dialog, KeyEvent.KEYCODE_BUTTON_A)
+        assertEquals(1, pressed.last())
+        assertTrue(dialog.isShowing)
+        press(dialog, KeyEvent.KEYCODE_BUTTON_B)
+        assertEquals(1, closed)
+        steps.forEach { it.done = true }
+        assertEquals(5, list.start())
+    }
+
+    @Test
+    fun theServicesGuideIsReadWholeOrByItsSection() {
+        val one = """"steps":[{"id":"x","text":" Go ","note":"n","done":true}]"""
+        val whole = GuideCard.read(org.json.JSONObject("""{"slug":"g","title":"G","section":{"id":"2","title":"B","sub":"s"},$one,
+            "sections":[{"id":"1","title":"A","sub":"","steps":[{"id":"w","text":"W"}]},{"id":"0","title":"Empty","steps":[]},{"id":"2","title":"B","sub":"s",$one}]}"""))
+        assertEquals(listOf("A", "W", "B · s", "Go"), whole.steps.map { it.text })
+        assertEquals(2, whole.at)
+        assertEquals("G", whole.title)
+        // A service that does not send the sections: the one it stands at.
+        val part = GuideCard.read(org.json.JSONObject("""{"slug":"g","title":"G","section":{"id":"2","title":"B","sub":"s"},$one}"""))
+        assertEquals("B · s", part.title)
+        assertEquals(listOf("x"), part.steps.map { it.id })
+        assertTrue(part.steps[0].done)
     }
 }

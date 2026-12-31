@@ -9,11 +9,13 @@
 #include <optional>
 #include <vector>
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QImage>
 #include <QList>
 #include <QMutex>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QThreadPool>
 #include <QTimer>
@@ -44,6 +46,11 @@ public:
     explicit MediaCapture(ReaderApp::ReaderSettings& settings_);
     ~MediaCapture() override;
 
+    /// The game ended: no picture or clip is kept from now on, not even one under way. The files that
+    /// are there are only read, for cards made from its lines, until the next run empties the folder.
+    /// Waits for the work under way.
+    void Rest();
+
     /**
      * Copies the game's picture into an image no wider than the given width and passes it (or
      * a null image) to the callback on the main thread. Provided by the reader's controller
@@ -58,6 +65,13 @@ public:
     void CaptureForLine(qint64 backlog_id, bool immediately);
     /// The kept screenshot of a backlog line as a JPEG, or empty.
     [[nodiscard]] QByteArray ScreenshotFor(qint64 backlog_id) const;
+    /// What is kept of the lines of this run, as files by the line's number: the pictures of the
+    /// lines at which the scene changed, and the voices.
+    struct Kept {
+        QHash<qint64, QString> scenes;
+        QHash<qint64, QString> voices;
+    };
+    [[nodiscard]] Kept KeptFiles() const;
     /// Takes a screenshot of the current frame; the callback gets it as a JPEG, or empty.
     void CaptureNow(std::function<void(const QByteArray&)> callback);
 
@@ -79,17 +93,21 @@ public:
         }
         /// The audio went on past the longest clip: its end is missing.
         bool cut{};
+        /// Something was said, and it ended before the line did: neither broken off by the next
+        /// line nor music alone, which goes on to the end.
+        bool whole{};
     };
     /**
      * Encodes the emulated audio of a line between two history positions as an Ogg Opus clip.
      * `end` may be empty for "until now". The clip is limited to the configured maximum
      * length and trailing silence is removed. The callback receives an empty clip when there
-     * is nothing audible, or when the audio is no longer there.
+     * is nothing audible, or when the audio is no longer there. `encode` false: only the samples
+     * are wanted, to be played at once.
      */
     void AudioClip(qint64 backlog_id, qint64 start, std::optional<qint64> end,
                    std::function<void(const Clip&)> callback,
                    std::optional<qint64> floor = std::nullopt,
-                   bool single_utterance = true);
+                   bool single_utterance = true, bool encode = true);
 
     /**
      * Keeps the clip of a line that has just given way to the next one: its audio from `start`
@@ -99,10 +117,27 @@ public:
      */
     void KeepClip(qint64 backlog_id, qint64 start, qint64 end,
                   std::optional<qint64> floor = std::nullopt);
+    /// The kept clips of the lines `ids` one after another, as one: for a card of several lines whose
+    /// audio the history no longer has. Empty when none of them is kept.
+    void JoinedClip(const QList<qint64>& ids, std::function<void(const Clip&)> callback);
+    /// Told of each clip KeepClip made. Main thread.
+    std::function<void(qint64 backlog_id, const Clip& clip)> on_clip_kept;
     /// Whether a line's clip is kept.
     [[nodiscard]] bool HasKeptClip(qint64 backlog_id) const {
         return kept_clips.contains(backlog_id);
     }
+    [[nodiscard]] bool HasKeptClips() const {
+        return !kept_clips.isEmpty();
+    }
+    /// The kept clips' files, by their lines.
+    [[nodiscard]] QHash<qint64, QString> KeptClipFiles() const;
+    /// The clips of this run are to outlive the program, for work that the next start does with
+    /// them: `note` is written beside them. The next run moves them aside (HoldLeftClips) before it clears the folder.
+    static void LeaveClips(const QByteArray& note);
+    static void HoldLeftClips();
+    /// What an earlier run left, once HoldLeftClips has moved it: its note, and its clips by line. An empty note where there is nothing.
+    [[nodiscard]] static std::pair<QByteArray, QHash<qint64, QString>> LeftClips();
+    static void RemoveLeftClips();
     /**
      * Plays a line's audio again: its kept clip, else what the history still has of it from
      * `start` (negative: none) to `end` (empty: until now). The callback gets what went wrong,
@@ -115,10 +150,29 @@ public:
     void StopPlaying();
     [[nodiscard]] bool IsPlaying() const;
 
-    static constexpr int KeptClipLines = 1000;
+    static constexpr int KeptClipLines = 3000;
+    /// A picture is kept beyond the newest lines' where it shows another scene than those before
+    /// it, for this many scenes.
+    static constexpr int KeptScenes = 200;
+
+    /**
+     * Asked which of the lines `ids` have a word new to the player, whose pictures are kept for
+     * longer: false where that cannot be told (no cards are made here), else the callback gets
+     * those that have one, on the main thread, or nothing when it cannot be told yet.
+     */
+    using WithNewWords = std::function<void(const std::optional<QSet<qint64>>&)>;
+    std::function<bool(const QList<qint64>& ids, WithNewWords callback)> lines_with_new_words;
+    /// How many pictures are kept together at the most, those of lines with a new word included.
+    static constexpr int MostPictures = 300;
+
+signals:
+    /// What PlayLine played came to its end or was stopped.
+    void PlayingEnded();
 
 private:
     void CaptureInto(qint64 backlog_id);
+    /// Lets go of the pictures that are not kept any longer (NewWords::PicturesToDrop).
+    void DropPictures();
     [[nodiscard]] QString FileFor(qint64 backlog_id) const;
     [[nodiscard]] qint64 ClipStart(qint64 start, std::optional<qint64> floor = std::nullopt) const;
 
@@ -128,6 +182,19 @@ private:
     QHash<qint64, QTimer*> pending;
     /// Lines that have a screenshot, oldest first.
     QList<qint64> captured;
+    /// Of those older than the newest few, whether the line has a new word, once that was asked.
+    QHash<qint64, bool> has_new_word;
+    bool asking_new_words{};
+    bool resting{};
+
+    // On the background thread, but for `scenes`, which has a lock.
+    [[nodiscard]] bool IsNewScene(const QImage& image);
+    void KeepScene(qint64 backlog_id);
+    void Evict(qint64 backlog_id);
+    mutable QMutex scenes_mutex;
+    QList<qint64> scenes;           ///< Lines whose picture is of a new scene, oldest first
+    QSet<qint64> outlived;          ///< Those of them whose line is no longer among the newest
+    QList<QByteArray> last_scenes;  ///< The newest scenes, made small (PictureScroll::OtherScene)
 
     /// The audio of a line, copied out of the history before the history moved on.
     struct Held {
@@ -224,6 +291,28 @@ public:
     [[nodiscard]] Known KnownNow(const ReaderApp::PresentedLine& presented,
                                  const ReaderApp::LookupResult& word, int first, int last);
     /**
+     * KnownNow for the words of many lines, on any thread: the setup is read once, as this is made
+     * on the main thread (DeckCheckFor). A word whose card waits for Anki counts as one it has.
+     */
+    class DeckCheck {
+    public:
+        /// Cards can be made.
+        [[nodiscard]] bool SetUp() const {
+            return data != nullptr;
+        }
+        /// The copy of the deck is whole. Until then no word can be called absent.
+        [[nodiscard]] bool Ready() const;
+        [[nodiscard]] Known Of(const ReaderApp::PresentedLine& presented, const ReaderApp::LookupResult& word,
+                               int first, int last) const;
+
+    private:
+        friend class Miner;
+        struct Data;
+        std::shared_ptr<Data> data;
+    };
+    /// For lines of `game` (empty: the one playing). Brings the copy up to date as KnownNow does.
+    [[nodiscard]] DeckCheck DeckCheckFor(const QString& game);
+    /**
      * Asks Anki which notes it has for each of `words` (all found at `first` in the line), in
      * one request. The callback gets, on the main thread, one entry per word: its notes (an
      * empty list when there are none), or nothing when that cannot be told for it; or
@@ -319,6 +408,8 @@ public:
     [[nodiscard]] bool IsPlaying() const {
         return device != 0;
     }
+    /// How many frames of the clip were played, by the clock; 0 when nothing plays.
+    [[nodiscard]] qint64 Position() const;
 
 signals:
     /// Playing began, or ended (by itself or because it was stopped).
@@ -329,6 +420,7 @@ private:
 
     unsigned int device{}; ///< The sound device while a clip plays
     std::shared_ptr<const std::vector<qint16>> playing;
+    QElapsedTimer began;
     QTimer poll;
 };
 

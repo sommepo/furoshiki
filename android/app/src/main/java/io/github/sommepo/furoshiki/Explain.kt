@@ -78,11 +78,11 @@ object Explain {
 
     /**
      * Explains [line] over the game: what is kept at once, else asked. [shut] when the box closes
-     * (the game stands still meanwhile).
+     * (the game stands still meanwhile). It opens in [place]: a second display, else [activity].
      */
-    fun show(activity: Activity, line: String, before: List<String>, game: String, gameId: String, shut: () -> Unit) {
-        val themed = android.view.ContextThemeWrapper(activity, R.style.Theme_Reader)
-        val density = activity.resources.displayMetrics.density
+    fun show(activity: Activity, line: String, before: List<String>, game: String, gameId: String, place: android.content.Context, shut: () -> Unit) {
+        val themed = android.view.ContextThemeWrapper(place, R.style.Theme_Reader)
+        val density = place.resources.displayMetrics.density
         val muted = 0xFF8A93B5.toInt()
         val body = TextView(themed).apply {
             textSize = 15f

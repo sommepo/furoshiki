@@ -916,7 +916,9 @@ class CursorModeTest {
         assertTrue(HoverCursor.active)
         assertFalse(HoverCursor.everywhere)
         assertTrue("the main display has no trackpad", overlay.trackpad.isEmpty())
-        assertEquals(listOf(pad), lower.trackpad)
+        val left = lower.trackpad.single()
+        assertEquals("all of it over the strip for the line", listOf(pad.left, pad.right, pad.top), listOf(left.left, left.right, left.top))
+        assertTrue("$left", left.bottom < pad.bottom && left.bottom > 800f)
 
         // The controller is the game's, all of it: the cursor's button, the sticks, and with
         // them the d-pad, which a controller reports beside the sticks.

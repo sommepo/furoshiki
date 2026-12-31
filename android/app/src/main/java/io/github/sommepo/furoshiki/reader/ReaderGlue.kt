@@ -5,6 +5,7 @@ package io.github.sommepo.furoshiki.reader
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -83,9 +84,14 @@ object ReaderGlue : ReaderNative.Frontend {
             },
             // The page's Settings over the game, as the game menu's row opens it (HomeScreen).
             settings = { io.github.sommepo.furoshiki.HomeScreen.openFromGame(activity, io.github.sommepo.furoshiki.HomeScreen.OPEN_SETTINGS) },
+            place = { lowerPlace },
+            below = ::openBelow,
         )
         secondScreen.host = readerHost
         secondScreen.touched = { refocus?.invoke() }
+        secondScreen.padKeys = { event -> activity.dispatchKeyEvent(event) }
+        secondScreen.padMotion = { event -> activity.dispatchGenericMotionEvent(event) }
+        secondScreen.backlogChanged = { io.github.sommepo.furoshiki.LowerKeys.repaint() }
         // The app's keys along the foot of the second display (LowerKeys), where a game leaves it free.
         if (!Console.TWO_SCREENS) secondScreen.over = { context -> lowerKeys?.invoke(context) }
         if (Console.TWO_SCREENS) {
@@ -106,6 +112,7 @@ object ReaderGlue : ReaderNative.Frontend {
         val layer = ReaderOverlay(activity, readerHost, secondary = false)
         layer.gameSurface = surface
         layer.gameHasMouse = Console.KEY == "pc98"
+        layer.answersTakeClicks = io.github.sommepo.furoshiki.Places.hasMouse(Console.KEY)
         layer.visibility = View.GONE
         activity.addContentView(
             layer,
@@ -155,12 +162,14 @@ object ReaderGlue : ReaderNative.Frontend {
 
     fun onResume() {
         resumed = true
+        paused = false
         covered = false
         update()
     }
 
     fun onPause() {
         resumed = false
+        paused = true
         update()
     }
 
@@ -184,12 +193,76 @@ object ReaderGlue : ReaderNative.Frontend {
         sec.setBacklog(if (shown) ReaderSession.gameKey.takeIf { it.isNotEmpty() } else null)
     }
 
+    /** The context that menus asked for on the second display open with, in that display's own window; null without one. */
+    val lowerPlace: Context? get() = second?.place
+
+    /** A menu or panel is open on the second display: the controller, which stays with the game's display, works it. */
+    val lowerSheetOpen: Boolean get() = second?.sheetOpen == true
+
+    fun lowerSheetKey(event: KeyEvent): Boolean = second?.key(event) == true
+
+    /**
+     * What the second display says while there is no game to see: as it loads, and as it is quit.
+     * Without it Android's launcher shows there. Null once the game is there.
+     */
+    fun setCurtain(title: String?, state: String = "") {
+        curtained = title != null
+        second?.setCurtain(title, state)
+        if (activity != null) update()
+    }
+
+    private var curtained = false
+
+    /** The game's page has been in front and is no more. Before it first is, the second display says "Loading" already. */
+    private var paused = false
+
     /** The reader's own menu (*More settings*); [onClosed] once it is shut, whatever was chosen. */
     fun showMenu(onClosed: () -> Unit = {}) {
         val anchor = overlay
         val readerHost = host
         if (anchor == null || readerHost == null) onClosed() else readerHost.showMenu(anchor, onClosed)
     }
+
+    /** Told as a screen opens on the second display over what the reader has there, and once it is shut (GameActivity). */
+    var onBelow: ((Boolean) -> Unit)? = null
+    private var belowScreens: BelowScreens? = null
+
+    /** One of the reader's screens is open on the second display, which has the controller meanwhile. */
+    val screenBelow: Boolean get() = belowScreens != null
+
+    /**
+     * Opens [screen] on the second display, the one that is touched. The reader's own window lies over
+     * every screen there, so it goes meanwhile. False where there is no such display, or it is refused.
+     */
+    fun openBelow(screen: Intent): Boolean {
+        val game = activity ?: return false
+        val display = second?.displayId ?: return false
+        if (belowScreens != null) return false
+        val screens = BelowScreens(game, display) {
+            belowScreens = null
+            update()
+            onBelow?.invoke(false)
+        }
+        belowScreens = screens
+        onBelow?.invoke(true)
+        update()
+        if (screens.open(screen)) return true
+        screens.shut()
+        return false
+    }
+
+    /** The game was given the focus: a screen below that was left without being shut is let go of. */
+    fun gameFocused() {
+        belowScreens?.shutIfUnseen()
+        second?.carries = false
+    }
+
+    /** The second display passes the controller on to the game, which Android gives no focus ([SecondScreen.carries]). */
+    var controllerCarried: Boolean
+        get() = second?.carries == true
+        set(value) {
+            second?.carries = value
+        }
 
     /** Gives the keys back to the game's display after a touch on the second one (GameActivity). */
     var refocus: (() -> Unit)? = null
@@ -199,6 +272,9 @@ object ReaderGlue : ReaderNative.Frontend {
      * the second display's trackpad and keys active even though the game itself is not in front.
      */
     private var covered = false
+
+    /** One of the reader's own screens has been opened over the game. */
+    val behindOwnScreen: Boolean get() = covered
 
     /** True while the game is paused for reading or behind the game menu, keeping the reader active. */
     var held = false
@@ -223,12 +299,15 @@ object ReaderGlue : ReaderNative.Frontend {
         // Keep the reader and second display active while paused for reading, since the emulator
         // core reports not-in-game when paused.
         val front = resumed && ReaderSession.isActive && (ReaderNative.inGame() || held)
-        val keepSecond = front || (covered && ReaderSession.isActive && activity?.isFinishing == false)
+        // A screen of the app's on the second display has all of it.
+        val keepSecond = belowScreens == null &&
+            (front || activity?.isFinishing == false && (covered && ReaderSession.isActive || curtained && !paused))
         if (front == inFront) {
             if (keepSecond) second?.start() else second?.stop()
             return
         }
         inFront = front
+        if (front && curtained && !leaving) setLoaded()
         overlay?.visibility = if (front) View.VISIBLE else View.GONE
         // Back from the settings: the on-screen buttons as they are set now.
         activity?.let { overlay?.touchButtonsAlways = ReaderSettings(it).touchButtons }
@@ -237,7 +316,23 @@ object ReaderGlue : ReaderNative.Frontend {
         if (keepSecond) second?.start() else second?.stop()
     }
 
+    /** The game is on its way out: what the second display says stays until it is gone. */
+    var leaving = false
+
+    /** The game runs: the second display fades from its title into the line and the trackpad, or the game's lower screen. */
+    private fun setLoaded() {
+        curtained = false
+        second?.setCurtain(null)
+        // The lower screen's surface was there before the game: a core that has just started knows none.
+        lowerView?.holder?.let { holder ->
+            if (holder.surface?.isValid == true && lowerWidth > 0) GameNative.setSecondSurface(holder.surface, lowerWidth, lowerHeight)
+        }
+    }
+
     // ---- A console with two screens ----
+
+    private var lowerWidth = 0
+    private var lowerHeight = 0
 
     /** The lower screen's surface while the second display has it (OCR's copies), or null. */
     val lowerSurface: SurfaceView? get() = lowerView?.takeIf { second?.active == true && it.isAttachedToWindow }
@@ -251,10 +346,13 @@ object ReaderGlue : ReaderNative.Frontend {
             override fun surfaceCreated(holder: SurfaceHolder) = Unit
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                lowerWidth = width
+                lowerHeight = height
                 GameNative.setSecondSurface(holder.surface, width, height)
             }
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
+                lowerWidth = 0
                 GameNative.setSecondSurface(null, 0, 0)
             }
         })

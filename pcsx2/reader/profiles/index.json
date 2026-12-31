@@ -14,8 +14,8 @@
       "sha256": "2ab5437a5ce142562ebad6ef7cde3129e8ced99af507445cd2fe48fb3abe6384",
       "names": {
         "file": "names-hakuouki.zip",
-        "size": 7974,
-        "sha256": "bd863c79d3152c68362838c32eefee61b7086d8f17925c66e6e442c62ce5f0be"
+        "size": 13454,
+        "sha256": "25ae8f811f39177a3daa002e8feb7e41510f90485daf0e5890345aa57474d5cd"
       }
     },
     {
@@ -30,8 +30,8 @@
       "sha256": "661560d6761eeb8a4c3652cb2f7194bc55510f5640d4288e123e3fa1c5cee3bf",
       "names": {
         "file": "names-koihime-musou.zip",
-        "size": 14102,
-        "sha256": "e7f5d8957783ed6e0f074c0d9cc00728c8d128a146d356a628815e9feaf21510"
+        "size": 22498,
+        "sha256": "b05bd0807757a15461237efc6f7a56a762bb7ac57c868233d150004feba5205c"
       }
     },
     {
@@ -46,8 +46,8 @@
       "sha256": "392a7c6d7d36789e876e5000c78919e5e7e3cc4ca4c99679221a1b06dc03b165",
       "names": {
         "file": "names-kira-kira.zip",
-        "size": 8586,
-        "sha256": "db274625bfbe33b24d4f4fd2e4f24de0c0e064709fa8aee7ebc0fa1f217ff612"
+        "size": 10712,
+        "sha256": "549dc7896e1a02a2fbf44771395c6210344558e6883cfc8c78a3255da799a539"
       }
     },
     {
@@ -62,9 +62,20 @@
       "sha256": "eb88b037f37275aa3c9848ddc5cf82ffa69ee8f9dd78e2efa44f6f8f9d7aab79",
       "names": {
         "file": "names-little-busters.zip",
-        "size": 10394,
-        "sha256": "2086672448206f49517b7ecd29a8741681f2a1a3157514fede06d21a01eda649"
+        "size": 15875,
+        "sha256": "4228b0aed4cc82367eb50a351dc7edb747e329ddefa00978d4f104c27f451743"
       }
+    },
+    {
+      "id": "SLPM-55225",
+      "title": "戦極姫 ～戦乱に舞う乙女達～ (Sengoku Hime)",
+      "reads": "Event dialogue and narration, including speaker. No strategy UI.",
+      "version": "SLPM-55225 5F8A471D",
+      "api": 1,
+      "script_api": 1,
+      "file": "SLPM-55225.lua",
+      "size": 1833,
+      "sha256": "019433842b01d9e958c32f8c233a7cbbb1394c4281caad151ee515d7eed88769"
     },
     {
       "id": "SLPM-55241",
@@ -78,8 +89,8 @@
       "sha256": "57f3b71f503c1d1d4f852262050fd2ca8bb4e37f4d393cb1083091eaa9bf6f4b",
       "names": {
         "file": "names-ef.zip",
-        "size": 4741,
-        "sha256": "afdd225ef7c2b18c5f4a8f69f0369560f589f6313fe68fa73aebb1c70e2dca13"
+        "size": 8895,
+        "sha256": "46332bb61aeb24bd5e783be7f6a9a38f9a0ab8253a72d0b2c277d4c65c046ae7"
       }
     },
     {
@@ -94,8 +105,8 @@
       "sha256": "a6899c449be7a2f3edfe03b329a702f6293d9485a0812e4afcd446e4017a6053",
       "names": {
         "file": "names-himawari.zip",
-        "size": 5539,
-        "sha256": "66098315581fe3f38fb0c82ec939a140bf02a71d131e0f370b903f9a50158c41"
+        "size": 7481,
+        "sha256": "de11ed5b1caaaf33091b06ff142104f9b71033a82fe1921179e3fe8458712a6e"
       }
     },
     {
@@ -110,8 +121,8 @@
       "sha256": "61a1260151c54022debb0a92d797bfb501abeb9aede12c119533f97a30ed1fff",
       "names": {
         "file": "names-clock-zero.zip",
-        "size": 4306,
-        "sha256": "59b39f93528125c6747b1d486c70dbdfcc7a4cdf5b80c52a2f201fa0dbd13893"
+        "size": 6189,
+        "sha256": "70b6d82354f2dfe339689ec0f72139a9b7171af111de5030ca57f088b634787e"
       }
     },
     {
@@ -142,8 +153,8 @@
       "sha256": "05b5ecc4be26074e5e170c0a3d27a3612535294aeaad7a255974d6949b7343b4",
       "names": {
         "file": "names-kimi-ga-nozomu-eien.zip",
-        "size": 5976,
-        "sha256": "23f38ba16b3dc298054803490ed1a04355912a7dd070f4d9d4f0788e5656d06a"
+        "size": 8626,
+        "sha256": "15fd71dfdaf873db6c9f978592a718a40e9849357376ada51da00dd34a707dc1"
       }
     },
     {
@@ -158,8 +169,24 @@
       "sha256": "cd8f06064544702eb03493390626ce6384c66ef0c6fa7cfe217c86edefdb46af",
       "names": {
         "file": "names-phantom-of-inferno.zip",
-        "size": 6079,
-        "sha256": "a86ea867a214590ec43bf96925516d7d127bd3f4c6159a680b612053c0bd9984"
+        "size": 9069,
+        "sha256": "8a5861e21fcbb7b5e15e55ee2322f400a70316f042a9bf286c6854267a16d018"
+      }
+    },
+    {
+      "id": "SLPM-65319",
+      "title": "EVE burst error PLUS (Premium DVD-Box)",
+      "reads": "Dialogue and narration",
+      "version": "SLPM-65319, Premium DVD-Box",
+      "api": 1,
+      "script_api": 1,
+      "file": "SLPM-65319.lua",
+      "size": 10354,
+      "sha256": "78df47f3734796e7fba8d9f41d2202a1c661cf0e1e22b79f8c772e0327e4581f",
+      "names": {
+        "file": "names-eve-burst-error-plus.zip",
+        "size": 10808,
+        "sha256": "c2fc6e902062f58cc7017e81144e75f0931573de27b9a3b975103ffbf38e364e"
       }
     },
     {
@@ -174,8 +201,8 @@
       "sha256": "24cea4931d1262a9b23dcb0621660958096e3885f5e3e60118d78dfe14136421",
       "names": {
         "file": "names-eve-burst-error-plus.zip",
-        "size": 7320,
-        "sha256": "f053b29705d9af604898c42819b6d62b5b6bfbd0309e3129c1eb5023a66791c9"
+        "size": 10808,
+        "sha256": "c2fc6e902062f58cc7017e81144e75f0931573de27b9a3b975103ffbf38e364e"
       }
     },
     {
@@ -190,8 +217,8 @@
       "sha256": "0fde28ded0a8892e04339908fb2c01c0bd1d77defdf737b5d53685f3690dd022",
       "names": {
         "file": "names-ever17.zip",
-        "size": 6419,
-        "sha256": "9a6501ba25952f5355428d1b3ed73e7c06f3bf1f0625702ac4dadeb7d2ecf7ca"
+        "size": 8624,
+        "sha256": "24f4cafb1fb13b3e412d9f939f398422ca0b0eb640e457690421c4199557606f"
       }
     },
     {
@@ -206,8 +233,8 @@
       "sha256": "bca1439d5c664b30f8ae507bf2286f014519551573eae653c0418228723c8c75",
       "names": {
         "file": "names-wind.zip",
-        "size": 5007,
-        "sha256": "eb4f507703134907113de93167d9d512d6110063de90142f4d54a2482d562f69"
+        "size": 7001,
+        "sha256": "f78a053fb3773960bfd5ac240b81a635e13e60cc36cf04d0e346a6ad1c5b2985"
       }
     },
     {
@@ -222,8 +249,8 @@
       "sha256": "ea7413e9a01381219d6312b64d00b46b6cbb0edb158420fd2a12114fcca855aa",
       "names": {
         "file": "names-demonbane.zip",
-        "size": 9593,
-        "sha256": "cf2c238ba6c081977a35797aeadfceef1c04114e37f4331e47618e45afdabda0"
+        "size": 13765,
+        "sha256": "1ec48ee36f382c12b7efdec889e70bd0bd4915accf7e5347d91507e79e94b3ef"
       }
     },
     {
@@ -238,8 +265,8 @@
       "sha256": "f89856b480acc3c9b0b6231bfc799143318ebb36c80bcbca240a9071e12c80e1",
       "names": {
         "file": "names-cross-channel.zip",
-        "size": 3715,
-        "sha256": "d8317b21efa7510b3cbed1db58b5d96be2f48fc9715e15facd5e0157c2433efa"
+        "size": 5449,
+        "sha256": "5ebd0f142ee98fd8a68580a669f9b9d7d3db004d639ce894e3b3794f9e964563"
       }
     },
     {
@@ -254,8 +281,8 @@
       "sha256": "5aadc770788850e7f92019f23a8de1d3b9ac38bffc6cece1d22d0a69e0d878a3",
       "names": {
         "file": "names-remember-11.zip",
-        "size": 4276,
-        "sha256": "e53f24e8bae0534ea16508821a25ebb802896c00f56b62ebe20f1ea9c02920de"
+        "size": 6447,
+        "sha256": "7920d8bf83773305f0e9e33699e5498431561bc7723139c8dadbe1193112cac1"
       }
     },
     {
@@ -275,6 +302,22 @@
       }
     },
     {
+      "id": "SLPM-65867",
+      "title": "Koutetsu no Girlfriend 2nd",
+      "reads": "Dialogue and speaker in the 4:3 text panel. Other aspect ratios and choices untested.",
+      "version": "SLPM-65867 C06A0DE3",
+      "api": 1,
+      "script_api": 1,
+      "file": "SLPM-65867.lua",
+      "size": 1962,
+      "sha256": "48b1ccce2007456b0183190459a46b91fc76a7c42ea7eb6bf07c4d48745b68b9",
+      "names": {
+        "file": "names-girlfriend-of-steel-2nd.zip",
+        "size": 8204,
+        "sha256": "597ef3468a837b93bc3027aa884d33fd23afb019742047d479b8b45baae4e632"
+      }
+    },
+    {
       "id": "SLPM-65986",
       "title": "Quartett! ～THE STAGE OF LOVE～ (Quartett! The Stage of Love)",
       "reads": "Dialogue, narration, speakers, and choices",
@@ -286,8 +329,8 @@
       "sha256": "9515c0f04e5990e8ec4ebfa2760502c08bc68931b48c07fa5f41f1b87b07b44b",
       "names": {
         "file": "names-quartett.zip",
-        "size": 5159,
-        "sha256": "449dc53f5691240d783c194a939853e6e89c04239ee79cb86a5ea4683d48781e"
+        "size": 10326,
+        "sha256": "8525527499a5a25ec13700a93db6448f0a447834a59241a3696f7c9e860d8a80"
       }
     },
     {
@@ -302,8 +345,8 @@
       "sha256": "6559d48a568816aa783919d37f4f697329988d88a0e3533f62788c7cabb9f490",
       "names": {
         "file": "names-duel-savior-destiny.zip",
-        "size": 6080,
-        "sha256": "cd0587ff39a1f71ecba351dede1d1f20c76e46941cbf2077e06fdad9ac564fac"
+        "size": 10378,
+        "sha256": "f527d863cd245d00655edc76fa2aaba393e66fbfbdfe3898c87f276ac55dce97"
       }
     },
     {
@@ -318,8 +361,8 @@
       "sha256": "369bafc431c2e739d7d76411bf78a02558f9e27bac43a130a1a82a86310516f2",
       "names": {
         "file": "names-otome-wa-boku-ni-koishiteru.zip",
-        "size": 6375,
-        "sha256": "d3f3aca81b00ed184543f985d42c80cda59641fdf55e447e1597de1a9a1f1855"
+        "size": 8947,
+        "sha256": "c157eec82e237d9e8e4ee0c883e0c0a474bd9a0a4d0c5d837c8f98f0db4bd615"
       }
     },
     {
@@ -334,8 +377,8 @@
       "sha256": "a9e085d04f9cf5298e7ba8af9b532acdfe5c1c7ef26cf76ff699d09d72e34f5e",
       "names": {
         "file": "names-canvas-2.zip",
-        "size": 4953,
-        "sha256": "3762253eea0c604f18230bea68c08a652c6c17eab7398f09ef46b7455fcd215b"
+        "size": 8349,
+        "sha256": "152aea210722fed8eaa221ce6023cea0d6cb71bed724806c00809b5c4e12b8ab"
       }
     },
     {
@@ -350,8 +393,8 @@
       "sha256": "d4de9ad1d71e7c632e297177ff81ffcf0e058a26ad96ef051d75458fe9daa83f",
       "names": {
         "file": "names-i-o.zip",
-        "size": 7798,
-        "sha256": "80322d1fec219da2d410dd7bd0af65af7809514656f8ea2b80c74d1534789e2a"
+        "size": 12246,
+        "sha256": "4019e8056df83bc63adc5336664a2766f35a7bb0134abd77c69f38b78a815103"
       }
     },
     {
@@ -366,8 +409,8 @@
       "sha256": "e5d79d2bcb18a38b664a5f67710034ae1b4d3794d7dcf002316d70e27d1fb46e",
       "names": {
         "file": "names-clannad.zip",
-        "size": 8229,
-        "sha256": "49bc8b91c8421631f986e68934b77fde5e24c63eb6a0481178278c5e056b2793"
+        "size": 13486,
+        "sha256": "d88b528d30c180814bb900fc9309c59ea1f76c8ddbf5998c71c039911eb40583"
       }
     },
     {
@@ -382,8 +425,8 @@
       "sha256": "365ac81f80e85ba12fd57227ccdabca18abca74febab14bd9576bfbc1b42fdc2",
       "names": {
         "file": "names-soul-link.zip",
-        "size": 4363,
-        "sha256": "b61eadca72c8ddc14fbcddfee7c8b0c4478c4c1be5403870fd2a1441f19bff39"
+        "size": 7411,
+        "sha256": "a23c796b332f99e64e8b0c7bbab27f1705ae1bee645bf0df8c558b8af19a806f"
       }
     },
     {
@@ -398,8 +441,8 @@
       "sha256": "25e36839694488ce1fe0fe7552fb21b9f22157a06226e30f40a320bf7a91eac0",
       "names": {
         "file": "names-planetarian.zip",
-        "size": 1516,
-        "sha256": "587452b994973f3ae9faa2c1ab2bf85203749b99244c0b56beea8944163ae573"
+        "size": 2033,
+        "sha256": "b702419a75755a4cc2c08a8782457985c5578c48a1d22b5e7733c63bd7e47dfb"
       }
     },
     {
@@ -414,8 +457,8 @@
       "sha256": "356f1ea894fd62f8367e0d3912a6d30e854323881b92eaa2e1068ed932421123",
       "names": {
         "file": "names-ayakashibito.zip",
-        "size": 7069,
-        "sha256": "ecad017f38fb22d91756e141fb049378b1a6a9615cee34f7ba051e17f709eac5"
+        "size": 11896,
+        "sha256": "3e2c1b91708d92990964aa7b69f12dee3e402cfee1d7938f92e4b9dd0a4ecd8f"
       }
     },
     {
@@ -430,8 +473,8 @@
       "sha256": "cef0f816e293e55baba4fe5bb514c19a726cf2d64b7ca2ec2f92e2e67ade2ffe",
       "names": {
         "file": "names-fate-stay-night-realta-nua.zip",
-        "size": 8129,
-        "sha256": "33b06564691979bfd55a908e177e1a19583cb296faf92c866c15b962e29db7f1"
+        "size": 13717,
+        "sha256": "fbd4e77230c80d3c15160fd29d6891c2f884c141dcb081ebc7052bf915b209ef"
       }
     },
     {
@@ -446,8 +489,24 @@
       "sha256": "5e177677430d72fd8424fe3e9dbbc47dafe4c8dd584659eb07723a2d5834c06f",
       "names": {
         "file": "names-fate-stay-night-realta-nua.zip",
-        "size": 8129,
-        "sha256": "33b06564691979bfd55a908e177e1a19583cb296faf92c866c15b962e29db7f1"
+        "size": 13717,
+        "sha256": "fbd4e77230c80d3c15160fd29d6891c2f884c141dcb081ebc7052bf915b209ef"
+      }
+    },
+    {
+      "id": "SLPM-66569",
+      "title": "Secret of Evangelion",
+      "reads": "Completed dialogue in the portrait window. The opening movie, portraits and map are not read.",
+      "version": "SLPM-66569 C4249976",
+      "api": 1,
+      "script_api": 1,
+      "file": "SLPM-66569.lua",
+      "size": 1581,
+      "sha256": "0563552d111cafd4e018307d987a3a0efcc9f307f7f3e295021985321deacba0",
+      "names": {
+        "file": "names-secret-of-evangelion.zip",
+        "size": 10939,
+        "sha256": "c406a6cc956d913910912cd557091521315de25ef1ff76bef9f73b6042ce2196"
       }
     },
     {
@@ -462,8 +521,8 @@
       "sha256": "61b8fc2704d39494c457fd1cf648663198254d987ff29d6303eb0d6462a74e8c",
       "names": {
         "file": "names-tomoyo-after.zip",
-        "size": 3275,
-        "sha256": "11e6f81d1cfb652c26cecb423130503aaf29661458e2455cf18f77a232266374"
+        "size": 5206,
+        "sha256": "928b7a693edaaab7f78bcdf6cbaa1c59d2899ef2a263ae4f2cfc21f18c900869"
       }
     },
     {
@@ -478,8 +537,8 @@
       "sha256": "30bed4290ee0e6ca701603743a53828f794c29a81f6f7d27e1bf35ecbee30d41",
       "names": {
         "file": "names-littlewitch-romanesque.zip",
-        "size": 4814,
-        "sha256": "0ec484521fc7bb1542d385d3d59113e1472049d850a1eedf25b5999287180dd3"
+        "size": 7930,
+        "sha256": "114048255b159cfe9715bc684f7a0dd6106da08b80232e0d10cbeb2b9a27384e"
       }
     },
     {
@@ -494,8 +553,8 @@
       "sha256": "35fd2798b77752737b8a520e11df11823e91ad7db8888d950288e2ff0eb90891",
       "names": {
         "file": "names-togainu-no-chi.zip",
-        "size": 3064,
-        "sha256": "04911937b5a21de71f12de92bd01290854e93397263354ad7b473f50f6c75c86"
+        "size": 6359,
+        "sha256": "287a75c6b1e105853103d65e8d72a95f02db2c283f2decde5efbc3c83d035159"
       }
     },
     {
@@ -510,8 +569,8 @@
       "sha256": "cd68673232a9e5efe4ad5301daf1f0b7e94fff9e687a3f567bccb574d010d604",
       "names": {
         "file": "names-higurashi-matsuri-kakera-asobi.zip",
-        "size": 14405,
-        "sha256": "362e0f8edc058800afe7b106b4b3b1f37ded86a8e6fd957de8ca5f8a52628c9a"
+        "size": 22813,
+        "sha256": "c89fd0f418cbd2583336c1498b379e49d4daedee8d6c97719af836e7823db772"
       }
     },
     {
@@ -526,8 +585,8 @@
       "sha256": "2b11974144d7f68a5d9f8ce55063d8e22af2ccb28f0cb0c0d40261ffcd529f1a",
       "names": {
         "file": "names-h2o.zip",
-        "size": 3106,
-        "sha256": "28a62199e1ead9a040106932792bed593fbb6d70421fddb36252844297181c84"
+        "size": 5256,
+        "sha256": "1f415a0d186c0830b6f5893146614242834cff7ad5ee864f68013c045c7630dc"
       }
     },
     {
@@ -542,8 +601,8 @@
       "sha256": "44d850434252fb5eac3f1f667cfadb5930fc2c679a0f122ecfb35783a2fcc1cc",
       "names": {
         "file": "names-aoi-shiro.zip",
-        "size": 3891,
-        "sha256": "412e06302e01639f38f6d64ab81c62b32681da663cf3ec951bf9691005170bb0"
+        "size": 5435,
+        "sha256": "8df0368558a2037f501ab3ed35f135c9bfdb5f5aa4e719448181ae4db7fd40d2"
       }
     },
     {
@@ -558,8 +617,8 @@
       "sha256": "9048076d43996841730150fc4bc9d124af1fb998967ea30d05dbcd3f2dc818d5",
       "names": {
         "file": "names-school-days.zip",
-        "size": 6112,
-        "sha256": "466ef7463879539eb41bb75da6d8ece2b2a2659c3b6e8d45877ee2e376cbf77e"
+        "size": 9861,
+        "sha256": "455753ca1808c4171e6e9ae4667516e872911aa93363a0ab9154fc7c3b914856"
       }
     },
     {
@@ -579,6 +638,22 @@
       }
     },
     {
+      "id": "SLPS-25136",
+      "title": "Kuon no Kizuna Sairinshou",
+      "reads": "Story pages at the two button waits. Choices and other windows not covered.",
+      "version": "SLPS-25136 001CCFA1",
+      "api": 1,
+      "script_api": 1,
+      "file": "SLPS-25136.lua",
+      "size": 2236,
+      "sha256": "9abc40a12fbea71b46e20ad003d4f1ec6f91e5e82f8c5790d6d168f2b1bb4436",
+      "names": {
+        "file": "names-kuon-no-kizuna.zip",
+        "size": 11597,
+        "sha256": "586cb72d5b860139c5d394a6fd67cd88c283884dfed09f247f41539cd64ff596"
+      }
+    },
+    {
       "id": "SLPS-25256",
       "title": "Never7 -the end of infinity-",
       "reads": "Dialogue, narration, speakers, and choices",
@@ -590,8 +665,8 @@
       "sha256": "87f151b4abfb77388e3b7c62f887b9a7001e595337804911d2ce332e429d7321",
       "names": {
         "file": "names-never7.zip",
-        "size": 3209,
-        "sha256": "b4c36f7e62640bdcebaa108cccc4b17aaee0e03da631848f761a6170839728a1"
+        "size": 4736,
+        "sha256": "2bf3333000ac1f712134163c9e5a4f646a8dfae8ff2cecbdd325d970fd4bb9fd"
       }
     },
     {
@@ -606,8 +681,8 @@
       "sha256": "aeba74e83cc634590a1bbfdb3eb2421f2ea0d8ae2f27e3b17327b6d25a5ca982",
       "names": {
         "file": "names-toheart.zip",
-        "size": 7644,
-        "sha256": "111a61d67aacefb1e95fe27a69c32a26a9b2cd27ca3a9e11e7bc473ad883aae9"
+        "size": 10950,
+        "sha256": "18ee222fff4657b38549e8603b72ab0fac5d84b7af9c3e1b95fba7ea2c919acd"
       }
     },
     {
@@ -622,8 +697,8 @@
       "sha256": "6d910623b741111a25394eb56a337524b1784267c4786a4bdb1cc1e66463da01",
       "names": {
         "file": "names-toheart-2.zip",
-        "size": 8596,
-        "sha256": "ec6b7fef93ba99378dd2bf33e4db5e839e095e2c6fdd1a3eec51e040c87e603c"
+        "size": 15202,
+        "sha256": "8fadf7b4462bf8b2dea32c8a62901fc1589ff6949f0a99ad0a27cd3a4345009b"
       }
     },
     {
@@ -638,8 +713,8 @@
       "sha256": "a90fe1722a396eecb7f44766dd6e4124cd19822c0a79f2dda13e41db1b5183f1",
       "names": {
         "file": "names-eien-no-aselia.zip",
-        "size": 8022,
-        "sha256": "9f8a5f0f428cc3e5c66713a78a3555b0e911e46fccd4a3197d25244123982e37"
+        "size": 9567,
+        "sha256": "215d4d022dc7fdee725f65397a0577fa938f87f5a3d679a5895cff491eccd72c"
       }
     },
     {
@@ -654,8 +729,8 @@
       "sha256": "6cadf5252840930091d69aa5ef0c614b4a36f28ec65f299bc9441a2216bb7d98",
       "names": {
         "file": "names-ar-tonelico.zip",
-        "size": 8718,
-        "sha256": "7b230b071cdc6268e858d097379d93e5a748ecc9e024d64184e7af4fc796c4c1"
+        "size": 9297,
+        "sha256": "12939f749ad7feea25e1c8ca5a47162297d5859cfc7e50bc30a23ed6afbb5c5d"
       }
     },
     {
@@ -670,8 +745,8 @@
       "sha256": "9b01b292e2c24f72ce9e7898538bb3c68ea516d1970280db844d843d0d620add",
       "names": {
         "file": "names-utawarerumono.zip",
-        "size": 8067,
-        "sha256": "a1eb5b9809af309ded1570bd5a8935388ba344f831543f459edb03e8c9221ca5"
+        "size": 11927,
+        "sha256": "b0559fd3ae0bd0c9ccee1eb968c106c41011abd3ac272693285fd6b382c66844"
       }
     },
     {
@@ -702,8 +777,8 @@
       "sha256": "9e5080169e8206b6d5eb45bec0263824f85c259a0a9c2f6a84815f10429909af",
       "names": {
         "file": "names-amagami.zip",
-        "size": 7478,
-        "sha256": "ce996c3bcbfc616420d25c3602c1afd92c8cb57d00c34050d50089e7f241904e"
+        "size": 11952,
+        "sha256": "c3976ecd93f400f7c72c293c958d7b9a50de1208d80d5d37c6b3a80b4f110180"
       }
     }
   ]

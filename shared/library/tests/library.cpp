@@ -127,6 +127,10 @@ TEST_CASE("Consoles: a game known by its ID alone", "[library]") {
     }
 }
 
+TEST_CASE("Consoles: the PC-98", "[library]") {
+    REQUIRE(Library::ConsoleName("pc98") == "NEC PC-98");
+}
+
 
 TEST_CASE("Missing games: one for each game that is not in the library", "[library]") {
     const std::vector<Library::PublishedGame> published{

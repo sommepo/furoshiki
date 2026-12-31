@@ -6,10 +6,16 @@ package io.github.sommepo.furoshiki
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import io.github.sommepo.furoshiki.reader.Console
+import io.github.sommepo.furoshiki.reader.Net
+import java.io.File
+import java.io.IOException
+import java.util.Collections
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -85,5 +91,39 @@ class MissingGamesTest {
         assertTrue(MissingGames.due(now, oldest = 0, tried = now - hour))
         // A clock set back does not stop it for good.
         assertTrue(MissingGames.due(now, oldest = now + 48 * hour, tried = now + hour))
+    }
+
+    /** Showing the games and listing them asks for no picture; the script lists are all that is fetched. */
+    @Test
+    fun showingThemFetchesNoBoxArt() {
+        val asked = Collections.synchronizedList(ArrayList<String>())
+        val before = Net.connectionOpener
+        Net.connectionOpener = { asked.add(it.toString()); throw IOException("no network in a test") }
+        try {
+            File(context.filesDir, "script-lists").listFiles().orEmpty().forEach { it.setLastModified(1000) }
+            MissingGames.show(context, true)
+            assertEquals(3, missing().size)
+            MissingGames.refresh(context, asked = true) {}
+            val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+            while (Thread.getAllStackTraces().keys.any { it.name == "ScriptLists" } && System.nanoTime() < end) Thread.sleep(20)
+            assertEquals(3, missing().size)
+        } finally {
+            Net.connectionOpener = before
+            MissingGames.show(context, false)
+        }
+        assertTrue("the lists were asked for", asked.isNotEmpty())
+        assertEquals(emptyList<String>(), asked.filterNot { it.endsWith("/index.json") })
+        assertNull(Covers.of(context, "ps2", "AAAA-00001", File("-")))
+    }
+
+    /** A cover kept for a game before it was added is the one it has in the library. */
+    @Test
+    fun aCoverKeptBeforehandStaysWithTheGame() {
+        val cover = File(Places.console(context, "ps2", "covers"), "AAAA-00001.chosen.1.jpg")
+        cover.parentFile?.mkdirs()
+        cover.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0))
+        val games = MissingGames.list(context)
+        assertEquals(cover.path, List(games.length()) { games.getJSONObject(it) }.single { it.getString("id") == "AAAA-00001" }.getString("cover"))
+        assertEquals(cover.path, Covers.of(context, "ps2", "AAAA-00001", File("/g/AAAA-00001.iso"))?.path)
     }
 }

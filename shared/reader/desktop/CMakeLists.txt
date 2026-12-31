@@ -65,6 +65,8 @@ add_library(reader_desktop STATIC
     ${READER_SHARED}/reader/desktop/popup_model.cpp
     ${READER_SHARED}/reader/desktop/popup_model.h
     ${READER_SHARED}/reader/desktop/card_builder.cpp
+    ${READER_SHARED}/reader/desktop/earlier_search.cpp
+    ${READER_SHARED}/reader/desktop/earlier_search.h
     ${READER_SHARED}/reader/desktop/card_builder.h
     ${READER_SHARED}/reader/desktop/catalog.cpp
     ${READER_SHARED}/reader/desktop/catalog.h
@@ -76,6 +78,8 @@ add_library(reader_desktop STATIC
     ${READER_SHARED}/reader/desktop/discord_presence.h
     ${READER_SHARED}/reader/desktop/dictionary_importer.cpp
     ${READER_SHARED}/reader/desktop/names.cpp
+    ${READER_SHARED}/reader/desktop/voice_book.cpp
+    ${READER_SHARED}/reader/desktop/voice_book.h
     ${READER_SHARED}/reader/desktop/names.h
     ${READER_SHARED}/reader/desktop/glossary.cpp
     ${READER_SHARED}/reader/desktop/glossary.h

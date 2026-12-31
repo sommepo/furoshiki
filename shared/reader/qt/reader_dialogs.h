@@ -54,6 +54,9 @@ CardScenes& ScenesOfCards();
 std::function<void()>& DictionaryPages();
 /// What shows a program's own in-game backlog overlay in place of the Backlog dialog; none in an app that has none.
 std::function<void()>& BacklogPage();
+/// Opens the program's own backlog over the running game at one line, of that game or another; none in an
+/// app without one.
+std::function<void(const QString& game, qint64 line)>& BacklogAtLine();
 /// What shows a program's own in-game Explain line overlay in place of the Explain dialog; none in an app that has none.
 std::function<void()>& ExplainPage();
 /// Opens a web address of a dictionary's definition in the browser (http and https only).

@@ -470,20 +470,12 @@ class DictionaryLookup(
             for (i in 0 until list.length()) {
                 when (val position = list.optJSONObject(i)?.opt("position")) {
                     is Number -> positions.add(position.toInt())
-                    // Yomitan's other form: high and low by mora ("LHHL").
-                    is String -> patternPosition(position)?.let(positions::add)
+                    is String -> NativeLogic.pitchPosition(position, forReading).takeIf { it >= 0 }?.let(positions::add)
                 }
             }
             if (positions.isNotEmpty()) out.add(PitchAccent(m.dictionary, forReading, positions))
         }
         return out
-    }
-
-    /** Where a pattern of high and low morae ("LHHL") falls: after which mora, 0 for none. */
-    private fun patternPosition(pattern: String): Int? {
-        if (pattern.isEmpty() || pattern.any { it != 'H' && it != 'L' }) return null
-        for (i in 0 until pattern.length - 1) if (pattern[i] == 'H' && pattern[i + 1] == 'L') return i + 1
-        return 0
     }
 
     companion object {

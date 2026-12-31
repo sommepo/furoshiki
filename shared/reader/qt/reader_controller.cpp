@@ -35,6 +35,8 @@
 #include <QTimer>
 #include <QUrl>
 #include "reader/qt/host.h"
+#include "reader/qt/new_word_lines.h"
+#include "reader/qt/open_line_flow.h"
 #include "reader/qt/reader_controller.h"
 #include "reader/qt/lookup_popup.h"
 #include "reader/desktop/backdrop_blur.h"
@@ -78,6 +80,27 @@ ReaderController::ReaderController(QMainWindow* main_window_, QWidget* render_wi
     overlay->hide();
     connect(overlay, &ReaderOverlay::ContentChanged, this, [this] { sync_timer.start(); });
 
+    voice = new LineVoice(this);
+    connect(voice, &LineVoice::Began, this, [this] {
+        opened->Close(true);
+        voice_paused = host.pause && host.is_running && host.is_running();
+        if (voice_paused) {
+            host.pause();
+        }
+        UpdateReading();
+        UpdateMarks();
+    });
+    connect(voice, &LineVoice::Ended, this, [this] {
+        // A game that the user had paused stays paused.
+        if (std::exchange(voice_paused, false) && !user_paused && host.resume) {
+            host.resume();
+        }
+        UpdateReading();
+        UpdateMarks();
+    });
+    connect(voice, &LineVoice::SaidChanged, this, &ReaderController::UpdateMarks);
+    connect(voice, &LineVoice::Refused, this, &ReaderController::Notify);
+
     lookups = std::make_unique<LookupFlow>(main_window);
     lookups->SetHome(render_window);
     lookups->mark = [this](qint64 backlog_id, int first, int last) {
@@ -114,6 +137,52 @@ ReaderController::ReaderController(QMainWindow* main_window_, QWidget* render_wi
     };
     lookups->pointer_inside_now = [this] { return PointerInsideNow(); };
     lookups->open_dictionaries = [] { DictionaryPages()(); };
+    if (BacklogAtLine()) {
+        lookups->open_line = [](const QString& game, qint64 id) { BacklogAtLine()(game, id); };
+    }
+
+    opened = new OpenLineFlow(this, &host, render_window);
+    opened->pick = [this]() -> std::optional<OpenLineFlow::Pick> {
+        RefreshPlaced();
+        const QPointF pointer = cursor->IsActive() ? cursor->Position() : QPointF(render_window->mapFromGlobal(PointerPosition()));
+        const PlacedText::Hit hit = HitAt(pointer);
+        const bool walks = ReadingState() == ReadState::Text || ReadingState() == ReadState::Popup;
+        int at = -1;
+        // The text the player is at; else a choice, which is on top of the line before it; else the newest.
+        for (int i = 0; i < placed.size(); ++i) {
+            const auto newer = [&](const PlacedText& a, const PlacedText& b) {
+                return a.presented.line.IsChoice() != b.presented.line.IsChoice() ? a.presented.line.IsChoice()
+                                                                                 : a.presented.backlog_id > b.presented.backlog_id;
+            };
+            at = at < 0 || newer(placed.at(i), placed.at(at)) ? i : at;
+        }
+        OpenLineFlow::Pick out;
+        if (walks) {
+            at = read_words.at(read_at).text;
+            out.at = read_words.at(read_at).span.first;
+        } else if (hit.kind == PlacedText::HitKind::Character) {
+            at = static_cast<int>(hit.text - placed.constData());
+            out.at = hit.glyph->offset;
+        }
+        if (at < 0) {
+            return std::nullopt;
+        }
+        out.text = placed.at(at);
+        for (const ReaderApp::ScreenText& text : ReaderSession::Instance().OnScreen()) {
+            if (text.presented.backlog_id == out.text.presented.backlog_id) {
+                out.box_known = text.layout.box.has_value();
+            }
+        }
+        return out;
+    };
+    connect(opened, &OpenLineFlow::Changed, this, [this] {
+        RefreshPlaced();
+        UpdateMarks();
+        UpdateReading();
+        if (!opened->IsActive()) {
+            ReadLookup(); // Lookup mode's popup stands beside its word again
+        }
+    });
 
     // The core's text engine is the source every app has; an app's own are added with Use.
     Use(&CoreSource::Instance());
@@ -122,6 +191,7 @@ ReaderController::ReaderController(QMainWindow* main_window_, QWidget* render_wi
     connect(&session, &ReaderSession::ScreenTextChanged, this, [this] {
         RefreshPlaced();
         UpdateMarks();
+        opened->LineCame();
         QList<qint64> lines;
         bool fresh = false;
         for (const PlacedText& text : std::as_const(placed)) {
@@ -147,6 +217,10 @@ ReaderController::ReaderController(QMainWindow* main_window_, QWidget* render_wi
         // The popup belongs to the line it was opened on: the next line takes it away.
         if (!presented.line.IsChoice()) {
             lookups->Close();
+            const ReaderApp::LineAccounting& counted = presented.accounting;
+            if (counted.reread || counted.counted) {
+                line_read_before = counted.reread;
+            }
         }
     });
     connect(&session, &ReaderSession::SessionActivityChanged, this,
@@ -269,6 +343,7 @@ ReaderController::ReaderController(QMainWindow* main_window_, QWidget* render_wi
 
 ReaderController::~ReaderController() {
     Reader::Emu::SetNextChoiceCallback(nullptr);
+    Reader::Emu::SetSkipToUnreadCallback(nullptr);
     Reader::InputFilter::Instance().SetMenuButton(-1, nullptr);
     Reader::InputFilter::Instance().CaptureButtons(nullptr);
     host.set_pointer_filter(nullptr);
@@ -317,12 +392,21 @@ void ReaderController::BuildMenu() {
             Notify(tr("Look up a word first"));
         }
     });
+#ifdef READER_ROADMAP_FEATURES
+    // Held on a button; from anywhere else it opens the line, and closes it the next time.
+    add(tr("&Open up the line"), QStringLiteral("reader_open_line"), [this] {
+        opened->Press();
+        opened->Tap();
+    });
+#endif
     // Plays word audio for the active lookup entry (Ctrl+P on keyboard, L3 on controller).
     action_say_word = add(tr("&Play word audio"), QStringLiteral("reader_say_word"), [this] {
         if (!lookups->OnPad(LookupFlow::PadKey::Say)) {
             Notify(tr("Look up a word first"));
         }
     });
+    // The newest line's voice again; pressed while it plays, from its start.
+    add(tr("Play &line audio"), QStringLiteral("reader_line_audio"), [this] { voice->Press(); });
     // Copies the definition the cursor is on in the open popup, else its word (Ctrl+C, and any
     // button it is given in Button mapping).
     action_copy = add(tr("&Copy from the popup"), QStringLiteral("reader_copy"), [this] {
@@ -400,6 +484,7 @@ void ReaderController::BuildMenu() {
         if (paused == user_paused) {
             return;
         }
+        voice->End();
         if (paused) {
             if (!(host.is_running && host.is_running()) || !host.pause) {
                 action_pause_game->setChecked(false);
@@ -438,6 +523,19 @@ void ReaderController::BuildMenu() {
             }
         }, Qt::QueuedConnection);
     });
+#ifdef READER_ROADMAP_FEATURES
+    // The same for text that was read before: on to the first line that was not
+    // (reader/core/skip_read.h).
+    action_skip_read = add(tr("Skip to &unread text"), QStringLiteral("reader_skip_read"), [this] { SkipToUnread(); });
+    Reader::Emu::SetSkipToUnreadCallback([this](bool going, int end, std::uint64_t passed) {
+        static const char* const ends[] = {"new line", "choice", "no text", "button", "stopped", "game gone"};
+        if (going) {
+            LOG_INFO(Frontend, "[Reader] Skipping to unread text");
+        } else {
+            LOG_INFO(Frontend, "[Reader] Skipping ended: {}, {} texts", ends[std::clamp(end, 0, 5)], passed);
+        }
+    });
+#endif
     // Progress of the game's own set by hand (routes read elsewhere), when its script offers
     // it (reader.progress).
     action_progress = add(tr("&Routes and progress…"), QStringLiteral("reader_progress"), [this] {
@@ -556,6 +654,10 @@ void ReaderController::UpdateMenu() {
     action_reload_profile->setEnabled(active);
     action_next_choice->setEnabled(active && session.Profile().loaded);
     action_next_choice->setVisible(Reader::ConsoleTraits::HasNextChoice);
+#ifdef READER_ROADMAP_FEATURES
+    action_skip_read->setEnabled(active && session.Profile().loaded);
+    action_skip_read->setVisible(Reader::ConsoleTraits::HasNextChoice);
+#endif
     action_progress->setEnabled(active && session.Profile().loaded && ProgressOffered());
     const bool paused = session.Settings().StatsPaused();
     if (action_pause_stats->isChecked() != paused) {
@@ -581,8 +683,28 @@ void ReaderController::OnBackButton(int button) {
     RunAction(ReaderSession::Instance().Settings().BackButtonAction(button));
 }
 
+bool ReaderController::ActionsRun() const {
+    return ReaderSession::Instance().IsActive() && dialogs_open == 0 &&
+           (running || user_paused || opened->IsActive() || voice->On());
+}
+
+bool ReaderController::HoldAction([[maybe_unused]] const QString& name, [[maybe_unused]] bool down) {
+#ifndef READER_ROADMAP_FEATURES
+    return false;
+#else
+    if (name != QStringLiteral("reader_open_line")) {
+        return false;
+    }
+    if (!down) {
+        opened->Release();
+    } else if (ActionsRun()) {
+        opened->Press();
+    }
+    return true;
+#endif
+}
+
 void ReaderController::RunAction(const QString& name) {
-    auto& session = ReaderSession::Instance();
     if (name.isEmpty()) {
         return;
     }
@@ -601,7 +723,7 @@ void ReaderController::RunAction(const QString& name) {
     }
     // The reader's are the reader's while a game is: not in the emulator's menus, and not
     // under one of the reader's own windows.
-    if (!session.IsActive() || dialogs_open != 0 || (!running && !user_paused)) {
+    if (!ActionsRun()) {
         return;
     }
     if (name == QStringLiteral("reader_menu")) {
@@ -650,7 +772,7 @@ void ReaderController::Use(ReadingSource* from) {
 }
 
 void ReaderController::UpdateReading() {
-    ReaderSession::Instance().SetReading((running || user_paused || !source_has_game) && application_active &&
+    ReaderSession::Instance().SetReading((running || user_paused || opened->IsActive() || voice->On() || !source_has_game) && application_active &&
                                          dialogs_open == 0);
 }
 
@@ -662,10 +784,36 @@ void ReaderController::SourceBegan(ReadingSource* from, const QString& title_id,
     }
     source = from;
     source_has_game = from->Describe().game;
+    line_read_before = false;
     session.Start(title_id, title, from);
     if (MediaCapture* media = session.Media()) {
         media->frame_source = [this](int max_width, std::function<void(const QImage&)> callback) {
             CaptureFrame(max_width, std::move(callback));
+        };
+        media->lines_with_new_words = [this, media, game = session.GameKey()](const QList<qint64>& ids, MediaCapture::WithNewWords callback) {
+            if (!NewWordLines::CanBeFound(*lookups, game)) {
+                return false;
+            }
+            auto with = std::make_shared<QSet<qint64>>();
+            NewWordLines::Find(media, *lookups, game,
+                [ids] {
+                    QList<ReaderApp::BacklogEntry> entries;
+                    for (const qint64 id : ids) {
+                        if (const auto entry = ReaderSession::Instance().Database().LineById(id)) {
+                            entries.append(*entry);
+                        }
+                    }
+                    return entries;
+                },
+                [with, callback = std::move(callback)](const NewWordLines::Batch& batch) {
+                    for (const NewWords::Line& line : batch.words) {
+                        with->insert(line.id);
+                    }
+                    if (batch.last) {
+                        callback(batch.judged ? std::optional(*with) : std::nullopt);
+                    }
+                });
+            return true;
         };
     }
     hovered_line = -1;
@@ -692,6 +840,8 @@ void ReaderController::SourceEnded(ReadingSource* from) {
     }
     source.clear();
     source_has_game = true;
+    opened->Close(true);
+    voice->End();
     SetReading(false);
     lookups->CancelQuestions();
     lookups->Close();
@@ -716,6 +866,12 @@ void ReaderController::OnEmulationRunning(bool running_) {
     } else {
         // It goes on: whoever made it go on, the reader's own pause is over.
         GamePauseEnded();
+        if (opened->IsHolding()) {
+            opened->Close(true);
+        }
+        if (std::exchange(voice_paused, false)) {
+            voice->End();
+        }
     }
     // Keep the reader active while the game is paused.
     UpdateReading();
@@ -741,7 +897,9 @@ void ReaderController::OnSettingsChanged() {
 }
 
 void ReaderController::RunDialog(const std::function<void(QWidget* parent)>& run) {
+    opened->Close(true);
     lookups->Close();
+    voice->End();
     // The game waits while one of the reader's windows is in front, and goes on by itself
     // when it is left.
     const bool was_running = host.is_running && host.is_running();
@@ -948,6 +1106,7 @@ void ReaderController::RefreshPlaced() {
             placed.append(*one);
         }
     }
+    opened->Place(placed);
     overlay->SetOutlines(session.Settings().ScreenTextOutline() ? placed
                                                                 : QList<PlacedText>{});
     ReadRefresh();
@@ -980,8 +1139,17 @@ void ReaderController::UpdateMarks() {
             cells.append(character.drawn);
         }
     };
+    const std::optional<LineVoice::Lit> said = voice->Said();
+    const auto spoken = std::find_if(placed.cbegin(), placed.cend(), [&said](const PlacedText& text) {
+        return said && text.presented.backlog_id == said->line;
+    });
     const ReadState read_state = ReadingState();
-    if ((read_state == ReadState::Text || read_state == ReadState::Popup) && !read_words.at(read_at).place.isNull()) {
+    if (spoken != placed.cend()) {
+        // The line is being said again: the mark is on what is said now.
+        marks = spoken->Marks(said->first, said->last);
+        cells_of(*spoken);
+        by_cursor = true;
+    } else if ((read_state == ReadState::Text || read_state == ReadState::Popup) && !read_words.at(read_at).place.isNull()) {
         // Reading with the d-pad: the mark is the cursor, on its word whatever the popup found.
         const ReaderApp::WordWalk::Word& word = read_words.at(read_at);
         marks = placed.at(word.text).Marks(word.span.first, word.span.last);
@@ -997,7 +1165,7 @@ void ReaderController::UpdateMarks() {
     }
     const ReaderApp::ReaderSettings& settings = ReaderSession::Instance().Settings();
     const QString style = settings.WordMark();
-    // The cursor has to be seen, also where the word looked up is not marked.
+    // The cursor and the phrase being said have to be seen, also where the word looked up is not marked.
     overlay->SetMarkStyle(by_cursor && style == QStringLiteral("none") ? QStringLiteral("outline") : style,
                           WordMark::ColourOf(settings.WordMarkColour(), Style::Accent),
                           ReaderApp::WordWalk::Vertical(cells));
@@ -1241,6 +1409,74 @@ void ReaderController::ReadWalk(qint64 id, int from, int until) {
     });
 }
 
+void ReaderController::WordsOf(const ReaderApp::PresentedLine& presented,
+                               std::function<void(const QList<ReaderApp::LineWord>&)> callback) {
+    auto& session = ReaderSession::Instance();
+    ReaderApp::DictionaryLookup* lookup = &session.Lookup();
+    const QString game = presented.game.isEmpty() ? session.NamesKey() : session.NamesKeyOf(presented.game);
+    read_worker.start([this, text = presented.line.text, lookup, game, callback = std::move(callback)] {
+        QList<ReaderApp::LineWord> words;
+        try {
+            words = lookup->LineWords(text, 0, game);
+        } catch (const std::exception&) {
+            words.clear();
+        }
+        QMetaObject::invokeMethod(this, [words, callback] { callback(words); }, Qt::QueuedConnection);
+    });
+}
+
+bool ReaderController::LineShown() const {
+    const auto& session = ReaderSession::Instance();
+    if (!session.IsActive() || !session.Profile().loaded || !session.Current() || session.CurrentChoices()) {
+        return false;
+    }
+    const PresentedLine& line = *session.Current();
+    // A script that reports no windows says nothing of a line's end either.
+    return line.line.window.isEmpty() || std::ranges::any_of(session.OnScreen(), [&line](const ReaderApp::ScreenText& text) {
+               return text.presented.backlog_id == line.backlog_id;
+           });
+}
+
+bool ReaderController::LineReadBefore() const {
+    return line_read_before && Reader::ConsoleTraits::HasNextChoice && LineShown();
+}
+
+void ReaderController::SkipToUnread() {
+    const int request = ++skip_request;
+    if (Reader::Emu::SkippingToUnread()) {
+        Reader::Emu::StopSkipToUnread();
+        return;
+    }
+    if (!(host.is_running && host.is_running())) {
+        return;
+    }
+    if (!LineReadBefore()) {
+        Notify(tr("This line is unread"));
+        return;
+    }
+    lookups->Close();
+    auto& session = ReaderSession::Instance();
+    session.AfterWrites([this, request, game = session.GameKey()] {
+        std::shared_ptr<const Reader::ReadLines> read;
+        try {
+            read = ReaderSession::Instance().Database().LinesRead(game);
+        } catch (const std::exception& error) {
+            LOG_ERROR(Frontend, "[Reader] Could not load the lines that were read: {}", error.what());
+            return;
+        }
+        QMetaObject::invokeMethod(
+            this,
+            [this, request, game, read] {
+                if (request == skip_request && ReaderSession::Instance().IsActive() &&
+                    ReaderSession::Instance().GameKey() == game) {
+                    LOG_INFO(Frontend, "[Reader] {} lines were read before", read->Size());
+                    Reader::Emu::SkipToUnread(read);
+                }
+            },
+            Qt::QueuedConnection);
+    });
+}
+
 void ReaderController::ReadRebuild() {
     using ReaderApp::WordWalk::Word;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -1271,18 +1507,12 @@ void ReaderController::ReadRebuild() {
         if (line->unknown.size() != line->spans.size() || now - line->known_at > 2000) {
             line->unknown.clear();
             line->common.clear();
-            const int skip_rank = ReaderSession::Instance().Settings().ReadSkipRank();
-            const int step_skip_rank = ReaderSession::Instance().Settings().ReadStepSkipRank();
-            const QStringList ignored = ReaderSession::Instance().Settings().IgnoredWords();
+            const LookupFlow::NewWordRule rule = LookupFlow::NewWordRule::Now();
             for (int i = 0; i < line->spans.size(); ++i) {
-                const ReaderApp::LookupResult& head = line->heads.at(i);
-                const bool not_in_anki = !head.expression.isEmpty() &&
-                                         !ignored.contains(ReaderApp::ReaderSettings::IgnoredWord(head.expression, head.reading)) &&
-                                         lookups->NotInAnki(text.presented, head, line->spans.at(i).first,
-                                                            line->spans.at(i).last) == 1;
-                const std::optional<qint64> rank = ReaderApp::DictionaryLookup::ShownRank(head.frequencies);
-                line->unknown.append(ReaderApp::WordWalk::New(not_in_anki, rank, skip_rank));
-                line->common.append(ReaderApp::WordWalk::Common(rank, step_skip_rank));
+                const LookupFlow::Judged judged = lookups->Judge(text.presented, line->heads.at(i), line->spans.at(i).first,
+                                                                 line->spans.at(i).last, rule);
+                line->unknown.append(judged.is_new);
+                line->common.append(judged.common);
             }
             line->known_at = now;
         }
@@ -1370,6 +1600,9 @@ void ReaderController::ReadFollow() {
 }
 
 void ReaderController::ReadLookup() {
+    if (opened->IsActive()) {
+        return; // the line has its own words out; the popup comes back with the last of them gone
+    }
     if (ReadingState() != ReadState::Text || read_at < 0 || read_at >= read_words.size()) {
         return;
     }
@@ -1529,6 +1762,19 @@ void ReaderController::MineSentence() {
 
 // ---- The pointer ----
 
+void ReaderController::OnGamePress(const QPointF& position) {
+    if (!ReaderSession::Instance().IsActive() || !Reader::Engine::Instance().ChoiceShown()) {
+        return;
+    }
+    RefreshPlaced();
+    for (const PlacedText& text : std::as_const(placed)) {
+        if (const int answer = text.AnswerAt(position); answer >= 0) {
+            Reader::Engine::Instance().MarkAnswer(answer);
+            return;
+        }
+    }
+}
+
 bool ReaderController::OnPointerPress(const QPointF& position, bool left_button) {
     ReadPointerUsed(nullptr); // a pointer's button: reading with the d-pad is over
     hover_timer.stop();
@@ -1552,6 +1798,17 @@ bool ReaderController::OnPointerPress(const QPointF& position, bool left_button)
     // The picture may have moved since the last look.
     RefreshPlaced();
     const PlacedText::Hit hit = HitAt(position);
+    if (opened->IsActive() && !lookups->IsOpen() && hit.kind != PlacedText::HitKind::Character) {
+        // A click on a word looks it up in the open line too; beside the words it closes the line.
+        opened->Close();
+        down.kind = DownKind::Swallow;
+        return true;
+    }
+    if (voice->On() && !lookups->IsOpen() && hit.kind != PlacedText::HitKind::Character) {
+        voice->End(); // beside the words: a press like a button's
+        down.kind = DownKind::Swallow;
+        return true;
+    }
     const bool pressing = PlayingByPresses();
     down.at = QDateTime::currentMSecsSinceEpoch();
     if (hit.kind == PlacedText::HitKind::Outside) {
@@ -1571,21 +1828,27 @@ bool ReaderController::OnPointerPress(const QPointF& position, bool left_button)
         }
         return false;
     }
-    // A press that begins inside a text box is the reader's: looking a word up cannot
-    // advance the text or pick an answer.
+    // A press that begins inside a text box is the reader's: looking a word up cannot advance the
+    // text. An answer of a game with a mouse is picked by a click, and looked up by a long press.
     down.presented = hit.text->presented;
     down.rows = hit.text->rows;
+    const auto& line = down.presented.line;
+    const bool clicked = !pressing && line.IsChoice() && !line.IsMenu() && Mouse().present && Mouse().present();
     if (hit.kind == PlacedText::HitKind::Character) {
         down.kind = DownKind::Character;
         down.offset = hit.glyph->offset;
         down.near_x = hit.glyph->drawn.left();
         down.rows = RowOf(*hit.text, *hit.glyph);
-        if (pressing && down.presented.line.IsChoice()) {
+        if (clicked) {
+            down.kind = DownKind::ClickAnswer;
+        } else if (pressing && down.presented.line.IsChoice()) {
             // Touch play: an answer picked (a long press still looks its word up).
             down.kind = DownKind::Answer;
             down.answer = static_cast<int>(
                 down.presented.line.text.left(down.offset).count(QLatin1Char('\n')));
         }
+    } else if (clicked) {
+        down.kind = DownKind::ClickAnswer; // the box is as wide as the widest answer: beside a shorter one's words
     } else if (pressing && !down.presented.line.IsChoice()) {
         down.kind = DownKind::GoOn; // in a message's box beside its words
     } else {
@@ -1676,6 +1939,17 @@ void ReaderController::OnPointerRelease(const QPointF&) {
             break;
         }
         [[fallthrough]];
+    case DownKind::ClickAnswer:
+        if (released.kind == DownKind::ClickAnswer && (!held || released.offset < 0)) {
+            // The answer is picked whether or not a popup is up: resting on the word may have opened it.
+            hover_timer.stop();
+            resting.reset();
+            lookups->Close();
+            OnGamePress(released.position);
+            Mouse().click(released.position);
+            break;
+        }
+        [[fallthrough]];
     case DownKind::Character:
         hovered_line = released.presented.backlog_id;
         hovered_offset = released.offset;
@@ -1689,6 +1963,11 @@ void ReaderController::OnPointerRelease(const QPointF&) {
     case DownKind::None:
         break;
     }
+}
+
+ReaderController::GameMouse& ReaderController::Mouse() {
+    static GameMouse mouse;
+    return mouse;
 }
 
 bool ReaderController::PlayingByPresses() const {
@@ -2017,6 +2296,7 @@ void ReaderController::SyncWindows() {
         overlay->setGeometry(global);
     }
     if (geometry_changed || picture != last_picture) {
+        opened->Close(true); // its letters are cut for the size before
         last_picture = picture;
         // The picture's place in the window changes with the window's size or core layout.
         RefreshPlaced();

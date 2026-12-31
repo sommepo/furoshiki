@@ -3,7 +3,7 @@
 
 // The settings panels that change or delete a reader's data, on real files in a folder of the
 // test's own: dictionaries imported, replaced, put in another order and deleted, the
-// recommended downloads offered, and save states deleted. Runs without a screen
+// recommended downloads offered, and save states deleted. The Game menu's keys and lists too. Runs without a screen
 // (QT_QPA_PLATFORM=offscreen).
 
 #include <cstdio>
@@ -16,6 +16,8 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QMouseEvent>
+#include <QPointer>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTcpServer>
@@ -32,6 +34,7 @@
 #include "order_history.h"
 #include "reader/desktop/recommended_dictionaries.h"
 #include "saves_panel.h"
+#include "section_menu.h"
 #include "state_trash.h"
 
 namespace {
@@ -599,6 +602,121 @@ void TestJitenList() {
     qunsetenv("READER_HOME_JITEN");
 }
 
+/// The Game menu: sections that stop at both ends, a list in the rows' place, and a menu that
+/// stays up when what a row did gives it its rows again.
+void TestSectionMenu(QWidget& window) {
+    Home::ChoicePicker::Colours colours;
+    colours.card = Qt::black;
+    colours.txt = colours.sel = colours.dim = colours.accent = colours.rule = Qt::white;
+    colours.blur = false;
+    QPointer<Home::SectionMenu> menu;
+    bool on = false;
+    int resumed = 0, loaded = 0;
+    std::function<std::vector<Home::MenuSection>()> rows;
+    std::function<void()> slots_list = [&] {
+        menu->ShowList(QStringLiteral("Load state"), {QStringLiteral("‹ Game"), QStringLiteral("Slot 1  ·  Today  ·  Quick load")}, 1,
+                       [&](int index) { index == 1 ? static_cast<void>(++loaded) : menu->SetSections(rows()); }, QStringLiteral("A note"));
+    };
+    rows = [&] {
+        std::vector<Home::MenuSection> out{
+            {QStringLiteral("Game"),
+             {{QStringLiteral("Resume"), {}, false, [&] { ++resumed; }},
+              {QStringLiteral("Fast forward"), on ? QStringLiteral("ON") : QStringLiteral("OFF"), false,
+               [&] {
+                   on = !on;
+                   menu->SetSections(rows());
+               }},
+              {QStringLiteral("Load state"), {}, true, slots_list}}},
+            {QStringLiteral("Reading"), {}},
+            {QStringLiteral("Quit"), {{QStringLiteral("Quit game"), {}, true, {}}}}};
+        for (int i = 1; i <= 12; ++i) {
+            out[1].rows.push_back({QStringLiteral("Row %1").arg(i), {}, false, {}});
+        }
+        return out;
+    };
+    const auto run = [] { Until([] { return false; }, 30); };
+    const auto open = [&](const char* section, const char* row) {
+        delete menu;
+        menu = Home::SectionMenu::Open(&window, colours, rows(), QString::fromUtf8(section), QString::fromUtf8(row));
+    };
+    const auto said = [&](const char* what) { return menu != nullptr && menu->Said() == QString::fromUtf8(what); };
+
+    open("", "");
+    CHECK(said("Game › Resume"));
+    menu->Key(Qt::Key_Left); // no section before the first
+    CHECK(said("Game › Resume"));
+    menu->Key(Qt::Key_Right);
+    CHECK(said("Reading › Row 1"));
+    menu->Key(Qt::Key_Up); // round to the last row, past what the card shows
+    CHECK(said("Reading › Row 12"));
+    menu->Key(Qt::Key_PageDown);
+    menu->Key(Qt::Key_E); // none after the last
+    CHECK(said("Quit › Quit game"));
+    CHECK(!menu->grab().isNull());
+
+    // A switch: the menu stays where it is, with what it stands at now.
+    open("", "Fast forward");
+    menu->Key(Qt::Key_Return);
+    CHECK(menu->Leaving());
+    run();
+    CHECK(menu != nullptr && !menu->Leaving() && said("Game › Fast forward · ON"));
+
+    // A list in the rows' place; its way back is Escape, or Left, and goes to its row.
+    menu->Key(Qt::Key_Down);
+    menu->Key(Qt::Key_Return);
+    run();
+    CHECK(said("Load state › Slot 1 · Today  ·  Quick load") && menu->InList());
+    CHECK(!menu->grab().isNull());
+    menu->Key(Qt::Key_Right); // a list has no sections to change
+    CHECK(menu->InList());
+    menu->Key(Qt::Key_Escape);
+    run();
+    CHECK(said("Game › Load state") && !menu->InList() && !menu->Leaving());
+    menu->Key(Qt::Key_Return);
+    run();
+    Until([] { return false; }, 300);
+    menu->Key(Qt::Key_Left);
+    run();
+    CHECK(said("Game › Load state"));
+    CHECK(loaded == 0);
+
+    // What is taken from a list does it once, and the menu goes.
+    menu->Key(Qt::Key_Return);
+    run();
+    menu->Key(Qt::Key_Return);
+    menu->Key(Qt::Key_Return);
+    CHECK(Until([&] { return menu == nullptr; }, 2000));
+    CHECK(loaded == 1 && resumed == 0);
+
+    // Escape in a section leaves; a section that is not there opens at the first.
+    open("Nothing", "");
+    CHECK(said("Game › Resume"));
+    menu->Key(Qt::Key_Escape);
+    CHECK(Until([&] { return menu == nullptr; }, 2000));
+    CHECK(resumed == 0);
+
+    // The mouse: a section, a row, and a click beside the card. The card is 740 by 458 in the
+    // middle of a window of 1280 by 720; its rows are 44 high, under a head of 56 and an edge of 5.
+    const auto press = [&](double x, double y) {
+        const QPointF at(270 + x, 131 + y);
+        QMouseEvent event(QEvent::MouseButtonPress, at, menu->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(menu, &event);
+    };
+    const auto row = [](int index) { return 56 + 5 + 44 * (index + 0.5); };
+    open("", "");
+    press(90, row(1));
+    CHECK(said("Reading › Row 1") && !menu->Leaving());
+    press(90, row(0));
+    press(400, row(2));
+    run();
+    CHECK(said("Load state › Slot 1 · Today  ·  Quick load"));
+    press(90, row(2)); // out of the list, to another section
+    CHECK(said("Quit › Quit game") && !menu->InList());
+    press(-40, 100);
+    CHECK(menu->Leaving());
+    CHECK(Until([&] { return menu == nullptr; }, 2000));
+}
+
 int main(int argc, char** argv) {
     QTemporaryDir folder;
     // Everything the program would keep goes into the test's own folder.
@@ -631,6 +749,7 @@ int main(int argc, char** argv) {
     TestReplacements();
     TestRecommended();
     TestStates(window, place);
+    TestSectionMenu(window);
     TestDictionaries(window, place);
     if (failures > 0) {
         std::fprintf(stderr, "%d checks failed\n", failures);

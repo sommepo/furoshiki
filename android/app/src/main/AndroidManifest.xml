@@ -115,6 +115,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Gives the first display the keys again after a touch on the second one, over another app. -->
+        <activity
+            android:name=".KeysActivity"
+            android:taskAffinity=""
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <!-- The launcher's way in, one alias a colour of the icon, one enabled (AppIcon.kt).
              home/tools/icon.py writes them from home/icon/icon.json. -->
         <!-- [icons -->

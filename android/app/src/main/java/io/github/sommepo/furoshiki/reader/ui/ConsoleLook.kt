@@ -37,8 +37,34 @@ object ConsoleLook {
 
     fun entry(density: Float, first: Boolean, head: View): Drawable? = look.entry(density, first, head)
 
-    fun drawPointer(canvas: Canvas, paint: Paint, x: Float, y: Float, size: Float) =
-        look.drawPointer(canvas, paint, x, y, size)
+    /** The console's pointer; in a game played with a mouse, the usual mouse arrow. */
+    fun drawPointer(canvas: Canvas, paint: Paint, x: Float, y: Float, size: Float) {
+        if (io.github.sommepo.furoshiki.Places.hasMouse(Console.KEY)) {
+            drawArrow(canvas, paint, x, y, size)
+        } else {
+            look.drawPointer(canvas, paint, x, y, size)
+        }
+    }
+
+    /** The mouse arrow with its tip at the place it points at, as the desktop's Style::DrawArrow. */
+    private fun drawArrow(canvas: Canvas, paint: Paint, x: Float, y: Float, size: Float) {
+        val unit = size * 0.8f / 19
+        val arrow = android.graphics.Path()
+        ARROW.forEachIndexed { at, (dx, dy) ->
+            if (at == 0) arrow.moveTo(x + dx * unit, y + dy * unit) else arrow.lineTo(x + dx * unit, y + dy * unit)
+        }
+        arrow.close()
+        val pen = Paint(Paint.ANTI_ALIAS_FLAG)
+        pen.color = android.graphics.Color.WHITE
+        canvas.drawPath(arrow, pen)
+        pen.style = Paint.Style.STROKE
+        pen.strokeWidth = unit * 1.2f
+        pen.strokeJoin = Paint.Join.ROUND
+        pen.color = android.graphics.Color.BLACK
+        canvas.drawPath(arrow, pen)
+    }
+
+    private val ARROW = listOf(0f to 0f, 0f to 16f, 3.8f to 12.6f, 6.3f to 18.4f, 8.8f to 17.3f, 6.3f to 11.7f, 11.4f to 11.7f)
 
     /** Standalone reader screens whose toolbar titles omit the "Settings · " prefix. */
     private val OWN_HEADER = setOf("ReaderStatsActivity", "ReaderBacklogActivity", "ReaderStartActivity")

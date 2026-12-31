@@ -1,0 +1,22 @@
+{
+ "title": "Fate/hollow ataraxia",
+ "english": "Fate/hollow ataraxia",
+ "ids": [
+  "PCSG00386"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v50",
+ "jiten": 114116,
+ "jiten_note": "Jiten's deck is the 2005 PC game; the Vita game is its all-ages edition.",
+ "anilist": null,
+ "guide": null,
+ "jiten_figures": {
+  "difficulty": 3.55,
+  "words": 394442,
+  "decks": [
+   114116
+  ],
+  "fetched": "2026-12-30"
+ }
+}

@@ -60,13 +60,13 @@ constexpr ListConsole ListConsoles[] = {
     // The PC engines' cores (IsPcEngine): their game IDs are names such as RANCE01.
     {"system4", "System 4", "system4"}, {"bgi", "BGI", "bgi"}, {"lucifen", "Lucifen", "lucifen"},
     {"nscripter", "NScripter", "nscripter"},
+    {"siglus", "Siglus", "siglus"},
+    {"pc98", "PC-98", "pc98"},
 #ifndef HOME_PUBLIC
     {"kirikiri", "KiriKiri", "kirikiri"},
     {"catsystem2", "CatSystem2", "catsystem2"},
-    {"siglus", "Siglus", "siglus"},
     {"switch", "Switch", "switch"},
     {"saturn", "Saturn", "saturn"},
-    {"pc98", "PC-98", "pc98"},
 #endif
 };
 
@@ -641,8 +641,15 @@ private:
             // The lists are here: their engine scripts first, so that a game found without a
             // script of its own is read by its engine's.
             QTimer::singleShot(0, &context, [this] {
+                if (!work.busy && !InstallEngines()) {
+                    RefreshNames();
+                }
+            });
+        }
+        if (std::exchange(names_due, false)) {
+            QTimer::singleShot(0, &context, [this] {
                 if (!work.busy) {
-                    InstallEngines();
+                    RefreshNames();
                 }
             });
         }
@@ -755,9 +762,46 @@ private:
             if (*installed > 0 && scripts_changed) {
                 scripts_changed();
             }
+            names_due = !cancelled;
         });
         Next();
         return true;
+    }
+
+    /// Fetches the names dictionaries of the scripts installed from the lists that are missing or
+    /// not as the lists have them now. A game's start puts a newer one into the dictionaries. A
+    /// failure is logged and tried again with the next lists.
+    void RefreshNames() {
+        if (!problems.isEmpty()) {
+            return; // a list could not be fetched: most likely nothing can
+        }
+        const AnyGameId any;
+        Scripts::Folder folder(ReaderUi::ReaderBridge::UserProfileDirectory());
+        QList<std::pair<Scripts::Entry, QUrl>> wanted;
+        QSet<QString> files;
+        for (auto list = lists.cbegin(); list != lists.cend(); ++list) {
+            for (const Scripts::Entry& entry : list->index.entries) {
+                if (entry.names && !files.contains(entry.names->file) && !folder.Recorded(entry.id).isEmpty() && folder.NeedsNames(entry)) {
+                    files.insert(entry.names->file);
+                    wanted.append({entry, list->url});
+                }
+            }
+        }
+        if (wanted.isEmpty()) {
+            return;
+        }
+        Begin(QStringLiteral("Updating names"), static_cast<int>(wanted.size()));
+        for (const auto& [entry, url] : wanted) {
+            queue.push_back({url.resolved(QUrl(entry.names->file)), [this, entry](const std::optional<QByteArray>& bytes, const QString& error) {
+                                 QString why = error;
+                                 Scripts::Folder here(ReaderUi::ReaderBridge::UserProfileDirectory());
+                                 if (!bytes || !here.InstallNames(entry, *bytes, &why)) {
+                                     LOG_WARNING(Frontend, "[Reader] Names of {}: {}", entry.id.toStdString(), why.toStdString());
+                                 }
+                                 Step();
+                             }});
+        }
+        Next();
     }
 
     std::optional<std::pair<Scripts::Entry, QUrl>> EntryOf(const QString& id) const {
@@ -919,6 +963,7 @@ private:
     bool stale{true};
     bool fetched{};
     bool engines_due{}; ///< The lists were fetched and their engine scripts not yet looked at
+    bool names_due{};   ///< The engine scripts of the fetched lists are in, and their names dictionaries not yet looked at
 };
 
 } // namespace

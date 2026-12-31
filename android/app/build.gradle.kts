@@ -180,6 +180,8 @@ val scriptFolders = listOf(
     "vita3k/reader/profiles", "melonds/reader/profiles",
     "xsystem4-upstream/reader/profiles", "openbgi/reader/profiles", "lucifen/reader/profiles",
     "nscripter/reader/profiles",
+    "siglus/reader/profiles",
+    "np2kai/reader/profiles",
 )
 
 // The games' names dictionaries (tools/titles.py: docs/titles.md), made from titles/, which the
@@ -272,6 +274,11 @@ val readerFront = tasks.register<Sync>("readerFront") {
     from(File(repository, "shared/art")) {
         into("front")
         include("catalogues.json", "preview.json")
+    }
+    // The games that VN Guide has a guide for (tools/guides-index.py), for VnGuides.kt.
+    from(File(repository, "shared/guides")) {
+        into("front")
+        include("vn_guides.json")
     }
     // Setting group definitions for console pages (cores/setting_groups.json), shared with desktop.
     from(File(repository, "cores")) {

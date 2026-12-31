@@ -55,6 +55,11 @@
     return CASE_METRICS[consoleKeyOf(row)] || {hs: 0.90, plastic: '#1a2234'};
   }
 
+  /** The game that is held in play behind the page. */
+  function isHeld(row) {
+    return typeof state !== 'undefined' && !!state.playing && state.playing.path === row.game.path;
+  }
+
   function readLayout() {
     try {
       const saved = localStorage.getItem('library_layout');
@@ -424,6 +429,29 @@
     return {pct, readText, jitenText, jitenColor, jpSub, hoursText};
   }
 
+  /**
+   * Everything a game's page says of it, for each place that shows one: the full page here, the panel
+   * beside a short shelf, and the second display's card (hand.js).
+   */
+  function factsOf(row) {
+    const st = statsSummaryOf(row), game = row.game;
+    const gid = typeof shownId === 'function' ? shownId(game) : (game.id || '');
+    const sys = typeof tabName === 'function' ? tabName(game.console, game.system) : '';
+    const engine = game.engine && game.engine !== game.system ? ' · ' + game.engine : '';
+    const started = !!st.readText && st.readText !== 'Not started';
+    // The summary of its title record: with Japanese titles first the Japanese one where there is
+    // one (Wikipedia's lead, credited as its licence asks).
+    const rec = typeof recordOf === 'function' ? recordOf(game) : null;
+    const japanese = typeof japaneseTitles === 'function' && japaneseTitles() && !!rec?.summary_ja;
+    return {
+      ...st, started, sys,
+      where: `${sys}${engine}${gid ? ' · ' + gid : ''}`,
+      readShort: st.readText.replace(/ ch$/, '') + (st.pct >= 0 ? ` · ${st.pct}%` : ''),
+      statsText: started ? `${st.readText}${st.pct >= 0 ? ' (' + st.pct + '%)' : ''}${st.hoursText ? ' · ' + st.hoursText : ''}` : '',
+      japanese, summary: (japanese ? rec.summary_ja : rec?.summary) || '',
+    };
+  }
+
   /** How the game is read, as front.js draws it on the default rows; with its words when `words`. */
   function readOf(row, words) {
     const read = row.read || 'unset';
@@ -436,6 +464,7 @@
       span.append(stateMark(row.game, 'neo-mark'));
       if (words) span.append(document.createTextNode('Saved state'));
     }
+    if (isHeld(row)) span.append(Object.assign(document.createElement('b'), {className: 'neo-held', textContent: words ? 'Now playing' : ''}));
     return span;
   }
 
@@ -496,9 +525,10 @@
     // A short screen (a phone on its side) keeps less room above and between shelves; a shelf
     // beside the game's panel keeps only room for the marks over its spines (no popup there).
     const short = !isDual() && innerHeight < 440;
+    // With a second display the shelf has the whole of this one: no popup over it, and little room under it.
     const row = short ? 40 : SHELF_ROW;
-    const head = above ?? (isDual() ? 24 : short ? 56 : 112);
-    const room = Math.max(160, H - head - 42);
+    const head = above ?? (isDual() ? 28 : short ? 56 : 112);
+    const room = Math.max(160, H - head - (isDual() ? 8 : 42));
     const most = 600;
     const width = (h, k) => k * (spineWidth(h) + SHELF_GAP) + h * 0.26;
     let best = null;
@@ -527,7 +557,7 @@
     // The window's size tells whether a kept shelf still fits (kept from its resize events:
     // reading innerWidth here laid out the page).
     const w = winSize.w, hh = winSize.h;
-    const key = N.rowsSig + '|' + N.rows.map(r => spineImgUrl(r) + ' ' + coverImgUrl(r) + ' ' + statsSummaryOf(r).jitenColor).join('|');
+    const key = N.rowsSig + '|' + (typeof state !== 'undefined' && state.playing?.path || '') + '|' + N.rows.map(r => spineImgUrl(r) + ' ' + coverImgUrl(r) + ' ' + statsSummaryOf(r).jitenColor).join('|');
     const kept = shelfCache.get(key);
     if (kept && kept.w === w && kept.h === hh) {
       shelfCache.delete(key);
@@ -547,7 +577,7 @@
         it.pull = it.from = it.to = 0;
         it.start = 0;
       }
-      if (N.side) pickShelf(shelfChosen());
+      if (N.side || isDual()) pickShelf(shelfChosen());
       return;
     }
     N.hostEl.innerHTML = '';
@@ -613,7 +643,7 @@
       const cUrl = coverImgUrl(row);
 
       const slot = document.createElement('div');
-      slot.className = 'neo-slot' + (row.game.missing ? ' missing' : '');
+      slot.className = 'neo-slot' + (row.game.missing ? ' missing' : '') + (isHeld(row) ? ' playing' : '');
       slot.style.width = sw + 'px';
       slot.style.height = h + 'px';
       slot.style.bottom = (42 + (fit.rows - 1 - shelf) * (maxH + fit.row)) + 'px';
@@ -720,7 +750,8 @@
     // the first Japanese text of the page (loading its font).
     setTimeout(() => { if (N.shelfItems === built && built.length && !N.popVis) renderPopupContent(0); }, 300);
     shelfCache.set(key, {w, h: hh, vp: root, items: built, fit, hostW: N.hostW, hostH: N.hostH, side: N.side, panel: N.shelfPanel});
-    if (N.side) pickShelf(shelfChosen());
+    // The game shown beside the shelf, or on the second display, is out of the row from the start.
+    if (N.side || isDual()) pickShelf(shelfChosen());
     while (shelfCache.size > SHELVES_KEPT) shelfCache.delete(shelfCache.keys().next().value);
 
     // Touch-scrub smoothly across spines.
@@ -807,27 +838,21 @@
     if (cUrl && p.img.getAttribute('src') !== cUrl) p.img.src = cUrl;
     p.fallback.style.display = cUrl ? 'none' : 'flex';
     p.fallback.textContent = row.title;
-    const st = statsSummaryOf(row);
-    const sys = typeof tabName === 'function' ? tabName(row.game.console, row.game.system) : '';
-    const gid = typeof shownId === 'function' ? shownId(row.game) : (row.game.id || '');
-    p.id.textContent = `${sys}${gid ? ' · ' + gid : ''}`;
+    const st = factsOf(row);
+    p.id.textContent = st.where;
     p.id.append(readOf(row, true));
     p.title.textContent = row.title;
     p.jiten.textContent = st.jitenText || '';
     p.jiten.style.color = st.jitenColor || '';
     p.jiten.hidden = !st.jitenText;
-    const started = st.readText && st.readText !== 'Not started';
     p.el.classList.toggle('missing', !!row.game.missing);
-    p.stats.textContent = started ? `${st.readText}${st.pct >= 0 ? ' (' + st.pct + '%)' : ''}${st.hoursText ? ' · ' + st.hoursText : ''}` : '';
-    p.stats.hidden = !started;
+    p.stats.textContent = st.statsText;
+    p.stats.hidden = !st.started;
     p.bar.style.width = (st.pct >= 0 ? st.pct : 0) + '%';
     p.go.textContent = row.go || 'Start';
     p.also.hidden = !row.alsoAct;
     p.also.textContent = row.also || 'Game settings';
-    // The summary as on the game page: the Japanese one with Japanese titles first, credited.
-    const rec = typeof recordOf === 'function' ? recordOf(row.game) : null;
-    const japanese = typeof japaneseTitles === 'function' && japaneseTitles() && !!rec?.summary_ja;
-    const summary = (japanese ? rec.summary_ja : rec?.summary) || '';
+    const {summary, japanese} = st;
     p.summary.textContent = summary;
     p.summary.lang = japanese ? 'ja' : '';
     p.summary.hidden = !summary;
@@ -920,7 +945,7 @@
 
     N.rows.forEach((row, idx) => {
       const rowEl = document.createElement('div');
-      rowEl.className = 'neo-stage-row' + (idx === N.stageIdx ? ' on' : '') + (row.game.missing ? ' missing' : '');
+      rowEl.className = 'neo-stage-row' + (idx === N.stageIdx ? ' on' : '') + (row.game.missing ? ' missing' : '') + (isHeld(row) ? ' playing' : '');
 
       const laid = document.createElement('div');
       laid.className = 'neo-laid-spine';
@@ -1037,7 +1062,7 @@
       const sUrl = spineImgUrl(row);
 
       const slot = document.createElement('div');
-      slot.className = 'neo-flow-slot' + (row.game.missing ? ' missing' : '');
+      slot.className = 'neo-flow-slot' + (row.game.missing ? ' missing' : '') + (isHeld(row) ? ' playing' : '');
       slot.style.width = w + 'px';
       slot.style.height = h + 'px';
       slot.style.marginLeft = (-w / 2) + 'px';
@@ -1199,12 +1224,9 @@
     }
 
     // Populate single-screen hero metadata column (never truncating game title).
-    const st = statsSummaryOf(row);
-    const sys = typeof tabName === 'function' ? tabName(row.game.console, row.game.system) : '';
-    const gid = typeof shownId === 'function' ? shownId(row.game) : (row.game.id || '');
-    const engine = row.game.engine && row.game.engine !== row.game.system ? ' · ' + row.game.engine : '';
+    const st = factsOf(row);
     const heroId = document.getElementById('neo-hero-id');
-    heroId.textContent = `${sys}${engine}${gid ? ' · ' + gid : ''}`;
+    heroId.textContent = st.where;
     heroId.append(readOf(row, true));
     document.getElementById('neo-hero-title').textContent = row.title;
     const jpEl = document.getElementById('neo-hero-jp');
@@ -1218,15 +1240,10 @@
     document.getElementById('neo-hero-bar-fill').style.width = fill + '%';
     // Nothing read yet: no line at all (the Start button says as much).
     const statsEl = document.getElementById('neo-hero-stats');
-    const started = st.readText && st.readText !== 'Not started';
-    statsEl.textContent = started ? `${st.readText}${st.pct >= 0 ? ' (' + st.pct + '%)' : ''}${st.hoursText ? ' · ' + st.hoursText : ''}` : '';
-    statsEl.style.display = started ? '' : 'none';
-    // What the game is about, where its title record has a summary (titles/summaries). With
-    // Japanese titles first, the Japanese one where there is one (Wikipedia's lead, credited as
-    // its licence asks).
-    const rec = typeof recordOf === 'function' ? recordOf(row.game) : null;
-    const japanese = typeof japaneseTitles === 'function' && japaneseTitles() && !!rec?.summary_ja;
-    const summary = (japanese ? rec.summary_ja : rec?.summary) || '';
+    statsEl.textContent = st.statsText;
+    statsEl.style.display = st.started ? '' : 'none';
+    // What the game is about, where its title record has a summary (titles/summaries).
+    const {summary, japanese} = st;
     const sumEl = document.getElementById('neo-hero-summary');
     sumEl.textContent = summary;
     sumEl.lang = japanese ? 'ja' : '';
@@ -1583,7 +1600,7 @@
       const cur = page();
       const gameRows = cur.rows.filter(r => r.game);
       const ja = typeof japaneseTitles === 'function' && japaneseTitles() ? '1' : '0';
-      const sig = `${N.layout}|${cur.key}|${isDual() ? '2' : '1'}|${isTall() ? 'T' : 'W'}|${ja}|${gameRows.map(r => `${r.id}:${r.read}:${r.title}:${r.cover || ''}:${r.spine || ''}:${r.go || ''}:${r.game?.chars || 0}:${r.game?.activeMs || 0}:${r.game?.state || 0}:${r.game?.unavailable ? 1 : 0}${r.game?.missing ? 'm' : ''}`).join(',')}`;
+      const sig = `${N.layout}|${cur.key}|${isDual() ? '2' : '1'}|${isTall() ? 'T' : 'W'}|${ja}|${gameRows.map(r => `${r.id}:${r.read}:${r.title}:${r.cover || ''}:${r.spine || ''}:${r.go || ''}:${isHeld(r) ? 'p' : ''}:${r.game?.chars || 0}:${r.game?.activeMs || 0}:${r.game?.state || 0}:${r.game?.unavailable ? 1 : 0}${r.game?.missing ? 'm' : ''}`).join(',')}`;
       buildConhead();
       if (sig !== N.rowsSig) {
         const reopenId = N.fsOpen ? N.rows[N.fsIdx]?.id : null;
@@ -1602,6 +1619,9 @@
           if (nextIdx >= 0) openHero(nextIdx);
           else closeHero();
         }
+      } else if (N.layout === 'shelf-neo' && N.active < 0 && (N.side || isDual())) {
+        // Back from another page: the game shown beside the shelf is taken out of the row again.
+        pickShelf(shelfChosen());
       }
       startLoop();
     },
@@ -1629,17 +1649,19 @@
       }
       return false;
     },
-    remote(kind) {
+    /** What a game's page says of it (factsOf), for the second display's card. */
+    facts: factsOf,
+    /** Takes the game at [index] of the page's rows in hand, as the layout in use does; false where no Neo layout is. */
+    take(index) {
       if (!isNeoActiveNow()) return false;
-      if (kind === 'go') {
-        if (N.fsOpen) {
-          N.rows[N.fsIdx]?.act?.();
-          return true;
-        }
-        const idx = N.layout === 'shelf-neo' ? N.active : N.layout === 'stage-neo' ? N.stageIdx : N.flowIdx;
-        if (idx >= 0) { openHero(idx); return true; }
-      }
-      return false;
+      // By its id: the page's rows are made again without the shelf being drawn again.
+      const id = page().rows[index]?.id, idx = N.rows.findIndex(row => row.id === id);
+      if (idx < 0) return false;
+      if (N.fsOpen) openHero(idx);
+      else if (N.layout === 'shelf-neo') pickShelf(idx);
+      else if (N.layout === 'stage-neo') selectStageRow(idx);
+      else flowTo(idx);
+      return true;
     },
     key(name) {
       if (!isNeoActiveNow()) return false;

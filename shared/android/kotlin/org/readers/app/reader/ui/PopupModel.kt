@@ -168,6 +168,8 @@ object PopupModel {
                     say("reading", card.reading)
                     say("romaji", card.romaji)
                     say("role", card.role)
+                    say("voice", card.voice)
+                    card.facts.forEach { (name, value) -> say(name, value) }
                     say("about", card.about)
                     say("image", NamesDictionaries.picture(entry.dictionary, card.image))
                 }

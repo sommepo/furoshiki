@@ -77,6 +77,41 @@ class ResumeNotesTest {
         }
     }
 
+    /** Home, or another app in front: the place is saved by itself, unless there is a reason not to. */
+    @Test
+    fun aGameLeftWithoutBeingQuitKeepsItsPlace() {
+        fun left(
+            away: Boolean = true, ending: Boolean = false, undecided: Boolean = false, busy: Boolean = false,
+            older: Boolean = false, played: Long = 5 * 60_000L,
+        ) = ResumeNotes.left(away, ending, undecided, busy, older, played)
+        assertEquals(ResumeNotes.Left.SAVE, left())
+        assertEquals("one of the app's own screens, or back already", ResumeNotes.Left.LEAVE, left(away = false))
+        assertEquals("quitting saves it itself", ResumeNotes.Left.LEAVE, left(ending = true))
+        assertEquals("the kept place is not decided on", ResumeNotes.Left.LEAVE, left(undecided = true))
+        assertEquals("the core is at another state", ResumeNotes.Left.WAIT, left(busy = true))
+        assertEquals("nothing played yet", ResumeNotes.Left.LEAVE, left(played = 10_000))
+        assertEquals("a look at the title costs no kept place", ResumeNotes.Left.LEAVE, left(older = true))
+        assertEquals("but an evening's play replaces it", ResumeNotes.Left.SAVE, left(older = true, played = 60 * 60_000L))
+    }
+
+    /**
+     * The note of a game that was left and played on: a save made in the game since is newer than
+     * the state, which is then not offered.
+     */
+    @Test
+    fun aPlaceKeptAsTheGameWasLeftIsNotOfferedOverANewerSave() {
+        val path = "/games/a.iso"
+        fun offered(note: Long, saves: Long) = ResumeNotes.decide(true, path, note, path, true, saves, 9000)
+        // Stood still: what the core wrote down just after belongs to the place.
+        val still = ResumeNotes.savesAsLeft(before = 1000, after = 5000, still = true)
+        assertEquals(ResumeNotes.Resume.OFFER, offered(still, 5000))
+        // Played on while the note was written, and saved in the game.
+        val played = ResumeNotes.savesAsLeft(before = 1000, after = 8000, still = false)
+        assertEquals(ResumeNotes.Resume.MANUAL, offered(played, 8000))
+        // Left, back, saved in the game, and ended by Android: the note is older than the save.
+        assertEquals(ResumeNotes.Resume.MANUAL, offered(still, 20_000))
+    }
+
     @Test
     fun aNoteKeepsWhereTheSavesAre() {
         val spots = "2\tULJM05887\t/saves/PSP/SAVEDATA\n1\t\t/saves/card.bin\n"

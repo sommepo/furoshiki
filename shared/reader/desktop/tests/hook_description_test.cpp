@@ -182,3 +182,55 @@ reader.hooks{
     REQUIRE(game.events.size() == 2);
     CHECK(game.events[1].text == "明日は");
 }
+
+TEST_CASE("the text after a choice says which answer was marked last", "[engine][choices]") {
+    Game game;
+    const auto choice = [](const std::string& text) { Game::Run("reader.emit{channel='choice', window='menu', text='" + text + "'}"); };
+    const auto line = [](const std::string& text) { Game::Run("reader.emit{window='message', text='" + text + "'}"); };
+    const auto last = [&] { return game.events.back().answered; };
+    line("Go?");
+    CHECK_FALSE(last());
+    choice("yes\\nno");
+    CHECK_FALSE(last());
+    Game::Run("reader.cursor(0)");
+    Game::Run("reader.cursor(1)");
+    Game::Run("reader.cursor(nil)");
+    line("No, then.");
+    CHECK(last() == 1);
+    line("Well.");
+    CHECK_FALSE(last());
+
+    SECTION("a script that reports no cursor") {
+        choice("a\\nb");
+        choice("c\\nd");
+        CHECK(last() == -1);
+        line("So.");
+        CHECK(last() == -1);
+        // The player pressed the pointer on an answer.
+        choice("e\\nf");
+        Reader::Engine::Instance().MarkAnswer(1);
+        line("F it is.");
+        CHECK(last() == 1);
+        // Pressing on when no choice is open answers nothing.
+        Reader::Engine::Instance().MarkAnswer(0);
+        choice("g\\nh");
+        line("So.");
+        CHECK(last() == -1);
+        // The game's cursor is surer than where the press was.
+        choice("i\\nj");
+        Game::Run("reader.cursor(0)");
+        Reader::Engine::Instance().MarkAnswer(1);
+        line("So.");
+        CHECK(last() == 0);
+    }
+    SECTION("a state loaded while the choice is up: it was not answered") {
+        choice("a\\nb");
+        Game::Run("reader.cursor(1)");
+        const u64 before = Reader::Engine::Instance().StatesLoaded();
+        Reader::Engine::Instance().OnStateLoaded();
+        CHECK(Reader::Engine::Instance().StatesLoaded() == before + 1);
+        line("Elsewhere.");
+        CHECK_FALSE(last());
+        CHECK(game.events.back().states_loaded == before + 1);
+    }
+}

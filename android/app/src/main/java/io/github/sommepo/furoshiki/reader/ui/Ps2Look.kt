@@ -46,6 +46,7 @@ object Ps2Look : ConsoleLook.Look {
             val area = RectF(bounds)
             val one = max(1f, density)
             paint.style = Paint.Style.FILL
+            paint.color = argb(255, 0, 0, 0) // else the last stroke of the drawing before thins it
             paint.shader = LinearGradient(
                 area.left, area.top, area.right, area.bottom,
                 argb(255, 8, 12, 34), argb(255, 2, 3, 12), Shader.TileMode.CLAMP

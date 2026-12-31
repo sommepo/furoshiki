@@ -1,0 +1,694 @@
+{
+ "source": {
+  "vndb": "v2773",
+  "fetched": "2026-12-30"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c165322",
+   "kind": "person",
+   "name": "池田 真之介",
+   "family": "池田",
+   "given": "真之介",
+   "reading": "いけだ しんのすけ",
+   "family_reading": "いけだ",
+   "given_reading": "しんのすけ",
+   "romaji": "Ikeda Shinnosuke",
+   "aliases": [
+    {
+     "text": "華侍"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [
+    "alias:華侍"
+   ]
+  },
+  {
+   "id": "c165790",
+   "kind": "person",
+   "name": "葛城 信吾",
+   "family": "葛城",
+   "given": "信吾",
+   "reading": "かつらぎ しんご",
+   "family_reading": "かつらぎ",
+   "given_reading": "しんご",
+   "romaji": "Katsuragi Shingo",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c2233",
+   "kind": "person",
+   "name": "御門 武",
+   "family": "御門",
+   "given": "武",
+   "reading": "みかど たける",
+   "family_reading": "みかど",
+   "given_reading": "たける",
+   "romaji": "Mikado Takeru",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c76413",
+   "kind": "person",
+   "name": "安倍 鷹久",
+   "family": "安倍",
+   "given": "鷹久",
+   "romaji": "Abe no Takahisa",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [],
+   "reading": "あべの たかひさ",
+   "family_reading": "あべの",
+   "given_reading": "たかひさ",
+   "hand": {
+    "fields": [
+     "name",
+     "reading",
+     "family_reading",
+     "given_reading"
+    ]
+   }
+  },
+  {
+   "id": "c165224",
+   "kind": "person",
+   "name": "螢",
+   "reading": "ほたる",
+   "romaji": "Hotaru",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c165229",
+   "kind": "person",
+   "name": "桐子",
+   "reading": "とうこ",
+   "romaji": "Touko",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c165230",
+   "kind": "person",
+   "name": "泰子",
+   "reading": "やすこ",
+   "romaji": "Yasuko",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c165747",
+   "kind": "person",
+   "name": "綾",
+   "reading": "あや",
+   "romaji": "Aya",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c165748",
+   "kind": "person",
+   "name": "秋葉 菊乃",
+   "family": "秋葉",
+   "given": "菊乃",
+   "reading": "あきは きくの",
+   "family_reading": "あきは",
+   "given_reading": "きくの",
+   "romaji": "Akiba Kikuno",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading"
+    ]
+   }
+  },
+  {
+   "id": "c165791",
+   "kind": "person",
+   "name": "澪",
+   "reading": "みお",
+   "romaji": "Mio",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c171480",
+   "kind": "person",
+   "name": "観樹",
+   "reading": "みき",
+   "romaji": "Miki",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c2231",
+   "kind": "person",
+   "name": "天野 聡子",
+   "family": "天野",
+   "given": "聡子",
+   "reading": "あまの さとこ",
+   "family_reading": "あまの",
+   "given_reading": "さとこ",
+   "romaji": "Amano Satoko",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c2232",
+   "kind": "person",
+   "name": "吉川 絵理",
+   "family": "吉川",
+   "given": "絵理",
+   "reading": "よしかわ えり",
+   "family_reading": "よしかわ",
+   "given_reading": "えり",
+   "romaji": "Yoshikawa Eri",
+   "aliases": [
+    {
+     "text": "吉川 絵里",
+     "reading": "よしかわ えり"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "吉川 絵里"
+    ]
+   }
+  },
+  {
+   "id": "c36959",
+   "kind": "person",
+   "name": "常磐 沙夜",
+   "family": "常磐",
+   "given": "沙夜",
+   "reading": "ときわ さや",
+   "family_reading": "ときわ",
+   "given_reading": "さや",
+   "romaji": "Tokiwa Saya",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c36960",
+   "kind": "person",
+   "name": "高原 万葉",
+   "family": "高原",
+   "given": "万葉",
+   "reading": "たかはら まよう",
+   "family_reading": "たかはら",
+   "given_reading": "まよう",
+   "romaji": "Takahara Mayou",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c36961",
+   "kind": "person",
+   "name": "斎 栞",
+   "family": "斎",
+   "given": "栞",
+   "reading": "いつき しおり",
+   "family_reading": "いつき",
+   "given_reading": "しおり",
+   "romaji": "Itsuki Shiori",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c36968",
+   "kind": "person",
+   "name": "高杉 響子",
+   "family": "高杉",
+   "given": "響子",
+   "reading": "たかすぎ きょうこ",
+   "family_reading": "たかすぎ",
+   "given_reading": "きょうこ",
+   "romaji": "Takasugi Kyouko",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c71985",
+   "kind": "person",
+   "name": "斎 節子",
+   "family": "斎",
+   "given": "節子",
+   "reading": "いつき せつこ",
+   "family_reading": "いつき",
+   "given_reading": "せつこ",
+   "romaji": "Itsuki Setsuko",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c71986",
+   "kind": "person",
+   "name": "芦屋 幹久",
+   "family": "芦屋",
+   "given": "幹久",
+   "reading": "あしや みきひさ",
+   "family_reading": "あしや",
+   "given_reading": "みきひさ",
+   "romaji": "Ashiya Mikihisa",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c71987",
+   "kind": "person",
+   "name": "杵築 悠利",
+   "family": "杵築",
+   "given": "悠利",
+   "reading": "きづき ゆうり",
+   "family_reading": "きづき",
+   "given_reading": "ゆうり",
+   "romaji": "Kizuki Yuuri",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading"
+    ]
+   }
+  },
+  {
+   "id": "c165231",
+   "kind": "person",
+   "name": "賀茂 光栄",
+   "family": "賀茂",
+   "given": "光栄",
+   "romaji": "Kamo no Mitsuyoshi",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [],
+   "reading": "かもの みつよし",
+   "family_reading": "かもの",
+   "given_reading": "みつよし",
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "given_reading"
+    ]
+   }
+  },
+  {
+   "id": "c165232",
+   "kind": "person",
+   "name": "安倍 晴明",
+   "family": "安倍",
+   "given": "晴明",
+   "romaji": "Abe no Seimei",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 1,
+   "needs_check": [],
+   "reading": "あべの せいめい",
+   "family_reading": "あべの",
+   "given_reading": "せいめい",
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "given_reading"
+    ]
+   }
+  },
+  {
+   "id": "c165233",
+   "kind": "person",
+   "name": "賀茂 保憲",
+   "family": "賀茂",
+   "given": "保憲",
+   "romaji": "Kamo no Yasunori",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [],
+   "reading": "かもの やすのり",
+   "family_reading": "かもの",
+   "given_reading": "やすのり",
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "given_reading"
+    ]
+   }
+  },
+  {
+   "id": "c165234",
+   "kind": "person",
+   "name": "藤原 道綱",
+   "family": "藤原",
+   "given": "道綱",
+   "romaji": "Fujiwara no Michitsuna",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [],
+   "reading": "ふじわらの みちつな",
+   "family_reading": "ふじわらの",
+   "given_reading": "みちつな",
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading",
+     "given_reading"
+    ]
+   }
+  },
+  {
+   "id": "c165235",
+   "kind": "person",
+   "name": "蘆屋 道満",
+   "family": "蘆屋",
+   "given": "道満",
+   "reading": "あしや どうまん",
+   "family_reading": "あしや",
+   "given_reading": "どうまん",
+   "romaji": "Ashiya Douman",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c165749",
+   "kind": "person",
+   "name": "藤井 劉也",
+   "family": "藤井",
+   "given": "劉也",
+   "reading": "ふじい りゅうや",
+   "family_reading": "ふじい",
+   "given_reading": "りゅうや",
+   "romaji": "Fujii Ryuuya",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c165750",
+   "kind": "person",
+   "name": "秋葉 石洲斎",
+   "family": "秋葉",
+   "given": "石洲斎",
+   "romaji": "Akiba Sekishūsai",
+   "aliases": [
+    {
+     "text": "秋葉 石洲齋",
+     "reading": "あきは せきしゅうさい"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [],
+   "reading": "あきは せきしゅうさい",
+   "family_reading": "あきは",
+   "given_reading": "せきしゅうさい",
+   "hand": {
+    "fields": [
+     "name",
+     "reading",
+     "family_reading",
+     "given_reading"
+    ],
+    "aliases": [
+     "秋葉 石洲齋"
+    ]
+   }
+  },
+  {
+   "id": "c165751",
+   "kind": "person",
+   "name": "安西 春狛",
+   "family": "安西",
+   "given": "春狛",
+   "reading": "あんざい しゅんぱく",
+   "family_reading": "あんざい",
+   "given_reading": "しゅんぱく",
+   "romaji": "Anzai Shunpaku",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "name"
+    ]
+   }
+  },
+  {
+   "id": "c171481",
+   "kind": "person",
+   "name": "切人",
+   "reading": "きりひと",
+   "romaji": "Kirihito",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "c171482",
+   "kind": "person",
+   "name": "海藤 大騎",
+   "family": "海藤",
+   "given": "大騎",
+   "reading": "かいとう だいき",
+   "family_reading": "かいとう",
+   "given_reading": "だいき",
+   "romaji": "Kaidou Daiki",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "family_reading"
+    ]
+   }
+  },
+  {
+   "id": "c171483",
+   "kind": "person",
+   "name": "沖田 総司",
+   "family": "沖田",
+   "given": "総司",
+   "reading": "おきた そうし",
+   "family_reading": "おきた",
+   "given_reading": "そうし",
+   "romaji": "Okita Souji",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [],
+   "hand": {
+    "fields": [
+     "reading",
+     "given_reading"
+    ]
+   }
+  },
+  {
+   "id": "c76184",
+   "kind": "person",
+   "name": "有坂 汰一",
+   "family": "有坂",
+   "given": "汰一",
+   "reading": "ありさか たいち",
+   "family_reading": "ありさか",
+   "given_reading": "たいち",
+   "romaji": "Arisaka Taichi",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c165792",
+   "kind": "person",
+   "name": "葛城 鈴",
+   "family": "葛城",
+   "given": "鈴",
+   "reading": "かつらぎ すず",
+   "family_reading": "かつらぎ",
+   "given_reading": "すず",
+   "romaji": "Katsuragi Suzu",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:abe-no-yasuna",
+   "kind": "person",
+   "name": "安倍 保名",
+   "reading": "あべの やすな",
+   "romaji": "Abe No Yasuna",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [],
+   "family": "安倍",
+   "given": "保名",
+   "family_reading": "あべの",
+   "given_reading": "やすな"
+  },
+  {
+   "id": "person:kuzunoha",
+   "kind": "person",
+   "name": "樟葉",
+   "reading": "くずのは",
+   "romaji": "Kuzunoha",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:iseya-kihee",
+   "kind": "person",
+   "name": "伊勢屋 喜兵衛",
+   "reading": "いせや きへえ",
+   "romaji": "Iseya Kihee",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [],
+   "family": "伊勢屋",
+   "given": "喜兵衛",
+   "family_reading": "いせや",
+   "given_reading": "きへえ"
+  },
+  {
+   "id": "person:ikeda-kayo",
+   "kind": "person",
+   "name": "池田 加代",
+   "reading": "いけだ かよ",
+   "romaji": "Ikeda Kayo",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": [],
+   "family": "池田",
+   "given": "加代",
+   "family_reading": "いけだ",
+   "given_reading": "かよ"
+  },
+  {
+   "id": "person:katou-sadakichi",
+   "kind": "person",
+   "name": "加藤 定吉",
+   "reading": "かとう さだきち",
+   "romaji": "Katou Sadakichi",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": [],
+   "family": "加藤",
+   "given": "定吉",
+   "family_reading": "かとう",
+   "given_reading": "さだきち"
+  },
+  {
+   "id": "person:taiso",
+   "kind": "person",
+   "name": "太祖",
+   "reading": "たいそ",
+   "romaji": "Taiso",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 2,
+   "needs_check": []
+  }
+ ]
+}

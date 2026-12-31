@@ -82,6 +82,17 @@ struct PlaySetting {
            key == QLatin1String("catsystem2") || key == QLatin1String("siglus");
 }
 
+/// Whether the console's games are played with a mouse: a click on one of a choice's answers is the game's.
+[[nodiscard]] inline bool PlayedWithMouse(const QString& key) {
+    return IsPcEngine(key) || key == QLatin1String("pc98");
+}
+
+/// Whether a game on several discs starts next time with the disc that was in. A PC-98 always
+/// starts from the first floppy disk; the others go in its second drive.
+[[nodiscard]] inline bool StartsWithKeptDisc(const QString& key) {
+    return key != QLatin1String("pc98");
+}
+
 /// Whether the right mouse button is the game's own in this engine's games. NScripter and
 /// SiglusEngine games save from their own menu, which the right button opens, and the cores have no savestates.
 [[nodiscard]] inline bool RightButtonIsGames(const QString& key) {

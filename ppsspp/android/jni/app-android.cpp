@@ -137,11 +137,26 @@ static std::string boardName;
 // The name the user gave the device (like "Galaxy S26"). Set from the UI thread.
 static std::mutex g_deviceNameLock;
 static std::string g_deviceName;
+static std::vector<std::string> g_displayList;  // Also under g_deviceNameLock.
 
 std::string g_externalDir;  // Original external dir (root of Android storage).
 std::string g_extFilesDir;  // App private external dir.
 
+// Set from a Java thread after startup, read from the UI.
+static std::mutex g_additionalStorageDirsLock;
 static std::vector<std::string> g_additionalStorageDirs;
+
+static void SetAdditionalStorageDirs(const std::string &dirs) {
+	std::vector<std::string> list;
+	if (!dirs.empty()) {
+		SplitString(dirs, ':', list);
+	}
+	for (auto &str : list) {
+		INFO_LOG(Log::System, "Additional storage: %s", str.c_str());
+	}
+	std::lock_guard<std::mutex> guard(g_additionalStorageDirsLock);
+	g_additionalStorageDirs = std::move(list);
+}
 
 static int optimalFramesPerBuffer = 0;
 static int optimalSampleRate = 0;
@@ -194,6 +209,7 @@ static std::atomic<bool> renderLoopRunning;
 static std::atomic<bool> renderer_inited{false};
 
 static bool sustainedPerfSupported = false;
+static bool externalDisplayBlocked = false;
 static std::string g_installerName;
 
 // Written on the Java UI thread, read on the render thread.
@@ -361,7 +377,16 @@ std::string System_GetProperty(SystemProperty prop) {
 std::vector<std::string> System_GetPropertyStringVec(SystemProperty prop) {
 	switch (prop) {
 	case SYSPROP_ADDITIONAL_STORAGE_DIRS:
+	{
+		std::lock_guard<std::mutex> guard(g_additionalStorageDirsLock);
 		return g_additionalStorageDirs;
+	}
+
+	case SYSPROP_DISPLAY_LIST:
+	{
+		std::lock_guard<std::mutex> guard(g_deviceNameLock);
+		return g_displayList;
+	}
 
 	case SYSPROP_TEMP_DIRS:
 	default:
@@ -435,6 +460,8 @@ bool System_GetPropertyBool(SystemProperty prop) {
 		return true;
 	case SYSPROP_SUPPORTS_SUSTAINED_PERF_MODE:
 		return sustainedPerfSupported;  // 7.0 introduced sustained performance mode as an optional feature.
+	case SYSPROP_EXTERNAL_DISPLAY_BLOCKED:
+		return externalDisplayBlocked;
 	case SYSPROP_HAS_TEXT_INPUT_DIALOG:
 		return androidVersion >= 11;  // honeycomb
 	case SYSPROP_HAS_TEXT_CLIPBOARD:
@@ -446,7 +473,10 @@ bool System_GetPropertyBool(SystemProperty prop) {
 	case SYSPROP_HAS_OPEN_DIRECTORY:
 		return false;  // We have this implemented but it may or may not work depending on if a file explorer is installed.
 	case SYSPROP_HAS_ADDITIONAL_STORAGE:
+	{
+		std::lock_guard<std::mutex> guard(g_additionalStorageDirsLock);
 		return !g_additionalStorageDirs.empty();
+	}
 	case SYSPROP_HAS_BACK_BUTTON:
 		return true;
 	case SYSPROP_HAS_IMAGE_BROWSER:
@@ -715,7 +745,7 @@ extern "C" void Java_org_ppsspp_ppsspp_NativeApp_init
 	jstring jdataDir, jstring jexternalStorageDir, jstring jexternalFilesDir, jstring jNativeLibDir,
 	jstring jadditionalStorageDirs, jstring jcacheDir, jstring jshortcutParam, jstring jInstallerName,
 	jint jAndroidVersion, jstring jboard) {
-	SetCurrentThreadName("androidInit");
+	// No SetCurrentThreadName here: this is the Java UI thread, and renaming it hides it in ANR dumps.
 
 	// Makes sure we get early permission grants.
 	ProcessFrameCommands();
@@ -747,14 +777,8 @@ extern "C" void Java_org_ppsspp_ppsspp_NativeApp_init
 	g_extFilesDir = externalFilesDir;
 	VulkanSetNativeLibDir(nativeLibDir);
 
-	// init runs again on a graphics restart, and SplitString appends.
-	g_additionalStorageDirs.clear();
-	if (!additionalStorageDirsString.empty()) {
-		SplitString(additionalStorageDirsString, ':', g_additionalStorageDirs);
-		for (auto &str : g_additionalStorageDirs) {
-			EARLY_LOG("Additional storage: %s", str.c_str());
-		}
-	}
+	// init runs again on a graphics restart. The SD cards are usually found later, on a thread of their own.
+	SetAdditionalStorageDirs(additionalStorageDirsString);
 
 	std::string user_data_path = GetJavaString(env, jdataDir);
 	if (!user_data_path.empty())
@@ -1052,6 +1076,14 @@ extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_setDeviceName(JNIEnv *e
 	std::string name = jname ? GetJavaString(env, jname) : "";
 	std::lock_guard<std::mutex> guard(g_deviceNameLock);
 	g_deviceName = name;
+}
+
+extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_setDisplayList(JNIEnv *env, jclass, jstring jlist) {
+	std::vector<std::string> list;
+	SplitString(jlist ? GetJavaString(env, jlist) : "", '\n', list);
+	list.erase(std::remove(list.begin(), list.end(), std::string()), list.end());
+	std::lock_guard<std::mutex> guard(g_deviceNameLock);
+	g_displayList = std::move(list);
 }
 
 // Secondary outputs (a TV on HDMI, for one). The surface's window is kept until the output is removed.
@@ -1523,8 +1555,14 @@ extern "C" void JNICALL Java_org_ppsspp_ppsspp_NativeApp_sendMessageFromJava(JNI
 		System_PostUIMessage(UIMessage::PERMISSION_GRANTED, prm);
 	} else if (msg == "softKeyboardHidden") {
 		System_PostUIMessage(UIMessage::SOFT_KEYBOARD_HIDDEN);
+	} else if (msg == "additionalStorageDirs") {
+		SetAdditionalStorageDirs(prm);
+		// The game browser only adds the SD card button if there's one.
+		System_PostUIMessage(UIMessage::RECREATE_VIEWS);
 	} else if (msg == "sustained_perf_supported") {
 		sustainedPerfSupported = true;
+	} else if (msg == "external_display_blocked") {
+		externalDisplayBlocked = true;
 	} else if (msg == "safe_insets") {
 		// INFO_LOG(Log::System, "Got insets: %s", prm.c_str());
 		// We don't bother with supporting exact rectangular regions. Safe insets are good enough.

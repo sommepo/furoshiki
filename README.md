@@ -10,14 +10,14 @@ Point, tap, or use a controller to look up words on screen and send cards with s
 
 <p align="center"><img src="home/publish/media/devices.gif" width="760" alt=""></p>
 
-## Download (0.8.2)
+## Download (0.9.0)
 
 | Platform | File | Notes |
 | --- | --- | --- |
-| **Windows 10/11 (64-bit)** | [Furoshiki-0.8.2-windows.zip](../../releases/download/v0.8.2/Furoshiki-0.8.2-windows.zip) | Unzip and run `Furoshiki.exe`, or use [Scoop](#scoop-windows). |
-| **Android 11+ (arm64)** | [Furoshiki-0.8.2-android.apk](../../releases/download/v0.8.2/Furoshiki-0.8.2-android.apk) | Open the APK to install it. Later updates install in the app. |
-| **Steam Deck (SteamOS 3)** | [Furoshiki-0.8.2-steamdeck.tar.gz](../../releases/download/v0.8.2/Furoshiki-0.8.2-steamdeck.tar.gz) | Extract in Desktop Mode, run `install.sh`. |
-| **Linux (64-bit)** | [Furoshiki-0.8.2-linux.tar.gz](../../releases/download/v0.8.2/Furoshiki-0.8.2-linux.tar.gz) | Extract and run `Furoshiki/reader-home`. |
+| **Windows 10/11 (64-bit)** | [Furoshiki-0.9.0-windows.zip](../../releases/download/v0.9.0/Furoshiki-0.9.0-windows.zip) | Unzip and run `Furoshiki.exe`, or use [Scoop](#scoop-windows). |
+| **Android 11+ (arm64)** | [Furoshiki-0.9.0-android.apk](../../releases/download/v0.9.0/Furoshiki-0.9.0-android.apk) | Open the APK to install it. Later updates install in the app. |
+| **Steam Deck (SteamOS 3)** | [Furoshiki-0.9.0-steamdeck.tar.gz](../../releases/download/v0.9.0/Furoshiki-0.9.0-steamdeck.tar.gz) | Extract in Desktop Mode, run `install.sh`. |
+| **Linux (64-bit)** | [Furoshiki-0.9.0-linux.tar.gz](../../releases/download/v0.9.0/Furoshiki-0.9.0-linux.tar.gz) | Extract and run `Furoshiki/reader-home`. |
 
 [All releases](../../releases). To update, open **Settings › About › Check for updates**. Android installs the update in the app, and Windows and Linux open the download page.
 
@@ -54,15 +54,15 @@ See [Setup and installation](docs/setup.md) for BIOS folders and what Windows ne
 
 ### Downloadable cores and PC engines
 
-Furoshiki ships without bundled emulators. Download, update, roll back, or remove each **core** under **Settings › Cores** without touching your saves. Console cores cover PlayStation, PS2, PSP, Dreamcast, 3DS, PS Vita, and Nintendo DS. **System 4**, **BGI**, **Lucifen**, and **NScripter** cores play supported Windows visual novels (such as Sengoku Rance, Subarashiki Hibi, and Tsukihime) on desktop and Android. See [Cores and PC engine games](docs/cores.md).
+Furoshiki ships without bundled emulators. Download, update, roll back, or remove each **core** under **Settings › Cores** without touching your saves. Console cores cover PlayStation, PS2, PSP, Dreamcast, 3DS, PS Vita, Nintendo DS, and NEC PC-98 (experimental). **System 4**, **BGI**, **Lucifen**, **NScripter**, and **Siglus** (experimental) cores play supported Windows visual novels (such as Sengoku Rance, Subarashiki Hibi, and Tsukihime) on desktop and Android. See [Cores and PC engine games](docs/cores.md).
 
 <p align="center"><img src="home/publish/media/cores.jpg" width="760" alt="Settings › Cores on the desktop in the Paper theme listing console and PC engine cores with their versions, sizes, library counts, and install or update controls"></p>
 
 ### Lookups and popups
 
-Small Lua **game scripts** read dialogue, speakers, furigana, and choices straight from game memory, paired with [VNDB](https://vndb.org) character cards. Read with mouse, touch, or a controller. Search earlier lines in the **Backlog** (on desktop, you can also star and export them), and change how the popup looks in the **Popup editor**. See [Reading, popups, and controller controls](docs/reading.md).
+Small Lua **game scripts** read dialogue, speakers, furigana, and choices straight from game memory, paired with [VNDB](https://vndb.org) character cards with profiles and voice actors. Read with mouse, touch, or a controller. Search earlier lines in the **Backlog** (on desktop, also from a game's page after quitting, with starring, exports, and a filter for new words), and change how the popup looks in the **Popup editor**. On desktop, you can replay the current line's voice with a shortcut, and save a session as a **reading log** for your browser or **condensed audio** to listen to again. Some visual novels also have step-by-step guides from [VN Guide](https://github.com/kanjieater/VN-Guide). See [Reading, popups, and controller controls](docs/reading.md).
 
-<p align="center"><img src="home/publish/media/popup-names.jpg" width="760" alt="Names tab popup for 美佐枝さん in CLANNAD (PS2) on the desktop, showing her portrait, full name 相楽美佐枝, romaji, role, and character description"></p>
+<p align="center"><img src="home/publish/media/popup-names.jpg" width="760" alt="Names tab popup for 哲志 in Corpse Party (PSP) on the desktop, showing the full name 持田 哲志, role, and an open profile with the voice actor, their other games, birthday, age, and height"></p>
 
 <p align="center"><img src="home/publish/media/backlog.jpg" width="760" alt="Furoshiki Backlog overlay over Danganronpa V3 showing timestamped lines with Counted and Uncounted badges, an inline dictionary popup for 今 with controller prompts, and footer controls for Look up, Replay, Uncount, Clear duplicates, and Close"></p>
 
@@ -82,11 +82,11 @@ Unscripted console games can be read with built-in local **OCR** (optical charac
 
 ### Steam Deck and Android handhelds
 
-The Steam Deck build adds itself to Game Mode, reads `L4`/`L5`/`R4`/`R5` and both trackpads directly, and can manage Anki in the background. On dual-screen Android handhelds like the AYN Thor, the lower screen acts as a trackpad, text panel, or settings pad. See [Steam Deck](docs/steam-deck.md) and [Android](docs/android.md).
+The Steam Deck build adds itself to Game Mode, reads `L4`/`L5`/`R4`/`R5` and both trackpads directly, and can manage Anki in the background. On dual-screen Android handhelds like the AYN Thor, the upper screen is for looking and the lower screen is for touching across the library, Statistics, Settings, and games. In a game, the lower screen has a trackpad, reading figures, controls, and the current line, where you can tap words to look them up and add cards to Anki. Furoshiki can also act as the device's home app (off by default). See [Steam Deck](docs/steam-deck.md) and [Android](docs/android.md).
 
-<p align="center"><img src="home/publish/media/thor-shelf.jpg" width="620" alt="Furoshiki's library on the AYN Thor: the PS1 games' spines and Twilight Syndrome: Search's case on the top display, its cover, figures and last line on the lower display"></p>
+<p align="center"><img src="home/publish/media/thor-shelf.jpg" width="620" alt="Furoshiki library on the AYN Thor: the upper screen shows PS Vita game spines with the CHAOS;CHILD case turned to the front, and the lower screen shows its cover, reading statistics, summary, and Continue button"></p>
 
-<p align="center"><img src="home/publish/media/thor-popup.jpg" width="620" alt="撮影 looked up in STEINS;GATE (PSP) on the AYN Thor: the popup at 80% opacity over the blurred game, the lower display as the trackpad"></p>
+<p align="center"><img src="home/publish/media/thor-popup.jpg" width="620" alt="Dictionary popup for 世莉架 in CHAOS;CHILD (PS Vita) on the AYN Thor: the upper screen shows the game with her name highlighted, and the lower screen shows the popup above the current line, with the reading せりか, a description, Add to Anki buttons, and an open profile listing voice actor 上坂すみれ, birthday, age, and height"></p>
 
 ### Reading statistics
 
@@ -96,12 +96,12 @@ Track characters read, speed, streaks, daily to yearly goals, and a 52-week heat
 
 ## Supported games
 
-Furoshiki has game scripts for **118 Japanese games** across 7 consoles and 4 visual novel engines. Other games can be read with [OCR or a text hook](#games-without-a-script). Scripts install inside the app under **Settings › Game scripts** from [sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts).
+Furoshiki has game scripts for **146 Japanese games** across 7 consoles and 5 visual novel engines. PC-98 games don't need individual scripts: one script reads text drawn with the PC-98's built-in font. Other games can be read with [OCR or a text hook](#games-without-a-script). Scripts install inside the app under **Settings › Game scripts** from [sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts).
 
-<p align="center"><img src="home/publish/media/game-scripts.png" width="760" alt="Settings › Game scripts on the desktop in the Paper theme listing supported games by console with script, names, library, cover, and spine status"></p>
+<p align="center"><a href="home/publish/media/supported-games.png"><img src="home/publish/media/supported-games.png" width="760" alt="Every supported game in Furoshiki grouped by console, with Japanese and English titles in white on dark blue"></a></p>
 
 <details>
-<summary><b>Supported games (118 games across 7 consoles and 4 visual novel engines)</b></summary>
+<summary><b>Supported games (146 games across 7 consoles and 5 visual novel engines)</b></summary>
 
 | Console | Game | Japanese title | ID |
 | --- | --- | --- | --- |
@@ -124,7 +124,7 @@ Furoshiki has game scripts for **118 Japanese games** across 7 consoles and 4 vi
 | PlayStation 2 | [Fate/stay night \[Realta Nua\]](https://vndb.org/v11) | Fate/stay night [Realta Nua] | SLPM-66512, SLPM-66513 |
 | PlayStation 2 | [Higurashi no Naku Koro ni Matsuri](https://vndb.org/v31157) | ひぐらしのなく頃に祭 カケラ遊び | SLPM-66913 |
 | PlayStation 2 | [Amagami](https://vndb.org/v1281) | アマガミ | SLPS-25918 |
-| PlayStation 2 | [EVE burst error PLUS](https://vndb.org/v147) | EVE burst error PLUS | SLPM-65320 |
+| PlayStation 2 | [EVE burst error PLUS](https://vndb.org/v147) | EVE burst error PLUS | SLPM-65320, SLPM-65319 |
 | PlayStation 2 | [Utawarerumono](https://vndb.org/v3) | うたわれるもの 散りゆく者への子守唄 | SLPS-25679 |
 | PlayStation 2 | [Shadow Hearts](https://giantbomb.com/wiki/Games/Shadow_Hearts) | シャドウハーツ | SLPS-25041 |
 | PlayStation 2 | [Dragon Quest V](https://giantbomb.com/wiki/Games/Dragon_Quest_V_Hand_of_the_Heavenly_Bride) | ドラゴンクエストV 天空の花嫁 | SLPM-65555 |
@@ -170,6 +170,11 @@ Furoshiki has game scripts for **118 Japanese games** across 7 consoles and 4 vi
 | PlayStation 2 | [Tomoyo After ~It's a Wonderful Life~ CS Edition](https://vndb.org/v12) | 智代アフター ～It's a Wonderful Life～ CS Edition | SLPM-66611 |
 | PlayStation 2 | [Wind -a breath of heart-](https://vndb.org/v35) | Wind -a breath of heart- | SLPM-65464 |
 | PlayStation 2 | [Demonbane](https://vndb.org/v231) | 機神咆吼デモンベイン | SLPM-65491 |
+| PlayStation 2 | Fate/unlimited codes | フェイト/アンリミテッドコード | SLPM-55108 |
+| PlayStation 2 | [Neon Genesis Evangelion: Girlfriend of Steel 2nd](https://vndb.org/v1357) | 新世紀エヴァンゲリオン 鋼鉄のガールフレンド2nd | SLPM-65867 |
+| PlayStation 2 | [Kuon no Kizuna Sairinshou](https://vndb.org/v2773) | 久遠の絆 再臨詔 | SLPS-25136 |
+| PlayStation 2 | [Secret of Evangelion](https://vndb.org/v45095) | シークレット オブ エヴァンゲリオン | SLPM-66569 |
+| PlayStation 2 | [Sengoku Hime](https://vndb.org/v1120) | 戦極姫 ～戦乱に舞う乙女達～ | SLPM-55225 |
 | PSP | [Steins;Gate](https://vndb.org/v2002) | STEINS;GATE | ULJM05887 |
 | PSP | [Chaos;Head Love Chu Chu!](https://vndb.org/v3091) | CHAOS;HEAD らぶChu☆Chu! | ULJM05821 |
 | PSP | [428: Shibuya Scramble](https://vndb.org/v1299) | 428 ～封鎖された渋谷で～ | ULJS00219 |
@@ -177,12 +182,23 @@ Furoshiki has game scripts for **118 Japanese games** across 7 consoles and 4 vi
 | PSP | [Trails in the Sky FC](https://giantbomb.com/wiki/Games/The_Legend_of_Heroes_Trails_in_the_Sky) | 英雄伝説 空の軌跡FC | ULJM05170 |
 | PSP | [Tokimeki Memorial Forever with You](https://vndb.org/v19) | ときめきメモリアル forever with you | ULJM05078 |
 | PSP | [Grisaia no Kajitsu](https://vndb.org/v5154) | グリザイアの果実 -LE FRUIT DE LA GRISAIA- | ULJM06232, ULJM06233 |
-| PSP | [Da Capo I&II Plus Situation Portable](https://vndb.org/v264) | D.C.I&II P.S.P. | ULJM05718, ULJM05719 |
+| PSP | [Da Capo Plus Situation](https://vndb.org/v264) | D.C.P.S. ～ダ・カーポ～ プラスシチュエーション | ULJM05718 |
+| PSP | [Da Capo II Plus Situation](https://vndb.org/v266) | D.C.II P.S. ～ダ・カーポII～ プラスシチュエーション | ULJM05719 |
 | PSP | [My Merry May with be](https://vndb.org/v3696) | My Merry May with be | ULJM05603 |
 | PSP | [Dunamis 15](https://vndb.org/v7018) | DUNAMIS15 | ULJM06119 |
 | PSP | [FLOWERS](https://vndb.org/v14267) | FLOWERS | ULJM06390 |
 | PSP | [Corpse Party: Blood Covered Repeated Fear](https://vndb.org/v2632) | コープスパーティー ブラッドカバー リピーティッドフィアー | ULJM05704 |
 | PSP | [Corpse Party: Book of Shadows](https://vndb.org/v7849) | コープスパーティー Book of Shadows | ULJM05909 |
+| PSP | [Dies irae: Amantes amentes](https://vndb.org/v548) | Dies irae ～Amantes amentes～ | ULJM06107 |
+| PSP | [Fate/EXTRA](https://vndb.org/v7602) | フェイト/エクストラ | NPJH50247 |
+| PSP | Fate/tiger colosseum | フェイト/タイガーころしあむ | ULJM05266 |
+| PSP | [Neon Genesis Evangelion: Girlfriend of Steel Special Edition Portable](https://vndb.org/v556) | 新世紀エヴァンゲリオン 鋼鉄のガールフレンド 特別編 ポータブル | ULJM05456 |
+| PSP | Persona 2: Eternal Punishment | ペルソナ2 罰 | ULJM06081 |
+| PSP | Persona 2: Innocent Sin | ペルソナ2 罪 | NPJH50329 |
+| PSP | Shin Megami Tensei: Persona | ペルソナ | ULJM05422 |
+| PSP | [Sengoku Hime 2](https://vndb.org/v3071) | 戦極姫2・嵐 ～百華、戦乱辰風の如く～ | ULJM05774 |
+| PSP | [Sengoku Hime 3](https://vndb.org/v6763) | 戦極姫3 ～天下を切り裂く光と影～ | ULJM06004 |
+| PSP | [Sengoku Hime 4](https://vndb.org/v11237) | 戦極姫4 ～争覇百計、花守る誓い～ | ULJM06330 |
 | Dreamcast | [Shenmue II](https://giantbomb.com/wiki/Games/Shenmue_II) (Windows only for now) | シェンムーII | HDR-0164 |
 | Dreamcast | [What's Shenmue](https://giantbomb.com/wiki/Games/Whats_Shenmue) | What's シェンムー 〜湯川(元)専務をさがせ〜 | 6107179 |
 | Dreamcast | [Sakura Taisen](https://vndb.org/v952) | サクラ大戦 | HDR-0072 |
@@ -194,6 +210,10 @@ Furoshiki has game scripts for **118 Japanese games** across 7 consoles and 4 vi
 | Nintendo 3DS | [Shin Megami Tensei IV](https://giantbomb.com/wiki/Games/Shin_Megami_Tensei_IV) | 真・女神転生IV | 0004000000088A00 |
 | Nintendo 3DS | [Professor Layton vs. Phoenix Wright: Ace Attorney](https://vndb.org/v15119) | レイトン教授VS逆転裁判 | 0004000000078B00 |
 | Nintendo 3DS | [Phoenix Wright: Ace Attorney Trilogy](https://vndb.org/v711) | 逆転裁判123 成歩堂セレクション | 0004000000108800 |
+| Nintendo 3DS | Fate/kaleid liner Prisma Illya | Fate/kaleid liner プリズマ☆イリヤ | 00040000000FA700 |
+| Nintendo 3DS | Persona Q: Shadow of the Labyrinth | ペルソナQ シャドウ オブ ザ ラビリンス | 00040000000C3600 |
+| Nintendo 3DS | Persona Q2: New Cinema Labyrinth | ペルソナQ2 ニュー シネマ ラビリンス | 00040000001CBE00 |
+| Nintendo 3DS | [Zero Escape: Virtue's Last Reward](https://vndb.org/v7809) | 極限脱出ADV 善人シボウデス | 000400000005DE00 |
 | Nintendo DS | [Wish Room](https://vndb.org/v697) | ウィッシュルーム 天使の記憶 | AWIJ |
 | Nintendo DS | [999: Nine Hours, Nine Persons, Nine Doors](https://vndb.org/v3112) | 極限脱出 9時間9人9の扉 | BSKJ |
 | PS Vita | [Trails in the Sky FC Evolution](https://giantbomb.com/wiki/Games/The_Legend_of_Heroes_Trails_in_the_Sky) | 英雄伝説 空の軌跡 FC Evolution | PCSG00488 |
@@ -208,6 +228,13 @@ Furoshiki has game scripts for **118 Japanese games** across 7 consoles and 4 vi
 | PS Vita | [STEINS;GATE: Linear Bounded Phenogram](https://vndb.org/v11660) | STEINS;GATE 線形拘束のフェノグラム | PCSG00250 |
 | PS Vita | [STEINS;GATE: My Darling's Embrace](https://vndb.org/v6618) | STEINS;GATE 比翼恋理のだーりん | PCSG00146 |
 | PS Vita | [Tokeijikake no Ley Line](https://vndb.org/v10016) | 時計仕掛けのレイライン -陽炎に彷徨う魔女- | PCSG01015 |
+| PS Vita | [Collar x Malice](https://vndb.org/v18160) | Collar×Malice | PCSG00866 |
+| PS Vita | [Collar x Malice: Unlimited](https://vndb.org/v21789) | Collar×Malice -Unlimited- | PCSG01162 |
+| PS Vita | [Fate/EXTELLA: The Umbral Star](https://vndb.org/v19119) | Fate/EXTELLA | PCSG00600 |
+| PS Vita | [Fate/hollow ataraxia](https://vndb.org/v50) | Fate/hollow ataraxia | PCSG00386 |
+| PS Vita | [Kajiri Kamui Kagura](https://vndb.org/v5844) | 神咒神威神楽 曙之光 | PCSG00172 |
+| PS Vita | [Robotics;Notes Elite](https://vndb.org/v5883) | ROBOTICS;NOTES ELITE | PCSG00352 |
+| PS Vita | [To Love Ru Darkness: True Princess](https://vndb.org/v18027) | To LOVEる-とらぶる- ダークネス トゥループリンセス | PCSG00689 |
 | System 4 | [Rance 01: Quest for Hikari](https://vndb.org/v14022) | ランス01 光をもとめて | RANCE01 |
 | System 4 | [Rance 02: The Rebellious Maidens](https://vndb.org/v18970) | ランス02 反逆の少女たち | RANCE02 |
 | System 4 | [Rance VI: Collapse of Zeth](https://vndb.org/v2047) | ランス6 ゼス崩壊 | RANCE6 |
@@ -222,6 +249,8 @@ Furoshiki has game scripts for **118 Japanese games** across 7 consoles and 4 vi
 | NScripter | [Narcissu -Side 2nd-](https://vndb.org/v70) | ナルキッソス -SIDE 2nd- | NANA25W_C96A9948 |
 | NScripter | [Kanwa Tsukihime](https://vndb.org/v49) | 閑話月姫 (Tsuki-Bako set) | NS_28F7FA67 |
 | NScripter | [Umineko When They Cry](https://vndb.org/v24) | うみねこのなく頃に (2019 trial) | NS_76C8204F |
+| Siglus | [Tsuki no Kanata de Aimashou](https://vndb.org/v24803) | 月の彼方で逢いましょう (first-press disc edition) | SIGLUS_A2CA8989 |
+| Siglus | [Tsuki no Kanata de Aimashou](https://vndb.org/v24803) | 月の彼方で逢いましょう (free trial) | SIGLUS_68EEB1A2 |
 
 </details>
 
@@ -232,14 +261,14 @@ See [Consoles and supported games](docs/supported-games.md) for the cores on eac
 | Guide | Covers |
 | --- | --- |
 | [Setup and installation](docs/setup.md) | Downloads, Scoop, BIOS folders, dictionaries, shared stats, logs |
-| [Cores and PC engine games](docs/cores.md) | **Settings › Cores** and System 4 / BGI / Lucifen / NScripter PC games |
+| [Cores and PC engine games](docs/cores.md) | **Settings › Cores** and System 4 / BGI / Lucifen / NScripter / Siglus PC games |
 | [Consoles and supported games](docs/supported-games.md) | Cores by platform, and what the scripts read |
-| [Reading, popups, and controller controls](docs/reading.md) | Lookups, character names, backlog, shortcuts, Lookup mode |
+| [Reading, popups, and controller controls](docs/reading.md) | Lookups, character names, backlog, reading logs, guides, shortcuts, Lookup mode |
 | [Anki cards and Lookup records](docs/anki.md) | AnkiConnect/AnkiDroid, fields, per-game decks, pending cards, undo, scene links, Lookup records |
 | [Game saves and save states](docs/saves.md) | Save folders, 3DS saves, keeping saves on Android, save states |
 | [Offline word audio](docs/word-audio.md) | Local Japanese word audio from Anki's Local Audio Server |
 | [Desktop features, OCR, themes, and settings](docs/desktop.md) | PC hooks, OCR, search, Locate, themes, CRT filter, Popup editor |
-| [Android, dual-screen, OCR, and GameNative](docs/android.md) | Touch/controller play, AYN Thor modes, OCR, GameNative |
+| [Android, dual-screen, OCR, and GameNative](docs/android.md) | Touch/controller play, two screens, home app, OCR, GameNative |
 | [Steam Deck setup guide](docs/steam-deck.md) | SteamOS install, grips, trackpads, background Anki, launch options |
 | [Adding a game](docs/adding-a-game.md) | Writing a game script with a coding agent |
 | [Building from source](docs/building.md) | Repo layout, submodules, build scripts |
@@ -248,7 +277,7 @@ See [Consoles and supported games](docs/supported-games.md) for the cores on eac
 
 Report bugs or ask questions in [Issues](../../issues). Please don't report Furoshiki issues to upstream emulator projects. Furoshiki isn't affiliated with them, or with Sony, Sega, or Nintendo.
 
-Furoshiki is free software under the [GNU General Public License, version 3](COPYING) (also in `home/`, `cores/`, and `shared/`). Each core is a separate download with its own licence and notices: console cores under GPL v3, System 4 (`xsystem4`) under GPL v2 or later, and BGI (`OpenBGI`) under GPL v2 only. The Lucifen core is under GPL v3 (its engine is MIT or Apache-2.0), and so is the NScripter core (its engines are GPL v2 or later). See [NOTICES.md](NOTICES.md), [titles/LICENSE](titles/LICENSE) for VNDB character data (ODbL), and script headers for [0xDC00's Agent](https://github.com/0xDC00/scripts) and [LunaHook](https://github.com/HIllya51/LunaTranslator) credits.
+Furoshiki is free software under the [GNU General Public License, version 3](COPYING) (also in `home/`, `cores/`, and `shared/`). Each core is a separate download with its own licence and notices: console cores under GPL v3, System 4 (`xsystem4`) under GPL v2 or later, and BGI (`OpenBGI`) under GPL v2 only. The Lucifen core is under GPL v3 (its engine is MIT or Apache-2.0), and so are the NScripter core (its engines are GPL v2 or later), the Siglus core (`siglus_rs` is MPL-2.0), and the PC-98 core (Neko Project II kai is MIT, with GPL and BSD parts). See [NOTICES.md](NOTICES.md), [titles/LICENSE](titles/LICENSE) for VNDB character data (ODbL), and script headers for [0xDC00's Agent](https://github.com/0xDC00/scripts) and [LunaHook](https://github.com/HIllya51/LunaTranslator) credits.
 
 ## Acknowledgements
 
@@ -264,4 +293,5 @@ Thank you to the projects and contributors behind the tools that inspired and po
 - [Agent](https://github.com/0xDC00/scripts) and [LunaHook](https://github.com/HIllya51/LunaTranslator) for game text extraction.
 - [meikiocr](https://github.com/rtr46/meikiocr), [vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr) (VOCR6), Microsoft OneOCR, Chrome Screen AI, and Google Lens for OCR.
 - [VNDB](https://vndb.org/) for character data.
-- The developers of the emulators and engines Furoshiki builds on, including [xsystem4](https://github.com/nunuhara/xsystem4), [OpenBGI](https://github.com/Cytlan/openbgi), [shinki-emu-lucifen](https://github.com/Project-Shinkirou/shinki-emu-lucifen), [OnscripterYuri](https://github.com/YuriSizuku/OnscripterYuri), and [Ponscripter](https://github.com/07th-mod/ponscripter-fork).
+- [VN Guide](https://github.com/kanjieater/VN-Guide) for visual novel guides.
+- The developers of the emulators and engines Furoshiki builds on, including [xsystem4](https://github.com/nunuhara/xsystem4), [OpenBGI](https://github.com/Cytlan/openbgi), [shinki-emu-lucifen](https://github.com/Project-Shinkirou/shinki-emu-lucifen), [OnscripterYuri](https://github.com/YuriSizuku/OnscripterYuri), [Neko Project II kai](https://github.com/libretro/NP2kai), [Ponscripter](https://github.com/07th-mod/ponscripter-fork), and [siglus_rs](https://github.com/xmoezzz/siglus_rs).

@@ -3,8 +3,6 @@
 
 package org.readers.app.reader.ui
 
-import android.app.Activity
-import android.app.Dialog
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -25,13 +23,14 @@ import org.readers.app.R
 /**
  * The app's one panel for a list, a value to type or a question: a square frame on the raised
  * ground, a heading in small spaced capitals and rows with hairlines between them. The value in
- * use has the accent bar and a tint, and one tap chooses. Works over any of the app's activities
+ * use has the accent bar and a tint, and one tap chooses. Works over any of the app's activities,
+ * as a dialog, and on a second display, as a view of its window ([SheetPlace])
  * ([ReaderFaces.themed] gives it the reader's colours).
  *
  * Rows are focusable so d-pad and controller navigation work alongside touch.
  */
 class ReaderSheet(
-    private val host: Activity,
+    private val host: Context,
     title: CharSequence,
     private val text: Typeface? = ReaderFaces.text(host),
     private val mono: Typeface? = ReaderFaces.mono(host),
@@ -40,7 +39,11 @@ class ReaderSheet(
 ) : android.content.DialogInterface {
     /** What the views are made with: the activity in the reader's theme. */
     val activity: Context = ReaderFaces.themed(host)
-    private val dialog = Dialog(this.activity)
+    /** The second display's window this opens in, or null: a dialog over the activity. */
+    private val place = SheetPlace.of(host)
+    private val dialog: SheetDialog? = if (place == null) SheetDialog(this.activity) { window?.decorView } else null
+    private var shown: SheetStack.Shown? = null
+    private var onKey: android.content.DialogInterface.OnKeyListener? = null
     private val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val head = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -60,7 +63,7 @@ class ReaderSheet(
     var cancelable: Boolean = true
         set(can) {
             field = can
-            dialog.setCancelable(can)
+            dialog?.setCancelable(can)
         }
 
     /** The foot's buttons that [SheetBuilder] made, by DialogInterface's numbers. */
@@ -73,7 +76,7 @@ class ReaderSheet(
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, activity.resources.displayMetrics).toInt()
 
     init {
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog?.requestWindowFeature(Window.FEATURE_NO_TITLE)
         root.setPadding(1, 1, 1, 1)
         root.addView(TextView(activity).apply {
             this.text = if (capitals) title.toString().uppercase() else title
@@ -95,9 +98,9 @@ class ReaderSheet(
         // The rows give way where the screen is short: the name, a value being typed and the foot stay.
         root.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
         root.addView(foot, LinearLayout.LayoutParams(MATCH, WRAP))
-        dialog.setContentView(root)
-        dialog.setOnDismissListener { onDismiss?.invoke() }
-        dialog.setOnCancelListener { onCancel?.invoke() }
+        dialog?.setContentView(root)
+        dialog?.gone = { onDismiss?.invoke() }
+        dialog?.cancelled = { onCancel?.invoke() }
     }
 
     /** A line of words under the name: what the value is for. */
@@ -120,9 +123,12 @@ class ReaderSheet(
         message?.text = said
     }
 
-    val window: Window? get() = dialog.window
+    val window: Window? get() = dialog?.window
 
-    fun setOnKeyListener(listener: android.content.DialogInterface.OnKeyListener) = dialog.setOnKeyListener(listener)
+    fun setOnKeyListener(listener: android.content.DialogInterface.OnKeyListener) {
+        onKey = listener
+        dialog?.setOnKeyListener(listener)
+    }
 
     fun setOnDismissListener(act: () -> Unit) {
         onDismiss = act
@@ -305,7 +311,7 @@ class ReaderSheet(
             isActivated = chosen
             setBackgroundResource(R.drawable.reader_row_ground)
             setOnClickListener {
-                if (!stay) dialog.dismiss()
+                if (!stay) dismiss()
                 tap()
             }
         }
@@ -368,7 +374,7 @@ class ReaderSheet(
             face(false)
             setOnFocusChangeListener { _, has -> face(has) }
             setOnClickListener {
-                if (!stay) dialog.dismiss()
+                if (!stay) dismiss()
                 tap()
             }
         }
@@ -377,19 +383,29 @@ class ReaderSheet(
         return button
     }
 
-    override fun cancel() = dialog.cancel()
-
-    override fun dismiss() {
-        if (dialog.isShowing) dialog.dismiss()
+    override fun cancel() {
+        dialog?.cancel()
+        if (shown?.isShowing == true) {
+            onCancel?.invoke()
+            shown?.dismiss()
+        }
     }
 
-    val isShowing: Boolean get() = dialog.isShowing
+    override fun dismiss() {
+        if (dialog?.isShowing == true) dialog.dismiss()
+        shown?.dismiss()
+    }
 
-    private fun width(): Int = minOf(activity.resources.displayMetrics.widthPixels - dp(32f), dp(if (editor == null) 460f else 560f))
+    val isShowing: Boolean get() = dialog?.isShowing ?: (shown?.isShowing == true)
+
+    /** The display this is drawn on, wide: the second display's own, where it opens there. */
+    private val across: Int get() = place?.sheets?.width?.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels
+
+    private fun width(): Int = minOf(across - dp(32f), dp(if (editor == null) 460f else 560f))
 
     /** Adjusts the sheet width after a fold, rotation or split-screen resize. */
     fun resize() {
-        if (dialog.isShowing) dialog.window?.setLayout(width(), WRAP)
+        if (dialog?.isShowing == true) dialog.window?.setLayout(width(), WRAP)
     }
 
     /** Buttons too long to stand side by side stand under each other, what the panel is for on top. */
@@ -403,13 +419,39 @@ class ReaderSheet(
         for (button in buttons) foot.addView(button, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8f) })
     }
 
+    private fun ground() = GradientDrawable().apply {
+        setColor(colour(com.google.android.material.R.attr.colorSurfaceContainer))
+        setStroke(1, colour(com.google.android.material.R.attr.colorOnSurfaceVariant))
+    }
+
+    /** On a second display: over what is in its window, with the controller's keys handed to it. */
+    private fun showIn(place: SheetPlace) {
+        root.background = ground()
+        root.isClickable = true // a tap on the panel is not one beside it
+        stackButtons()
+        val leave = { if (cancelable) cancel() }
+        val walk = SheetKeys({ root }, leave)
+        shown = place.sheets.show(
+            root, android.widget.FrameLayout.LayoutParams(width(), WRAP, Gravity.CENTER), dp(8f),
+            SheetStack.dimOf(colour(com.google.android.material.R.attr.colorSurface)),
+            keys = { event -> onKey?.onKey(this, event.keyCode, event) == true || walk.key(event) }, away = leave,
+            gone = {
+                if (editor != null) place.typing(false)
+                onDismiss?.invoke()
+            },
+        )
+        val first = editor ?: current
+        if (editor != null) place.typing(true)
+        first?.requestFocusFromTouch()
+        if (editor == null) first?.post { first.requestRectangleOnScreen(android.graphics.Rect(0, -first.height, first.width, first.height * 2)) }
+    }
+
     fun show() {
+        place?.let { return showIn(it) }
+        val host = SheetBuilder.activityOf(host)
         if (host.isFinishing || host.isDestroyed) return
-        val window = dialog.window ?: return
-        window.setBackgroundDrawable(GradientDrawable().apply {
-            setColor(colour(com.google.android.material.R.attr.colorSurfaceContainer))
-            setStroke(1, colour(com.google.android.material.R.attr.colorOnSurfaceVariant))
-        })
+        val window = dialog?.window ?: return
+        window.setBackgroundDrawable(ground())
         window.setLayout(width(), WRAP)
         stackButtons()
         if (editor != null) {
@@ -429,7 +471,7 @@ class ReaderSheet(
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
         /** One of [labels], tapped; [now] is in use and [default] is marked, each by its place or -1. */
-        fun list(activity: Activity, title: CharSequence, labels: List<CharSequence>, now: Int = -1, default: Int = -1, take: (Int) -> Unit): ReaderSheet {
+        fun list(activity: Context, title: CharSequence, labels: List<CharSequence>, now: Int = -1, default: Int = -1, take: (Int) -> Unit): ReaderSheet {
             val sheet = ReaderSheet(activity, title)
             labels.forEachIndexed { at, label ->
                 sheet.row(label, chosen = at == now, mark = if (at == default) activity.getString(R.string.reader_value_default) else null) { take(at) }
@@ -438,7 +480,7 @@ class ReaderSheet(
         }
 
         /** A question with [yes] and Cancel; [note] says what goes. */
-        fun ask(activity: Activity, title: CharSequence, note: CharSequence?, yes: CharSequence, no: CharSequence = activity.getString(R.string.reader_dict_cancel),
+        fun ask(activity: Context, title: CharSequence, note: CharSequence?, yes: CharSequence, no: CharSequence = activity.getString(R.string.reader_dict_cancel),
                 capitals: Boolean = true, done: () -> Unit): ReaderSheet {
             val sheet = ReaderSheet(activity, title, capitals = capitals)
             if (!note.isNullOrEmpty()) sheet.note(note)
@@ -448,7 +490,7 @@ class ReaderSheet(
         }
 
         /** One value to type. */
-        fun type(activity: Activity, title: CharSequence, value: CharSequence, hint: CharSequence = "", note: CharSequence? = null,
+        fun type(activity: Context, title: CharSequence, value: CharSequence, hint: CharSequence = "", note: CharSequence? = null,
                  type: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, lines: Int = 1,
                  yes: CharSequence = activity.getString(android.R.string.ok), take: (String) -> Unit): ReaderSheet {
             val sheet = ReaderSheet(activity, title)
@@ -470,8 +512,5 @@ class ReaderSheet(
 /** Over a screen without the system's bars, a dialog's window (once shown) leaves them away too. */
 internal fun android.view.Window.withoutBarsAs(host: android.app.Activity) {
     if (host.window?.decorView?.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.statusBars()) != false) return
-    runCatching {
-        insetsController?.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        insetsController?.hide(android.view.WindowInsets.Type.systemBars())
-    }
+    runCatching { SystemBars.hide(this) }
 }

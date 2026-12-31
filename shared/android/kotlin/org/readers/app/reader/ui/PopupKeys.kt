@@ -6,13 +6,15 @@ package org.readers.app.reader.ui
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
+import org.readers.app.reader.cursor.ReadMode
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 
 /**
  * Handles controller input while a lookup popup is open. The popup is modal and consumes game
- * button events: left stick scrolls; west (□) mines a card with line audio and north (△) mines
- * without audio (matching the left/right order of the popup's add buttons); east (○) toggles
+ * button events, except one opened by touch on a second display ([LookupLayer.takesPad]), which
+ * leaves the controller with the game. In a modal popup the left stick scrolls; west (□) mines a
+ * card with line audio and north (△) mines without audio (matching the left/right order of the popup's add buttons); east (○) toggles
  * expanded entry details (held: an inflected word's parts), or looks up the word the right stick has gone to inside a meaning;
  * Start chooses the definition for the card; L1/R1 go between those parts while they are open, else switch tabs (words, grammar, kanji, names);
  * south (✕) collapses what was opened, goes back from a word looked up inside, then closes the popup, as Back does at once. Cursor toggle buttons are handled earlier by [ReaderInput].
@@ -34,6 +36,9 @@ object PopupKeys {
 
     val isOpen: Boolean get() = open() != null
 
+    /** The open popup has the controller ([LookupLayer.hasPad]); false when none is open. */
+    val takesPad: Boolean get() = open()?.hasPad == true
+
     /** Closes the open popup, as a tap beside it does: false when none was open. */
     fun close(): Boolean {
         val layer = open() ?: return false
@@ -49,7 +54,7 @@ object PopupKeys {
         val layer = open() ?: return false
         if (!layer.collapse() && !layer.backInside()) {
             layer.close()
-            org.readers.app.reader.cursor.ReadMode.exitPopup()
+            ReadMode.exitPopup()
         }
         return true
     }
@@ -102,7 +107,7 @@ object PopupKeys {
         }
         if (code == KeyEvent.KEYCODE_BACK) {
             layer.close()
-            org.readers.app.reader.cursor.ReadMode.exitPopup()
+            ReadMode.exitPopup()
             return true
         }
         if (code == KeyEvent.KEYCODE_P) {
@@ -136,7 +141,7 @@ object PopupKeys {
     private val tick = object : Runnable {
         override fun run() {
             val layer = open()
-            if (layer == null || abs(stick) < DEAD) {
+            if (layer == null || !takesPad || abs(stick) < DEAD) {
                 stick = 0f
                 return
             }
@@ -152,7 +157,7 @@ object PopupKeys {
      */
     fun onStick(y: Float, hatX: Float = 0f, hatY: Float = 0f, rightX: Float = 0f, rightY: Float = 0f): Boolean {
         val layer = open()
-        if (layer == null) {
+        if (layer == null || !takesPad) {
             hatDown.fill(false)
             return false
         }

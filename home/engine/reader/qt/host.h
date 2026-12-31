@@ -96,6 +96,9 @@ struct EmulatorHost {
     /// Asks for the game's picture as it is now; the answer (a null image when there is
     /// none) comes on the main thread, a frame or so later.
     std::function<void(std::function<void(const QImage&)>)> grab_picture;
+    /// Asks for a part of the window (0 to 1 each way) as the core drew it, with the game's picture as large
+    /// as it is seen; answered as grab_picture is. May be empty.
+    std::function<void(const QRectF& part, std::function<void(const QImage&)>)> grab_window_part;
     /// The window the game is drawn in as it is drawn now, both screens as it shows them, for
     /// the development channel's pictures; a null image when it cannot be had (a graphics
     /// card draws past the window's own picture). May be empty: the game's picture

@@ -192,7 +192,7 @@ class ScanService : Service() {
             Covers.spineOf(this, key, said[0])?.let { entry.put("spine", it.path) }
             // Where no spine is found, one drawn in its console's look (Spines): the page
             // takes a built-in or found one before it.
-            if (!entry.has("spine")) Spines.drawn(this, key, said[0], title)?.let { entry.put("drawn", it.path) }
+            if (!entry.has("spine")) Spines.drawn(this, key, said[0], title)?.let { Spines.put(entry, it) }
             found.put(entry)
         }
         // Games on a storage card that is not mounted yet (right after the device starts) or in a
@@ -404,7 +404,9 @@ class ScanService : Service() {
                 val first = ordered[0]
                 if (!first.has("cover")) ordered.firstNotNullOfOrNull { it.optString("cover").takeIf(String::isNotEmpty) }?.let { first.put("cover", it) }
                 if (!first.has("spine")) ordered.firstNotNullOfOrNull { it.optString("spine").takeIf(String::isNotEmpty) }?.let { first.put("spine", it) }
-                if (!first.has("spine") && !first.has("drawn")) ordered.firstNotNullOfOrNull { it.optString("drawn").takeIf(String::isNotEmpty) }?.let { first.put("drawn", it) }
+                if (!first.has("spine") && !first.has("drawn")) ordered.firstOrNull { it.optString("drawn").isNotEmpty() }?.let {
+                    first.put("drawn", it.optString("drawn")).put("drawn_at", it.optLong("drawn_at"))
+                }
                 first.put("title", NativeLogic.withoutDisc(first.optString("title")))
                 first.put("discs", ordered.size)
                 first.put("paths", JSONArray(ordered.map { it.optString("path") }))

@@ -1,0 +1,11 @@
+-- reader: no hooks
+-- reader: console siglus
+-- reader: title 月の彼方で逢いましょう (Tsuki no Kanata de Aimashou)
+-- reader: reads Dialogue, speakers, narration, ruby, choices, phone messages and the backlog
+-- reader: version The free trial (Windows, version 1.00)
+-- reader: uses siglus
+--
+-- Tsuki no Kanata de Aimashou (tone work's, 2019), played in the Siglus core. Read by the engine's
+-- script, engine-siglus.lua, with nothing of its own. The names on its menus and settings pages, the
+-- opening warning and the questions before saving, loading and quitting are pictures: they are not
+-- read.

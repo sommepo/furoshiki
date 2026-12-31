@@ -10,6 +10,7 @@
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QEvent>
+#include <QFile>
 #include <QGuiApplication>
 #include <QMimeData>
 #include <QPainter>
@@ -20,6 +21,8 @@
 #include <QThreadPool>
 #include "reader/desktop/backdrop_blur.h"
 #include "reader/desktop/card_builder.h"
+#include "reader/desktop/earlier_search.h"
+#include "reader/desktop/names.h"
 #include "reader/desktop/word_audio.h"
 #include "reader/qt/copied_text.h"
 #include "reader/qt/host.h"
@@ -47,6 +50,7 @@ LookupFlow::LookupFlow(QWidget* popup_parent)
       home{popup_parent} {
     Flows().append(this);
     worker.setMaxThreadCount(1);
+    searcher.setMaxThreadCount(1);
     popup->hide();
     // Left alone for the time in the settings, the popup closes: not while a card waits for
     // its answer, and not with the pointer resting on it or on its word.
@@ -105,6 +109,17 @@ LookupFlow::LookupFlow(QWidget* popup_parent)
     });
     connect(popup, &LookupPopup::BackRequested, this, &LookupFlow::Back);
     connect(popup, &LookupPopup::SayRequested, this, &LookupFlow::Say);
+    connect(popup, &LookupPopup::EarlierRequested, this, &LookupFlow::Earlier);
+    connect(popup, &LookupPopup::LineRequested, this, [this](qint64 id, bool play) {
+        if (play) {
+            PlayEarlier(id);
+        } else if (open_line && earlier_games.contains(id)) {
+            const QString game = earlier_games.value(id);
+            Close();
+            open_line(game, id);
+        }
+    });
+    connect(popup, &LookupPopup::VoiceRequested, this, &LookupFlow::PlayVoice);
     connect(popup, &LookupPopup::KeepRequested, this, [this] { AnswerQuestion(true); });
     connect(popup, &LookupPopup::DropRequested, this, [this] { AnswerQuestion(false); });
     connect(&player, &ClipPlayer::PlayingChanged, this, [this](bool playing) {
@@ -130,6 +145,8 @@ LookupFlow::LookupFlow(QWidget* popup_parent)
 
 LookupFlow::~LookupFlow() {
     Flows().removeOne(this);
+    ++searching;
+    searcher.waitForDone();
     worker.waitForDone();
     // What still waits for an answer is dropped: nobody is left to hear how it ended.
     asking.clear();
@@ -146,6 +163,7 @@ void LookupFlow::Retire(std::unique_ptr<LookupFlow> flow) {
     // What it called back was the window's (`notify` is the caller's to replace).
     flow->mark = nullptr;
     flow->open_dictionaries = nullptr;
+    flow->open_line = nullptr;
     flow->pointer_inside_now = nullptr;
     QCoreApplication* const app = QCoreApplication::instance();
     const auto busy = [](const LookupFlow& one) { return one.miner.Busy() || one.worker.activeThreadCount() > 0; };
@@ -320,6 +338,8 @@ bool LookupFlow::eventFilter(QObject* watched, QEvent* event) {
     if (watched == popup) {
         switch (event->type()) {
         case QEvent::Enter:
+            PointerMoved(true);
+            break;
         case QEvent::MouseMove:
         case QEvent::MouseButtonPress:
         case QEvent::Wheel:
@@ -351,15 +371,56 @@ void LookupFlow::SetPopupParent(QWidget* parent) {
     }
 }
 
-int LookupFlow::NotInAnki(const PresentedLine& presented, const LookupResult& word, int first,
-                          int last) {
-    const Miner::Known known = miner.KnownNow(presented, word, first, last);
+namespace {
+
+/// Miner::Known as LookupFlow::NotInAnki gives it.
+int NotInAnkiBy(const Miner::Known& known) {
     if (!known.set_up) {
         return -1;
     }
     // With the reviews threshold on, a card not reviewed that often is still to learn.
     const bool weak = known.answer == ReaderApp::AnkiIndex::Answer::Present && known.reviewed == false;
     return known.answer == ReaderApp::AnkiIndex::Answer::Absent || weak ? 1 : 0;
+}
+
+LookupFlow::Judged JudgeBy(const LookupResult& word, const LookupFlow::NewWordRule& rule,
+                           const std::function<int()>& not_in_anki) {
+    LookupFlow::Judged judged;
+    if (!word.expression.isEmpty() &&
+        !rule.ignored.contains(ReaderApp::ReaderSettings::IgnoredWord(word.expression, word.reading))) {
+        judged.not_in_anki = not_in_anki();
+    }
+    const std::optional<qint64> rank = ReaderApp::DictionaryLookup::ShownRank(word.frequencies);
+    judged.is_new = ReaderApp::WordWalk::New(judged.not_in_anki == 1, rank, rule.skip_rank);
+    judged.common = ReaderApp::WordWalk::Common(rank, rule.step_skip_rank);
+    return judged;
+}
+
+} // namespace
+
+int LookupFlow::NotInAnki(const PresentedLine& presented, const LookupResult& word, int first,
+                          int last) {
+    return NotInAnkiBy(miner.KnownNow(presented, word, first, last));
+}
+
+bool LookupFlow::DeckKnows(const PresentedLine& presented, const LookupResult& word, int first, int last) {
+    const Miner::Known known = miner.KnownNow(presented, word, first, last);
+    return known.set_up && known.answer != ReaderApp::AnkiIndex::Answer::NotReady;
+}
+
+LookupFlow::NewWordRule LookupFlow::NewWordRule::Now() {
+    const auto& settings = ReaderSession::Instance().Settings();
+    return {settings.ReadSkipRank(), settings.ReadStepSkipRank(), settings.IgnoredWords()};
+}
+
+LookupFlow::Judged LookupFlow::Judge(const PresentedLine& presented, const LookupResult& word, int first,
+                                     int last, const NewWordRule& rule) {
+    return JudgeBy(word, rule, [&] { return NotInAnki(presented, word, first, last); });
+}
+
+LookupFlow::Judged LookupFlow::Judge(const PresentedLine& presented, const LookupResult& word, int first,
+                                     int last, const NewWordRule& rule, const Miner::DeckCheck& check) {
+    return JudgeBy(word, rule, [&] { return NotInAnkiBy(check.Of(presented, word, first, last)); });
 }
 
 LookupFlow::Anchor LookupFlow::Anchor::OfWindow(QWidget* window, const QRect& keep_clear, qreal near_x) {
@@ -398,8 +459,9 @@ void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor
     // The running game's names dictionaries are used, and first (DictionaryLookup::Lookup); for a
     // line of another game's backlog, that game's.
     const QString game = session.NamesKeyOf(presented.game.isEmpty() ? session.GameKey() : presented.game);
+    const auto book = presented.game.isEmpty() || presented.game == session.GameKey() ? session.Voices() : nullptr;
     worker.start([this, request, presented, at = offset, quiet, rules = scan_rules, dictionaries, lookup, database,
-                  histories, game, longest] {
+                  histories, game, longest, book] {
         if (request != asked) {
             return; // the pointer has gone on to another word since
         }
@@ -407,6 +469,7 @@ void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor
         bool all_off = false; // some are installed, and none is on
         QList<LookupResult> results;
         QList<ReaderApp::LookupHistory> history;
+        QList<ReaderApp::VoiceCard> voiced;
         int offset = at;
         std::optional<ReaderApp::ScanText::Replaced> replaced;
         try {
@@ -446,14 +509,69 @@ void LookupFlow::Lookup(const PresentedLine& presented, int offset, const Anchor
                     history.append(database->Lookups(result.expression, result.reading));
                 }
             }
+            voiced = VoicesIn(results, book, *database);
         } catch (const std::exception& error) {
             LOG_ERROR(Frontend, "[Reader] Lookup failed: {}", error.what());
         }
         QMetaObject::invokeMethod(
             this,
-            [this, request, presented, offset, quiet, has_dictionaries, all_off, replaced, results, history, longest] {
+            [this, request, presented, offset, quiet, has_dictionaries, all_off, replaced, results, history, longest,
+             voiced] {
                 OnLookupDone(request, presented, offset, quiet, has_dictionaries, all_off, replaced, results,
-                             history, longest);
+                             history, longest, voiced);
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+QList<ReaderApp::VoiceCard> LookupFlow::VoicesIn(const QList<LookupResult>& results,
+                                                 const std::shared_ptr<const ReaderApp::VoiceBook>& book,
+                                                 ReaderApp::ReaderDatabase& database) {
+    QList<ReaderApp::VoiceCard> out;
+    if (!book) {
+        return out;
+    }
+    for (const LookupResult& result : results) {
+        for (const ReaderApp::TermEntry& entry : result.entries) {
+            const QString id = entry.scoped ? ReaderApp::Names::CardOf(entry.glossary_json).id : QString();
+            if (id.isEmpty() || std::any_of(out.cbegin(), out.cend(), [&](const auto& had) { return had.id == id; })) {
+                continue;
+            }
+            if (auto card = book->OfPerson(id, database)) {
+                out.append(*card);
+            }
+        }
+    }
+    return out;
+}
+
+void LookupFlow::SetVoices(const QList<ReaderApp::VoiceCard>& found) {
+    voices = found;
+    QJsonObject cards;
+    for (const ReaderApp::VoiceCard& card : found) {
+        cards.insert(card.id, card.ToJson());
+    }
+    popup->SetVoices(cards);
+}
+
+void LookupFlow::PlayVoice(const QString& id, int at) {
+    const auto card = std::find_if(voices.cbegin(), voices.cend(), [&](const auto& one) { return one.id == id; });
+    const QString clip = card == voices.cend() ? QString() : card->ClipAt(at);
+    if (clip.isEmpty()) {
+        return;
+    }
+    const int request = token;
+    QPointer<LookupFlow> self(this);
+    QThreadPool::globalInstance()->start([self, request, id, at, clip] {
+        QFile file(clip);
+        const QByteArray bytes = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        const QString address = bytes.isEmpty() ? QString()
+            : QStringLiteral("data:audio/ogg;base64,") + QString::fromLatin1(bytes.toBase64());
+        QMetaObject::invokeMethod(
+            qApp, [self, request, id, at, address] {
+                if (self && request == self->token) {
+                    self->popup->Heard(id, at, address);
+                }
             },
             Qt::QueuedConnection);
     });
@@ -486,6 +604,116 @@ void LookupFlow::Say(int index) {
                 }
             },
             Qt::QueuedConnection);
+    });
+}
+
+void LookupFlow::Earlier(int index, bool on) {
+    StopEarlier();
+    if (!on || !pinned || index < 0 || index >= pinned->results.size()) {
+        return;
+    }
+    KeepOpen();
+    CountLookup();
+    auto& session = ReaderSession::Instance();
+    session.NoteInteraction();
+    const LookupResult& word = pinned->results.at(index);
+    const int request = searching;
+    ReaderApp::ReaderDatabase* database = &session.Database();
+    ReaderApp::DictionaryLookup* lookup = &session.Lookup();
+    QPointer<LookupFlow> self(this);
+    searcher.start([this, self, request, index, database, lookup, names = session.NamesIds(), expression = word.expression,
+                    reading = word.reading, shown = pinned->presented.line.text] {
+        const auto tell = [&](const QList<ReaderApp::EarlierLine>& lines, bool done) {
+            QMetaObject::invokeMethod(
+                self,
+                [self, request, index, lines, done] {
+                    if (!self || request != self->searching) {
+                        return;
+                    }
+                    const MediaCapture* media = ReaderSession::Instance().KeptMedia();
+                    const QDate today = QDate::currentDate();
+                    QJsonArray out;
+                    for (const ReaderApp::EarlierLine& line : lines) {
+                        self->earlier_games.insert(line.id, line.game);
+                        const QDateTime when = QDateTime::fromMSecsSinceEpoch(line.timestamp);
+                        const QString form = when.date() == today ? QStringLiteral("HH:mm")
+                                             : when.date().year() == today.year() ? QStringLiteral("d MMM") : QStringLiteral("d MMM yyyy");
+                        out.append(QJsonObject{{QStringLiteral("id"), QString::number(line.id)},
+                                               {QStringLiteral("who"), line.speaker},
+                                               {QStringLiteral("where"), line.title},
+                                               {QStringLiteral("when"), QLocale().toString(when, form)},
+                                               {QStringLiteral("before"), line.before},
+                                               {QStringLiteral("word"), line.word},
+                                               {QStringLiteral("after"), line.after},
+                                               {QStringLiteral("play"), media != nullptr && media->HasKeptClip(line.id)}});
+                    }
+                    self->popup->Earlier(index, out, done);
+                },
+                Qt::QueuedConnection);
+        };
+        QElapsedTimer since;
+        since.start();
+        qint64 read = 0;
+        int found = 0;
+        try {
+            read = ReaderApp::FindEarlierLines(*database, *lookup,
+                                               {expression, reading, shown, [&names](const QString& game) { return names.value(game, game); },
+                                                [this, request] { return request != searching; },
+                                                [&](const ReaderApp::EarlierLine& line) {
+                                                    ++found;
+                                                    tell({line}, false);
+                                                }});
+        } catch (const std::exception& error) {
+            LOG_ERROR(Frontend, "[Reader] Looking for earlier lines failed: {}", error.what());
+        }
+        LOG_INFO(Frontend, "[Reader] Earlier lines: {} found in {} ms, {} looked through", found, since.elapsed(), read);
+        tell({}, true);
+    });
+}
+
+void LookupFlow::StopEarlier() {
+    ++searching;
+    earlier_games.clear();
+    if (earlier_playing >= 0) {
+        if (MediaCapture* media = ReaderSession::Instance().KeptMedia()) {
+            media->StopPlaying();
+        }
+        earlier_playing = -1;
+    }
+}
+
+void LookupFlow::PlayEarlier(qint64 id) {
+    MediaCapture* media = ReaderSession::Instance().KeptMedia();
+    if (media == nullptr || !earlier_games.contains(id)) {
+        return;
+    }
+    KeepOpen();
+    if (media->IsPlaying() && earlier_playing == id) {
+        media->StopPlaying();
+        earlier_playing = -1;
+        popup->LinePlaying(-1);
+        return;
+    }
+    media->StopPlaying(); // before this one is noted: the end of the last is told at once
+    earlier_playing = id;
+    popup->LinePlaying(id);
+    QPointer<LookupFlow> self(this);
+    disconnect(earlier_end);
+    earlier_end = connect(media, &MediaCapture::PlayingEnded, this, [this, id] {
+        if (earlier_playing == id) {
+            earlier_playing = -1;
+            popup->LinePlaying(-1);
+        }
+    });
+    media->PlayLine(id, -1, std::nullopt, [self, id](MediaCapture::Played played) {
+        if (!self || self->earlier_playing != id || played == MediaCapture::Played::Yes) {
+            return;
+        }
+        self->earlier_playing = -1;
+        self->popup->LinePlaying(-1);
+        if (self->notify) {
+            self->notify(played == MediaCapture::Played::NoAudio ? tr("No audio kept for this line") : tr("Couldn't play the line: no sound device"));
+        }
     });
 }
 
@@ -535,13 +763,15 @@ void LookupFlow::LookInside(const QString& text, int step, bool whole, int back_
     const QString& line_game = pinned->presented.game;
     const QString game = session.NamesKeyOf(line_game.isEmpty() ? session.GameKey() : line_game);
     const ReaderApp::TextLine line = pinned->presented.line;
+    const auto book = line_game.isEmpty() || line_game == session.GameKey() ? session.Voices() : nullptr;
     worker.start([this, request, text, step, whole, back_to, replaced, rest, lookup, database, histories, game, line,
-                  offset = pinned->offset, longest = pinned->longest] {
+                  offset = pinned->offset, longest = pinned->longest, book] {
         if (request != asked) {
             return;
         }
         QList<LookupResult> results;
         QList<ReaderApp::LookupHistory> history;
+        QList<ReaderApp::VoiceCard> voiced;
         try {
             results = replaced ? lookup->LookupInLine(line, offset, *replaced, longest, 24, game) : lookup->Lookup(rest, 24, game);
             if (whole && !text.isNull()) {
@@ -552,13 +782,14 @@ void LookupFlow::LookInside(const QString& text, int step, bool whole, int back_
                     history.append(database->Lookups(result.expression, result.reading));
                 }
             }
+            voiced = VoicesIn(results, book, *database);
         } catch (const std::exception& error) {
             LOG_ERROR(Frontend, "[Reader] Lookup failed: {}", error.what());
         }
         QMetaObject::invokeMethod(
             this,
-            [this, request, text, step, whole, back_to, replaced, results, history] {
-                OnInsideDone(request, text, step, whole, back_to, replaced, results, history);
+            [this, request, text, step, whole, back_to, replaced, results, history, voiced] {
+                OnInsideDone(request, text, step, whole, back_to, replaced, results, history, voiced);
             },
             Qt::QueuedConnection);
     });
@@ -567,11 +798,13 @@ void LookupFlow::LookInside(const QString& text, int step, bool whole, int back_
 void LookupFlow::OnInsideDone(int request, const QString& text, int step, bool whole, int back_to,
                               const std::optional<ReaderApp::ScanText::Replaced>& replaced,
                               const QList<LookupResult>& results,
-                              const QList<ReaderApp::LookupHistory>& history) {
+                              const QList<ReaderApp::LookupHistory>& history,
+                              const QList<ReaderApp::VoiceCard>& voiced) {
     if (request != asked || !pinned || results.isEmpty()) {
         return; // nothing under the click: the popup and trail stay as they are
     }
     ++token;
+    StopEarlier();
     if (step > 0) {
         trail.append(Step{shown_word, inside_text, inside_whole});
     } else if (back_to >= 0 && back_to <= trail.size()) {
@@ -594,6 +827,7 @@ void LookupFlow::OnInsideDone(int request, const QString& text, int step, bool w
         words.append(one.word);
     }
     popup->SetTrail(words, shown_word);
+    SetVoices(voiced);
     popup->ShowResults(results, history, settings.PopupLookups() == QStringLiteral("where"));
     AskAnki();
     count_timer.start(CountAfterMs);
@@ -617,7 +851,8 @@ void LookupFlow::Keep(const QString& kept_as, const QList<LookupResult>& results
 void LookupFlow::OnLookupDone(int request, const PresentedLine& presented, int offset, bool quiet,
                               bool has_dictionaries, bool all_off, const std::optional<ReaderApp::ScanText::Replaced>& replaced,
                               const QList<LookupResult>& results,
-                              const QList<ReaderApp::LookupHistory>& history, int longest) {
+                              const QList<ReaderApp::LookupHistory>& history, int longest,
+                              const QList<ReaderApp::VoiceCard>& voiced) {
     if (request != asked) {
         return;
     }
@@ -627,6 +862,7 @@ void LookupFlow::OnLookupDone(int request, const PresentedLine& presented, int o
         return;
     }
     ++token;
+    StopEarlier();
     if (pinned && mark) {
         mark(pinned->presented.backlog_id, -1, -1);
     }
@@ -639,18 +875,11 @@ void LookupFlow::OnLookupDone(int request, const PresentedLine& presented, int o
     word_line = presented.backlog_id;
     word_first = offset;
     word_last = offset;
+    popup->SetOffersCards(true);
+    SetVoices(voiced);
     auto& settings = ReaderSession::Instance().Settings();
-    popup->SetTextScale(settings.PopupScale());
-    popup->SetTheme(settings.PopupTheme());
-    popup->SetUserCss(settings.PopupCss());
-    popup->SetLook(settings.PopupLook());
     answered = request;
-    if (popup->InLayer()) {
-        PlaceInLayer(true);
-    } else if (popup->IsWeb()) {
-        // The page lays itself out at the popup's width: it has that width before it is shown.
-        popup->resize(PopupWidth(), std::max(popup->height(), 56));
-    }
+    DressPopup();
     if (!has_dictionaries) {
         popup->ShowMessage(all_off ? tr("All dictionaries are off") : tr("No dictionaries installed"), true);
     } else if (results.isEmpty()) {
@@ -669,6 +898,9 @@ void LookupFlow::OnLookupDone(int request, const PresentedLine& presented, int o
         popup->SetAllowDuplicates(settings.AnkiAllowDuplicates() || settings.AnkiUpdateExisting());
         popup->SetCardCorner(LookupPopup::CornerOf(settings.CardCorner()));
         popup->SetMarkUnknown(settings.PopupMarkUnknown());
+#ifdef READER_ROADMAP_FEATURES
+        popup->SetEarlier(true, static_cast<bool>(open_line));
+#endif
         popup->ShowResults(results, history, settings.PopupLookups() == QStringLiteral("where"));
         AskAnki();
         if (count_after == CountOnUse) {
@@ -677,6 +909,24 @@ void LookupFlow::OnLookupDone(int request, const PresentedLine& presented, int o
             count_timer.start(count_after);
         }
     }
+    ShowWhenLaidOut();
+}
+
+void LookupFlow::DressPopup() {
+    auto& settings = ReaderSession::Instance().Settings();
+    popup->SetTextScale(settings.PopupScale());
+    popup->SetTheme(settings.PopupTheme());
+    popup->SetUserCss(settings.PopupCss());
+    popup->SetLook(settings.PopupLook());
+    if (popup->InLayer()) {
+        PlaceInLayer(true);
+    } else if (popup->IsWeb()) {
+        // The page lays itself out at the popup's width: it has that width before it is shown.
+        popup->resize(PopupWidth(), std::max(popup->height(), 56));
+    }
+}
+
+void LookupFlow::ShowWhenLaidOut() {
     if (!popup->HasLayout()) {
         // Shown once the page has said how tall it is (LayoutChanged): no jump. A page that
         // says nothing in time does not keep the popup away.
@@ -924,6 +1174,7 @@ void LookupFlow::Close() {
         CancelQuestions();
     }
     ++token;
+    StopEarlier();
     answered = ++asked;
     if (pinned && mark) {
         mark(pinned->presented.backlog_id, -1, -1);
@@ -1025,6 +1276,10 @@ void LookupFlow::CountLookup() {
     }
     pinned->counted = true;
     const LookupResult& word = pinned->results.first();
+    if (pinned->root_last < 0 && pinned->presented.backlog_id >= 0 && pinned->presented.joined.isEmpty()) {
+        ReaderSession::Instance().NoteLookedUp(pinned->presented.backlog_id,
+                                               {pinned->offset, pinned->offset + pinned->LineLength(word.matched_text.size()) - 1, word.expression, word.reading});
+    }
     // Once a line, by the line's own text (ReaderDatabase::CountLookupOnce): a line shown again
     // has another number in the backlog, and the backlog's window looks words up by itself.
     auto& session = ReaderSession::Instance();
@@ -1060,15 +1315,19 @@ void LookupFlow::Mine(int index, std::optional<bool> audio, const QList<int>& en
     const int last = pinned->root_last >= 0 ? pinned->root_last
                                              : pinned->offset + pinned->LineLength(result.matched_text.size()) - 1;
     asking_index = index; // the question about its audio comes up over its plus
+    const auto handed_over = std::make_shared<bool>(false);
     miner.Mine(pinned->presented, entries.isEmpty() ? result : ReaderApp::CardBuilder::Pick(result, entries),
                pinned->offset, last,
                [this](const MediaCapture::Clip& clip, Miner::AudioAnswer answer) {
                    Ask(clip, std::move(answer));
                },
-               [this, request, key, index, before, unknown_before, presented = pinned->presented, result,
+               [this, request, key, index, before, unknown_before, presented = pinned->presented, result, handed_over,
                 first = pinned->offset, length = last - pinned->offset + 1](const Miner::Outcome& outcome) {
                    sending.remove(key);
                    Report(outcome);
+                   if (*handed_over && outcome.kind == Miner::Outcome::Kind::Failed && card_of_word) {
+                       card_of_word(presented, first, false);
+                   }
                    if (outcome.kind == Miner::Outcome::Kind::Added) {
                        ReaderSession::Instance().PublishCard(presented, result,
                                                              outcome.notes.value(0), outcome.picture, first, length);
@@ -1090,7 +1349,11 @@ void LookupFlow::Mine(int index, std::optional<bool> audio, const QList<int>& en
                    popup->SetUnknown(index, known ? false : unknown_before);
                },
                audio,
-               [this, request, key, index] {
+               [this, request, key, index, handed_over, presented = pinned->presented, first = pinned->offset] {
+                   *handed_over = true;
+                   if (card_of_word) {
+                       card_of_word(presented, first, true);
+                   }
                    // The card is complete and on its way: the word shows as in the deck at once.
                    // Should Anki refuse it, the callback above puts the plus back.
                    if (request != token || !pinned) {
@@ -1154,7 +1417,7 @@ void LookupFlow::UndoLast() {
 }
 
 bool LookupFlow::MineShown() {
-    if (!pinned) {
+    if (!pinned || word_first < 0) {
         return false;
     }
     Mine(0);

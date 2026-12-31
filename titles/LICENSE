@@ -6,8 +6,8 @@ Database Contents License (DbCL) v1.0, as VNDB's data is. Both texts follow.
 
 Contains information from VNDB (https://vndb.org), which is made available under the ODbL.
 
-Two files were written by hand and are not from VNDB (names/zelda-ocarina-of-time.json,
-names/fire-emblem-fortunes-weave.json); they are offered under the same terms.
+The files of names/ whose "source" has no VNDB entry were collected by hand and are not from VNDB;
+they are offered under the same terms.
 
 The rest of this repository is under the GNU General Public License (../COPYING); these terms
 apply to the data in this folder only.

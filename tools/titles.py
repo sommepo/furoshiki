@@ -36,6 +36,11 @@ The format is docs/titles.md. Commands:
                                       Without keys, only titles that have no `jiten` yet
   titles.py jiten fetch [KEY...]      the figures of each record's decks (`jiten`, `jiten_also`)
                                       written into it as `jiten_figures`, for the shelf's badge
+  titles.py cast                      who speaks whom (VNDB's voice cast) in every title that has
+                                      a VNDB entry, written whole into
+                                      titles/cast/vndb.json
+  titles.py people                    the birthday, age, height and blood type that VNDB has of every
+                                      person in the names files, into titles/cast/people.json
   titles.py check [--service URL]     profiles without a title, names not checked, guides
                                       without a title, and with --service Furochibi's OCR
                                       games without one; exits 1 if a game has no title
@@ -46,7 +51,9 @@ read with JMdict (input/JMdict_english.zip) when it has the word.
 from __future__ import annotations
 
 import argparse
+import collections
 import datetime as dt
+import functools
 import hashlib
 import html
 import io
@@ -69,7 +76,7 @@ NAMES = TITLES / "names"
 NOTES = TITLES / "notes"
 BUILD = TITLES / "build"
 PORTRAITS = BUILD / "portraits"
-GUIDES = ROOT / "guides" / "src" / "guides"
+GUIDES = ROOT / "guides" / "guides"  # as built: our own, and those in the VN-Guide form
 def _main_checkout() -> Path:
     """The main checkout when this runs in a git worktree (its input/ is not in Git)."""
     git = ROOT / ".git"
@@ -163,13 +170,13 @@ def write_json(path: Path, value, compact: bool = False) -> None:
 _last_call = 0.0
 
 
-def vndb(endpoint: str, body: dict) -> dict:
+def vndb(endpoint: str, body: dict, agent: str = AGENT) -> dict:
     global _last_call
     wait = 1.0 - (time.monotonic() - _last_call)
     if wait > 0:
         time.sleep(wait)
     req = urllib.request.Request(f"{API}/{endpoint}", data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json", "User-Agent": AGENT})
+                                 headers={"Content-Type": "application/json", "User-Agent": agent})
     with urllib.request.urlopen(req, timeout=30) as r:
         _last_call = time.monotonic()
         return json.loads(r.read())
@@ -717,8 +724,8 @@ def cmd_add(args) -> int:
         "anilist": rec.get("anilist"),
         "guide": args.guide if args.guide is not None else rec.get("guide"),
     })
-    if rec["guide"] and not (GUIDES / rec["guide"] / "guide.json").is_file():
-        raise SystemExit(f'no guide "{rec["guide"]}" in guides/src/guides')
+    if rec["guide"] and not (GUIDES / rec["guide"] / "data.json").is_file():
+        raise SystemExit(f'no guide "{rec["guide"]}" in guides/guides (python3 guides/src/build.py build)')
     write_json(path, rec)
     print(f"{path.relative_to(ROOT)} written")
     if rec["vndb"]:
@@ -1435,7 +1442,77 @@ def role_words(entry: dict) -> str:
     return ROLE_WORDS.get(entry.get("role") or "", "")
 
 
-def card_gloss(entry: dict, note: dict, public: bool, image: str | None) -> dict:
+def voices_told(key: str, names: dict) -> dict[str, str]:
+    """The voice actor each person's card names: {entry id: actor}, from the cast file. Left out
+    where two people of the title have one voice: that would tell who a masked or a hidden
+    person is, or that two of them are one."""
+    cast = json.loads(CAST.read_text(encoding="utf-8")) if CAST.is_file() else {}
+    of = cast.get("titles", {}).get(key, {})
+    plain = {e["id"] for e in names.get("entries", []) if e.get("kind") == "person" and not e.get("spoiler")}
+    shared = {actor for actor, n in collections.Counter(of.values()).items() if n > 1}
+    return {char: cast["actors"][actor] for char, actor in of.items() if char in plain and actor not in shared}
+
+
+@functools.cache
+def games_by_actor(scripts: frozenset[str] | None = None) -> dict[str, list[tuple[str, str, list[tuple[str, str]]]]]:
+    """Where each actor of the cast file is heard among the games with a script: {actor id: [(title
+    key, title, [(a character, the name in romaji)])]}, by title. The characters are left out where `voices_told` tells
+    nothing of them (two people of that game with one voice). `scripts`: the game IDs that count as
+    having one, instead of all that this checkout has."""
+    cast = json.loads(CAST.read_text(encoding="utf-8")) if CAST.is_file() else {}
+    recs, out = records(), {}
+    scripts = profiles() if scripts is None else scripts
+    for key, of in cast.get("titles", {}).items():
+        path = NAMES / f"{key}.json"
+        if key not in recs or not path.is_file() or not any(i in scripts for i in recs[key].get("ids", [])):
+            continue
+        names = json.loads(path.read_text(encoding="utf-8"))
+        told = voices_told(key, names)
+        called = {e["id"]: (e["name"], e.get("romaji", "")) for e in names.get("entries", [])}
+        for actor in sorted(set(of.values())):
+            who = [called[char] for char, one in of.items() if one == actor and char in told]
+            out.setdefault(actor, []).append((key, recs[key]["title"], who))
+    return {actor: sorted(games, key=lambda game: game[1]) for actor, games in out.items()}
+
+
+def games_told(key: str, voices: dict[str, str], scripts: frozenset[str] | None = None) -> dict[str, str]:
+    """The other games of each actor a title's cards name: {entry id: a line for each game, "title",
+    a tab, the characters there, a tab and their names in romaji in the same order}. Nothing for an actor who is in no other game."""
+    of = json.loads(CAST.read_text(encoding="utf-8"))["titles"].get(key, {}) if voices and CAST.is_file() else {}
+    out = {}
+    for char in voices:
+        games = [(title, who) for other, title, who in games_by_actor(scripts).get(of.get(char, ""), []) if other != key]
+        if games:
+            out[char] = "\n".join("\t".join([title, "、".join(n for n, _ in who), "、".join(r for _, r in who)])
+                                  for title, who in games)
+    return out
+
+
+@functools.cache
+def people_told() -> dict[str, dict]:
+    """The people of titles/cast/people.json."""
+    return json.loads(PEOPLE.read_text(encoding="utf-8"))["people"] if PEOPLE.is_file() else {}
+
+
+def person_facts(fact: dict) -> dict[str, str]:
+    """What titles/cast/people.json has of a person, as a card says it (its `data`'s names)."""
+    out = {}
+    if fact.get("birthday"):
+        out["birthday"] = "{}月{}日".format(*fact["birthday"])
+    if fact.get("age"):
+        out["age"] = str(fact["age"])
+    if fact.get("height"):
+        out["height"] = f"{fact['height']} cm"
+    if fact.get("blood"):
+        out["blood"] = fact["blood"].upper()
+    return out
+
+
+FACT_WORDS = {"birthday": "Birthday", "age": "Age", "height": "Height", "blood": "Blood type"}
+
+
+def card_gloss(entry: dict, note: dict, public: bool, image: str | None, voice: str = "", fact: dict | None = None,
+               games: str = "") -> dict:
     """A name's one glossary item: Yomitan structured content whose root holds the card (its
     `data`: what Furoshiki's popup draws, docs/titles.md) and, as its content, the same in plain
     lines for every other reader of the format."""
@@ -1453,6 +1530,12 @@ def card_gloss(entry: dict, note: dict, public: bool, image: str | None) -> dict
         data["role"] = role
     if others:
         data["also"] = "、".join(others)
+    if voice:
+        data["voice"] = voice
+        if games:
+            data["games"] = games  # for the popup alone: not in the plain lines
+    facts = person_facts(fact or {})
+    data.update(facts)
     if about:
         data["about"] = about
     if image:
@@ -1462,6 +1545,9 @@ def card_gloss(entry: dict, note: dict, public: bool, image: str | None) -> dict
         lines.append(role)
     if others:
         lines.append("Also: " + "、".join(others))
+    if voice:
+        lines.append("Voice: " + voice)
+    lines += [f"{FACT_WORDS[name]}: {said}" for name, said in facts.items()]
     if about:
         lines.append(about)
     return {"type": "structured-content",
@@ -1497,9 +1583,13 @@ def short_names(entry: dict) -> list[tuple[str, str]]:
 
 
 def dictionary_rows(rec: dict, names: dict, notes: dict, public: bool,
-                    images: dict[str, str] | None = None) -> list[list]:
-    """The dictionary's term rows. `images`: an entry's id to its picture's path in the zip."""
-    images = images or {}
+                    images: dict[str, str] | None = None, voices: dict[str, str] | None = None,
+                    people: dict[str, dict] | None = None, games: dict[str, str] | None = None) -> list[list]:
+    """The dictionary's term rows. `images`: an entry's id to its picture's path in the zip;
+    `voices`: to the actor who speaks them (`voices_told`); `people`: to their birthday, age, height
+    and blood type (titles/cast/people.json); `games`: to their actor's other games (`games_told`).
+    Nobody who is a spoiler has those."""
+    images, voices, people, games = images or {}, voices or {}, people or {}, games or {}
     rows, seq = [], 0
     seen: set[tuple[str, str, int]] = set()
 
@@ -1522,7 +1612,8 @@ def dictionary_rows(rec: dict, names: dict, notes: dict, public: bool,
         score = ROLE_SCORE.get(e.get("role") or "appears", 0) + (5 if e.get("kind") == "person" else 0)
         full = e["name"]
         reading = to_hiragana(e.get("reading", "")) if e.get("reading") else ""
-        gloss = [card_gloss(e, notes.get(e["id"], {}), public, images.get(e["id"]))]
+        gloss = [card_gloss(e, notes.get(e["id"], {}), public, images.get(e["id"]), voices.get(e["id"], ""),
+                            {} if e.get("spoiler") else people.get(e["id"], {}), games.get(e["id"], ""))]
         for spaced in dict.fromkeys([full, full.replace(" ", "")]):  # in this order every time (a set is not)
             add(spaced, reading.replace(" ", "") if spaced == full.replace(" ", "") else reading, gloss, score + 2)
         parts = []
@@ -1547,9 +1638,11 @@ def dictionary_rows(rec: dict, names: dict, notes: dict, public: bool,
     return rows
 
 
-def make_zip(key: str, rec: dict, names: dict, notes: dict | None, public: bool) -> bytes:
+def make_zip(key: str, rec: dict, names: dict, notes: dict | None, public: bool,
+             scripts: frozenset[str] | None = None) -> bytes:
     """One title's names dictionary as the bytes of its zip (docs/titles.md). `notes` (short
-    descriptions in the glosses) are left out of a public one: names, readings and aliases only."""
+    descriptions in the glosses) and pictures are left out of a public one. `scripts`: the game IDs
+    an actor's other games are listed from (`games_by_actor`)."""
     notes = {} if public or not notes else notes
     # Dev builds include fetched portraits (from titles.py portraits) under img/<id>.jpg.
     pictures: dict[str, bytes] = {}
@@ -1559,7 +1652,12 @@ def make_zip(key: str, rec: dict, names: dict, notes: dict | None, public: bool)
             if notes.get(e.get("id"), {}).get("image") and not e.get("spoiler") and path.is_file():
                 pictures[e["id"]] = path.read_bytes()
     images = {entry_id: f"img/{portrait_path(key, entry_id).name}" for entry_id in pictures}
-    rows = dictionary_rows(rec, names, notes, public, images)
+    # The profile: who speaks a person and in which other games, birthday, age, height, blood type.
+    voices = voices_told(key, names)
+    games = games_told(key, voices, scripts)
+    ids = {e.get("id") for e in names.get("entries", []) if not e.get("spoiler")}
+    people = {c: fact for c, fact in people_told().items() if c in ids}
+    rows = dictionary_rows(rec, names, notes, public, images, voices, people, games)
     source = names.get("source", {})
     # Revision suffix tracks schema/content changes beyond the source date:
     # c3 includes the aliases without their space and the short forms of foreign names, "-dev" marks
@@ -1568,6 +1666,11 @@ def make_zip(key: str, rec: dict, names: dict, notes: dict | None, public: bool)
     if pictures:
         digest = hashlib.sha256(b"".join(pictures[k] for k in sorted(pictures))).hexdigest()[:8]
         marks += f"-p{len(pictures)}.{digest}"
+    if people:
+        marks += "-f" + hashlib.sha256(json.dumps(people, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:8]
+    if voices:
+        # The cast file is fetched apart from the names, so its content marks the revision by itself.
+        marks += "-v" + hashlib.sha256(json.dumps([voices, games], ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:8]
     from_vndb = bool(rec.get("vndb"))
     index = {
         "title": f'名前 · {rec["title"]}',
@@ -1679,7 +1782,7 @@ def cmd_check(args) -> int:
         if not names.get("checked"):
             print(f"not checked: {key} ({len(names.get('entries', []))} entries, {len(unsure)} flagged)")
         # The public repository has no guide library: a guide is checked only where guides/ is.
-        if rec.get("guide") and GUIDES.is_dir() and not (GUIDES / rec["guide"] / "guide.json").is_file():
+        if rec.get("guide") and GUIDES.is_dir() and not (GUIDES / rec["guide"] / "data.json").is_file():
             print(f'missing guide: {key} -> {rec["guide"]}')
     known = profiles()
     # The public repository has no eden/: a Switch title ID (16 hex digits from 01) is not
@@ -1697,11 +1800,139 @@ def cmd_check(args) -> int:
             if i not in known and not (no_switch and re.fullmatch(r"01[0-9A-F]{14}", i)):
                 print(f"no profile: {key} lists {i}")
     linked = {r.get("guide") for r in recs.values()}
-    for g in sorted(p.parent.name for p in GUIDES.glob("*/guide.json")):
+    for g in sorted(p.parent.name for p in (ROOT / "guides" / "src" / "guides").glob("*/guide.json")):
         if g not in linked:
             print(f"guide without a title: {g}")
+    for problem in cast_problems(recs):
+        print(f"bad cast: {problem} (titles.py cast)")
     unmapped = check_service(args.service, recs) if getattr(args, "service", None) else []
     return 1 if missing or unmapped else 0
+
+
+# ---------------------------------------------------------------- voice actors
+
+# Not titles/*.json, where every file is a title's record.
+CAST = TITLES / "cast" / "vndb.json"
+PEOPLE = TITLES / "cast" / "people.json"
+CAST_AT_ONCE = 60  # titles asked about in one request
+
+
+# What VNDB's notes on a voice call each platform, and platforms no game here runs on.
+CAST_PLATFORMS = {
+    "psp": r"psp", "ps2": r"ps2", "psv": r"psv|vita", "ps1": r"ps1|psx|ps", "drc": r"dc|dreamcast", "n3d": r"3ds",
+    "nds": r"nds|ds", "swi": r"switch|nsw|ns", "sat": r"ss|saturn", "p98": r"pc-?98", "win": r"pc|windows|dvd|steam",
+    "": r"ps3|ps4|ps5|x360|xbox\w*|360|wii\w*|ios|android|mobile|gba|snes|n64|fm towns",
+}
+
+
+def cast_console(game_id: str, console: str | None) -> str:
+    """The platform a game ID is of, by CAST_PLATFORMS: `console` as profiles() says it."""
+    known = {"ps1": "ps1", "dreamcast": "drc", "psp": "psp", "ps2": "ps2", "3ds": "n3d", "vita": "psv", "nds": "nds",
+             "switch": "swi", "saturn": "sat", "pc98": "p98"}
+    if console in known:
+        return known[console]
+    return spine_platform(game_id) or "win"
+
+
+def cast_fits(note: str | None, consoles: set[str]) -> int:
+    """How well a voice's note fits the editions a title is of: 2 when it names one of their
+    platforms, 1 when it says nothing about one, 0 when it is of another platform, another
+    language, or only for a while (a childhood)."""
+    text = (note or "").lower()
+    if re.search(r"english|chinese|korean|live-action|child|remake|anniversary", text):
+        return 0
+    if "console" in text:
+        return 0 if consoles <= {"win", "p98"} else 2
+    named = {c for c, words in CAST_PLATFORMS.items() if re.search(rf"(?<![\w.])(?:{words})(?![\w.]*\w)", text)}
+    return 1 if not named else 2 if named & consoles else 0
+
+
+def cast_of(rec: dict, names: dict, by_vn: dict[str, list[dict]], consoles: set[str]) -> dict[str, dict]:
+    """The voice of each person of a title's names file: {character id: actor}. A record's `cast`
+    names the notes of its edition by hand. A character the names file marks as a spoiler is left
+    out, and so is one with several actors that fit as well (`cast_fits`): whose voice the running
+    game has cannot be told."""
+    plain = {e["id"] for e in names.get("entries", []) if e.get("kind") == "person" and not e.get("spoiler")}
+    voices: dict[str, dict[int, dict]] = {}
+    for vid in vndb_ids(rec):
+        for part in by_vn.get(vid, []):
+            char, staff, note = part.get("character") or {}, part.get("staff") or {}, part.get("note")
+            fits = (3 if note in rec["cast"] else 0 if note else 1) if rec.get("cast") else cast_fits(note, consoles)
+            if fits and char.get("id") in plain and staff.get("id"):
+                voices.setdefault(char["id"], {}).setdefault(fits, {})[staff["id"]] = staff
+    out = {}
+    for char, by_fit in voices.items():
+        best = by_fit[max(by_fit)]
+        if len(best) == 1:
+            out[char] = next(iter(best.values()))
+    return out
+
+
+def cmd_cast(_args) -> int:
+    """Writes titles/cast/vndb.json: `actors` (VNDB staff id: the name as written in Japanese) and
+    `titles` (title key: {character id: staff id}). One request for each CAST_AT_ONCE entries."""
+    recs = {k: r for k, r in records().items() if vndb_ids(r) and (NAMES / f"{k}.json").is_file()}
+    wanted = sorted({v for r in recs.values() for v in vndb_ids(r)}, key=lambda v: int(v[1:]))
+    by_vn: dict[str, list[dict]] = {}
+    for at in range(0, len(wanted), CAST_AT_ONCE):
+        part = wanted[at:at + CAST_AT_ONCE]
+        res = vndb("vn", {"filters": ["or"] + [["id", "=", v] for v in part],
+                          "fields": "va{note,character{id},staff{id,name,original}}", "results": 100}, agent="json-client/1.0")
+        for vn in res["results"]:
+            by_vn[vn["id"]] = vn.get("va") or []
+    actors: dict[str, str] = {}
+    titles: dict[str, dict[str, str]] = {}
+    games = profiles()
+    for key, rec in recs.items():
+        names = json.loads((NAMES / f"{key}.json").read_text(encoding="utf-8"))
+        consoles = {cast_console(i, games.get(i, {}).get("console")) for i in rec.get("ids", [])}
+        for char, staff in cast_of(rec, names, by_vn, consoles).items():
+            actors[staff["id"]] = (staff.get("original") or staff.get("name") or "").strip()
+            titles.setdefault(key, {})[char] = staff["id"]
+
+    def number(vndb_id: str) -> int:
+        return int(vndb_id[1:])
+    write_json(CAST, {
+        "source": {"vndb": len(wanted), "fetched": dt.date.today().isoformat()},
+        "actors": {a: actors[a] for a in sorted(actors, key=number)},
+        "titles": {k: {c: titles[k][c] for c in sorted(titles[k], key=number)} for k in sorted(titles)}})
+    print(f"{len(titles)} titles with voices, {len(actors)} actors, {sum(map(len, titles.values()))} characters: {CAST.relative_to(ROOT)}")
+    return 0
+
+
+def cmd_people(_args) -> int:
+    """Writes titles/cast/people.json: each person of the names files with what VNDB says of their
+    birthday (month, day), age, height (cm) and blood type. A person marked as a spoiler is left out."""
+    ids = {e["id"] for path in NAMES.glob("*.json") for e in json.loads(path.read_text(encoding="utf-8")).get("entries", [])
+           if e.get("kind") == "person" and not e.get("spoiler") and re.fullmatch(r"c[0-9]+", str(e.get("id")))}
+    wanted, people = sorted(ids, key=lambda c: int(c[1:])), {}
+    for at in range(0, len(wanted), 100):
+        res = vndb("character", {"filters": ["or"] + [["id", "=", c] for c in wanted[at:at + 100]],
+                                 "fields": "age,birthday,height,blood_type", "results": 100}, agent="json-client/1.0")
+        for one in res["results"]:
+            fact = {"birthday": one.get("birthday"), "age": one.get("age"), "height": one.get("height"), "blood": one.get("blood_type")}
+            if fact := {k: v for k, v in fact.items() if v}:
+                people[one["id"]] = fact
+    write_json(PEOPLE, {"source": {"vndb": len(wanted), "fetched": dt.date.today().isoformat()},
+                        "people": {c: people[c] for c in wanted if c in people}})
+    print(f"{len(people)} of {len(wanted)} people: {PEOPLE.relative_to(ROOT)}")
+    return 0
+
+
+def cast_problems(recs: dict) -> list[str]:
+    """Titles or characters of the cast file that the records and names files do not have (any more)."""
+    if not CAST.is_file():
+        return []
+    cast, out = json.loads(CAST.read_text(encoding="utf-8")), []
+    for key, people in cast["titles"].items():
+        path = NAMES / f"{key}.json"
+        if key not in recs or not path.is_file():
+            out.append(f"no title {key}")
+            continue
+        plain = {e["id"] for e in json.loads(path.read_text(encoding="utf-8"))["entries"] if not e.get("spoiler")}
+        out += [f"{key}: {c} is not in its names, or is a spoiler there" for c in people if c not in plain]
+        out += [f"{key}: no actor {a}" for a in people.values() if a not in cast["actors"]]
+    return out
 
 
 # ---------------------------------------------------------------- Jiten
@@ -1862,6 +2093,8 @@ def main(argv: list[str]) -> int:
     sj.set_defaults(fn=cmd_summaries_ja)
     j = sub.add_parser("jiten"); j.add_argument("action", choices=["find", "fetch"]); j.add_argument("keys", nargs="*")
     j.set_defaults(fn=cmd_jiten)
+    sub.add_parser("cast").set_defaults(fn=cmd_cast)
+    sub.add_parser("people").set_defaults(fn=cmd_people)
     c = sub.add_parser("check"); c.add_argument("--service", metavar="URL",
         help="also a Furochibi service at URL: its OCR games without a title")
     c.set_defaults(fn=cmd_check)

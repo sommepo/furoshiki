@@ -235,38 +235,12 @@ void HomeWindow::SetScripts(ScriptShelf* shelf) {
             OpenBoxArt(one.id, ShelfName(one.title), LibrarySystemOf(one.console), shelved.path, shelved);
             return;
         }
-        if (script_art_queue.isEmpty() && (script_art == nullptr || !script_art->Busy())) {
-            script_art_done = 0;
-            script_art_total = 0;
-            script_art_found = 0;
-        }
-        script_art_quiet = false; // asked for: say how it went
-        QSet<QString> pending;
-        for (const ScriptGame& q : script_art_queue) {
-            pending.insert(q.id);
-        }
-        if (script_art != nullptr && script_art->Busy()) {
-            pending.insert(script_art->GameId());
-        }
-        for (const ScriptGame& game : games) {
-            if (!pending.contains(game.id)) {
-                pending.insert(game.id);
-                script_art_queue.append(game);
-                ++script_art_total;
-            }
-        }
-        ScriptArtNext();
-        update();
+        FindArtOfAll(games);
     };
     scripts_panel->cancel_art = [this] {
-        script_art_queue.clear();
-        Say(QStringLiteral("Cancelled remaining box art lookups"));
-        if (scripts_panel) {
-            scripts_panel->update();
-        }
-        update();
+        StopFindingArt();
     };
-    scripts_panel->art_work = [this] { return std::make_pair(script_art_done, script_art_queue.isEmpty() && (script_art == nullptr || !script_art->Busy()) ? 0 : script_art_total); };
+    scripts_panel->art_work = [this] { return std::make_pair(script_art_done, FindingArt() ? script_art_total : 0); };
     scripts->library = [this] {
         // The shelf's games, with the console the program plays them as.
         QList<ScriptLibraryGame> out;
@@ -312,6 +286,7 @@ void HomeWindow::SetCores(CoreShelf* shelf) {
     cores_panel->games = [this] { return scripts != nullptr ? scripts->Games() : QList<ScriptGame>(); };
     cores_panel->needed = [this] { return core_hints + ConsolesIn(library); };
     cores_panel->program_licences = [this] { OpenLicences(); };
+    cores_panel->from_setup = [this] { return cores_from_welcome; };
     cores_panel->options = [this](const QString& console) { return ShowCoreOptions(console); };
     cores_panel->open_library = [this](const QString& console, const QString& system) { ShowLibraryConsole(console, system); };
     cores_panel->open_scripts = [this](const QString& console) { ShowScripts(console); };
@@ -362,6 +337,44 @@ bool HomeWindow::CoresShown() const {
     }
     const QList<Item> items = Items();
     return axis_choice >= 0 && axis_choice < items.size() && items[axis_choice].kind == Item::Cores;
+}
+
+bool HomeWindow::FindingArt() const {
+    return !script_art_queue.isEmpty() || (script_art != nullptr && script_art->Busy());
+}
+
+void HomeWindow::FindArtOfAll(const QList<ScriptGame>& games) {
+    if (!FindingArt()) {
+        script_art_done = 0;
+        script_art_total = 0;
+        script_art_found = 0;
+    }
+    script_art_quiet = false; // asked for: say how it went
+    QSet<QString> pending;
+    for (const ScriptGame& q : script_art_queue) {
+        pending.insert(q.id);
+    }
+    if (script_art != nullptr && script_art->Busy()) {
+        pending.insert(script_art->GameId());
+    }
+    for (const ScriptGame& game : games) {
+        if (!pending.contains(game.id)) {
+            pending.insert(game.id);
+            script_art_queue.append(game);
+            ++script_art_total;
+        }
+    }
+    ScriptArtNext();
+    update();
+}
+
+void HomeWindow::StopFindingArt() {
+    script_art_queue.clear();
+    Say(QStringLiteral("Cancelled remaining box art lookups"));
+    if (scripts_panel) {
+        scripts_panel->update();
+    }
+    update();
 }
 
 void HomeWindow::ScriptArtNext() {
@@ -447,7 +460,7 @@ void HomeWindow::FetchMissingArt() {
     const QString shared_folder = SharedFolder();
     const QDateTime week_ago = QDateTime::currentDateTime().addDays(-7);
     QList<ScriptGame> games;
-    for (const Game& game : library.games + MissingGames()) {
+    for (const Game& game : library.games) {
         // The consoles' games; a PC title looks for its box when it is added (FindArtOf), with
         // what only the wizard knows (its program's path).
         const QString key = game.app.startsWith(QStringLiteral("reader-home-")) ? game.app.mid(12) : QString();

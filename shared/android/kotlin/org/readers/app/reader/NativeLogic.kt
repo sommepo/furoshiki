@@ -48,6 +48,22 @@ object NativeLogic {
     /** The console a setup shows as its example, by whether the controller has the PlayStation's marks. */
     @JvmStatic external fun marksExample(playStation: Boolean): String
 
+    // guides/vn_guide.h: a guide's and a route's files cross as their text, and so does the place kept.
+
+    @JvmStatic external fun guideBase(): String
+    @JvmStatic external fun guideSlug(list: String, vndb: String): String
+    @JvmStatic external fun guidePath(slug: String): String
+    @JvmStatic external fun guideRoutePath(slug: String, route: String): String
+    @JvmStatic external fun guidePage(slug: String): String
+    /** The guide's title and edition, then each route's ID, title and the routes to play first; null: no finished guide. */
+    @JvmStatic external fun guideRead(guide: String): Array<String>?
+    /** Each step's text and note. */
+    @JvmStatic external fun guideSteps(route: String): Array<String>
+    @JvmStatic external fun guideRouteIn(place: String, guide: String): String
+    @JvmStatic external fun guideWithRoute(place: String, id: String): String
+    @JvmStatic external fun guideDone(place: String, id: String, route: String): Int
+    @JvmStatic external fun guideWithDone(place: String, id: String, route: String, done: Int): String
+
     // library/discs.h
 
     /** 0 for a game on one disc. */
@@ -99,6 +115,11 @@ object NativeLogic {
     /** The stylesheet of the changes; empty without any. */
     @JvmStatic external fun popupCustomCss(css: String, font: String, ground: String, text: String, highlight: String): String
     @JvmStatic external fun popupTextFits(css: String, ground: String, text: String): Boolean
+
+    // text/pitch.h
+
+    /** The mora of [reading] after which the pitch falls, 0 for none, as a dictionary wrote it; -1 where it cannot be said in one number. */
+    @JvmStatic external fun pitchPosition(written: String, reading: String): Int
 
     // anki/decks.h
 

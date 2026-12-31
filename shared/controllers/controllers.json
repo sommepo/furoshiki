@@ -120,8 +120,15 @@
    "setting": "reader_read_button"
   },
   {
+   "id": "reader_open_line",
+   "label": "Open up the line",
+   "desktop": true,
+   "roadmap": true
+  },
+  {
    "id": "reader_menu",
    "label": "Quick menu",
+   "desktop_label": "Game menu › Reading",
    "setting": "reader_menu_button"
   },
   {
@@ -151,6 +158,11 @@
    "label": "Undo last card"
   },
   {
+   "id": "reader_line_audio",
+   "label": "Play line audio",
+   "desktop": true
+  },
+  {
    "id": "reader_backlog",
    "label": "Backlog"
   },
@@ -167,6 +179,12 @@
    "label": "Skip to next choice"
   },
   {
+   "id": "reader_skip_read",
+   "label": "Skip to unread text",
+   "desktop": true,
+   "roadmap": true
+  },
+  {
    "id": "furoshiki_game_menu",
    "label": "Game menu"
   },
@@ -177,11 +195,15 @@
   },
   {
    "id": "furoshiki_guide",
-   "label": "Show next guide step"
+   "label": "Show guide step"
   },
   {
    "id": "furoshiki_guide_done",
    "label": "Check off guide step"
+  },
+  {
+   "id": "furoshiki_guide_back",
+   "label": "Previous guide step"
   },
   {
    "id": "furoshiki_full_screen",

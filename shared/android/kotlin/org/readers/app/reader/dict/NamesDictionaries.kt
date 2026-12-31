@@ -111,8 +111,16 @@ object NamesDictionaries {
      */
     data class Card(
         val id: String, val kind: String, val name: String, val reading: String, val romaji: String,
-        val role: String, val also: List<String>, val about: String, val image: String,
+        val role: String, val also: List<String>, val voice: String, val about: String, val image: String,
+        /** What the dictionary says of [FACTS], by their names. */
+        val facts: Map<String, String> = emptyMap(),
     )
+
+    /**
+     * What a card may say of a person apart from their names, as the dictionary and the page name it. `games` is
+     * their actor's other games: a line for each, its title, a tab and their characters there.
+     */
+    private val FACTS = listOf("birthday", "age", "height", "blood", "games")
 
     fun cardOf(glossaryJson: String): Card? = try {
         val glossary = org.json.JSONArray(glossaryJson)
@@ -124,7 +132,8 @@ object NamesDictionaries {
                 id = data.optString("id").trim(), kind = data.optString("kind").trim().ifEmpty { "person" }, name = name,
                 reading = data.optString("reading").trim(), romaji = data.optString("romaji").trim(),
                 role = data.optString("role").trim(), also = data.optString("also").split('、').map { it.trim() }.filter { it.isNotEmpty() },
-                about = data.optString("about").trim(), image = data.optString("image").trim())
+                voice = data.optString("voice").trim(), about = data.optString("about").trim(), image = data.optString("image").trim(),
+                facts = FACTS.associateWith { data.optString(it).trim() }.filterValues { it.isNotEmpty() })
         }
     } catch (_: Exception) {
         null

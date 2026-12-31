@@ -53,7 +53,7 @@ object Routes {
             onClose()
             return
         }
-        val sheet = ReaderSheet(SheetBuilder.activityOf(context), offer.title.ifEmpty { context.getString(R.string.reader_routes) })
+        val sheet = ReaderSheet(SheetBuilder.hostOf(context) ?: return, offer.title.ifEmpty { context.getString(R.string.reader_routes) })
         var group = ""
         for (item in offer.items) {
             if (item.group != group) {

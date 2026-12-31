@@ -18,15 +18,20 @@ import android.widget.TextView
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import org.readers.app.reader.cursor.HoverCursor
 import org.readers.app.reader.dict.DictionaryImporter
 import org.readers.app.reader.dict.DictionaryStore
 import org.readers.app.reader.model.RubySpan
 import org.readers.app.reader.model.TextLine
+import org.readers.app.reader.screen.ScreenGeometry
 import org.readers.app.reader.stats.LineAccounting
 import org.readers.app.reader.ui.LookupPopupView
+import org.readers.app.reader.ui.PopupKeys
 import org.readers.app.reader.ui.ReaderOverlay
 import org.readers.app.reader.ui.ReaderTextView
+import org.readers.app.reader.ui.ScreenTextLayer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.After
@@ -103,7 +108,12 @@ class ReaderOverlayTest {
     }
 
     @After
-    fun tearDown() = root.removeAllViews() // else its overlay answers lookup mode in the tests after it
+    fun tearDown() {
+        root.removeAllViews() // else its overlay answers lookup mode in the tests after it
+        HoverCursor.armed = armedBefore
+    }
+
+    private val armedBefore = HoverCursor.armed
 
     private fun layout(width: Int = root.width, height: Int = root.height) {
         idle()
@@ -422,6 +432,51 @@ class ReaderOverlayTest {
         assertTrue(shown, shown.contains("buddy"))
     }
 
+    /** A word of the line tapped on one display or the other: the popup it opens. */
+    private fun popupOfATappedWord(secondary: Boolean): LookupPopupView {
+        while (PopupKeys.close()) Unit // one that an earlier test left open
+        installDictionary()
+        secondScreen = secondary
+        build(if (secondary) 1240 else 1920, 1080, secondary)
+        if (secondary) {
+            TestSupport.find(overlay, ScreenTextLayer::class.java)!!.geometrySource = { ScreenGeometry.padOnly(1240, 1080) }
+            HoverCursor.armed = { true }
+            HoverCursor.refresh()
+        }
+        overlay.onLine(presented())
+        layout()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400)) // it rises
+        layout()
+        centreOf(find<ReaderTextView>()!!, 10).let { (x, y) -> tap(x, y) }
+        return awaitPopup()
+    }
+
+    @Test
+    fun aPopupOpenedOnTheSecondDisplayLeavesTheControllerWithTheGame() {
+        val popup = popupOfATappedWord(secondary = true)
+        assertTrue(PopupKeys.isOpen)
+        assertFalse(PopupKeys.takesPad)
+        PopupKeys.inputFrom(pad = true)
+        assertFalse("no button marks on it", popup.pad)
+        assertFalse("the left stick is the game's", PopupKeys.onStick(1f, hatY = 1f))
+        assertEquals("the buttons close nothing", View.VISIBLE, popup.visibility)
+        overlay.onLine(presented(line.copy(text = "私の名前は　まだない…", ruby = emptyList())))
+        layout()
+        assertEquals("the next line does", View.GONE, popup.visibility)
+        PopupKeys.inputFrom(pad = false)
+    }
+
+    @Test
+    fun aPopupOpenedOnTheOnlyDisplayHasTheController() {
+        val popup = popupOfATappedWord(secondary = false)
+        assertTrue(PopupKeys.takesPad)
+        PopupKeys.inputFrom(pad = true)
+        assertTrue(popup.pad)
+        assertTrue(PopupKeys.onStick(0f))
+        assertTrue(PopupKeys.close())
+        PopupKeys.inputFrom(pad = false)
+    }
+
     @Test
     fun aNewLineClosesThePopupAndReplacesTheText() {
         installDictionary()
@@ -509,7 +564,12 @@ class ReaderOverlayTest {
 
         // ...and the one on the second screen shows the line.
         build(1240, 1080, secondary = true)
+        TestSupport.find(overlay, ScreenTextLayer::class.java)!!.geometrySource = { ScreenGeometry.padOnly(1240, 1080) }
+        HoverCursor.armed = { true }
+        HoverCursor.refresh()
         overlay.onLine(presented())
+        layout()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400)) // it rises
         layout()
         snapshot("panel-second-screen")
         val text = find<ReaderTextView>()!!

@@ -8,6 +8,8 @@
 #include <QImage>
 #include <QRect>
 
+struct OpusEncoder;
+
 namespace ReaderApp {
 
 /// Options for PcmTools::TrimToVoice.
@@ -94,6 +96,32 @@ namespace Letterbox {
                                        int bitrate = 96000);
 /// The rate EncodeOggOpus takes its samples at.
 constexpr int OggOpusRate = 48000;
+/// The same, given the sound a piece at a time: a long one never has to be in memory as PCM.
+class OggOpusWriter {
+public:
+    explicit OggOpusWriter(int channels, int bitrate = 96000);
+    ~OggOpusWriter();
+    OggOpusWriter(const OggOpusWriter&) = delete;
+    OggOpusWriter& operator=(const OggOpusWriter&) = delete;
+
+    void Add(const qint16* samples, qint64 frames);
+    /// The whole file, once; empty when the encoder could not be set up or failed.
+    [[nodiscard]] QByteArray Finish();
+
+private:
+    void EncodeFrame();
+
+    OpusEncoder* encoder{};
+    int channels;
+    qint64 lookahead{};
+    qint64 added{};    ///< Samples given so far
+    qint64 position{}; ///< Samples encoded so far, the lookahead included
+    std::vector<qint16> frame;
+    QByteArray out;
+    QList<QByteArray> pending; ///< The packets of the page being filled
+    int segments{};
+    quint32 sequence{};
+};
 /**
  * The same for PCM at another rate, brought to 48 kHz first. The PSP mixes at 44.1 kHz: its
  * samples handed to EncodeOggOpus as they are play a tenth too fast and too high.

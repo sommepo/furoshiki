@@ -1,0 +1,676 @@
+{
+ "source": {
+  "vndb": "v5844",
+  "fetched": "2026-12-30"
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "c34796",
+   "kind": "person",
+   "name": "坂上 覇吐",
+   "family": "坂上",
+   "given": "覇吐",
+   "reading": "さかがみ はばき",
+   "family_reading": "さかがみ",
+   "given_reading": "はばき",
+   "romaji": "Sakagami Habaki",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c34797",
+   "kind": "person",
+   "name": "久雅 竜胆 鈴鹿",
+   "reading": "こが りんどう すずか",
+   "romaji": "Koga Rindou Suzuka",
+   "aliases": [
+    {
+     "text": "久雅 竜胆",
+     "reading": "こが りんどう"
+    },
+    {
+     "text": "竜胆",
+     "reading": "りんどう"
+    },
+    {
+     "text": "烏帽子殿",
+     "reading": "えぼしどの"
+    },
+    {
+     "text": "久雅の鬼姫",
+     "reading": "こがのおにひめ"
+    }
+   ],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "久雅 竜胆",
+     "竜胆",
+     "烏帽子殿",
+     "久雅の鬼姫"
+    ]
+   }
+  },
+  {
+   "id": "c34798",
+   "kind": "person",
+   "name": "壬生 宗次郎",
+   "family": "壬生",
+   "given": "宗次郎",
+   "reading": "みぶ そうじろう",
+   "family_reading": "みぶ",
+   "given_reading": "そうじろう",
+   "romaji": "Mibu Soujirou",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c34799",
+   "kind": "person",
+   "name": "玖錠 紫織",
+   "family": "玖錠",
+   "given": "紫織",
+   "reading": "くじょう しおり",
+   "family_reading": "くじょう",
+   "given_reading": "しおり",
+   "romaji": "Kujou Shiori",
+   "aliases": [],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c34800",
+   "kind": "person",
+   "name": "摩多羅 夜行",
+   "family": "摩多羅",
+   "given": "夜行",
+   "reading": "まだら やこう",
+   "family_reading": "まだら",
+   "given_reading": "やこう",
+   "romaji": "Madara Yakou",
+   "aliases": [
+    {
+     "text": "夜摩閻羅天"
+    },
+    {
+     "text": "閻魔",
+     "reading": "えんま"
+    }
+   ],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:夜摩閻羅天"
+   ]
+  },
+  {
+   "id": "c34801",
+   "kind": "person",
+   "name": "御門 龍水",
+   "family": "御門",
+   "given": "龍水",
+   "reading": "みかど りゅうすい",
+   "family_reading": "みかど",
+   "given_reading": "りゅうすい",
+   "romaji": "Mikado Ryuusui",
+   "aliases": [
+    {
+     "text": "チンチクリン",
+     "reading": "チンチクリン"
+    }
+   ],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c34802",
+   "kind": "person",
+   "name": "凶月 刑士郎",
+   "family": "凶月",
+   "given": "刑士郎",
+   "reading": "きょうげつ けいしろう",
+   "family_reading": "きょうげつ",
+   "given_reading": "けいしろう",
+   "romaji": "Kyougetsu Keishirou",
+   "aliases": [],
+   "role": "main",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c34803",
+   "kind": "person",
+   "name": "凶月 咲耶",
+   "family": "凶月",
+   "given": "咲耶",
+   "reading": "きょうげつ さくや",
+   "family_reading": "きょうげつ",
+   "given_reading": "さくや",
+   "romaji": "Kyougetsu Sakuya",
+   "aliases": [],
+   "role": "main",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c34804",
+   "kind": "person",
+   "name": "御門 龍明",
+   "family": "御門",
+   "given": "龍明",
+   "reading": "みかど りゅうめい",
+   "family_reading": "みかど",
+   "given_reading": "りゅうめい",
+   "romaji": "Mikado Ryuumei",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c34838",
+   "kind": "person",
+   "name": "波旬",
+   "reading": "はじゅん",
+   "romaji": "Hajun",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c34805",
+   "kind": "person",
+   "name": "丁禮",
+   "reading": "ていれい",
+   "romaji": "Teirei",
+   "aliases": [
+    {
+     "text": "丁禮多童子"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:丁禮多童子"
+   ]
+  },
+  {
+   "id": "c34806",
+   "kind": "person",
+   "name": "爾子",
+   "reading": "にこ",
+   "romaji": "Niko",
+   "aliases": [
+    {
+     "text": "爾子多童子"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [
+    "alias:爾子多童子"
+   ]
+  },
+  {
+   "id": "c34807",
+   "kind": "person",
+   "name": "中院 冷泉",
+   "family": "中院",
+   "given": "冷泉",
+   "reading": "なかのいん れいぜん",
+   "family_reading": "なかのいん",
+   "given_reading": "れいぜん",
+   "romaji": "Nakanoin Reizen",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c34808",
+   "kind": "person",
+   "name": "天魔・夜刀",
+   "reading": "てんま・やと",
+   "romaji": "Tenma Yato",
+   "aliases": [
+    {
+     "text": "夜刀",
+     "reading": "やと"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "夜刀"
+    ]
+   }
+  },
+  {
+   "id": "c34809",
+   "kind": "person",
+   "name": "天魔・悪路",
+   "reading": "てんま・あくろ",
+   "romaji": "Tenma Akuro",
+   "aliases": [
+    {
+     "text": "悪路",
+     "reading": "あくろ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "悪路"
+    ]
+   }
+  },
+  {
+   "id": "c34810",
+   "kind": "person",
+   "name": "天魔・母禮",
+   "reading": "てんま・もれい",
+   "romaji": "Tenma Morei",
+   "aliases": [
+    {
+     "text": "母禮",
+     "reading": "もれい"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "母禮"
+    ]
+   }
+  },
+  {
+   "id": "c34811",
+   "kind": "person",
+   "name": "天魔・紅葉",
+   "reading": "てんま・もみじ",
+   "romaji": "Tenma Momiji",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c34813",
+   "kind": "person",
+   "name": "天魔・奴奈比売",
+   "reading": "てんま・ぬまひめ",
+   "romaji": "Tenma Numahime",
+   "aliases": [
+    {
+     "text": "奴奈比売",
+     "reading": "ぬまひめ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "奴奈比売"
+    ]
+   }
+  },
+  {
+   "id": "c34814",
+   "kind": "person",
+   "name": "天魔・常世",
+   "reading": "てんま・とこよ",
+   "romaji": "Tenma Tokoyo",
+   "aliases": [
+    {
+     "text": "常世",
+     "reading": "とこよ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "常世"
+    ]
+   }
+  },
+  {
+   "id": "c34815",
+   "kind": "person",
+   "name": "天魔・宿儺",
+   "reading": "てんま・すくな",
+   "romaji": "Tenma Sukuna",
+   "aliases": [
+    {
+     "text": "宿儺",
+     "reading": "すくな"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "宿儺"
+    ]
+   }
+  },
+  {
+   "id": "c34816",
+   "kind": "person",
+   "name": "天魔・大獄",
+   "reading": "てんま・おおたけ",
+   "romaji": "Tenma Ootake",
+   "aliases": [
+    {
+     "text": "大獄",
+     "reading": "おおたけ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": [],
+   "hand": {
+    "aliases": [
+     "大獄"
+    ]
+   }
+  },
+  {
+   "id": "c22060",
+   "kind": "person",
+   "name": "藤井 蓮",
+   "family": "藤井",
+   "given": "蓮",
+   "reading": "ふじい れん",
+   "family_reading": "ふじい",
+   "given_reading": "れん",
+   "romaji": "Fujii Ren",
+   "aliases": [
+    {
+     "text": "刹那",
+     "reading": "せつな"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c22061",
+   "kind": "person",
+   "name": "ラインハルト・トリスタン・オイゲン・ハイドリヒ",
+   "reading": "ラインハルト・トリスタン・オイゲン・ハイドリヒ",
+   "romaji": "Reinhard Tristan Eugen Heydrich",
+   "aliases": [
+    {
+     "text": "ラインハルト・ハイドリヒ",
+     "reading": "ラインハルト・ハイドリヒ"
+    },
+    {
+     "text": "愛すべからざる光"
+    },
+    {
+     "text": "獣殿"
+    },
+    {
+     "text": "黄金",
+     "reading": "おうごん"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": [
+    "alias:愛すべからざる光",
+    "alias:獣殿"
+   ]
+  },
+  {
+   "id": "c28652",
+   "kind": "person",
+   "name": "氷室 玲愛",
+   "family": "氷室",
+   "given": "玲愛",
+   "reading": "ひむろ れあ",
+   "family_reading": "ひむろ",
+   "given_reading": "れあ",
+   "romaji": "Himuro Rea",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c28991",
+   "kind": "person",
+   "name": "櫻井 螢",
+   "family": "櫻井",
+   "given": "螢",
+   "reading": "さくらい けい",
+   "family_reading": "さくらい",
+   "given_reading": "けい",
+   "romaji": "Sakurai Kei",
+   "aliases": [
+    {
+     "text": "獅子心剣"
+    }
+   ],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": [
+    "alias:獅子心剣"
+   ]
+  },
+  {
+   "id": "c28992",
+   "kind": "person",
+   "name": "ゲッツ・フォン・ベルリッヒンゲン",
+   "reading": "ゲッツ・フォン・ベルリッヒンゲン",
+   "romaji": "Göetz von Berlichingen",
+   "aliases": [
+    {
+     "text": "マキナ",
+     "reading": "マキナ"
+    },
+    {
+     "text": "鋼鉄の腕"
+    }
+   ],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": [
+    "alias:鋼鉄の腕"
+   ]
+  },
+  {
+   "id": "c28993",
+   "kind": "person",
+   "name": "ルサルカ・シュヴェーゲリン",
+   "reading": "ルサルカ・シュヴェーゲリン",
+   "romaji": "Rusalka Schwägerin",
+   "aliases": [
+    {
+     "text": "魔女の鉄槌",
+     "reading": "まじょのてっつい"
+    }
+   ],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c28994",
+   "kind": "person",
+   "name": "エレオノーレ・フォン・ヴィッテンブルグ",
+   "reading": "エレオノーレ・フォン・ヴィッテンブルグ",
+   "romaji": "Eleonore von Wittenburg",
+   "aliases": [
+    {
+     "text": "魔操砲兵"
+    }
+   ],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": [
+    "alias:魔操砲兵"
+   ]
+  },
+  {
+   "id": "c28996",
+   "kind": "person",
+   "name": "リザ・ブレンナー",
+   "reading": "リザ・ブレンナー",
+   "romaji": "Lisa Brenner",
+   "aliases": [
+    {
+     "text": "大淫婦"
+    }
+   ],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": [
+    "alias:大淫婦"
+   ]
+  },
+  {
+   "id": "c28999",
+   "kind": "person",
+   "name": "ベアトリス・ヴァルトルート・フォン・キルヒアイゼン",
+   "reading": "ベアトリス・ヴァルトルート・フォン・キルヒアイゼン",
+   "romaji": "Beatrice Waltrud von Kircheisen",
+   "aliases": [
+    {
+     "text": "戦乙女",
+     "reading": "いくさおとめ"
+    }
+   ],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c29002",
+   "kind": "person",
+   "name": "遊佐 司狼",
+   "family": "遊佐",
+   "given": "司狼",
+   "reading": "ゆさ しろう",
+   "family_reading": "ゆさ",
+   "given_reading": "しろう",
+   "romaji": "Yusa Shirou",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c29003",
+   "kind": "person",
+   "name": "本城 恵梨依",
+   "family": "本城",
+   "given": "恵梨依",
+   "reading": "ほんじょう えりい",
+   "family_reading": "ほんじょう",
+   "given_reading": "えりい",
+   "romaji": "Honjou Erii",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c34711",
+   "kind": "person",
+   "name": "櫻井 戒",
+   "family": "櫻井",
+   "given": "戒",
+   "reading": "さくらい かい",
+   "family_reading": "さくらい",
+   "given_reading": "かい",
+   "romaji": "Sakurai Kai",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "c34836",
+   "kind": "person",
+   "name": "六条 紅虫",
+   "family": "六条",
+   "given": "紅虫",
+   "reading": "ろくじょう あかむし",
+   "family_reading": "ろくじょう",
+   "given_reading": "あかむし",
+   "romaji": "Rokujou Akamushi",
+   "aliases": [],
+   "role": "appears",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "c34837",
+   "kind": "person",
+   "name": "エリー・ストライフ",
+   "reading": "エリー・ストライフ",
+   "romaji": "Ellie Strife",
+   "aliases": [],
+   "role": "appears",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  }
+ ]
+}

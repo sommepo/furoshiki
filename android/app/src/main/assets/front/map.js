@@ -452,7 +452,7 @@ function drawLearning() {
   key('Cancel', () => {});
   if (row.action) key('Combo', () => setTimeout(chooseCombo));
   if (row.pad ? shown.changed : shown.button >= 0 || shown.combo) key('Clear', clearRow);
-  $('pick').hidden = false;
+  showPick();
 }
 
 /** The wait starts (again): nothing pressed in time, nothing learnt. Asked for by a finger, it waits until it is shut. */
@@ -472,7 +472,7 @@ function stopLearning() {
   clearTimeout(map.learning.timer);
   clearTimeout(map.learning.b);
   map.learning = null;
-  $('pick').hidden = true;
+  sink($('pick'));
 }
 
 /** A button pressed while one is wanted. B is learnt only when it is not pressed again at once. */

@@ -46,10 +46,10 @@ bool IsId(const QString& id) {
     return Id.match(id).hasMatch();
 }
 
-std::vector<QString> InSlot(const QString& states) {
+std::vector<QString> InSlot(const QString& states, int slot) {
     std::vector<QString> out;
     for (const Saves::State& state : Saves::ListStates(std::filesystem::path(states.toStdU16String()))) {
-        if (state.slot == Slot) {
+        if (state.slot == slot) {
             out.push_back(QString::fromStdU16String(state.file.u16string()));
         }
     }
@@ -66,7 +66,7 @@ bool IsState(const QString& name) {
     std::string game;
     int slot = -1;
     const QString plain = name.endsWith(Packed) ? name.chopped(Packed.size()) : name;
-    return Saves::ReadStateName(plain.toStdString(), game, slot) && slot == Slot;
+    return Saves::ReadStateName(plain.toStdString(), game, slot) && (slot == Slot || slot == ChoiceSlot || slot == PlaceSlot);
 }
 
 /// The states in a scene's folder, the compressed one first. More than one only when the program was
@@ -184,21 +184,25 @@ QString IdOf(const QString& link) {
     return IsId(id) ? id : QString();
 }
 
-QString Keep(const QString& root, const Scene& scene, const QString& states) {
-    const std::vector<QString> found = InSlot(states);
+QString Keep(const QString& root, const Scene& scene, const QString& states, int slot) {
+    const std::vector<QString> found = InSlot(states, slot);
     if (found.empty() || !IsId(scene.id)) {
         return QStringLiteral("no state was written");
     }
     const QString to = FolderOf(root, scene.id) + u'/' + QFileInfo(found.front()).fileName();
     if (!QDir().mkpath(FolderOf(root, scene.id)) || !QFile::rename(found.front(), to)) {
         Drop(root, scene.id);
-        Clear(states);
+        Clear(states, slot);
         return QStringLiteral("the state could not be moved");
     }
-    const QJsonObject note{{QStringLiteral("format"), 1},          {QStringLiteral("console"), scene.console},
-                           {QStringLiteral("app"), scene.app},     {QStringLiteral("game"), scene.game},
-                           {QStringLiteral("path"), scene.path},   {QStringLiteral("title"), scene.title},
-                           {QStringLiteral("line"), scene.line},   {QStringLiteral("made_ms"), scene.made_ms}};
+    QJsonObject note{{QStringLiteral("format"), 1},          {QStringLiteral("console"), scene.console},
+                     {QStringLiteral("app"), scene.app},     {QStringLiteral("game"), scene.game},
+                     {QStringLiteral("path"), scene.path},   {QStringLiteral("title"), scene.title},
+                     {QStringLiteral("line"), scene.line},   {QStringLiteral("made_ms"), scene.made_ms}};
+    if (slot != Slot) {
+        note.insert(QStringLiteral("came"), scene.came);
+        note.insert(QStringLiteral("origin"), scene.origin);
+    }
     if (!WriteNote(root, scene.id, note)) {
         Drop(root, scene.id);
         return QStringLiteral("the disk is full or the folder can't be written to");
@@ -213,11 +217,22 @@ std::optional<Scene> Find(const QString& root, const QString& id) {
     const QJsonObject note = ReadNote(root, id);
     const auto text = [&note](const char* key) { return note.value(QLatin1String(key)).toString(); };
     Scene scene{id, text("console"), text("app"), text("game"), text("path"), text("title"), text("line"),
-                static_cast<qint64>(note.value(QLatin1String("made_ms")).toDouble())};
+                static_cast<qint64>(note.value(QLatin1String("made_ms")).toDouble()),
+                note.value(QLatin1String("came")).toInt(), static_cast<qint64>(note.value(QLatin1String("origin")).toDouble())};
     if (!Suits(scene.console) || StatesOf(root, id).isEmpty()) {
         return std::nullopt;
     }
     return scene;
+}
+
+std::optional<Scene> Newest(const QString& root, const QString& game) {
+    std::optional<Scene> newest;
+    for (const QString& id : Ids(root)) {
+        if (const std::optional<Scene> scene = Find(root, id); scene && scene->game == game && (!newest || scene->made_ms > newest->made_ms)) {
+            newest = scene;
+        }
+    }
+    return newest;
 }
 
 Found Look(const QString& root, const QString& id) {
@@ -228,8 +243,8 @@ Found Look(const QString& root, const QString& id) {
     return note.isEmpty() ? Found::Unknown : note.value(QStringLiteral("removed")).toBool() ? Found::Removed : Found::Deleted;
 }
 
-bool Fetch(const QString& root, const QString& id, const QString& states) {
-    Clear(states);
+bool Fetch(const QString& root, const QString& id, const QString& states, int slot) {
+    Clear(states, slot);
     const std::lock_guard lock(files);
     const QStringList found = IsId(id) ? StatesOf(root, id) : QStringList();
     if (found.isEmpty() || !QDir().mkpath(states)) {
@@ -297,8 +312,8 @@ qint64 Bytes(const QString& root) {
     return total;
 }
 
-void Clear(const QString& states) {
-    for (const QString& file : InSlot(states)) {
+void Clear(const QString& states, int slot) {
+    for (const QString& file : InSlot(states, slot)) {
         QFile::remove(file);
     }
 }

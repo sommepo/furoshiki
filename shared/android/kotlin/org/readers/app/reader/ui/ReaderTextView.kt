@@ -21,8 +21,11 @@ import android.view.MotionEvent
 import androidx.appcompat.widget.AppCompatTextView
 import kotlin.math.ceil
 import kotlin.math.max
+import org.readers.app.reader.PresentedLine
 import org.readers.app.reader.model.RubySpan
 import org.readers.app.reader.model.offsetByCodePointsSafe
+import org.readers.app.reader.screen.Area
+import org.readers.app.reader.screen.PlacedText
 
 /**
  * Shows one line of game text with optional furigana, and reports which character was tapped
@@ -58,6 +61,14 @@ class ReaderTextView @JvmOverloads constructor(
     private var toAnotherWord = false
 
     var wordHighlightColor: Int = 0x66FFD54F
+
+    /** The word that Lookup mode's cursor is on, framed over the text; null: none. Cleared by [setLine]. */
+    var cursorRange: IntRange? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
 
     /** A coloured line under part of the text (UTF-16 offsets of the line). */
     data class Underline(val range: IntRange, val color: Int)
@@ -103,6 +114,7 @@ class ReaderTextView @JvmOverloads constructor(
         rubySpans = ruby
         furigana = showFurigana
         underlines = emptyList()
+        cursorRange = null
         markedRange = null
         markTargets = emptyList()
         glide.clear()
@@ -134,9 +146,9 @@ class ReaderTextView @JvmOverloads constructor(
         toAnotherWord = false
         glide.frame()
         val density = resources.displayMetrics.density
-        val colour = WordMarkLook.colourOf(markColour, wordHighlightColor)
         // Filled marks behind the text, lines over it.
         val behind = WordMarkLook.behindText(markStyle)
+        val colour = WordMarkLook.colourOf(markColour, wordHighlightColor).let { if (behind) it else WordMarkLook.onPage(it, currentTextColor) }
         if (behind && glide.visible) {
             WordMarkLook.draw(canvas, glide.drawn, markStyle, colour, glide.opacity, false, density, markPaint)
         }
@@ -160,6 +172,7 @@ class ReaderTextView @JvmOverloads constructor(
             WordMarkLook.draw(canvas, glide.drawn, markStyle, colour, glide.opacity, false, density, markPaint,
                 gap = -1f * density)
         }
+        cursorRange?.let { ReadCursor.draw(canvas, markPaint, rowsOf(it), density) }
     }
 
     /** The rows [range] takes in the text's layout, in this view's coordinates. */
@@ -174,11 +187,17 @@ class ReaderTextView @JvmOverloads constructor(
             val from = maxOf(range.first, textLayout.getLineStart(line))
             val to = minOf(end, textLayout.getLineEnd(line))
             if (from >= to) continue
-            framePath.reset()
-            textLayout.getSelectionPath(from, to, framePath)
             val row = RectF()
-            @Suppress("DEPRECATION")
-            framePath.computeBounds(row, true)
+            if (to == textLayout.getLineEnd(line) && line < textLayout.lineCount - 1) {
+                // The end of this row is the start of the next for the layout, whose path would take in both.
+                row.set(textLayout.getPrimaryHorizontal(from), textLayout.getLineTop(line).toFloat(),
+                    textLayout.getLineRight(line), (textLayout.getLineBaseline(line) + textLayout.getLineDescent(line)).toFloat())
+            } else {
+                framePath.reset()
+                textLayout.getSelectionPath(from, to, framePath)
+                @Suppress("DEPRECATION")
+                framePath.computeBounds(row, true)
+            }
             if (row.isEmpty) continue
             row.offset(dx, dy)
             rows.add(row)
@@ -257,6 +276,26 @@ class ReaderTextView @JvmOverloads constructor(
             index = next
         }
         return end - Character.charCount(Character.codePointBefore(content, end))
+    }
+
+    /**
+     * The line as Lookup mode walks one ([PlacedText]), with each character's cell in this view's
+     * coordinates; the cells are empty until the line is laid out. Null when there is no text.
+     */
+    fun placed(presented: PresentedLine): PlacedText? {
+        val line = presented.line.text
+        if (line.isEmpty() || line != text.toString()) return null
+        val ready = layout.takeIf { !isLayoutRequested }
+        val cells = ArrayList<PlacedText.Glyph>()
+        var offset = 0
+        while (offset < line.length) {
+            val cell = if (ready == null) NOWHERE else boundsOf(offset).let {
+                Area(it.left.toFloat(), it.top.toFloat(), it.right.toFloat(), it.bottom.toFloat())
+            }
+            cells += PlacedText.Glyph(offset, ready?.getLineForOffset(offset) ?: 0, cell, cell)
+            offset += Character.charCount(line.codePointAt(offset))
+        }
+        return PlacedText(presented.line.window, presented, Area(0f, 0f, width.toFloat(), height.toFloat()), cells)
     }
 
     /** Bounds of the line fragment around [offset], in view coordinates. */
@@ -358,5 +397,6 @@ class ReaderTextView @JvmOverloads constructor(
         /** Its colour by name, in every reader text view (ReaderSettings.wordMarkColour). */
         @JvmStatic var markColour: String = ReaderSettings.WORD_MARK_COLOUR_DEFAULT
         const val RUBY_SCALE = 0.5f
+        private val NOWHERE = Area(0f, 0f, 0f, 0f)
     }
 }

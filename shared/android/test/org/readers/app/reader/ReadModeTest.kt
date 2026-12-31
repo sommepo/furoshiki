@@ -191,6 +191,129 @@ class ReadModeTest {
         }
     }
 
+    private class Heard(val said: ArrayList<ReadMode.Key> = ArrayList()) : ReadMode.Host {
+        var changes = 0
+        override fun onReadModeChanged() { changes++ }
+        override fun onReadKey(key: ReadMode.Key): Boolean { said.add(key); return true }
+        override fun onReadScroll(dy: Int) {}
+        override fun hasReadableText(): Boolean = true
+    }
+
+    private fun trigger(axis: Int, value: Float, time: Long) {
+        val at = android.view.MotionEvent.PointerCoords().apply { setAxisValue(axis, value) }
+        val pointer = android.view.MotionEvent.PointerProperties().apply { id = 0 }
+        val event = android.view.MotionEvent.obtain(time, time, android.view.MotionEvent.ACTION_MOVE, 1, arrayOf(pointer), arrayOf(at),
+            0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_JOYSTICK, 0)
+        ReadMode.onMotion(event, inGame = true)
+        event.recycle()
+    }
+
+    private fun button(code: Int, down: Boolean, time: Long): Boolean =
+        ReadMode.onKey(KeyEvent(time, time, if (down) KeyEvent.ACTION_DOWN else KeyEvent.ACTION_UP, code, 0), inGame = true)
+
+    /** A trigger that is an axis and a button both: pressed half way or to the end, it is one press. */
+    @Test
+    fun aFullTriggerPressIsOneStep() {
+        val gas = android.view.MotionEvent.AXIS_GAS
+        val r2 = KeyEvent.KEYCODE_BUTTON_R2
+        val host = Heard()
+        ReadMode.attach(host)
+        try {
+            ReadMode.start()
+            fun steps(): Int = host.said.count { it == ReadMode.Key.TAB_NEXT }.also { host.said.clear() }
+            // Half way: the axis alone.
+            trigger(gas, 0.7f, 1000)
+            trigger(gas, 0f, 1100)
+            assertEquals(1, steps())
+            // To the end: the axis, the button on top of it, and both let go.
+            trigger(gas, 0.7f, 2000)
+            assertTrue(button(r2, true, 2040))
+            trigger(gas, 1f, 2050)
+            assertTrue(button(r2, false, 2100))
+            trigger(gas, 0f, 2120)
+            assertEquals(1, steps())
+            // The button before the axis, whose movements come a frame late.
+            assertTrue(button(r2, true, 3000))
+            trigger(gas, 1f, 3010)
+            assertTrue(button(r2, false, 3100))
+            trigger(gas, 0f, 3110)
+            assertEquals(1, steps())
+            // A button of a combo comes late, here after the trigger was let go.
+            trigger(gas, 1f, 4000)
+            trigger(gas, 0f, 4040)
+            assertTrue(button(r2, true, 4020))
+            assertTrue(button(r2, false, 4050))
+            assertEquals(1, steps())
+            // Half a press takes nothing from the next, whole one.
+            trigger(gas, 0.7f, 5000)
+            trigger(gas, 0f, 5100)
+            assertTrue(button(r2, true, 6000))
+            trigger(gas, 1f, 6010)
+            assertTrue(button(r2, false, 6100))
+            trigger(gas, 0f, 6110)
+            assertEquals(2, steps())
+            // A controller whose trigger is a button only.
+            for (at in listOf(7000L, 7200L)) {
+                assertTrue(button(r2, true, at))
+                assertTrue(button(r2, false, at + 60))
+            }
+            assertEquals(2, steps())
+        } finally {
+            ReadMode.detach(host)
+        }
+    }
+
+    /** Lookup mode's own button may be a trigger: a full press turns it on, and the next one off. */
+    @Test
+    fun aFullTriggerPressTogglesOnce() {
+        val brake = android.view.MotionEvent.AXIS_BRAKE
+        val l2 = KeyEvent.KEYCODE_BUTTON_L2
+        ReadMode.configure(l2)
+        fun press(at: Long) {
+            trigger(brake, 0.8f, at)
+            assertTrue("the game does not get the button", button(l2, true, at + 30))
+            assertTrue(button(l2, false, at + 90))
+            trigger(brake, 0f, at + 100)
+        }
+        press(1000)
+        assertTrue(ReadMode.active)
+        press(2000)
+        assertFalse(ReadMode.active)
+    }
+
+    /** With the line on a second display chosen, that has the controller and the game's text does not. */
+    @Test
+    fun theLineBelowTakesTheKeysFromTheGamesText() {
+        val game = Heard()
+        val line = Heard()
+        ReadMode.attach(game)
+        try {
+            ReadMode.start()
+            fun right() {
+                button(KeyEvent.KEYCODE_DPAD_RIGHT, true, 1000)
+                button(KeyEvent.KEYCODE_DPAD_RIGHT, false, 1010)
+            }
+            right()
+            assertTrue(ReadMode.reads(game))
+            ReadMode.below(line, true)
+            assertTrue("both hear of it", game.changes > 1 && line.changes == 1)
+            assertFalse(ReadMode.reads(game))
+            assertTrue(ReadMode.reads(line))
+            right()
+            assertEquals(1, game.said.size)
+            assertEquals(1, line.said.size)
+            // The line was put away: the game's text again.
+            ReadMode.below(line, false)
+            assertEquals("the line lets go of its word", 2, line.changes)
+            right()
+            assertEquals(2, game.said.size)
+            assertEquals(1, line.said.size)
+        } finally {
+            ReadMode.below(line, false)
+            ReadMode.detach(game)
+        }
+    }
+
     @Test
     fun readButtonLivesInButtonMapBesidePointerWithSelectDefault() {
         val values = HashMap<String, Any?>()

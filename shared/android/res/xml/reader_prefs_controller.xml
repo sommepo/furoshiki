@@ -59,6 +59,11 @@
         app:title="@string/reader_cat_lookup_mode"
         app:iconSpaceReserved="false">
         <org.readers.app.reader.ui.SwitchRow
+            app:key="reader_read_lower"
+            app:defaultValue="false"
+            app:title="@string/reader_pref_read_lower"
+            app:iconSpaceReserved="false" />
+        <org.readers.app.reader.ui.SwitchRow
             app:key="reader_read_mark"
             app:defaultValue="true"
             app:title="@string/reader_pref_read_mark"

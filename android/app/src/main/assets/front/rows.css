@@ -48,6 +48,7 @@ body:not(.lower) #main.split { grid-template-columns: fit-content(46%) minmax(0,
 #groups li { min-height: var(--row); display: flex; align-items: center; gap: 14px; padding: 4px 0; color: var(--muted); }
 /* A section with a screen of its own. */
 #groups li .sign.go { margin-left: auto; }
+body:not(.lower) #groups li .sign.further { display: none; }
 #groups li.find .name { flex: 1; font: 500 calc(16px * var(--t)) var(--text); }
 
 /* The sections of Settings, beside their rows and in a phone's list, as the desktop lists them: Michroma
@@ -93,6 +94,8 @@ body.pad:not(.in-rows) #groups li.on:not(.hold) { color: var(--ink); }
   white-space: normal; overflow-wrap: anywhere; line-height: 1.3; padding: 4px 0;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
+/* A short figure or state beside a long name: the name wraps, and this is not cut inside a word. */
+#rows .row.set.box .side { flex-shrink: 0; }
 #rows .row.set .side:empty { display: none; }
 #rows .row.set .sign { color: var(--muted); }
 /* Another screen: in the ink, so that it is not taken for a list's sign. */

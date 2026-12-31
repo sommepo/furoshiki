@@ -19,9 +19,9 @@ find_package(Threads REQUIRED)
 
 set(READER_DESKTOP_TEST_SOURCES)
 foreach(name anki anki_index card_builder card_fields catalog crt_test deinflector dict_engine dictionary
-		discord_presence explain glossary hook_description_test json_file media next_choice_test popup_model
-		progress_test release_compare scan_text screen_text script_index stats steam_bridge text
-		word_audio)
+		discord_presence earlier_search explain glossary hook_description_test json_file media next_choice_test popup_model
+		progress_test release_compare scan_text screen_text script_index skip_read_test stats steam_bridge text
+		voice_book word_audio)
 	list(APPEND READER_DESKTOP_TEST_SOURCES ${READER_SHARED}/reader/desktop/tests/${name}.cpp)
 endforeach()
 
@@ -61,20 +61,32 @@ add_executable(reader_logic_tests EXCLUDE_FROM_ALL
 	${READER_SHARED}/anki/tests/anki_rules.cpp
 	${READER_SHARED}/anki/tests/card_template.cpp
 	${READER_SHARED}/library/tests/library.cpp
+	${READER_SHARED}/listen/tests/listen.cpp
 	${READER_SHARED}/logs/tests/log_rules.cpp
 	${READER_SHARED}/ocr/tests/ocr_rules.cpp
 	${READER_SHARED}/reader/desktop/tests/steam_pad_cases.cpp
 	${READER_SHARED}/reader/desktop/tests/lookup_cases.cpp
+	${READER_SHARED}/reader/lookup/tests/earlier_lines.cpp
 	${READER_SHARED}/saves/tests/psp_stick.cpp
 	${READER_SHARED}/scripts/tests/script_store.cpp
 	${READER_SHARED}/stats/tests/reading_history.cpp
 	${READER_SHARED}/stats/tests/reading_time.cpp
 	${READER_SHARED}/cores/tests/core_store.cpp
 	${READER_SHARED}/backlog/tests/backlog_export.cpp
-	${READER_SHARED}/jiten/tests/jiten_account.cpp)
+	${READER_SHARED}/backlog/tests/choice_map.cpp
+	${READER_SHARED}/backlog/tests/picture_scroll.cpp
+	${READER_SHARED}/backlog/tests/new_words.cpp
+	${READER_SHARED}/backlog/tests/session_audio.cpp
+	${READER_SHARED}/sound/tests/speech_detector.cpp
+	${READER_SHARED}/guides/tests/vn_guide.cpp
+	${READER_SHARED}/jiten/tests/jiten_account.cpp
+	${READER_SHARED}/text/tests/open_line.cpp
+	${READER_SHARED}/text/tests/cast.cpp
+	${READER_SHARED}/text/tests/pitch.cpp)
 set_target_properties(reader_logic_tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON AUTOMOC OFF)
 target_include_directories(reader_logic_tests SYSTEM PRIVATE "${READER_JSON_DIR}")
-target_compile_definitions(reader_logic_tests PRIVATE READER_CONTROLLERS_DIR="${READER_SHARED}/controllers")
+target_compile_definitions(reader_logic_tests PRIVATE READER_CONTROLLERS_DIR="${READER_SHARED}/controllers"
+	READER_SHARED_DIR="${READER_SHARED}" READER_FONTS_DIR="${READER_SHARED}/../home/fonts")
 target_link_libraries(reader_logic_tests PRIVATE reader_logic Catch2::Catch2WithMain Threads::Threads)
 
 if(NOT MSVC)

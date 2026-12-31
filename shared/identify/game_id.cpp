@@ -7,6 +7,7 @@
 #include "siglus.h"
 #include "kirikiri.h"
 #include "nscripter.h"
+#include "pc98.h"
 
 #include <algorithm>
 #include <array>
@@ -1335,6 +1336,14 @@ Result IdentifyPath(const std::string& path, Game& game, int depth) {
     if (extension == "exe" && !EngineOfProgram(path).empty()) {
         return Result::Unknown; // the engine's core gives its ID
     }
+    if (Pc98::IsHardDisk(extension) || Pc98::IsFloppy(extension)) {
+        const Pc98::Game disk = Pc98::GameOf(file);
+        if (disk.id.empty()) {
+            return Result::NotAGame;
+        }
+        game = {"pc98", disk.id, disk.title};
+        return Result::Found;
+    }
     // Programs and homebrew: no core gives them an ID a script could be for.
     if (extension == "elf" || extension == "prx" || extension == "exe" || extension == "psexe" ||
         extension == "axf" || extension == "3dsx") {
@@ -1370,6 +1379,9 @@ std::string ConsoleOfExtension(const std::string& extension) {
             return std::string(console);
         }
     }
+    if (Pc98::IsHardDisk(extension) || Pc98::IsFloppy(extension)) {
+        return "pc98";
+    }
     return {};
 }
 
@@ -1382,6 +1394,9 @@ std::string EngineOfProgram(const std::string& path) {
     }
     if (!Nscripter::Script(PathOf(path)).empty()) {
         return "nscripter";
+    }
+    if (Siglus::IsGame(PathOf(path))) {
+        return "siglus";
     }
     return {};
 }

@@ -30,8 +30,8 @@ PLATFORMS = ("windows-x64", "linux-x64", "android-arm64", "android-x64")
 # The consoles whose cores play a PC game engine's games (play_settings.h's IsPcEngine).
 PC_ENGINES = {"system4", "bgi", "lucifen", "kirikiri", "nscripter", "catsystem2", "siglus"}
 # Cores of the dev line alone: Eden's (the Switch), the System 4 cores of Rance X and Dohna Dohna, KiriKiri's,
-# CatSystem2's and siglus_rs's, Ymir's (the Saturn) and Neko Project II kai's (the PC-98).
-NEVER_PUBLIC = {"eden", "xsystem4_rancex", "xsystem4_dohna", "kirikiri", "catsystem2", "siglus", "saturn", "pc98"}
+# CatSystem2's and Ymir's (the Saturn).
+NEVER_PUBLIC = {"eden", "xsystem4_rancex", "xsystem4_dohna", "kirikiri", "catsystem2", "saturn"}
 
 
 # Where each console's game scripts are listed: the scripts repository, as the program reads it

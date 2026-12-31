@@ -148,6 +148,43 @@ html.android .popup:not(.pad) .part.stem { min-width: 0; }
 .senses { list-style: none; margin: 0; padding: 0; }
 /* How often the word was looked up: one line under the definition, cut with an ellipsis. */
 .lookups { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: calc(3px * var(--scale)); }
+/* Where the app can say in which lines the word was read before (model.earlier), that line opens
+   them under it, as an inflected word's label opens its parts. */
+button.lookups {
+  display: flex; align-items: center; max-width: 100%; box-sizing: border-box; font-family: inherit; text-align: left;
+  background: none; border: 0; padding: calc(4px * var(--scale)) 0; margin-bottom: calc(-4px * var(--scale)); cursor: pointer;
+}
+.lookups-said {
+  overflow: hidden; text-overflow: ellipsis;
+  text-decoration: underline dotted color-mix(in srgb, currentColor 65%, transparent); text-underline-offset: 0.3em;
+  padding-bottom: 0.25em; margin-bottom: -0.25em;
+}
+button.lookups:hover, button.lookups.open { color: var(--text); }
+.earlier {
+  margin: calc(7px * var(--scale)) 0 calc(4px * var(--scale));
+  border-left: 1px solid var(--edge); padding-left: calc(3px * var(--scale));
+}
+.earlier-line { padding: calc(4px * var(--scale)) calc(6px * var(--scale)) calc(5px * var(--scale)) calc(8px * var(--scale)); border-radius: 3px; }
+.earlier-line + .earlier-line { margin-top: calc(2px * var(--scale)); }
+.earlier-line.leads { cursor: pointer; }
+.earlier-line.leads:hover, .earlier-line.pad-at { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.earlier-head {
+  display: flex; align-items: center; gap: calc(9px * var(--scale)); color: var(--dim);
+  font-size: calc(10.5px * var(--scale)); line-height: 1.4; letter-spacing: 0.03em; white-space: nowrap;
+}
+.earlier-who { color: var(--text); flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.earlier-where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.earlier-when { flex: none; font-feature-settings: "tnum" 1; }
+.earlier-text { font-size: calc(14px * var(--scale)); line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
+.earlier-word { font-weight: 700; text-decoration: underline var(--accent); text-decoration-thickness: calc(2px * var(--scale)); text-underline-offset: 0.24em; }
+.earlier-said { padding: 0 calc(8px * var(--scale)) calc(1px * var(--scale)); color: var(--dim); font-size: calc(11px * var(--scale)); }
+.earlier-play {
+  flex: none; margin: calc(-4px * var(--scale)) 0 calc(-4px * var(--scale)) auto; padding: 0; position: relative;
+  width: calc(22px * var(--scale)); height: calc(22px * var(--scale)); display: grid; place-items: center;
+  background: none; border: 0; color: var(--dim); cursor: pointer;
+}
+.earlier-play:hover, .earlier-play.on, .earlier-line.pad-at .earlier-play { color: var(--text); }
+.earlier-play svg { width: 60%; height: 60%; }
 /* A dictionary's name: a slim label with its rule running on to the right. */
 .dictionary-name { display: flex; align-items: center; gap: 0.7em; }
 .dictionary-name::after { content: ""; flex: 1; height: 1px; background: var(--edge); opacity: 0.8; }
@@ -256,6 +293,67 @@ html.android .popup:not(.pad) .part.stem { min-width: 0; }
   background: color-mix(in srgb, var(--text) 9%, transparent); border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
 }
 .about { margin-top: calc(4px * var(--scale)); color: color-mix(in srgb, var(--text) 86%, transparent); font-size: calc(12px * var(--scale)); line-height: 1.45; }
+/* ---- The closed part of a name's card: who speaks them, their actor's kept lines from other games
+   (model.voices), and the person's facts ---- */
+.profile { margin: calc(6px * var(--scale)) 0 calc(4px * var(--scale)); padding-top: calc(4px * var(--scale)); border-top: 1px solid color-mix(in srgb, var(--edge) 80%, transparent); }
+.profile-title { display: flex; align-items: center; min-height: calc(24px * var(--scale)); cursor: pointer; list-style: none; color: var(--dim); font-size: calc(12px * var(--scale)); }
+.profile-title::-webkit-details-marker { display: none; }
+.profile-title::before {
+  content: ""; flex: none; width: 0; height: 0; margin-right: 0.55em;
+  border-left: 0.4em solid currentColor; border-top: 0.3em solid transparent; border-bottom: 0.3em solid transparent; opacity: 0.75;
+}
+.profile[open] > .profile-title::before { transform: rotate(90deg); }
+.profile-title:hover { color: var(--text); }
+.profile-title .key-mark { margin-left: auto; }
+.profile[open] > .profile-title .key-mark, .popup:not(.pad) .profile-title .key-mark { display: none; }
+.popup.pad.choosing .entry:not(.chosen) .profile-title .key-mark { display: none; }
+html.android .popup:not(.pad) .profile-title { min-height: 40px; }
+.profile-line { display: flex; align-items: center; gap: calc(10px * var(--scale)); min-height: calc(24px * var(--scale)); }
+.profile-label { flex: none; min-width: calc(66px * var(--scale)); color: var(--dim); font-size: calc(11px * var(--scale)); letter-spacing: 0.02em; }
+.profile-value { font-size: calc(13px * var(--scale)); }
+.voice .voice-heard:last-child { margin-bottom: calc(5px * var(--scale)); }
+.voice button { all: unset; box-sizing: border-box; cursor: pointer; }
+.voice-name { font-size: calc(14px * var(--scale)); font-weight: 600; }
+.voice-actor { cursor: pointer; list-style: none; }
+.voice-actor::-webkit-details-marker { display: none; }
+.voice-actor .voice-name::after { /* the same mark as the Profile's, behind the name */
+  content: ""; display: inline-block; margin-left: 0.55em; vertical-align: 0.08em; color: var(--dim);
+  border-left: 0.36em solid currentColor; border-top: 0.27em solid transparent; border-bottom: 0.27em solid transparent;
+}
+.voice-games[open] > .voice-actor .voice-name::after { transform: rotate(90deg); }
+.voice-actor:hover .voice-name { color: var(--accent); }
+.voice-actor .key-mark { position: static; margin-left: auto; }
+.voice-games[open] > .voice-actor .key-mark { display: none; }
+html.android .popup:not(.pad) .voice-actor .profile-line { min-height: 40px; }
+.voice-game { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: calc(8px * var(--scale));
+  padding: calc(2px * var(--scale)) 0 calc(2px * var(--scale)) calc(76px * var(--scale)); line-height: 1.4; }
+.voice-title { font-size: calc(13px * var(--scale)); }
+.voice-people { color: var(--dim); font-size: calc(11.5px * var(--scale)); }
+.voice-person { white-space: nowrap; }
+.voice-person[data-romaji]:hover { color: var(--text); }
+.romaji-tip { position: absolute; z-index: 2; pointer-events: none; white-space: nowrap; line-height: 1.35;
+  padding: calc(2px * var(--scale)) calc(7px * var(--scale)); border-radius: 4px; font-size: calc(12px * var(--scale));
+  color: var(--ground, #000); background: var(--text); text-shadow: none; }
+.voice-game:last-child { margin-bottom: calc(5px * var(--scale)); }
+.voice-sign { flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: calc(24px * var(--scale)); height: calc(24px * var(--scale)); border-radius: 50%; color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); box-sizing: border-box; }
+.voice-sign svg { width: calc(13px * var(--scale)); height: calc(13px * var(--scale)); }
+.voice .voice-heard { display: flex; align-items: center; gap: calc(9px * var(--scale)); width: 100%; position: relative;
+  margin-top: calc(3px * var(--scale)); padding: calc(4px * var(--scale)) 0; }
+.voice.clips .voice-heard:not([data-at]) { padding-left: calc(33px * var(--scale)); } /* in line with the rows that have a sign */
+.voice-said { min-width: 0; flex: 1; display: block; }
+.voice-head { display: flex; align-items: baseline; gap: calc(8px * var(--scale)); min-width: 0; }
+.voice-who { flex: none; font-size: calc(14px * var(--scale)); font-weight: 600; }
+.voice-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: calc(11.5px * var(--scale)); }
+.voice-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.45;
+  color: color-mix(in srgb, var(--text) 86%, transparent); font-size: calc(12px * var(--scale)); }
+.voice [data-at]:hover .voice-sign, .voice [data-state="playing"] .voice-sign { background: var(--accent); color: var(--ground, #000); }
+.voice [data-at]:active .voice-sign { transform: scale(.94); }
+.voice .key-mark { position: absolute; left: calc(15px * var(--scale)); bottom: calc(2px * var(--scale)); box-shadow: 0 0 0 calc(1.5px * var(--scale)) var(--ground, #000); }
+.popup:not(.pad) .voice .key-mark, .entry:has(.profile[open] .voice [data-at]) .say .key-mark { display: none; }
+.popup.pad.choosing .entry:not(.chosen) .voice .key-mark { display: none; }
+
 /* ---- Compact definitions (model.look.compact) and no part-of-speech tags (hideTags) ---- */
 .sense.later { display: none; }
 .entry.all .sense.later { display: list-item; }
@@ -335,6 +433,18 @@ html.android .popup:not(.pad) .part.stem { min-width: 0; }
 /* East opens "more": its mark after the word, on the chosen entry's "more" only. */
 .popup.pad .more .key-mark { display: inline-grid; vertical-align: middle; margin-left: 0.45em; }
 .popup.pad.choosing .entry:not(.chosen) .more .key-mark { display: none; }
+/* ... and then the lines the word was read in before, once nothing else is left for it to open. */
+.popup.pad .lookups .key-mark { flex: none; margin-left: calc(6px * var(--scale)); }
+.popup.pad.choosing .entry:not(.chosen) .lookups .key-mark,
+.popup.pad .lookups.open:not(.pad-at) .key-mark,
+.popup.pad .entry:not(.all) > .more ~ .lookups:not(.pad-at) .key-mark,
+.popup.pad .entry:has(.dictionary-name.folded, .sense-more, .more-tags, .more-frequencies, details:not([open])) .lookups:not(.pad-at) .key-mark { display: none; }
+.popup.pad .lookups.pad-at { color: var(--text); }
+.popup.pad .earlier-play .key-mark { display: none; }
+.popup.pad .earlier-line.pad-at .earlier-play { width: auto; display: flex; align-items: center; gap: calc(3px * var(--scale)); }
+.popup.pad .earlier-line.pad-at .earlier-play svg { width: calc(13px * var(--scale)); height: calc(13px * var(--scale)); }
+.popup.pad .earlier-line.pad-at .earlier-play .key-mark { display: grid; }
+.popup.pad .entry:has(.earlier-line.pad-at .earlier-play) .say .key-mark { display: none; } /* the button is the line's then */
 /* East follows the link of an entry that only leads to another word: its mark after the link. */
 .popup.pad .key-mark.lead-key { display: inline-grid; vertical-align: middle; margin: 0 0 0 calc(6px * var(--scale)); position: relative; top: calc(-2.5px * var(--scale)); }
 .popup.pad.choosing .entry:not(.chosen) .key-mark.lead-key { display: none; }
@@ -1187,24 +1297,30 @@ window.ReaderInflections = {
    * on the Kanji tab they go from character to character): { index, fold }, the entry and the
    * dictionary's key, or null. East (○) opens or collapses that one; with none it opens the
    * entry's first collapsed dictionary, as before. The links to other words are stops between
-   * the dictionaries (wordAt with its link).
+   * the dictionaries (wordAt with its link), and so are the characters in an actor's other games
+   * (wordAt with its person).
    */
   let dictCursor = null;
   function dictionaryLines(section) {
     return section ? Array.from(section.querySelectorAll(".dictionary-name[data-fold]")).filter((line) => line.offsetParent !== null) : [];
   }
+  /** The rows of the "Looked up" line, where it opens: the line itself and the lines under it. */
+  function earlierRows(section) {
+    return section ? Array.from(section.querySelectorAll(".lookups.opens, .earlier-line")).filter((line) => line.offsetParent !== null) : [];
+  }
   function cursorLine(section) {
     if (!dictCursor || !section || Number(section.dataset.index) !== dictCursor.index) return null;
     // Only while it is drawn: a popup drawn again (another word, a card made) starts without one.
-    return dictionaryLines(section).find((line) => line.dataset.fold === dictCursor.fold && line.classList.contains("pad-at")) || null;
+    return dictionaryLines(section).concat(earlierRows(section))
+      .find((line) => line.dataset.fold === dictCursor.fold && line.classList.contains("pad-at")) || null;
   }
   /** The cursor drawn on [line] of [section] (none: taken off), with east's mark, and in view. */
   function markLine(section, line) {
-    activeRoot().querySelectorAll(".dictionary-name.pad-at").forEach((one) => one.classList.remove("pad-at"));
+    activeRoot().querySelectorAll(".dictionary-name.pad-at, .lookups.pad-at, .earlier-line.pad-at").forEach((one) => one.classList.remove("pad-at"));
     if (!section || !line) return;
     unmarkWord();
     line.classList.add("pad-at");
-    if (keyOf("more")) {
+    if (keyOf("more") && line.classList.contains("dictionary-name")) { // the others have theirs
       section.querySelectorAll(".dictionary-name > .key-mark").forEach((mark) => mark.remove());
       line.appendChild(keyMark(keyOf("more")));
     }
@@ -1243,6 +1359,53 @@ window.ReaderInflections = {
     if (!section || (model.look || {}).inside === "off" || section.classList.contains("recall")) return [];
     return Array.from(section.querySelectorAll(".link")).filter(isStop);
   }
+  /** The characters with a reading in the open list of an actor's other games. */
+  function peopleOf(section) {
+    return section && !section.classList.contains("recall") ? Array.from(section.querySelectorAll(".voice-games[open] .voice-person[data-romaji]")).filter((one) => one.closest(".profile").open) : [];
+  }
+  const personWord = (one) => ({ node: one.firstChild, start: 0, end: one.textContent.length, person: one });
+  /** A character's name in romaji, just over the name, while a pointer or the controller is on it. */
+  let romajiOf = null;
+  function dropRomaji() {
+    romajiOf = null;
+    popup.querySelectorAll(".romaji-tip").forEach((one) => one.remove());
+  }
+  function showRomaji(one) {
+    if (romajiOf === one) return;
+    dropRomaji();
+    const section = one.closest(".entry");
+    if (!section) return;
+    romajiOf = one;
+    const tip = element("span", "romaji-tip", one.dataset.romaji);
+    section.appendChild(tip);
+    const box = one.getBoundingClientRect(), around = section.getBoundingClientRect();
+    const most = section.clientWidth - tip.offsetWidth;
+    tip.style.left = Math.max(0, Math.min(box.left - around.left - section.clientLeft + (box.width - tip.offsetWidth) / 2, most)) + "px";
+    tip.style.top = box.top - around.top - section.clientTop - tip.offsetHeight - 3 + "px";
+  }
+  const personAt = (target) => target && target.closest ? target.closest(".voice-person[data-romaji]") : null;
+  popup.addEventListener("pointerover", (event) => {
+    if (event.pointerType !== "mouse") return;
+    const one = personAt(event.target);
+    if (one) showRomaji(one);
+    else if (romajiOf && !(wordAt && wordAt.person === romajiOf)) dropRomaji();
+  });
+  popup.addEventListener("pointerleave", (event) => {
+    if (event.pointerType === "mouse" && !(wordAt && wordAt.person)) dropRomaji();
+  });
+  // A finger has no hover: a tap on the name shows it, and the next tap takes it off.
+  popup.addEventListener("click", (event) => {
+    const one = personAt(event.target);
+    if (event.pointerType === "mouse" && one) return;
+    if (one && one !== romajiOf) showRomaji(one);
+    else dropRomaji();
+  });
+  // The list closed under it.
+  popup.addEventListener("toggle", () => {
+    if (!romajiOf || peopleOf(romajiOf.closest(".entry")).includes(romajiOf)) return;
+    if (wordAt && wordAt.person) unmarkWord();
+    dropRomaji();
+  }, true);
   function markLink(link) {
     const node = firstText(link);
     markWord({ node: node, start: 0, end: node.nodeValue.length, link: link });
@@ -1253,12 +1416,13 @@ window.ReaderInflections = {
    */
   function stepDictionary(step) {
     const section = activeRoot().querySelector('.entry[data-index="' + chosen + '"]') || shownEntries()[0];
-    const lines = dictionaryLines(section), links = linksOf(section);
-    const stops = !links.length ? lines : Array.from(section.querySelectorAll(".dictionary-name, .link"))
-      .filter((one) => links.includes(one) || (lines.length > 1 && lines.includes(one)));
-    if (stops.length < 2 && !links.length) return false;
+    const lines = dictionaryLines(section), links = linksOf(section), rows = earlierRows(section), people = peopleOf(section);
+    const free = links.length || rows.length || people.length; // stops besides the dictionaries
+    const stops = !free ? lines : Array.from(section.querySelectorAll(".dictionary-name, .link, .lookups.opens, .earlier-line, .voice-person"))
+      .filter((one) => links.includes(one) || rows.includes(one) || people.includes(one) || (lines.length > 1 && lines.includes(one)));
+    if (stops.length < 2 && !free) return false;
     const word = wordAt && wordAt.node.isConnected && section.contains(wordAt.node) ? wordAt : null;
-    let at = stops.indexOf(word ? word.node.parentElement.closest(".link") : cursorLine(section));
+    let at = stops.indexOf(word ? word.person || word.node.parentElement.closest(".link") : cursorLine(section));
     if (at >= 0) {
       at += step < 0 ? -1 : 1;
     } else if (word) {
@@ -1274,6 +1438,8 @@ window.ReaderInflections = {
     letGoOfParts();
     if (links.includes(stops[at])) {
       markLink(stops[at]);
+    } else if (people.includes(stops[at])) {
+      markWord(personWord(stops[at]));
     } else {
       dictCursor = { index: index, fold: stops[at].dataset.fold };
       markLine(section, stops[at]);
@@ -1351,7 +1517,7 @@ window.ReaderInflections = {
   // ---- A controller's place among the words of the meanings ----
   // The right stick goes from word to word (and line to line), east looks the word up. The page
   // does the repeating while the stick is held, so that both apps only pass on where it is.
-  let wordAt = null; // { node, start, end }: a word of a text node; with link, that whole link
+  let wordAt = null; // { node, start, end }: a word of a text node; with link, that whole link; with person, a name in an actor's other games
   const segmenter = window.Intl && Intl.Segmenter ? new Intl.Segmenter("ja", { granularity: "word" }) : null;
   const RUNS = /[㐀-䶿一-鿿豈-﫿々]+[ぁ-ゖ]*|[ァ-ヺー]+|[ぁ-ゖ]+/g;
   /** The words of [text] worth stopping at, as [start, end]: no lone kana, which is mostly a particle. */
@@ -1365,11 +1531,13 @@ window.ReaderInflections = {
     });
   }
   function wordList() {
-    const out = [];
+    const out = [], plain = (model.look || {}).inside !== "off";
+    const people = Array.from(activeRoot().querySelectorAll(".entry")).flatMap(peopleOf);
     const walker = document.createTreeWalker(activeRoot(), 4 /* text */);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
-      if (!parent || !JAPANESE.test(node.nodeValue) || !insideArea(parent) || parent.closest("rt, rp, .key-mark")) continue;
+      if (people.includes(parent)) { out.push(personWord(parent)); continue; }
+      if (!plain || !parent || !JAPANESE.test(node.nodeValue) || !insideArea(parent) || parent.closest("rt, rp, .key-mark")) continue;
       if (!parent.getClientRects().length) continue; // not drawn
       wordsOf(node.nodeValue).forEach(([start, end]) => out.push({ node: node, start: start, end: end }));
     }
@@ -1385,6 +1553,7 @@ window.ReaderInflections = {
   function unmarkWord() {
     wordAt = null;
     linkBack = null;
+    dropRomaji();
     popup.classList.remove("at-word");
     popup.querySelectorAll(".word-mark").forEach((one) => one.remove());
     popup.querySelectorAll(".pad-sense").forEach((one) => one.classList.remove("pad-sense"));
@@ -1405,14 +1574,17 @@ window.ReaderInflections = {
     mark.style.height = box.height + "px";
     if (word.link && keyOf("more")) mark.appendChild(keyMark(keyOf("more")));
     section.appendChild(mark);
-    popup.classList.add("at-word"); // east is the word's now: its other marks are not shown
+    if (word.person) showRomaji(word.person); // nothing to look up: east stays the entry's
+    else popup.classList.add("at-word"); // east is the word's now: its other marks are not shown
     const sense = word.node.parentElement.closest(".sense[data-pick]");
     if (sense) sense.classList.add("pad-sense");
-    bringIntoView(section, box);
+    const tip = word.person && section.querySelector(".romaji-tip");
+    const top = tip ? tip.getBoundingClientRect().top : box.top;
+    bringIntoView(section, { top: top, bottom: box.bottom, height: box.bottom - top });
   }
   /** One word along ([dx]) or one line up or down ([dy]); false where there is none that way. */
   function stepWord(dx, dy) {
-    if ((model.look || {}).inside === "off" || asking >= 0) return false;
+    if (asking >= 0) return false;
     const words = wordList();
     if (!words.length) return false;
     const now = wordAt ? words.findIndex((one) => one.node === wordAt.node && one.start >= wordAt.start) : -1;
@@ -1907,6 +2079,7 @@ window.ReaderInflections = {
 
   function playVoice(index, address) {
     if (voice) { voice.pause(); voice = null; }
+    if (heardNow) { heardNow = null; markHeard(); }
     activeRoot().querySelectorAll(".say[data-state='playing']").forEach((button) => { button.dataset.state = ""; });
     if (!address) { voiceState(index, "none"); return; }
     const sound = new Audio(address);
@@ -3177,6 +3350,115 @@ window.ReaderInflections = {
     if (node && node.closest(".entry") && !node.open) requestAnimationFrame(() => { if (node.open) noteDetails(node); });
   }, true);
 
+  // ---- The lines a word was read in before (model.earlier) ----
+  // "Looked up 3 times" opens the player's own lines with the word. The app looks for them only then
+  // ({"type": "earlier", index, on}) and hands them over as it finds them (Reader.earlier). Without
+  // model.earlier the line is plain text.
+  const EARLIER_BATCH_MS = 50, EARLIER_WAIT_MS = 300;
+  let earlier = null; // { index, lines, done, waited, playing } while a word's lines are open
+  let earlierTimer = 0;
+  const labelOf = (name, plain) => (model.labels && model.labels[name]) || plain;
+  function historyLine(entry, index) {
+    if (!model.earlier) {
+      const plain = element("div", "lookups", entry.history);
+      plain.title = entry.history;
+      return plain;
+    }
+    const line = element("button", "lookups opens" + (earlier && earlier.index === index ? " open" : ""));
+    line.type = "button";
+    line.dataset.fold = "lookups";
+    line.setAttribute("aria-expanded", earlier && earlier.index === index ? "true" : "false");
+    line.appendChild(element("span", "lookups-said", entry.history));
+    if (keyOf("more")) line.appendChild(keyMark(keyOf("more")));
+    line.addEventListener("click", (event) => { event.stopPropagation(); toggleEarlier(line.closest(".entry")); });
+    return line;
+  }
+  function earlierLine(one) {
+    const row = element("div", "earlier-line" + (model.earlier.opens ? " leads" : ""));
+    row.dataset.fold = "line " + one.id;
+    const head = row.appendChild(element("div", "earlier-head"));
+    if (one.who) head.appendChild(element("span", "earlier-who", one.who));
+    head.appendChild(element("span", "earlier-where", one.where));
+    head.appendChild(element("span", "earlier-when", one.when));
+    if (one.play) {
+      const play = head.appendChild(element("button", "earlier-play"));
+      play.type = "button";
+      play.dataset.line = one.id;
+      play.setAttribute("aria-label", labelOf("playLine", "Play line"));
+      play.appendChild(sign(earlier.playing === one.id ? "stop" : "play"));
+      if (keyOf("say")) play.appendChild(keyMark(keyOf("say")));
+      play.addEventListener("click", (event) => { event.stopPropagation(); post({ type: "line", id: one.id, play: true }); });
+    }
+    const text = row.appendChild(element("div", "earlier-text"));
+    text.lang = "ja";
+    if (one.before) text.appendChild(document.createTextNode(one.before));
+    text.appendChild(element("span", "earlier-word", one.word));
+    if (one.after) text.appendChild(document.createTextNode(one.after));
+    if (model.earlier.opens) row.addEventListener("click", (event) => {
+      event.stopPropagation();
+      // The second half of a double click on "Looked up": the popup grew, and a line is under the pointer.
+      if (!(event.detail > 1)) post({ type: "line", id: one.id });
+    });
+    return row;
+  }
+  /** What stands under the "Looked up" line of entry [index]; null while it is closed or has nothing to say yet. */
+  function earlierLines(index) {
+    if (!earlier || earlier.index !== index) return null;
+    const said = earlier.lines.length ? labelOf("linesWith", "Lines with this word") : earlier.done ? labelOf("noLines", "No other lines found")
+      : earlier.waited ? labelOf("searching", "Searching…") : "";
+    if (!said) return null;
+    const box = element("div", "earlier");
+    box.appendChild(element("div", "earlier-said", said));
+    earlier.lines.forEach((one) => box.appendChild(earlierLine(one)));
+    return box;
+  }
+  /** Draws them anew in every section of their entry, the d-pad's place kept. */
+  function drawEarlier(index) {
+    clearTimeout(earlierTimer);
+    earlierTimer = 0;
+    popup.querySelectorAll('.entry[data-index="' + index + '"]').forEach((section) => {
+      const line = section.querySelector(":scope > .lookups.opens");
+      if (!line) return;
+      const change = () => {
+        const at = cursorLine(section);
+        const fold = at && at.dataset.fold;
+        section.querySelectorAll(":scope > .earlier").forEach((old) => old.remove());
+        const open = !!earlier && earlier.index === index;
+        line.classList.toggle("open", open);
+        line.setAttribute("aria-expanded", open ? "true" : "false");
+        const box = earlierLines(index);
+        if (box) line.after(box);
+        // On a line that is gone, the place is the "Looked up" line's.
+        if (fold) markLine(section, earlierRows(section).find((row) => row.dataset.fold === fold) || line);
+      };
+      if (activeRoot().contains(section)) grow(section, change); else change();
+    });
+  }
+  function closeEarlier() {
+    if (!earlier) return;
+    const index = earlier.index;
+    earlier = null;
+    post({ type: "earlier", index: index, on: false });
+    drawEarlier(index);
+  }
+  function toggleEarlier(section) {
+    if (!section) return;
+    const index = Number(section.dataset.index);
+    const open = !!earlier && earlier.index === index;
+    closeEarlier();
+    if (open) { tellOpened(); return; }
+    const mine = earlier = { index: index, lines: [], done: false, waited: false, playing: "" };
+    drawEarlier(index);
+    noteOpened({ at: section.querySelector(":scope > .lookups"), close: toggleEarlier,
+      open: (one) => !!earlier && earlier.index === Number(one.dataset.index) });
+    post({ type: "earlier", index: index, on: true });
+    setTimeout(() => {
+      if (earlier !== mine || mine.lines.length || mine.done) return;
+      mine.waited = true;
+      drawEarlier(index);
+    }, EARLIER_WAIT_MS);
+  }
+
   function stopHolding() {
     clearTimeout(moreTimer);
     moreTimer = 0;
@@ -3192,7 +3474,7 @@ window.ReaderInflections = {
   function moreWork(section) {
     const step = () => post({ type: "feedback", kind: "step" });
     // A word of a meaning that the right stick is on: looked up.
-    if (wordAt && wordAt.node.isConnected) return () => {
+    if (wordAt && !wordAt.person && wordAt.node.isConnected) return () => {
       const link = wordAt.node.parentElement.closest(".link");
       if (link) rememberLink(link);
       lookInside(link ? linkText(link) : textFrom(wordAt.node, wordAt.start), !!link, section);
@@ -3210,6 +3492,14 @@ window.ReaderInflections = {
     if (more) return () => { more.click(); step(); reportSoon(); };
     const closed = section.querySelector("details:not([open])");
     if (closed) return () => { openDetails(closed); step(); };
+    // Then the lines the word was read in before, with the d-pad's place at them.
+    const lookups = seen(".lookups.opens:not(.open)");
+    if (lookups) return () => {
+      dictCursor = { index: Number(section.dataset.index), fold: lookups.dataset.fold };
+      lookups.click();
+      markLine(section, lookups);
+      step();
+    };
     const opened = Array.from(section.querySelectorAll("details[open]"));
     if (opened.length) return () => { grow(section, () => { opened[opened.length - 1].open = false; }); step(); };
     if (section.classList.contains("all")) return () => { grow(section, () => section.classList.remove("all")); step(); };
@@ -3551,6 +3841,125 @@ window.ReaderInflections = {
     }
     if (card.about) who.appendChild(element("div", "about", card.about));
     out.appendChild(who);
+    return out;
+  }
+
+  // ---- Who speaks a character (model.voices) ----
+  // {card id: {actor, own, heard: [{name, title, line, clip}]}}: the actor, and characters of theirs
+  // that the player has met in other games. A press asks the app for the kept line
+  // ({type: "voice", id, at}; at -1: this character's own), which answers with Reader.heard.
+  let heardNow = null; // {id, at} of the line that plays
+  let heardTurn = -1; // the one the controller's button played last
+
+  function markHeard() {
+    popup.querySelectorAll(".voice [data-at]").forEach((button) => {
+      const on = !!heardNow && heardNow.id === button.closest(".voice").dataset.id && heardNow.at === Number(button.dataset.at);
+      button.dataset.state = on ? "playing" : "";
+      button.querySelector(".voice-sign").replaceChildren(sign(on ? "stop" : "play"));
+    });
+  }
+
+  function stopHeard() {
+    if (!heardNow) return;
+    heardNow = null;
+    if (voice) { voice.pause(); voice = null; }
+    markHeard();
+  }
+
+  function askHeard(id, at) {
+    if (heardNow && heardNow.id === id && heardNow.at === at) { stopHeard(); return; }
+    post({ type: "voice", id: id, at: at });
+  }
+
+  function voiceButton(node, id, at, label) {
+    node.type = "button";
+    node.dataset.at = String(at);
+    node.setAttribute("aria-label", label);
+    const mark = element("span", "voice-sign");
+    mark.appendChild(sign("play"));
+    node.insertBefore(mark, node.firstChild);
+    node.addEventListener("click", (event) => { event.stopPropagation(); askHeard(id, at); });
+    return node;
+  }
+
+  /**
+   * The closed part of [card], or null where there is nothing to say: the actor, from the names
+   * dictionary, and who else of theirs the player has met, where the app knows of somebody; then
+   * the person's birthday, age, height and blood type. Always closed at first. The actor's line opens
+   * in its turn where the dictionary knows other games of theirs (card.games).
+   */
+  const PROFILE = [["birthday", "Birthday"], ["age", "Age"], ["height", "Height"], ["blood", "Blood type"]];
+  function profileOf(card) {
+    const known = (model.voices || {})[card.id];
+    const met = !!(known && known.heard && known.heard.length);
+    const carded = (model.look || {}).cards !== false;
+    const actor = met ? known.actor : carded ? card.voice : "";
+    const facts = carded ? PROFILE.filter(([name]) => card[name]) : [];
+    if (!actor && !facts.length) return null;
+    const told = met ? known : { actor: actor, heard: [] };
+    const play = labelOf("listen", "Listen");
+    const out = element("details", "profile");
+    const title = element("summary", "profile-title", labelOf("profile", "Profile"));
+    if (keyOf("more")) title.appendChild(keyMark(keyOf("more")));
+    out.appendChild(title);
+    const line = (label, node) => {
+      const row = element("div", "profile-line");
+      row.appendChild(element("span", "profile-label", label));
+      row.appendChild(node);
+      return row;
+    };
+    const voiced = element("div", "voice");
+    voiced.dataset.id = card.id;
+    if (actor) {
+      const name = element("span", "voice-name", actor);
+      const games = carded && card.games ? card.games.split("\n").map((game) => game.split("\t")) : [];
+      const who = line(labelOf("voice", "Voice"), name);
+      if (told.own) who.appendChild(voiceButton(element("button", "voice-own"), card.id, -1, play + ": " + card.name));
+      if (games.length) {
+        const more = element("details", "voice-games");
+        const press = element("summary", "voice-actor");
+        if (keyOf("more")) who.appendChild(keyMark(keyOf("more")));
+        press.appendChild(who);
+        more.appendChild(press);
+        games.forEach(([title, people, romaji]) => {
+          const row = element("div", "voice-game");
+          row.appendChild(element("span", "voice-title", title));
+          if (people) {
+            const cast = element("span", "voice-people");
+            const read = (romaji || "").split("、");
+            people.split("、").forEach((person, at) => {
+              if (at) cast.appendChild(document.createTextNode("、"));
+              const one = element("span", "voice-person", person);
+              if (read[at]) one.dataset.romaji = read[at];
+              cast.appendChild(one);
+            });
+            row.appendChild(cast);
+          }
+          more.appendChild(row);
+        });
+        voiced.appendChild(more);
+      } else {
+        voiced.appendChild(who);
+      }
+    }
+    voiced.classList.toggle("clips", told.heard.some((one) => one.clip));
+    told.heard.forEach((one, at) => {
+      const row = element(one.clip ? "button" : "div", "voice-heard");
+      const said = element("span", "voice-said");
+      const head = element("span", "voice-head");
+      head.appendChild(element("span", "voice-who", one.name));
+      head.appendChild(element("span", "voice-where", one.title));
+      said.appendChild(head);
+      if (one.line) said.appendChild(element("span", "voice-line", one.line));
+      row.appendChild(said);
+      if (one.clip) {
+        voiceButton(row, card.id, at, play + ": " + one.name);
+        if (keyOf("say") && !voiced.querySelector(".key-mark")) row.querySelector(".voice-sign").after(keyMark(keyOf("say")));
+      }
+      voiced.appendChild(row);
+    });
+    if (actor) out.appendChild(voiced);
+    facts.forEach(([name, plain]) => out.appendChild(line(labelOf(name, plain), element("span", "profile-value", card[name]))));
     return out;
   }
 
@@ -4078,8 +4487,12 @@ window.ReaderInflections = {
         const cur = current();
         const before = section.querySelector(":scope > .card-buttons");
         const put = (node) => section.insertBefore(node, before);
-        if (cur.card && (model.look || {}).cards !== false && (!kind || kind === "name")) {
-          [cur.card].concat(cur.card.others || []).forEach((card) => put(nameCard(card)));
+        if (cur.card && (!kind || kind === "name")) {
+          [cur.card].concat(cur.card.others || []).forEach((card) => {
+            if ((model.look || {}).cards !== false) put(nameCard(card));
+            const rows = profileOf(card);
+            if (rows) put(rows);
+          });
         }
         // look.recall: a word in Anki ("anki") or looked up before ("seen") keeps its meaning
         // back until asked, so the reader can try to remember it first.
@@ -4088,9 +4501,9 @@ window.ReaderInflections = {
         else put(senses(cur, kind, (job) => later.push(job)));
         if (cur.forms && cur.forms.length && (!kind || kind === "word")) put(forms(cur));
         if (cur.history) {
-          const lookups = element("div", "lookups", cur.history);
-          lookups.title = cur.history;
-          put(lookups);
+          put(historyLine(cur, index));
+          const open = earlierLines(index);
+          if (open) put(open);
         }
       };
       if (!headNow) {
@@ -4395,7 +4808,8 @@ window.ReaderInflections = {
   }
   function settled() {
     if (touching || stepping || asking >= 0 || !(model.look || {}).fit) return;
-    if (!isAndroid && popup.classList.contains("pad") && chosen >= 0) return;
+    // A controller steps by itself (Reader.entry); a trackpad or a fine wheel beside it still settles.
+    if (!isAndroid && popup.classList.contains("pad") && chosen >= 0 && performance.now() - wheeledAt > 900) return;
     const entries = Array.from(activeRoot().querySelectorAll(".entry"));
     const moved = popup.scrollTop - restTop;
     if (entries.length < 2 || Math.abs(moved) < 12) return;
@@ -4458,6 +4872,88 @@ window.ReaderInflections = {
     setTimeout(landed, 400); // a page that is given no frames (hidden) is not left stepping
     reportSoon();
   }
+  /**
+   * A mouse wheel on a computer goes from entry to entry as a controller's stick does, one a click,
+   * and the height follows (look.fit). An entry taller than the popup scrolls first; the turn that
+   * brings its end into view stops there, and the next one goes on. A trackpad and a wheel without
+   * clicks scroll freely and settle as they come to rest (settled).
+   */
+  const WHEEL_CLICK = 120, WHEEL_REST_MS = 280;
+  let wheeledAt = -1e9;   // the last free scroll by a wheel or trackpad
+  let wheelStepAt = -1e9; // the last step to another entry by a click of the wheel
+  let wheelInAt = -1e9;   // the last scroll within an entry by a click of the wheel
+  let wheelGoal = 0;      // where that scroll glides to
+  function wheelClicks(event) {
+    if (event.deltaMode) return 1;
+    const delta = Math.abs(event.wheelDeltaY || 0);
+    const way = Math.abs(event.deltaY);
+    // A trackpad says three times its distance, which may be a click's number by chance. So does a
+    // wheel on a screen at 250%, whose click is 100 of the screen's own pixels.
+    const trackpad = delta === way * 3 && Math.round(way * window.devicePixelRatio) % 100 !== 0;
+    if (!delta || delta % WHEEL_CLICK || trackpad || performance.now() - wheeledAt < WHEEL_REST_MS) return 0;
+    return Math.min(3, delta / WHEEL_CLICK);
+  }
+  function turned(event) {
+    if (isAndroid || event.ctrlKey || event.shiftKey || !event.deltaY || asking >= 0) return;
+    const now = performance.now();
+    const clicks = wheelClicks(event);
+    if (!clicks) { wheeledAt = now; return; }
+    const entries = shownEntries();
+    if (entries.length < 2) return;
+    const way = event.deltaY > 0 ? 1 : -1;
+    const box = popup.getBoundingClientRect();
+    const row = popup.querySelector(".tabs");
+    const above = row && getComputedStyle(row).position === "sticky" ? row.offsetHeight : 0;
+    const viewTop = box.top + above, viewBottom = box.bottom;
+    const flying = now - wheelStepAt < WHEEL_REST_MS; // the last step may still glide, and the height with it
+    const hand = chosen >= 0 ? chosen : follow;
+    let at = Math.max(0, entries.findIndex((node) => Number(node.dataset.index) === hand));
+    let place = entries[at].getBoundingClientRect();
+    if (!flying && (place.bottom <= viewTop || place.top >= viewBottom)) {
+      // Scrolled away from it by the scroll bar: on from the entry at the top of the view.
+      const seen = entries.findIndex((node) => node.getBoundingClientRect().bottom > viewTop + 2);
+      if (seen >= 0) { at = seen; place = entries[at].getBoundingClientRect(); }
+    }
+    if (!flying) {
+      const inside = now - wheelInAt < WHEEL_REST_MS;
+      const from = inside ? wheelGoal : popup.scrollTop; // a glide under way counts as landed
+      const moved = from - popup.scrollTop;
+      const left = way > 0 ? place.bottom - moved - viewBottom : viewTop - (place.top - moved);
+      if (left > 4) {
+        event.preventDefault();
+        const line = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? popup.clientHeight : 1;
+        wheelInAt = now;
+        wheelGoal = Math.max(0, from + way * Math.min(left + 2, Math.max(24, Math.abs(event.deltaY) * line)));
+        glideWheel(wheelGoal);
+        return;
+      }
+      if (inside) { event.preventDefault(); wheelInAt = now; return; }
+    }
+    const next = Math.max(0, Math.min(entries.length - 1, at + way * clicks));
+    if (next === at) return; // the first or the last one: what is left of the page scrolls
+    event.preventDefault();
+    clearTimeout(settling);
+    wheelStepAt = now;
+    unmarkWord();
+    letGoOfParts();
+    const index = Number(entries[next].dataset.index);
+    if (chosen >= 0) chooseEntry(index, true, way);
+    else glideTo(Array.from(activeRoot().querySelectorAll(".entry")).indexOf(entries[next]));
+    reportSoon();
+  }
+  function glideWheel(to) {
+    clearTimeout(settling);
+    stepping = true;
+    const landed = () => {
+      if (!stepping || wheelGoal !== to) return;
+      stepping = false;
+      restTop = popup.scrollTop;
+      reportSoon(true);
+    };
+    glide(to, landed);
+    setTimeout(landed, 400);
+  }
+  popup.addEventListener("wheel", turned, { passive: false });
   popup.addEventListener("scroll", () => { if (!stepping) settleSoon(); }, { passive: true });
   popup.addEventListener("touchstart", () => { touching = true; clearTimeout(settling); }, { passive: true });
   const lifted = () => { touching = false; settleSoon(); };
@@ -4586,6 +5082,24 @@ window.ReaderInflections = {
       if (entry && section) swapButtons(section, buttons(entry, index));
       reportSoon();
     },
+    /** The app's answer to {type:"earlier"}: more [lines] of entry [index], and whether they are the last. */
+    earlier(index, lines, done) {
+      if (!earlier || earlier.index !== index) return;
+      earlier.lines = earlier.lines.concat(lines || []);
+      earlier.done = !!done;
+      if (!lines.length && earlier.lines.length) return; // the end of the search changes nothing
+      if (!earlierTimer) earlierTimer = setTimeout(() => drawEarlier(index), EARLIER_BATCH_MS);
+    },
+    /** The line [id] is being played; "-1" when none is. */
+    linePlaying(id) {
+      if (!earlier) return;
+      earlier.playing = id;
+      popup.querySelectorAll(".earlier-play").forEach((play) => {
+        const on = play.dataset.line === id;
+        play.classList.toggle("on", on);
+        play.querySelector("svg").replaceWith(sign(on ? "stop" : "play"));
+      });
+    },
     /** The app's answer to {type:"say"}: the recording's address, or nothing where there is none. */
     said(index, address) {
       const entry = (model.entries || [])[index];
@@ -4601,12 +5115,29 @@ window.ReaderInflections = {
       }
       playVoice(index, address || "");
     },
+    /** The app's answer to {type:"voice"}: the kept line's address, or nothing where it is gone. */
+    heard(id, at, address) {
+      stopHeard();
+      if (!address) return;
+      playVoice(-1, address);
+      const sound = voice;
+      heardNow = { id: id, at: at };
+      markHeard();
+      const done = () => { if (heardNow && voice !== sound) { heardNow = null; markHeard(); } };
+      sound.addEventListener("ended", done);
+      sound.addEventListener("error", done);
+    },
     show(next) {
       asking = -1;
+      heardNow = null;
+      heardTurn = -1;
       dropCopyKey();
       picks.clear();
       partsAt = null;
       partsHeld = false;
+      earlier = null;
+      clearTimeout(earlierTimer);
+      earlierTimer = 0;
       stopHolding();
       tellParts();
       opened = [];
@@ -4903,6 +5434,19 @@ window.ReaderInflections = {
     sayChosen() {
       if (asking >= 0) return false;
       const section = activeRoot().querySelector('.entry[data-index="' + chosen + '"]') || shownEntries()[0];
+      // With the d-pad on a line read before, that line.
+      const line = cursorLine(section);
+      const heard = line && line.querySelector(".earlier-play");
+      if (heard) { heard.click(); return true; }
+      // With a character's profile open, their actor's kept lines, one after the other.
+      const kept = section ? Array.from(section.querySelectorAll(".profile[open] :is(.voice-heard[data-at], .voice-own)")) : [];
+      if (kept.length) {
+        kept.sort((a, b) => Number(b.dataset.at) < 0 ? -1 : Number(a.dataset.at) < 0 ? 1 : 0);
+        heardTurn = (heardTurn + 1) % kept.length;
+        press(kept[heardTurn]);
+        askHeard(kept[heardTurn].closest(".voice").dataset.id, Number(kept[heardTurn].dataset.at));
+        return true;
+      }
       const button = section && section.querySelector(".say");
       if (!button) return false;
       press(button);
@@ -4930,8 +5474,9 @@ window.ReaderInflections = {
       // The controller's own letters for the marks (model.keys), known once it was used.
       if (keys) {
         model.keys = keys;
-        popup.querySelectorAll(".card .key-mark, .say .key-mark, .pick .key-mark").forEach((mark) => {
-          mark.textContent = keyOf(mark.parentNode.dataset.kind || "pick");
+        popup.querySelectorAll(".card .key-mark, .say .key-mark, .pick .key-mark, .lookups .key-mark, .earlier-play .key-mark").forEach((mark) => {
+          const one = mark.parentNode;
+          mark.textContent = keyOf(one.classList.contains("lookups") ? "more" : one.classList.contains("earlier-play") ? "say" : one.dataset.kind || "pick");
           mark.style.display = mark.textContent ? "" : "none"; // no button for it
         });
         const left = popup.querySelector(".tabs .key-mark.left");

@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "system": "pc98",
+  "scripts": [],
+  "engines": [
+    {
+      "engine": "pc98",
+      "reads": "Dialogue, speakers and narration drawn with the PC-98's own font",
+      "api": 1,
+      "script_api": 1,
+      "file": "engine-pc98.lua",
+      "size": 14077,
+      "sha256": "7a4af45a14ada5e071ce62d40b3469e0ce69eb7238822774d5c75ee828fdc506",
+      "modules": [
+        "PC98"
+      ]
+    }
+  ]
+}

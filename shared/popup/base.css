@@ -136,6 +136,43 @@ html.android .popup:not(.pad) .part.stem { min-width: 0; }
 .senses { list-style: none; margin: 0; padding: 0; }
 /* How often the word was looked up: one line under the definition, cut with an ellipsis. */
 .lookups { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: calc(3px * var(--scale)); }
+/* Where the app can say in which lines the word was read before (model.earlier), that line opens
+   them under it, as an inflected word's label opens its parts. */
+button.lookups {
+  display: flex; align-items: center; max-width: 100%; box-sizing: border-box; font-family: inherit; text-align: left;
+  background: none; border: 0; padding: calc(4px * var(--scale)) 0; margin-bottom: calc(-4px * var(--scale)); cursor: pointer;
+}
+.lookups-said {
+  overflow: hidden; text-overflow: ellipsis;
+  text-decoration: underline dotted color-mix(in srgb, currentColor 65%, transparent); text-underline-offset: 0.3em;
+  padding-bottom: 0.25em; margin-bottom: -0.25em;
+}
+button.lookups:hover, button.lookups.open { color: var(--text); }
+.earlier {
+  margin: calc(7px * var(--scale)) 0 calc(4px * var(--scale));
+  border-left: 1px solid var(--edge); padding-left: calc(3px * var(--scale));
+}
+.earlier-line { padding: calc(4px * var(--scale)) calc(6px * var(--scale)) calc(5px * var(--scale)) calc(8px * var(--scale)); border-radius: 3px; }
+.earlier-line + .earlier-line { margin-top: calc(2px * var(--scale)); }
+.earlier-line.leads { cursor: pointer; }
+.earlier-line.leads:hover, .earlier-line.pad-at { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.earlier-head {
+  display: flex; align-items: center; gap: calc(9px * var(--scale)); color: var(--dim);
+  font-size: calc(10.5px * var(--scale)); line-height: 1.4; letter-spacing: 0.03em; white-space: nowrap;
+}
+.earlier-who { color: var(--text); flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.earlier-where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.earlier-when { flex: none; font-feature-settings: "tnum" 1; }
+.earlier-text { font-size: calc(14px * var(--scale)); line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
+.earlier-word { font-weight: 700; text-decoration: underline var(--accent); text-decoration-thickness: calc(2px * var(--scale)); text-underline-offset: 0.24em; }
+.earlier-said { padding: 0 calc(8px * var(--scale)) calc(1px * var(--scale)); color: var(--dim); font-size: calc(11px * var(--scale)); }
+.earlier-play {
+  flex: none; margin: calc(-4px * var(--scale)) 0 calc(-4px * var(--scale)) auto; padding: 0; position: relative;
+  width: calc(22px * var(--scale)); height: calc(22px * var(--scale)); display: grid; place-items: center;
+  background: none; border: 0; color: var(--dim); cursor: pointer;
+}
+.earlier-play:hover, .earlier-play.on, .earlier-line.pad-at .earlier-play { color: var(--text); }
+.earlier-play svg { width: 60%; height: 60%; }
 /* A dictionary's name: a slim label with its rule running on to the right. */
 .dictionary-name { display: flex; align-items: center; gap: 0.7em; }
 .dictionary-name::after { content: ""; flex: 1; height: 1px; background: var(--edge); opacity: 0.8; }
@@ -244,6 +281,67 @@ html.android .popup:not(.pad) .part.stem { min-width: 0; }
   background: color-mix(in srgb, var(--text) 9%, transparent); border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
 }
 .about { margin-top: calc(4px * var(--scale)); color: color-mix(in srgb, var(--text) 86%, transparent); font-size: calc(12px * var(--scale)); line-height: 1.45; }
+/* ---- The closed part of a name's card: who speaks them, their actor's kept lines from other games
+   (model.voices), and the person's facts ---- */
+.profile { margin: calc(6px * var(--scale)) 0 calc(4px * var(--scale)); padding-top: calc(4px * var(--scale)); border-top: 1px solid color-mix(in srgb, var(--edge) 80%, transparent); }
+.profile-title { display: flex; align-items: center; min-height: calc(24px * var(--scale)); cursor: pointer; list-style: none; color: var(--dim); font-size: calc(12px * var(--scale)); }
+.profile-title::-webkit-details-marker { display: none; }
+.profile-title::before {
+  content: ""; flex: none; width: 0; height: 0; margin-right: 0.55em;
+  border-left: 0.4em solid currentColor; border-top: 0.3em solid transparent; border-bottom: 0.3em solid transparent; opacity: 0.75;
+}
+.profile[open] > .profile-title::before { transform: rotate(90deg); }
+.profile-title:hover { color: var(--text); }
+.profile-title .key-mark { margin-left: auto; }
+.profile[open] > .profile-title .key-mark, .popup:not(.pad) .profile-title .key-mark { display: none; }
+.popup.pad.choosing .entry:not(.chosen) .profile-title .key-mark { display: none; }
+html.android .popup:not(.pad) .profile-title { min-height: 40px; }
+.profile-line { display: flex; align-items: center; gap: calc(10px * var(--scale)); min-height: calc(24px * var(--scale)); }
+.profile-label { flex: none; min-width: calc(66px * var(--scale)); color: var(--dim); font-size: calc(11px * var(--scale)); letter-spacing: 0.02em; }
+.profile-value { font-size: calc(13px * var(--scale)); }
+.voice .voice-heard:last-child { margin-bottom: calc(5px * var(--scale)); }
+.voice button { all: unset; box-sizing: border-box; cursor: pointer; }
+.voice-name { font-size: calc(14px * var(--scale)); font-weight: 600; }
+.voice-actor { cursor: pointer; list-style: none; }
+.voice-actor::-webkit-details-marker { display: none; }
+.voice-actor .voice-name::after { /* the same mark as the Profile's, behind the name */
+  content: ""; display: inline-block; margin-left: 0.55em; vertical-align: 0.08em; color: var(--dim);
+  border-left: 0.36em solid currentColor; border-top: 0.27em solid transparent; border-bottom: 0.27em solid transparent;
+}
+.voice-games[open] > .voice-actor .voice-name::after { transform: rotate(90deg); }
+.voice-actor:hover .voice-name { color: var(--accent); }
+.voice-actor .key-mark { position: static; margin-left: auto; }
+.voice-games[open] > .voice-actor .key-mark { display: none; }
+html.android .popup:not(.pad) .voice-actor .profile-line { min-height: 40px; }
+.voice-game { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: calc(8px * var(--scale));
+  padding: calc(2px * var(--scale)) 0 calc(2px * var(--scale)) calc(76px * var(--scale)); line-height: 1.4; }
+.voice-title { font-size: calc(13px * var(--scale)); }
+.voice-people { color: var(--dim); font-size: calc(11.5px * var(--scale)); }
+.voice-person { white-space: nowrap; }
+.voice-person[data-romaji]:hover { color: var(--text); }
+.romaji-tip { position: absolute; z-index: 2; pointer-events: none; white-space: nowrap; line-height: 1.35;
+  padding: calc(2px * var(--scale)) calc(7px * var(--scale)); border-radius: 4px; font-size: calc(12px * var(--scale));
+  color: var(--ground, #000); background: var(--text); text-shadow: none; }
+.voice-game:last-child { margin-bottom: calc(5px * var(--scale)); }
+.voice-sign { flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: calc(24px * var(--scale)); height: calc(24px * var(--scale)); border-radius: 50%; color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); box-sizing: border-box; }
+.voice-sign svg { width: calc(13px * var(--scale)); height: calc(13px * var(--scale)); }
+.voice .voice-heard { display: flex; align-items: center; gap: calc(9px * var(--scale)); width: 100%; position: relative;
+  margin-top: calc(3px * var(--scale)); padding: calc(4px * var(--scale)) 0; }
+.voice.clips .voice-heard:not([data-at]) { padding-left: calc(33px * var(--scale)); } /* in line with the rows that have a sign */
+.voice-said { min-width: 0; flex: 1; display: block; }
+.voice-head { display: flex; align-items: baseline; gap: calc(8px * var(--scale)); min-width: 0; }
+.voice-who { flex: none; font-size: calc(14px * var(--scale)); font-weight: 600; }
+.voice-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: calc(11.5px * var(--scale)); }
+.voice-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.45;
+  color: color-mix(in srgb, var(--text) 86%, transparent); font-size: calc(12px * var(--scale)); }
+.voice [data-at]:hover .voice-sign, .voice [data-state="playing"] .voice-sign { background: var(--accent); color: var(--ground, #000); }
+.voice [data-at]:active .voice-sign { transform: scale(.94); }
+.voice .key-mark { position: absolute; left: calc(15px * var(--scale)); bottom: calc(2px * var(--scale)); box-shadow: 0 0 0 calc(1.5px * var(--scale)) var(--ground, #000); }
+.popup:not(.pad) .voice .key-mark, .entry:has(.profile[open] .voice [data-at]) .say .key-mark { display: none; }
+.popup.pad.choosing .entry:not(.chosen) .voice .key-mark { display: none; }
+
 /* ---- Compact definitions (model.look.compact) and no part-of-speech tags (hideTags) ---- */
 .sense.later { display: none; }
 .entry.all .sense.later { display: list-item; }
@@ -323,6 +421,18 @@ html.android .popup:not(.pad) .part.stem { min-width: 0; }
 /* East opens "more": its mark after the word, on the chosen entry's "more" only. */
 .popup.pad .more .key-mark { display: inline-grid; vertical-align: middle; margin-left: 0.45em; }
 .popup.pad.choosing .entry:not(.chosen) .more .key-mark { display: none; }
+/* ... and then the lines the word was read in before, once nothing else is left for it to open. */
+.popup.pad .lookups .key-mark { flex: none; margin-left: calc(6px * var(--scale)); }
+.popup.pad.choosing .entry:not(.chosen) .lookups .key-mark,
+.popup.pad .lookups.open:not(.pad-at) .key-mark,
+.popup.pad .entry:not(.all) > .more ~ .lookups:not(.pad-at) .key-mark,
+.popup.pad .entry:has(.dictionary-name.folded, .sense-more, .more-tags, .more-frequencies, details:not([open])) .lookups:not(.pad-at) .key-mark { display: none; }
+.popup.pad .lookups.pad-at { color: var(--text); }
+.popup.pad .earlier-play .key-mark { display: none; }
+.popup.pad .earlier-line.pad-at .earlier-play { width: auto; display: flex; align-items: center; gap: calc(3px * var(--scale)); }
+.popup.pad .earlier-line.pad-at .earlier-play svg { width: calc(13px * var(--scale)); height: calc(13px * var(--scale)); }
+.popup.pad .earlier-line.pad-at .earlier-play .key-mark { display: grid; }
+.popup.pad .entry:has(.earlier-line.pad-at .earlier-play) .say .key-mark { display: none; } /* the button is the line's then */
 /* East follows the link of an entry that only leads to another word: its mark after the link. */
 .popup.pad .key-mark.lead-key { display: inline-grid; vertical-align: middle; margin: 0 0 0 calc(6px * var(--scale)); position: relative; top: calc(-2.5px * var(--scale)); }
 .popup.pad.choosing .entry:not(.chosen) .key-mark.lead-key { display: none; }

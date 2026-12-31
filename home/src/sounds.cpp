@@ -293,6 +293,7 @@ struct Sounds::Impl {
                 paused = true;
             }
         });
+        sink->setVolume(qEnvironmentVariableIsSet("READER_HOME_SILENT") ? 0.0 : 1.0);
         sink->start(mixer);
         if (sink->error() != QAudio::NoError) {
             qWarning("menu sounds: the output did not start (%d)", static_cast<int>(sink->error()));

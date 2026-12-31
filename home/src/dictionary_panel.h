@@ -15,6 +15,7 @@
 #include <QWidget>
 #include "ask_card.h"
 #include "dictionary_shelf.h"
+#include "filter_menu.h"
 #include "order_history.h"
 #include "page_theme.h"
 
@@ -174,6 +175,8 @@ private:
     qint64 anchor{-1}; ///< Where a Shift range starts
     int kind{-1};      ///< A Kind, or -1: all but the names dictionaries
     State state{AnyState};
+    FilterMenu kind_menu, cards_menu; ///< Choose what kind and which language
+    [[nodiscard]] bool MenuOpen() const { return kind_menu.Open() || cards_menu.Open(); }
     QString cards; ///< A card category as a filter ("monolingual", "bilingual", "exclude"), or empty: any
     int first{};       ///< The first row shown
     QList<Hit> hits;

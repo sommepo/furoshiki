@@ -188,18 +188,24 @@ const Data& Load() {
         }
         for (const QJsonValue& value : root.value(QStringLiteral("actions")).toArray()) {
             const QJsonObject o = value.toObject();
-#ifdef READER_NO_SAVE_SYNC
-            // The playthrough guides come with save sync's pairing: a published build has none.
-            if (o.value(QStringLiteral("id")).toString().startsWith(QStringLiteral("furoshiki_guide"))) {
-                continue;
-            }
-#endif
 #ifdef READER_NO_EXPLAIN
             if (o.value(QStringLiteral("id")).toString() == QStringLiteral("reader_explain")) {
                 continue;
             }
 #endif
-            out.actions.append({o.value(QStringLiteral("id")).toString(), o.value(QStringLiteral("label")).toString(),
+#ifndef READER_ROADMAP_FEATURES
+            if (o.value(QStringLiteral("roadmap")).toBool()) {
+                continue;
+            }
+#endif
+#ifdef READER_NO_DEV_FEATURES
+            if (o.value(QStringLiteral("dev")).toBool()) {
+                continue;
+            }
+#endif
+            // What the desktop calls it, where that is not Android's word.
+            const QString own = o.value(QStringLiteral("desktop_label")).toString();
+            out.actions.append({o.value(QStringLiteral("id")).toString(), own.isEmpty() ? o.value(QStringLiteral("label")).toString() : own,
                                 o.value(QStringLiteral("setting")).toString(), o.value(QStringLiteral("held")).toBool(),
                                 o.value(QStringLiteral("desktop")).toBool()});
         }
@@ -324,10 +330,13 @@ QString GameSource(const Store& store, const QString& button, const QString& con
     return source;
 }
 
-bool AssignGame(const Store& store, const QString& button, const QString& input, const QString& console) {
+bool AssignGame(const Store& store, const QString& button, const QString& input, const QString& console, bool backs) {
     const Input* physical = InputById(input);
-    if (physical == nullptr || physical->number < 0) {
+    if (physical == nullptr || (physical->number < 0 && !(backs && physical->back > 0))) {
         return false;
+    }
+    if (physical->back > 0) {
+        store.set(BackButton + QString::number(physical->back), QStringLiteral("none"), console);
     }
     const QString before = GameSource(store, button, console);
     // The console's button that was on that input takes the one this leaves.
@@ -353,6 +362,9 @@ void SetGame(const Store& store, const QHash<QString, QString>& given, const QSt
     const QList<QString> taken = given.values();
     for (auto it = given.cbegin(); it != given.cend(); ++it) {
         store.set(PadButton + it.key(), it.value(), console);
+        if (const Input* input = InputById(it.value()); input != nullptr && input->back > 0) {
+            store.set(BackButton + QString::number(input->back), QStringLiteral("none"), console);
+        }
     }
     for (auto it = before.cbegin(); it != before.cend(); ++it) {
         if (!given.contains(it.key()) && taken.contains(it.value())) {
@@ -466,6 +478,13 @@ bool Assign(const Store& store, const Action& action, const QString& id, const Q
     }
     // The action leaves the button it was on (its combo stays), and what was on the input leaves it.
     ClearButtons(store, action, console);
+    if (input->back > 0) {
+        for (const Input& other : Load().inputs) {
+            if (other.number >= 0 && GameSource(store, other.id, console) == id) {
+                store.set(PadButton + other.id, other.id, console); // the game's button is on its own again
+            }
+        }
+    }
     if (input->number >= 0) {
         for (const Action& other : Load().actions) {
             if (!other.setting.isEmpty() && Resolved(store, other.setting, console).toInt() == input->number) {

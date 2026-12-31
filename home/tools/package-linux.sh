@@ -56,7 +56,7 @@ if [ "$public" = 1 ] && ! grep -qx "HOME_PUBLIC:BOOL=ON" "$build/CMakeCache.txt"
 fi
 forks="${READER_HOME_FORKS:-$root/..}"
 # Eden's core is dev-only and must never be included in a published package. Nor are the PC
-# engine cores: xsystem4, openbgi, lucifen and nscripter are published only as their own zips for Settings › Cores
+# engine cores: xsystem4, openbgi, lucifen, nscripter, siglus and pc98 are published only as their own zips for Settings › Cores
 # (tools/publish/build-core-zips.sh; release-check.py refuses them in a package).
 # xsystem4_rancex (the Rance X fork) and xsystem4_dohna (Dohna Dohna) are never published: name them
 # in READER_HOME_PACKAGE_CORES to have them in a dev package.
@@ -102,7 +102,7 @@ core_file() {
     siglus) echo "$forks/siglus/build-core/out/reader_core_siglus.so" ;;
     catsystem2) echo "$forks/catsystem2/build-core/out/reader_core_catsystem2.so" ;;
     ymir) echo "$forks/ymir/build-core/bin/reader_core_saturn.so" ;;
-    np2kai) echo "$forks/np2kai/build-core/bin/reader_core_pc98.so" ;;
+    pc98) echo "$forks/np2kai/build-core/bin/reader_core_pc98.so" ;;
     openbgi) echo "$forks/openbgi/build-core/out/reader_core_openbgi.so" ;;
     # The cores that use the computer's own emulators (cores/retro/build.sh). The ones with a window of
     # their own need cores/external/start, which the computer they go to supplies.

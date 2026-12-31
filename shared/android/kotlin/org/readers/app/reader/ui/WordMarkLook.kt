@@ -1,6 +1,7 @@
 package org.readers.app.reader.ui
 
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import org.readers.app.reader.ReaderSettings
@@ -26,6 +27,13 @@ object WordMarkLook {
 
     /** The colour named [name], opaque; [fallback] (its alpha left out) for "default" or a name not known. */
     fun colourOf(name: String, fallback: Int): Int = COLOURS[name] ?: (fallback or 0xFF000000.toInt())
+
+    /**
+     * [colour] for a mark of lines round text of the colour [ink]: the ink itself where the text is
+     * dark and the mark light, as on a light page, where the mark could not be seen.
+     */
+    fun onPage(colour: Int, ink: Int): Int =
+        if (Color.luminance(ink) < .3f && Color.luminance(colour) > .5f) ink or 0xFF000000.toInt() else colour
 
     /** Whether the mark is drawn behind the text (filled) rather than over it (lines). */
     fun behindText(style: String) =

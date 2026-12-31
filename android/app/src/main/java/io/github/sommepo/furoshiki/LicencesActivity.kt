@@ -152,6 +152,7 @@ class LicencesActivity : Activity() {
             "station" to "PlayStation (DuckStation)", "armsx2" to "PlayStation 2 (ARMSX2)", "ppsspp" to "PSP (PPSSPP)",
             "vita3k" to "PS Vita (Vita3K)", "flycast" to "Dreamcast (Flycast)", "azahar" to "Nintendo 3DS (Azahar)",
             "melonds" to "Nintendo DS (melonDS)", "pcsx2" to "PlayStation 2 (PCSX2)",
+            "pc98" to "PC-98 (Neko Project II kai)",
         )
     }
 

@@ -1,0 +1,1282 @@
+{
+ "source": {
+  "vndb": null,
+  "drafted": "2026-12-30",
+  "from": [
+   "https://ja.wikipedia.org/wiki/ペルソナ2"
+  ]
+ },
+ "checked": true,
+ "entries": [
+  {
+   "id": "person:philemon",
+   "kind": "person",
+   "name": "フィレモン",
+   "reading": "フィレモン",
+   "romaji": "Philemon",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:igor",
+   "kind": "person",
+   "name": "イゴール",
+   "reading": "イゴール",
+   "romaji": "Igor",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:trish",
+   "kind": "person",
+   "name": "トリッシュ",
+   "reading": "トリッシュ",
+   "romaji": "Trish",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:sei-erumin-gakuen",
+   "kind": "place",
+   "name": "聖エルミン学園",
+   "reading": "せいエルミンがくえん",
+   "romaji": "Sei Erumin Gakuen",
+   "aliases": [
+    {
+     "text": "エルミン学園",
+     "reading": "エルミンがくえん"
+    }
+   ],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:araya-jinja",
+   "kind": "place",
+   "name": "アラヤ神社",
+   "reading": "アラヤじんじゃ",
+   "romaji": "Araya Jinja",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:velvet-room",
+   "kind": "place",
+   "name": "ベルベットルーム",
+   "reading": "ベルベットルーム",
+   "romaji": "Velvet Room",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:persona",
+   "kind": "thing",
+   "name": "ペルソナ",
+   "reading": "ペルソナ",
+   "romaji": "Persona",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:persona-sama",
+   "kind": "thing",
+   "name": "ペルソナ様",
+   "reading": "ペルソナさま",
+   "romaji": "Persona Sama",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:suou-tatsuya",
+   "kind": "person",
+   "name": "周防 達哉",
+   "family": "周防",
+   "given": "達哉",
+   "reading": "すおう たつや",
+   "family_reading": "すおう",
+   "given_reading": "たつや",
+   "romaji": "Suou Tatsuya",
+   "aliases": [
+    {
+     "text": "タッちゃん",
+     "reading": "タッちゃん"
+    }
+   ],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:amano-maya",
+   "kind": "person",
+   "name": "天野 舞耶",
+   "family": "天野",
+   "given": "舞耶",
+   "reading": "あまの まや",
+   "family_reading": "あまの",
+   "given_reading": "まや",
+   "romaji": "Amano Maya",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:mishina-eikichi",
+   "kind": "person",
+   "name": "三科 栄吉",
+   "family": "三科",
+   "given": "栄吉",
+   "reading": "みしな えいきち",
+   "family_reading": "みしな",
+   "given_reading": "えいきち",
+   "romaji": "Mishina Eikichi",
+   "aliases": [
+    {
+     "text": "ミッシェル",
+     "reading": "ミッシェル"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:risa-silverman",
+   "kind": "person",
+   "name": "リサ・シルバーマン",
+   "reading": "リサ・シルバーマン",
+   "romaji": "Risa Silverman",
+   "aliases": [
+    {
+     "text": "ギンコ",
+     "reading": "ギンコ"
+    },
+    {
+     "text": "リサ",
+     "reading": "リサ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kurosu-jun",
+   "kind": "person",
+   "name": "黒須 淳",
+   "family": "黒須",
+   "given": "淳",
+   "reading": "くろす じゅん",
+   "family_reading": "くろす",
+   "given_reading": "じゅん",
+   "romaji": "Kurosu Jun",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:mayuzumi-yukino",
+   "kind": "person",
+   "name": "黛 ゆきの",
+   "family": "黛",
+   "given": "ゆきの",
+   "reading": "まゆずみ ゆきの",
+   "family_reading": "まゆずみ",
+   "given_reading": "ゆきの",
+   "romaji": "Mayuzumi Yukino",
+   "aliases": [
+    {
+     "text": "ユッキー",
+     "reading": "ユッキー"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:serizawa-urara",
+   "kind": "person",
+   "name": "芹沢 うらら",
+   "family": "芹沢",
+   "given": "うらら",
+   "reading": "せりざわ うらら",
+   "family_reading": "せりざわ",
+   "given_reading": "うらら",
+   "romaji": "Serizawa Urara",
+   "aliases": [],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:suou-katsuya",
+   "kind": "person",
+   "name": "周防 克哉",
+   "family": "周防",
+   "given": "克哉",
+   "reading": "すおう かつや",
+   "family_reading": "すおう",
+   "given_reading": "かつや",
+   "romaji": "Suou Katsuya",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:baofu",
+   "kind": "person",
+   "name": "パオフゥ",
+   "reading": "パオフゥ",
+   "romaji": "Baofu",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:saga-kaoru",
+   "kind": "person",
+   "name": "嵯峨 薫",
+   "family": "嵯峨",
+   "given": "薫",
+   "reading": "さが かおる",
+   "family_reading": "さが",
+   "given_reading": "かおる",
+   "romaji": "Saga Kaoru",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "person:nanjou-kei",
+   "kind": "person",
+   "name": "南条 圭",
+   "family": "南条",
+   "given": "圭",
+   "reading": "なんじょう けい",
+   "family_reading": "なんじょう",
+   "given_reading": "けい",
+   "romaji": "Nanjou Kei",
+   "aliases": [],
+   "role": "primary",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kirishima-eriko",
+   "kind": "person",
+   "name": "桐島 英理子",
+   "family": "桐島",
+   "given": "英理子",
+   "reading": "きりしま えりこ",
+   "family_reading": "きりしま",
+   "given_reading": "えりこ",
+   "romaji": "Kirishima Eriko",
+   "aliases": [
+    {
+     "text": "エリー",
+     "reading": "エリー"
+    }
+   ],
+   "role": "primary",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:joker",
+   "kind": "person",
+   "name": "JOKER",
+   "reading": "ジョーカー",
+   "romaji": "Joker",
+   "aliases": [
+    {
+     "text": "ジョーカー",
+     "reading": "ジョーカー"
+    }
+   ],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sudou-tatsuya",
+   "kind": "person",
+   "name": "須藤 竜也",
+   "family": "須藤",
+   "given": "竜也",
+   "reading": "すどう たつや",
+   "family_reading": "すどう",
+   "given_reading": "たつや",
+   "romaji": "Sudou Tatsuya",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:yoshizaka-anna",
+   "kind": "person",
+   "name": "吉栄 杏奈",
+   "family": "吉栄",
+   "given": "杏奈",
+   "reading": "よしざか あんな",
+   "family_reading": "よしざか",
+   "given_reading": "あんな",
+   "romaji": "Yoshizaka Anna",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sasaki-ginji",
+   "kind": "person",
+   "name": "佐々木 銀次",
+   "family": "佐々木",
+   "given": "銀次",
+   "reading": "ささき ぎんじ",
+   "family_reading": "ささき",
+   "given_reading": "ぎんじ",
+   "romaji": "Sasaki Ginji",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kurosu-junko",
+   "kind": "person",
+   "name": "黒須 純子",
+   "family": "黒須",
+   "given": "純子",
+   "reading": "くろす じゅんこ",
+   "family_reading": "くろす",
+   "given_reading": "じゅんこ",
+   "romaji": "Kurosu Junko",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:hoshi-akari",
+   "kind": "person",
+   "name": "星 あかり",
+   "reading": "ほし あかり",
+   "romaji": "Hoshi Akari",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:hanya-takashi",
+   "kind": "person",
+   "name": "反谷 孝志",
+   "family": "反谷",
+   "given": "孝志",
+   "reading": "はんや たかし",
+   "family_reading": "はんや",
+   "given_reading": "たかし",
+   "romaji": "Hanya Takashi",
+   "aliases": [
+    {
+     "text": "ハンニャ",
+     "reading": "ハンニャ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kashihara-akinari",
+   "kind": "person",
+   "name": "橿原 明成",
+   "family": "橿原",
+   "given": "明成",
+   "reading": "かしはら あきなり",
+   "family_reading": "かしはら",
+   "given_reading": "あきなり",
+   "romaji": "Kashihara Akinari",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:okamura-maya",
+   "kind": "person",
+   "name": "岡村 真夜",
+   "family": "岡村",
+   "given": "真夜",
+   "reading": "おかむら まや",
+   "family_reading": "おかむら",
+   "given_reading": "まや",
+   "romaji": "Okamura Maya",
+   "aliases": [
+    {
+     "text": "イデアル先生",
+     "reading": "イデアルせんせい"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sudou-tatsuzou",
+   "kind": "person",
+   "name": "須藤 竜蔵",
+   "family": "須藤",
+   "given": "竜蔵",
+   "reading": "すどう たつぞう",
+   "family_reading": "すどう",
+   "given_reading": "たつぞう",
+   "romaji": "Sudou Tatsuzou",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:shimazu",
+   "kind": "person",
+   "name": "島津",
+   "reading": "しまづ",
+   "romaji": "Shimazu",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:togashi",
+   "kind": "person",
+   "name": "富樫",
+   "reading": "とがし",
+   "romaji": "Togashi",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:yunpao",
+   "kind": "person",
+   "name": "云豹",
+   "reading": "ユンパオ",
+   "romaji": "Yunpao",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kandori-takahisa",
+   "kind": "person",
+   "name": "神取 鷹久",
+   "family": "神取",
+   "given": "鷹久",
+   "reading": "かんどり たかひさ",
+   "family_reading": "かんどり",
+   "given_reading": "たかひさ",
+   "romaji": "Kandori Takahisa",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:ishigami-chizuru",
+   "kind": "person",
+   "name": "石神 千鶴",
+   "family": "石神",
+   "given": "千鶴",
+   "reading": "いしがみ ちづる",
+   "family_reading": "いしがみ",
+   "given_reading": "ちづる",
+   "romaji": "Ishigami Chizuru",
+   "aliases": [
+    {
+     "text": "ワンロン千鶴",
+     "reading": "ワンロンちづる"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sugawara",
+   "kind": "person",
+   "name": "菅原",
+   "reading": "すがわら",
+   "romaji": "Sugawara",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:gozen",
+   "kind": "person",
+   "name": "御前",
+   "reading": "ごぜん",
+   "romaji": "Gozen",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:nyarlathotep",
+   "kind": "person",
+   "name": "ニャルラトホテプ",
+   "reading": "ニャルラトホテプ",
+   "romaji": "Nyarlathotep",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 2,
+   "needs_check": []
+  },
+  {
+   "id": "person:belladonna",
+   "kind": "person",
+   "name": "ベラドンナ",
+   "reading": "ベラドンナ",
+   "romaji": "Belladonna",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:nanashi",
+   "kind": "person",
+   "name": "ナナシ",
+   "reading": "ナナシ",
+   "romaji": "Nanashi",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:akuma-eshi",
+   "kind": "person",
+   "name": "悪魔絵師",
+   "reading": "あくまえし",
+   "romaji": "Akuma Eshi",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:todoroki-daisuke",
+   "kind": "person",
+   "name": "轟 大助",
+   "family": "轟",
+   "given": "大助",
+   "reading": "とどろき だいすけ",
+   "family_reading": "とどろき",
+   "given_reading": "だいすけ",
+   "romaji": "Todoroki Daisuke",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:uchida-tamaki",
+   "kind": "person",
+   "name": "内田 たまき",
+   "family": "内田",
+   "given": "たまき",
+   "reading": "うちだ たまき",
+   "family_reading": "うちだ",
+   "given_reading": "たまき",
+   "romaji": "Uchida Tamaki",
+   "aliases": [
+    {
+     "text": "たまきちゃん",
+     "reading": "たまきちゃん"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:tadashi-kun",
+   "kind": "person",
+   "name": "ただしくん",
+   "reading": "ただしくん",
+   "romaji": "Tadashi Kun",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:toku-san",
+   "kind": "person",
+   "name": "トクさん",
+   "reading": "トクさん",
+   "romaji": "Toku San",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:yokouchi-kenta",
+   "kind": "person",
+   "name": "横内 健太",
+   "family": "横内",
+   "given": "健太",
+   "reading": "よこうち けんた",
+   "family_reading": "よこうち",
+   "given_reading": "けんた",
+   "romaji": "Yokouchi Kenta",
+   "aliases": [
+    {
+     "text": "トロ",
+     "reading": "トロ"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ueda-chika",
+   "kind": "person",
+   "name": "上田 知香",
+   "family": "上田",
+   "given": "知香",
+   "reading": "うえだ ちか",
+   "family_reading": "うえだ",
+   "given_reading": "ちか",
+   "romaji": "Ueda Chika",
+   "aliases": [
+    {
+     "text": "チカリン",
+     "reading": "チカリン"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:mishina-kankichi",
+   "kind": "person",
+   "name": "三科 寛吉",
+   "family": "三科",
+   "given": "寛吉",
+   "reading": "みしな かんきち",
+   "family_reading": "みしな",
+   "given_reading": "かんきち",
+   "romaji": "Mishina Kankichi",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:takami-saeko",
+   "kind": "person",
+   "name": "高見 冴子",
+   "family": "高見",
+   "given": "冴子",
+   "reading": "たかみ さえこ",
+   "family_reading": "たかみ",
+   "given_reading": "さえこ",
+   "romaji": "Takami Saeko",
+   "aliases": [
+    {
+     "text": "冴子先生",
+     "reading": "さえこせんせい"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:hananokouji-miyabi",
+   "kind": "person",
+   "name": "華小路 雅",
+   "family": "華小路",
+   "given": "雅",
+   "reading": "はなのこうじ みやび",
+   "family_reading": "はなのこうじ",
+   "given_reading": "みやび",
+   "romaji": "Hananokouji Miyabi",
+   "aliases": [
+    {
+     "text": "ハナジー",
+     "reading": "ハナジー"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:shibata-asami",
+   "kind": "person",
+   "name": "柴田 麻美",
+   "family": "柴田",
+   "given": "麻美",
+   "reading": "しばた あさみ",
+   "family_reading": "しばた",
+   "given_reading": "あさみ",
+   "romaji": "Shibata Asami",
+   "aliases": [
+    {
+     "text": "あさっち",
+     "reading": "あさっち"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ogishima-miho",
+   "kind": "person",
+   "name": "荻嶋 未歩",
+   "family": "荻嶋",
+   "given": "未歩",
+   "reading": "おぎしま みほ",
+   "family_reading": "おぎしま",
+   "given_reading": "みほ",
+   "romaji": "Ogishima Miho",
+   "aliases": [
+    {
+     "text": "みーぽ",
+     "reading": "みーぽ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:katayama-noriko",
+   "kind": "person",
+   "name": "片山 典子",
+   "family": "片山",
+   "given": "典子",
+   "reading": "かたやま のりこ",
+   "family_reading": "かたやま",
+   "given_reading": "のりこ",
+   "romaji": "Katayama Noriko",
+   "aliases": [
+    {
+     "text": "ノリコ",
+     "reading": "ノリコ"
+    }
+   ],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sugimoto-hiroki",
+   "kind": "person",
+   "name": "杉本 浩樹",
+   "family": "杉本",
+   "given": "浩樹",
+   "reading": "すぎもと ひろき",
+   "family_reading": "すぎもと",
+   "given_reading": "ひろき",
+   "romaji": "Sugimoto Hiroki",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:inoue-yasuo",
+   "kind": "person",
+   "name": "井上 康夫",
+   "family": "井上",
+   "given": "康夫",
+   "reading": "いのうえ やすお",
+   "family_reading": "いのうえ",
+   "given_reading": "やすお",
+   "romaji": "Inoue Yasuo",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:ken",
+   "kind": "person",
+   "name": "ケン",
+   "reading": "ケン",
+   "romaji": "Ken",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:shougo",
+   "kind": "person",
+   "name": "ショーゴ",
+   "reading": "ショーゴ",
+   "romaji": "Shougo",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:takeshi",
+   "kind": "person",
+   "name": "タケシ",
+   "reading": "タケシ",
+   "romaji": "Takeshi",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:fujii-shunsuke",
+   "kind": "person",
+   "name": "藤井 俊介",
+   "family": "藤井",
+   "given": "俊介",
+   "reading": "ふじい しゅんすけ",
+   "family_reading": "ふじい",
+   "given_reading": "しゅんすけ",
+   "romaji": "Fujii Shunsuke",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:makimura-youichi",
+   "kind": "person",
+   "name": "牧村 洋一",
+   "family": "牧村",
+   "given": "洋一",
+   "reading": "まきむら よういち",
+   "family_reading": "まきむら",
+   "given_reading": "よういち",
+   "romaji": "Makimura Youichi",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:sonomura-maki",
+   "kind": "person",
+   "name": "園村 麻希",
+   "family": "園村",
+   "given": "麻希",
+   "reading": "そのむら まき",
+   "family_reading": "そのむら",
+   "given_reading": "まき",
+   "romaji": "Sonomura Maki",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:uesugi-hidehiko",
+   "kind": "person",
+   "name": "上杉 秀彦",
+   "family": "上杉",
+   "given": "秀彦",
+   "reading": "うえすぎ ひでひこ",
+   "family_reading": "うえすぎ",
+   "given_reading": "ひでひこ",
+   "romaji": "Uesugi Hidehiko",
+   "aliases": [
+    {
+     "text": "ブラウン",
+     "reading": "ブラウン"
+    }
+   ],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kido-reiji",
+   "kind": "person",
+   "name": "城戸 玲司",
+   "family": "城戸",
+   "given": "玲司",
+   "reading": "きど れいじ",
+   "family_reading": "きど",
+   "given_reading": "れいじ",
+   "romaji": "Kido Reiji",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:mizuno",
+   "kind": "person",
+   "name": "水野",
+   "reading": "みずの",
+   "romaji": "Mizuno",
+   "aliases": [],
+   "role": "side",
+   "sex": null,
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:matsuoka",
+   "kind": "person",
+   "name": "松岡",
+   "reading": "まつおか",
+   "romaji": "Matsuoka",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:asai-miki",
+   "kind": "person",
+   "name": "浅井 美樹",
+   "family": "浅井",
+   "given": "美樹",
+   "reading": "あさい みき",
+   "family_reading": "あさい",
+   "given_reading": "みき",
+   "romaji": "Asai Miki",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 1,
+   "needs_check": []
+  },
+  {
+   "id": "person:sumaru-kiyotada",
+   "kind": "person",
+   "name": "澄丸 清忠",
+   "family": "澄丸",
+   "given": "清忠",
+   "reading": "すまる きよただ",
+   "family_reading": "すまる",
+   "given_reading": "きよただ",
+   "romaji": "Sumaru Kiyotada",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:suou-tatsunoshin",
+   "kind": "person",
+   "name": "周防 辰之進",
+   "family": "周防",
+   "given": "辰之進",
+   "reading": "すおう たつのしん",
+   "family_reading": "すおう",
+   "given_reading": "たつのしん",
+   "romaji": "Suou Tatsunoshin",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:amano-maihime",
+   "kind": "person",
+   "name": "天野 舞姫",
+   "family": "天野",
+   "given": "舞姫",
+   "reading": "あまの まいひめ",
+   "family_reading": "あまの",
+   "given_reading": "まいひめ",
+   "romaji": "Amano Maihime",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:kuroda-junnosuke",
+   "kind": "person",
+   "name": "黒田 純之介",
+   "family": "黒田",
+   "given": "純之介",
+   "reading": "くろだ じゅんのすけ",
+   "family_reading": "くろだ",
+   "given_reading": "じゅんのすけ",
+   "romaji": "Kuroda Junnosuke",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:miyashiro-shiori",
+   "kind": "person",
+   "name": "宮代 詩織",
+   "family": "宮代",
+   "given": "詩織",
+   "reading": "みやしろ しおり",
+   "family_reading": "みやしろ",
+   "given_reading": "しおり",
+   "romaji": "Miyashiro Shiori",
+   "aliases": [],
+   "role": "side",
+   "sex": "f",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "person:nakamura-kouji",
+   "kind": "person",
+   "name": "中村 浩次",
+   "family": "中村",
+   "given": "浩次",
+   "reading": "なかむら こうじ",
+   "family_reading": "なかむら",
+   "given_reading": "こうじ",
+   "romaji": "Nakamura Kouji",
+   "aliases": [],
+   "role": "side",
+   "sex": "m",
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:sumaru-shi",
+   "kind": "place",
+   "name": "珠閒瑠市",
+   "reading": "すまるし",
+   "romaji": "Sumaru Shi",
+   "aliases": [
+    {
+     "text": "珠閒瑠",
+     "reading": "すまる"
+    }
+   ],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:shichi-shimai-gakuen",
+   "kind": "place",
+   "name": "七姉妹学園",
+   "romaji": "Shichi Shimai Gakuen",
+   "aliases": [
+    {
+     "text": "セブンス",
+     "reading": "セブンス"
+    }
+   ],
+   "spoiler": 0,
+   "needs_check": [
+    "reading"
+   ]
+  },
+  {
+   "id": "place:kasugayama-koukou",
+   "kind": "place",
+   "name": "春日山高校",
+   "reading": "かすがやまこうこう",
+   "romaji": "Kasugayama Koukou",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:rengedai",
+   "kind": "place",
+   "name": "蓮華台",
+   "reading": "れんげだい",
+   "romaji": "Rengedai",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:hirasaka-ku",
+   "kind": "place",
+   "name": "平坂区",
+   "reading": "ひらさかく",
+   "romaji": "Hirasaka Ku",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:yumezaki-ku",
+   "kind": "place",
+   "name": "夢崎区",
+   "reading": "ゆめさきく",
+   "romaji": "Yumezaki Ku",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:aoba-ku",
+   "kind": "place",
+   "name": "青葉区",
+   "reading": "あおばく",
+   "romaji": "Aoba Ku",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:kounan-ku",
+   "kind": "place",
+   "name": "港南区",
+   "reading": "こうなんく",
+   "romaji": "Kounan Ku",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:katatsumuri-yama",
+   "kind": "place",
+   "name": "蝸牛山",
+   "reading": "かたつむりやま",
+   "romaji": "Katatsumuri Yama",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "place:narumi-ku",
+   "kind": "place",
+   "name": "鳴海区",
+   "reading": "なるみく",
+   "romaji": "Narumi Ku",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:in-lakech",
+   "kind": "thing",
+   "name": "イン・ラケチ",
+   "reading": "イン・ラケチ",
+   "romaji": "In Lakech",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:joker-majinai",
+   "kind": "thing",
+   "name": "JOKER呪い",
+   "reading": "ジョーカーまじない",
+   "romaji": "Joker Majinai",
+   "aliases": [],
+   "spoiler": 0,
+   "needs_check": []
+  },
+  {
+   "id": "thing:shinseijuku",
+   "kind": "thing",
+   "name": "新世塾",
+   "reading": "しんせいじゅく",
+   "romaji": "Shinseijuku",
+   "aliases": [],
+   "spoiler": 1,
+   "needs_check": []
+  }
+ ]
+}

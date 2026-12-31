@@ -18,6 +18,7 @@
 #include "dictionary_shelf.h"
 #include "companion_window.h"
 #include "game_overlays.h"
+#include "reading_log.h"
 #include "jiten_list.h"
 #include "script_shelf.h"
 
@@ -56,6 +57,7 @@
 #include "pad_names.h"
 #include "pad_bluetooth.h"
 #include "choice_picker.h"
+#include "section_menu.h"
 
 class QAction;
 class QAudioSink;
@@ -75,6 +77,8 @@ namespace Home {
 namespace Art {
 class PreviewShots;
 }
+class VnGuides;
+class GuideList;
 
 class HomeWindow;
 class OftenWords;
@@ -101,6 +105,8 @@ public:
     void SetPointerSink(std::function<bool(const QPointF& at, uint32_t flags)> sink) {
         pointer_sink = std::move(sink);
     }
+    /// A click of the game's own left mouse button at a place in this widget.
+    void ClickGame(const QPointF& at);
     /// Whether a dictionary popup is open over the game.
     void SetPopupOpen(std::function<bool()> open) {
         popup_open = std::move(open);
@@ -124,6 +130,7 @@ signals:
     void BackWanted();
     void ReadAskedWanted();
     void ReaderMenuWanted();
+    void SettingsWanted();
     void FullScreenWanted();
     /// F5 and F8: the savestate slot chosen last written, or loaded.
     void QuickStateWanted(bool load);
@@ -133,14 +140,21 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void keyReleaseEvent(QKeyEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
 
 private:
+    /// A key pressed while a line's voice is played again (LineVoice) ends it, but not one
+    /// held with others. True when the key does nothing more.
+    [[nodiscard]] bool LineVoiceKey(const QKeyEvent* event) const;
+    int line_key{}; ///< The key that ended a line's voice or closed an open line, while it is held
+
     std::map<int, int> key_bits; ///< Qt's key to the console's button bit
     std::atomic<uint64_t> key_buttons{0};
     std::function<bool(const QPointF&, uint32_t)> pointer_sink;
+    bool clicking{}; ///< a click made for the reader is being held (ClickGame)
     std::function<bool()> popup_open;
     RightButton right_button = RightButton::QuickMenu;
     uint32_t game_pointer{}; ///< The flags of a press the game took, until it is let go
@@ -263,6 +277,17 @@ private:
     Scenes::Scene scene_saving;  ///< The scene whose state the core is writing (an empty id: none)
     bool scene_dropped{};        ///< Its card was not made: it is not kept
     bool scenes_heard{};         ///< ListenForScenes ran
+    /// The choice whose state the core is writing, or whose state is being put away (an empty id:
+    /// none), its line in the backlog, and when the core was asked.
+    Scenes::Scene choice_saving;
+    qint64 choice_line{};
+    QElapsedTimer choice_clock;
+    /// Going back to a choice: the place being kept first (an empty id: none), and the choice.
+    Scenes::Scene place_saving;
+    qint64 back_to{};
+    QString back_state;
+    QString place_loading;       ///< The kept place being loaded: removed once the game is there
+    QString place_left;          ///< The place kept as a choice was gone back to, until the game is there
     bool playing_scene{};        ///< The game was opened at a scene: where it stops is not kept
     int chosen_slot{-1};  ///< That state while it is being loaded into the running game
     int chosen_tries{0};  ///< How often its load is still asked again when the core refuses it
@@ -410,20 +435,68 @@ private:
     /// The Anki setup over the pages for the Game menu's Anki row, tried again while the pages
     /// have not been dressed in their look yet (`tries` left), else the stock window.
     void OpenAnkiFromMenu(int tries);
+    /// The Game menu at its Reading section (F1, the right button); closed again where it stands there.
     void OpenReadingMenu();
-    void OpenStatePicker(bool load);
+    /// The Game menu's sections and rows for the game playing.
+    [[nodiscard]] std::vector<Home::MenuSection> GameMenu();
+    /// The Game menu on the screen, one that is fading out too; or none.
+    [[nodiscard]] Home::SectionMenu* GameMenuUp() const;
+    [[nodiscard]] Home::ChoicePicker::Colours MenuColours() const;
+    /// Opens the menu, or gives the one that is up its rows again and keeps it up. Empty: where it stands.
+    void ShowGameMenu(const QString& section, const QString& row);
+    /// A list in the Game menu, in its rows' place; its first row is the way back.
+    void OpenMenuList(const QString& title, const QStringList& labels, int now, std::function<void(int)> picked, const QString& note = {});
+    /// A question in the Game menu, Cancel in hand. Cancel does `back`, or goes back to the menu's rows.
+    void AskInMenu(const QString& title, const QString& yes, const QString& note, std::function<void()> then, std::function<void()> back = {});
+    /// The answers to "Quit Furoshiki?" with a game playing, and what each does.
+    [[nodiscard]] static QStringList QuitChoices();
+    void QuitAs(int choice);
+    /// The picker over the game in the screen's new size.
+    void FitPicker();
+    /// Runs `then` once the picker has gone and the game goes on: what it starts needs the game to run.
+    void OnceGameGoesOn(std::function<void()> then);
+    /// The save slots, slot `at` in hand.
+    void OpenStatePicker(bool load, int at = 0);
     [[nodiscard]] Home::ChoicePicker::Colours OverlayColours() const;
     void OpenBacklogOverlay();
+    /// The backlog over the game at line `line` of `game`, whichever game that is.
+    void OpenBacklogAt(const QString& game, qint64 line);
+    /// The backlog of `game` over the library, searched for `search` where that is not empty.
+    void OpenLibraryBacklog(const QString& game, const QString& search);
+    /// Whether that is up; and closed at once, for a game that is shown.
+    [[nodiscard]] bool LibraryBacklog() const;
+    void CloseLibraryBacklog();
 #ifndef READER_NO_EXPLAIN
     void OpenExplainOverlay(const ReaderApp::PresentedLine& presented);
 #endif
     void OpenPickerOverlay(const QString& title, const QStringList& labels, int now, std::function<void(int)> picked,
                            const QString& note = {});
     void CloseGamePicker();
+    /// The game paused and its picture behind the card that `make` opens over the screen.
+    void ShowPicker(const std::function<Home::ChoicePicker*()>& make);
     QPointer<Home::ChoicePicker> game_picker;
     QPointer<Home::GameBacklogOverlay> backlog_overlay;
     Home::JitenList jiten{nullptr};
     /// The status a title has on Jiten, and the choice of another.
+    /// The kept clips of the game that is ending, for a recording of them: their files stay until
+    /// the next game starts.
+    void NoteSession();
+    void SaveSessionVoices();
+    /// The key on the game's page: saves them, or once they were, opens their folder.
+    void SaveOrOpenSessionVoices();
+    /// The reading log of the game just quit: saved, or once it was, opened.
+    void SaveSessionLog();
+    struct Ended {
+        QString id; ///< The game in the library
+        Home::ReadingLog::Session session;
+        bool log_saved{}, voices_saved{};
+    };
+    Ended ended;
+    /// The program closes over a game: its voices are saved at the next start, where that is wanted.
+    void LeaveSessionVoices();
+    void LeaveVoicesOf(const Home::ReadingLog::Session& session);
+    void SaveLeftVoices();
+    bool joining_voices{}, saving_log{};
     void AskJitenStatus(qint64 deck, const QString& title);
     /// The game just played: its characters to Jiten, where that is on.
     void SendJitenCharacters();
@@ -469,6 +542,18 @@ private:
     void DropScene(const QString& link);
     void SceneSaved(bool written, const QString& why);
     void StartScene(const Scenes::Scene& scene);
+    /// A state kept at a choice that just came up, where that is on (ReaderSettings::ChoiceStates).
+    void ChoiceShown(const ReaderApp::PresentedLine& presented);
+    void KeepChoiceState(qint64 line);
+    /// Whether the running game can go back to a choice.
+    [[nodiscard]] bool ChoicesHaveStates() const;
+    [[nodiscard]] Scenes::Scene SceneHere() const;
+    [[nodiscard]] Home::ChoicesHost HostOfChoices();
+    /// Keeps the place the game is at, then loads the state kept at a choice.
+    void BackToChoice(qint64 visit, const QString& state);
+    void BackToPlace(const Scenes::Scene& place);
+    /// The core is done with a state of a choice or of a kept place.
+    void ChoiceStateDone(bool saved, int slot, bool done, const QString& why);
     void LoadStateFrom(int slot);
     void LoadChosenState();
     /// Where a savestate's picture is kept: states/pictures/<game>/<slot>.png of its console.
@@ -798,6 +883,7 @@ private:
     /// The Steam Controller while a game plays (Windows, without Steam: SteamPad in game mode),
     /// by SDL's button numbers and axes; read with SDL's controller in PollPads.
     uint32_t steam_buttons{};
+    uint32_t steam_back{}; ///< Its back buttons that are down, by number (bit 1: the first grip)
     int steam_axes[6]{};
     bool steam_seen{};
     bool pc_pad_kept{};          ///< The popup over a PC game has the controller (PollPads)
@@ -820,7 +906,10 @@ private:
     QString playing;                ///< The file of the game being played
     QString playing_chosen;         ///< The file of its library entry: another disc's where a later one is in
     QStringList playing_discs;      ///< Its discs (Discs): the one started first, then the others in order
-    class GuideOverlay* guide_overlay{}; ///< (dev line) The guide's next step over the game (guide_window.h)
+    class GuideOverlay* guide_overlay{}; ///< The guide's next step over the game (guide_window.h)
+    QPointer<Home::VnGuides> guides;     ///< VN Guide's guide of the game, where no guide service is set up
+    QString guide_game, guide_entry;     ///< The game GuideEntry was asked for, and its answer
+    bool guide_known{};                  ///< Its guide was opened before: Select+L1 is the guide's
     /// The controller map over the window while it is open (controller_screen.h), and the
     /// actions buttons are given in game (reader_button_action_<number>, the console's first).
     QPointer<ControllerScreen> controller_screen;
@@ -830,11 +919,24 @@ private:
     QList<Home::ControllerMap::ChordBinding> chord_actions; ///< Two buttons held together that do an action
     bool button_actions_known{};
     /// The console's buttons on the controller's (pad_button_<id>): for each of the program's
-    /// roles, the role whose button presses it; -1: none does.
+    /// roles, the role whose button presses it; -1: none does; -1 - N: the Steam Controller's back button N.
     int game_source[32]{};
     void ToggleGuide();
     void MakeGuideKeys();
     void GuideDone();
+    void GuideBack();
+    /// The VNDB entry of `id`, by default the game being played, where VN Guide has a guide for it;
+    /// empty: it has none, or a guide service is set up.
+    [[nodiscard]] QString GuideEntry(const QString& id = {});
+    [[nodiscard]] bool HasGuide(); ///< A guide service, or VN Guide's guide
+    /// Opens VN Guide's guide of `entry`.
+    Home::VnGuides& OpenGuide(const QString& entry);
+    void OpenGuideMenu();
+    void OpenGuideSteps();
+    /// Asks for the route; then shows its step, or all of its `steps`.
+    void OpenGuideRoutes(bool steps = false);
+    QPointer<Home::GuideList> guide_list; ///< Every step of the guide, while it is up (game_picker then)
+    QPointer<QObject> guide_menu; ///< The guide's menu while it is up, made again as the guide comes in
     QString playing_id;             ///< Its ID, once known (identify, or the core's game_loaded)
     QString console_folder;         ///< program/consoles/<key> of the running core
     int state_slot{1};

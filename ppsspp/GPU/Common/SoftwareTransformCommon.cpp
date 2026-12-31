@@ -274,6 +274,10 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 		};
 		const float zScale = gstate.getViewportZScale();
 		const float zCenter = gstate.getViewportZCenter();
+		float projTemp[16];
+		const float *projMatrix = GetRenderProjMatrix(projTemp);
+		float viewTemp[12];
+		const float *viewMatrix = GetRenderViewMatrix(viewTemp);
 		float geMatrix[16];
 		if (checkGEDepth) {
 			float world[16], view[16], worldView[16];
@@ -413,11 +417,11 @@ SoftwareTransformAction RunSoftwareTransform(SoftwareTransformParams &params, in
 			uv[1] = uv[1] * heightFactor;
 
 			// Transform the coord by the view matrix.
-			Vec3ByMatrix43(v, out, gstate.viewMatrix);
+			Vec3ByMatrix43(v, out, viewMatrix);
 			fogCoef = (v[2] + fog_end) * fog_slope;
 
 			// Then transform by the projection.
-			Vec3ByMatrix44(transformed[index].pos, v, gstate.projMatrix);
+			Vec3ByMatrix44(transformed[index].pos, v, projMatrix);
 			if (checkGEDepth) {
 				TransformedVertex &t = transformed[index];
 				const Vec3f modelPos(pos[0], pos[1], pos[2]);
@@ -688,9 +692,8 @@ static void ApplySpriteBorderFixTriangles(TransformedVertex *transformed, const 
 		}
 	}
 
-	if (cornerA == cornerB) {
-		_dbg_assert_(false);
-		// This should never happen, but just in case.
+	if (cornerA == -1 || cornerB == -1 || cornerA == cornerB) {
+		// A degenerate triangle (repeated vertex) leaves a corner unfound. Not a sprite.
 		return;
 	}
 	_dbg_assert_(cornerA != -1 && cornerB != -1 && sharedA != sharedB && sharedA != cornerA && sharedA != cornerB && sharedB != cornerA && sharedB != cornerB);
@@ -1319,8 +1322,9 @@ static bool ExpandLines(int vertexCount, int &numDecodedVerts, int vertsSize, u1
 
 	float dx = 1.0f;
 	float dy = 1.0f;
-	float du = 1.0f;
-	float dv = 1.0f;
+	// UVs are normalized here (only rectangles keep texels until expansion), so this is one texel.
+	float du = 1.0f / gstate_c.curTextureWidth;
+	float dv = 1.0f / gstate_c.curTextureHeight;
 
 	if (throughmode) {
 		dx = 1.0f;
@@ -1697,26 +1701,26 @@ bool GetCurrentDrawAsDebugVertices(DrawEngineCommon *drawEngine, GECommand cmd, 
 			reader.ReadPosAuto((float *)&sv.x);
 		}
 
-		// Output the indices straight
+		// One index per vertex of the draw. The decoded vertices start at indexLowerBound.
 		switch (vertTypeID & GE_VTYPE_IDX_MASK) {
 		case GE_VTYPE_IDX_NONE:
 			debugIndices->clear();  // it's just a sequence, effectively.
 			break;
 		case GE_VTYPE_IDX_8BIT:
-			debugIndices->resize(verticesToDecode);
-			for (int i = 0; i < verticesToDecode; i++) {
+			debugIndices->resize(count);
+			for (int i = 0; i < count; i++) {
 				(*debugIndices)[i] = ((const u8 *)indsPtr)[i];
 			}
 			break;
 		case GE_VTYPE_IDX_16BIT:
-			debugIndices->resize(verticesToDecode);
-			for (int i = 0; i < verticesToDecode; i++) {
+			debugIndices->resize(count);
+			for (int i = 0; i < count; i++) {
 				(*debugIndices)[i] = ((const u16_le *)indsPtr)[i];
 			}
 			break;
 		case GE_VTYPE_IDX_32BIT:
-			debugIndices->resize(verticesToDecode);
-			for (int i = 0; i < verticesToDecode; i++) {
+			debugIndices->resize(count);
+			for (int i = 0; i < count; i++) {
 				(*debugIndices)[i] = ((const u32_le *)indsPtr)[i];
 			}
 			break;
@@ -1832,6 +1836,7 @@ bool GetCurrentDrawAsDebugVertices(DrawEngineCommon *drawEngine, GECommand cmd, 
 		dv.c1[3] = vtx.color1_32 & 0xFF;
 	}
 	*outPrim = prim;
-	*outLowerIndexBound = indexLowerBound;
+	// The index generator already took indexLowerBound off.
+	*outLowerIndexBound = 0;
 	return true;
 }

@@ -164,6 +164,12 @@ Card CardOf(const QString& glossary_json) {
         card.romaji = text("romaji");
         card.role = text("role");
         card.also = text("also").split(u'、', Qt::SkipEmptyParts);
+        card.voice = text("voice");
+        for (const char* name : CardFacts) {
+            if (const QString said = text(name); !said.isEmpty()) {
+                card.facts.insert(QLatin1String(name), said);
+            }
+        }
         card.about = text("about");
         card.image = text("image");
         break;

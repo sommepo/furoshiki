@@ -423,6 +423,9 @@ void CoreSession::Pointer(uint32_t screen, uint32_t id, uint32_t flags, float x,
     if (!started || (Features() & READER_CORE_HAS_POINTER) == 0) {
         return;
     }
+    if ((flags & READER_CORE_POINTER_PRESSED) != 0 && SessionHooks::player_input != nullptr) {
+        SessionHooks::player_input();
+    }
     const reader_core_pointer pointer{sizeof(reader_core_pointer), screen, id, flags, x, y};
     core.api->pointer(&pointer);
 }

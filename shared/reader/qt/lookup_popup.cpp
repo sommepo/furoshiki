@@ -28,6 +28,7 @@
 #include <QWheelEvent>
 #include "reader/desktop/glossary.h"
 #include "reader/desktop/text_line.h"
+#include "reader/desktop/names.h"
 #include "reader/desktop/popup_model.h"
 #include "reader/qt/reduced_motion.h"
 #include "reader/qt/host.h"
@@ -163,9 +164,30 @@ LookupPopup::Corner LookupPopup::CornerOf(const QString& value) {
     return Corner::TopRight;
 }
 
+void LookupPopup::Earlier(int index, const QJsonArray& lines, bool done) {
+    if (web) {
+        web->Call(QStringLiteral("Reader.earlier(%1, %2, %3)")
+                      .arg(index)
+                      .arg(QString::fromUtf8(QJsonDocument(lines).toJson(QJsonDocument::Compact)), done ? QStringLiteral("true") : QStringLiteral("false")));
+    }
+}
+
+void LookupPopup::LinePlaying(qint64 id) {
+    if (web) {
+        web->Call(QStringLiteral("Reader.linePlaying(\"%1\")").arg(id));
+    }
+}
+
 void LookupPopup::Said(int index, const QString& address) {
     if (web) {
         web->Call(QStringLiteral("Reader.said(%1, \"%2\")").arg(index).arg(address));
+    }
+}
+
+void LookupPopup::Heard(const QString& id, int at, const QString& address) {
+    if (web) {
+        web->Call(QStringLiteral("Reader.heard(...%1)")
+                      .arg(QString::fromUtf8(QJsonDocument(QJsonArray{id, at, address}).toJson(QJsonDocument::Compact))));
     }
 }
 
@@ -365,8 +387,27 @@ void LookupPopup::ShowResults(const QList<LookupResult>& results,
         entry.document->setDefaultFont(BaseFont());
         const ReaderApp::LookupHistory said =
             i < history.size() ? history.at(i) : ReaderApp::LookupHistory{};
-        auto html = [this, result, said, with_where] {
+        // Who speaks a character, in words: the page has buttons for it instead.
+        QString voiced;
+        if (!result.entries.isEmpty() && result.entries.first().scoped) {
+            const ReaderApp::Names::Card named = ReaderApp::Names::CardOf(result.entries.first().glossary_json);
+            const QJsonObject card = voices.value(named.id).toObject();
+            QStringList parts;
+            for (const QJsonValue& one : card.value(QStringLiteral("heard")).toArray()) {
+                parts.append(QStringLiteral("%1 (%2)").arg(one.toObject().value(QStringLiteral("name")).toString(),
+                                                           one.toObject().value(QStringLiteral("title")).toString()));
+            }
+            if (!parts.isEmpty()) {
+                voiced = tr("Voice: %1, also %2").arg(card.value(QStringLiteral("actor")).toString(), parts.join(QStringLiteral(", ")));
+            } else if (!named.voice.isEmpty()) {
+                voiced = tr("Voice: %1").arg(named.voice);
+            }
+        }
+        auto html = [this, result, said, with_where, voiced] {
             QString out = Headline(result);
+            if (!voiced.isEmpty()) {
+                out += QStringLiteral("<br>") + Span(EscapeHtml(voiced), Scaled(SmallPx), Style::PopupDim);
+            }
             if (said.count > 0) {
                 out += QStringLiteral("<br>") +
                        Span(EscapeHtml(HistoryLine(said, with_where)), Scaled(SmallPx), Style::PopupDim);
@@ -400,9 +441,13 @@ void LookupPopup::ShowResults(const QList<LookupResult>& results,
             if (i > 0) {
                 model += ',';
             }
-            model += ReaderApp::PopupModel::EntryText(
+            QByteArray entry = ReaderApp::PopupModel::EntryText(
                 results.at(i), counted ? HistoryLine(history.at(i), with_where) : QString(), kinds, web_pictures,
                 pictures);
+            if (!offers_cards && entry.endsWith('}')) {
+                entry.insert(entry.size() - 1, ",\"noCard\":true");
+            }
+            model += entry;
         }
         // Every unique kanji of the looked-up word, from the kanji dictionaries: on the Kanji tab.
         if (!results.isEmpty()) {
@@ -1055,6 +1100,7 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
         // The word and its definitions can be copied, and web links in them opened.
         {QStringLiteral("copy"), true},
         {QStringLiteral("links"), true},
+        {QStringLiteral("earlier"), earlier_offered ? QJsonValue(QJsonObject{{QStringLiteral("opens"), earlier_opens}}) : QJsonValue(false)},
         {QStringLiteral("pad"), PadInUse()},
         {QStringLiteral("inside"), PadInsideHeld()},
         {QStringLiteral("pointerHidden"), PointerHiddenHeld()},
@@ -1071,7 +1117,17 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
                      {QStringLiteral("copy"), tr("Copy")},
                      {QStringLiteral("back"), tr("Back")},
                      {QStringLiteral("say"), tr("Play audio")},
+                     {QStringLiteral("linesWith"), tr("Lines with this word")},
+                     {QStringLiteral("noLines"), tr("No other lines found")},
+                     {QStringLiteral("searching"), tr("Searching…")},
+                     {QStringLiteral("playLine"), tr("Play line")},
                      {QStringLiteral("noAudio"), tr("No recording")},
+                     {QStringLiteral("profile"), tr("Profile")},
+                     {QStringLiteral("voice"), tr("Voice")},
+                     {QStringLiteral("birthday"), tr("Birthday")},
+                     {QStringLiteral("age"), tr("Age")},
+                     {QStringLiteral("height"), tr("Height")},
+                     {QStringLiteral("blood"), tr("Blood type")},
                      {QStringLiteral("listen"), tr("Listen")},
                      {QStringLiteral("stop"), tr("Stop")},
                      {QStringLiteral("keep"), tr("With audio")},
@@ -1081,6 +1137,9 @@ void LookupPopup::ShowOnPage(const QByteArray& entries_json, const QJsonObject& 
     }
     if (InLayer()) {
         model.insert(QStringLiteral("stage"), LayerModel());
+    }
+    if (!voices.isEmpty()) {
+        model.insert(QStringLiteral("voices"), voices);
     }
     if (!trail.isEmpty()) {
         model.insert(QStringLiteral("trail"), QJsonArray::fromStringList(trail));
@@ -1157,6 +1216,19 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
     if (type == QStringLiteral("feedback")) {
         if (FeedbackHeld()) {
             FeedbackHeld()(message.value(QStringLiteral("kind")).toString());
+        }
+        return;
+    }
+    if (type == QStringLiteral("earlier")) {
+        if (index >= 0) {
+            emit EarlierRequested(index, message.value(QStringLiteral("on")).toBool());
+        }
+        return;
+    }
+    if (type == QStringLiteral("line")) {
+        // An ID goes through the page as text: a number there has 53 bits.
+        if (const qint64 id = message.value(QStringLiteral("id")).toString().toLongLong(); id > 0) {
+            emit LineRequested(id, message.value(QStringLiteral("play")).toBool());
         }
         return;
     }
@@ -1271,6 +1343,8 @@ void LookupPopup::OnPageMessage(const QJsonObject& message) {
         emit DictionariesRequested();
     } else if (type == QStringLiteral("say")) {
         emit SayRequested(index);
+    } else if (type == QStringLiteral("voice")) {
+        emit VoiceRequested(message.value(QStringLiteral("id")).toString(), message.value(QStringLiteral("at")).toInt(-1));
     } else if (type == QStringLiteral("copy")) {
         if (const QString text = message.value(QStringLiteral("text")).toString(); !text.isEmpty()) {
             emit CopyRequested(text);
@@ -1616,7 +1690,7 @@ void LookupPopup::SetCardState(int index, CardState state) {
 }
 
 int LookupPopup::BoxCount(const Entry& entry) const {
-    if (!entry.is_result) {
+    if (!entry.is_result || !offers_cards) {
         return 0;
     }
     const bool in_deck = entry.state == CardState::InDeck;
@@ -1985,8 +2059,38 @@ void LookupPopup::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void LookupPopup::wheelEvent(QWheelEvent* event) {
-    ScrollTo(scroll - event->angleDelta().y() / 3);
+    // Drawn here: a click of the wheel goes to the entry after or before, as a controller's stick
+    // does (popup.js has the same for the page); an entry taller than the popup scrolls first.
+    constexpr int Remnant = 20;
+    const int delta = event->angleDelta().y();
+    const int free = scroll - delta / 3;
     event->accept();
+    if (delta == 0 || delta % QWheelEvent::DefaultDeltasPerStep != 0) {
+        ScrollTo(free);
+        return;
+    }
+    int at = -1;
+    for (int i = 0; i < static_cast<int>(entries.size()) && entries[static_cast<std::size_t>(i)].is_result; ++i) {
+        if (i == 0 || entries[static_cast<std::size_t>(i)].top <= scroll + 2) {
+            at = i;
+        }
+    }
+    if (at < 0) {
+        ScrollTo(free);
+        return;
+    }
+    const auto top = [this](int i) { return i == 0 ? 0 : entries[static_cast<std::size_t>(i)].top; };
+    if (delta < 0) {
+        const Entry& entry = entries[static_cast<std::size_t>(at)];
+        const int end = PadTop + entry.top + entry.height + PadBottom - height(); // the scroll that shows its end
+        const bool more = at + 1 < static_cast<int>(entries.size()) && entries[static_cast<std::size_t>(at + 1)].is_result;
+        // What would be left for a next click to scroll is taken with this one when it is small.
+        ScrollTo(end > scroll + 4 ? (free + Remnant > end ? end : free) : more ? top(at + 1) : free);
+    } else if (scroll > top(at) + 4) {
+        ScrollTo(free - Remnant < top(at) ? top(at) : free);
+    } else {
+        ScrollTo(at > 0 ? top(at - 1) : 0);
+    }
 }
 
 void LookupPopup::leaveEvent(QEvent*) {

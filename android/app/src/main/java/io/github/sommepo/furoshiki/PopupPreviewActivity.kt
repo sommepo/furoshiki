@@ -62,10 +62,7 @@ class PopupPreviewActivity : Activity(), SharedPreferences.OnSharedPreferenceCha
     override fun onResume() {
         super.onResume()
         // Over the shelf, as the shelf is: without Android's bars.
-        window.insetsController?.let {
-            it.hide(android.view.WindowInsets.Type.systemBars())
-            it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        io.github.sommepo.furoshiki.reader.ui.SystemBars.hide(window)
     }
 
     override fun onStart() {

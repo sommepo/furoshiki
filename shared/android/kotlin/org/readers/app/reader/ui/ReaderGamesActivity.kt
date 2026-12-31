@@ -96,13 +96,7 @@ class ReaderGamesActivity : ReaderScreen() {
         status.text = getString(R.string.reader_scripts_fetching)
         worker.execute {
             val result = runCatching { ScriptStore.parseIndex(ScriptStore.fetcher(ScriptStore.indexUrl)) }
-            // The names dictionaries of the scripts installed from the list, new or changed since
-            // (a script installed before its game's names were listed has none).
-            result.getOrNull()?.filter { it.names != null && folder.recorded(it.id).isNotEmpty() && folder.needsNames(it) }
-                ?.distinctBy { it.names!!.file }
-                ?.forEach { entry ->
-                    runCatching { folder.installNames(entry, ScriptStore.fetcher(ScriptStore.urlOf(entry.names!!.file))) }
-                }
+            result.getOrNull()?.let { ScriptStore.refreshNames(it, folder) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 result.onSuccess {

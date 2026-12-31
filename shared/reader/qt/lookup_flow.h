@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <QCache>
 #include <QHash>
@@ -15,12 +16,14 @@
 #include <QSet>
 #include <QRect>
 #include <QString>
+#include <QStringList>
 #include <QThreadPool>
 #include <QTimer>
 #include "reader/desktop/scan_text.h"
 #include "reader/desktop/dictionary.h"
 #include "reader/desktop/reader_database.h"
 #include "reader/desktop/screen_text.h"
+#include "reader/desktop/voice_book.h"
 #include "reader/qt/audio_prompt.h"
 #include "reader/qt/lookup_popup.h"
 #include "reader/qt/reader_media.h"
@@ -76,8 +79,14 @@ public:
     [[nodiscard]] bool IsPaintingBehind() const {
         return painting_behind;
     }
+    /// A card of the word at `first` of a line is complete and on its way (`made`), or Anki then
+    /// refused it (not `made`).
+    std::function<void(const ReaderApp::PresentedLine& presented, int first, bool made)> card_of_word;
     /// The popup's "open the dictionaries" was pressed.
     std::function<void()> open_dictionaries;
+    /// Opens the backlog at line `id` of `game`: one of the lines under the popup's "Looked up"
+    /// line was pressed. The popup is closed by then. Without it those lines only show.
+    std::function<void(const QString& game, qint64 id)> open_line;
 
     /**
      * Looks up the word starting at `offset` of `presented`'s text and shows what was found
@@ -106,6 +115,35 @@ public:
      */
     [[nodiscard]] int NotInAnki(const ReaderApp::PresentedLine& presented,
                                 const ReaderApp::LookupResult& word, int first, int last);
+    /// The settings that say which words are new to the player, read once for a whole line.
+    struct NewWordRule {
+        int skip_rank{};
+        int step_skip_rank{};
+        QStringList ignored;
+        [[nodiscard]] static NewWordRule Now();
+    };
+    /// Whether this computer's copy of the deck can say anything of the word: not without Anki, and
+    /// not before the copy is filled. NotInAnki counts such a word as one that is there.
+    [[nodiscard]] bool DeckKnows(const ReaderApp::PresentedLine& presented, const ReaderApp::LookupResult& word, int first, int last);
+    /// What the player knows of a word of a line.
+    struct Judged {
+        /// As NotInAnki says; 0 for an ignored word and for one the dictionaries do not have.
+        int not_in_anki{};
+        /// Lookup mode's shoulder buttons stop at it (WordWalk::New).
+        bool is_new{};
+        /// The d-pad passes over it (WordWalk::Common).
+        bool common{};
+    };
+    /// The one place that decides which words of a line are new. Main thread.
+    [[nodiscard]] Judged Judge(const ReaderApp::PresentedLine& presented, const ReaderApp::LookupResult& word,
+                               int first, int last, const NewWordRule& rule);
+    /// The same on any thread; `check` says what the deck has, and is asked only where it matters.
+    [[nodiscard]] static Judged Judge(const ReaderApp::PresentedLine& presented, const ReaderApp::LookupResult& word,
+                                      int first, int last, const NewWordRule& rule, const Miner::DeckCheck& check);
+    /// What the deck has, for the words of many lines on another thread. Main thread.
+    [[nodiscard]] Miner::DeckCheck DeckCheckFor(const QString& game) {
+        return miner.DeckCheckFor(game);
+    }
     void Close();
     /// Makes a card of `presented` alone, without a word.
     void MineSentence(const ReaderApp::PresentedLine& presented);
@@ -242,16 +280,36 @@ private:
     void Back(int to);
     /// Fetches the `index`th word's recording and hands it to the popup's page to play.
     void Say(int index);
+    /**
+     * Finds the lines in which the `index`th word was read before (ReaderApp::FindEarlierLines)
+     * and hands each to the popup as it is found, or (`on` false) stops looking. On a thread of
+     * its own: a lookup made meanwhile does not wait for it.
+     */
+    void Earlier(int index, bool on);
+    /// Plays one of those lines again, or stops it.
+    void PlayEarlier(qint64 id);
     void OnInsideDone(int request, const QString& text, int step, bool whole, int back_to,
                       const std::optional<ReaderApp::ScanText::Replaced>& replaced,
                       const QList<ReaderApp::LookupResult>& results,
-                      const QList<ReaderApp::LookupHistory>& history);
+                      const QList<ReaderApp::LookupHistory>& history, const QList<ReaderApp::VoiceCard>& voiced);
 
     void OnLookupDone(int request, const ReaderApp::PresentedLine& presented, int offset,
                       bool quiet, bool has_dictionaries, bool all_off,
                       const std::optional<ReaderApp::ScanText::Replaced>& replaced,
                       const QList<ReaderApp::LookupResult>& results,
-                      const QList<ReaderApp::LookupHistory>& history, int longest);
+                      const QList<ReaderApp::LookupHistory>& history, int longest,
+                      const QList<ReaderApp::VoiceCard>& voiced);
+    /// The popup's settings, before anything is shown in it.
+    void DressPopup();
+    /// Shows the popup now, or once its page has said how tall it is.
+    void ShowWhenLaidOut();
+    /// What the names cards among `results` say about voices. On the worker.
+    [[nodiscard]] static QList<ReaderApp::VoiceCard> VoicesIn(const QList<ReaderApp::LookupResult>& results,
+                                                              const std::shared_ptr<const ReaderApp::VoiceBook>& book,
+                                                              ReaderApp::ReaderDatabase& database);
+    void SetVoices(const QList<ReaderApp::VoiceCard>& found);
+    /// Hands the popup's page the kept line `at` of the names card `id` (LookupPopup::VoiceRequested).
+    void PlayVoice(const QString& id, int at);
     void Keep(const QString& kept_as, const QList<ReaderApp::LookupResult>& results);
     void AskAnki();
     /// Places and shows the popup with what it has been given.
@@ -279,6 +337,13 @@ private:
     QPointer<LookupPopup> popup;
     Miner miner;
     QThreadPool worker;
+    /// The search for earlier lines. `searching` counts them: one that is not the latest stops.
+    QThreadPool searcher;
+    std::atomic<int> searching{};
+    QHash<qint64, QString> earlier_games; ///< The game of each line it found, for open_line
+    qint64 earlier_playing{-1};           ///< The one of them that is played
+    QMetaObject::Connection earlier_end;
+    void StopEarlier();
     std::optional<Pinned> pinned;
     bool eventFilter(QObject* watched, QEvent* event) override;
     /// Starts the popup's time over: it closes by itself when left alone for the time in the
@@ -289,6 +354,8 @@ private:
     int word_first{-1};
     int word_last{-1};
     bool pointer_inside{};
+    /// What the popup's names cards say about voices, with the clips' files.
+    QList<ReaderApp::VoiceCard> voices;
     QTimer hide_timer;
     QTimer count_timer;
     /// The `count_after` of the lookup asked for last.

@@ -14,11 +14,10 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewGroup
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
+import io.github.sommepo.furoshiki.reader.ui.Motion
 import io.github.sommepo.furoshiki.reader.ButtonMap
 import io.github.sommepo.furoshiki.reader.Console
 import io.github.sommepo.furoshiki.reader.NativeLogic
@@ -51,6 +50,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private var surfaceReady = false
     private var started = false
     private var resumedNow = false
+
+    /** Android had ended the game in the background and makes this page again, with the intent of its first start. */
+    private var madeAgain = false
+
+    /** Asks for the controller a few times, as the second display's windows come and go. */
+    private var takeKeysSoon: () -> Unit = {}
     private var inMenu = false
     private var leaving = false
 
@@ -70,7 +75,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         if (turnedAway()) return
         live = this
+        madeAgain = state != null
         path = intent.getStringExtra(EXTRA_PATH).orEmpty()
+        menusBelow = state == null && intent.getBooleanExtra(EXTRA_BELOW, false)
         shelfPath = path
         gameId = intent.getStringExtra(EXTRA_GAME).orEmpty()
         val key = intent.getStringExtra(EXTRA_CONSOLE).orEmpty()
@@ -124,7 +131,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         })
         this.menuButton = menuButton
         // The guide's next step over the game (GuideCard), when it is asked for.
-        guide = GuideCard(this, gameId).also { it.addTo(frame) }
+        guide = GuideCard(this, gameId).also {
+            it.addTo(frame)
+            it.onTap = { if (it.own != null) showGuideMenu() else showGuideSteps() }
+        }
         shownDensity = resources.configuration.densityDpi
         shownFont = resources.configuration.fontScale
         addDrawer(frame)
@@ -143,14 +153,34 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         ReaderGlue.lowerCorner = { context -> lowerCorner(context) }
         // A touch on the second display took the controller there (to Android's launcher under
         // the keys): the game's task to the front again, a moment after, so its display has them.
+        // Asked as the finger lands and again as it lifts, so that the controller works through a
+        // long stroke on the trackpad too.
+        fun keysElsewhere() = !leaving && resumedNow && !hasWindowFocus() && !ReaderGlue.screenBelow && !ReaderGlue.controllerCarried
+        // Newer Androids give the focus straight back to that display: the reader's window there passes the keys on.
+        val carryKeys = Runnable { if (keysElsewhere()) ReaderGlue.controllerCarried = true }
+        val takeKeys = Runnable {
+            if (keysElsewhere()) {
+                runCatching { getSystemService(android.app.ActivityManager::class.java).moveTaskToFront(taskId, 0) }
+                window.decorView.removeCallbacks(carryKeys)
+                window.decorView.postDelayed(carryKeys, KEYS_CARRIED_AFTER_MS)
+            }
+        }
         ReaderGlue.refocus = {
-            window.decorView.postDelayed({
-                if (!leaving && !hasWindowFocus()) runCatching {
-                    getSystemService(android.app.ActivityManager::class.java).moveTaskToFront(taskId, 0)
-                }
-            }, 250)
+            window.decorView.removeCallbacks(takeKeys)
+            window.decorView.postDelayed(takeKeys, 250)
+        }
+        takeKeysSoon = { for (ms in KEYS_AFTER_MS) window.decorView.postDelayed(takeKeys, ms) }
+        ReaderGlue.onBelow = { open ->
+            // The game stays in front on its display: applyPause holds it still meanwhile.
+            if (open && menuReturn != null) menuReturnLeft = true
+            applyPause()
+            if (!open && !leaving) {
+                reopenMenu()
+                takeKeysSoon()
+            }
         }
         ReaderGlue.attach(this, surface)
+        ReaderGlue.setCurtain(shownTitle(key), getString(R.string.game_loading))
         ReaderGlue.setAppControls { x, y ->
             (menuButton.visibility == android.view.View.VISIBLE &&
                 x >= menuButton.left - 8 * density && x <= menuButton.right + 8 * density &&
@@ -165,7 +195,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         io.github.sommepo.furoshiki.reader.cursor.ReadMode.onMenuChord = { showMenu() }
         io.github.sommepo.furoshiki.reader.cursor.ReadMode.leftStickIsKeys = { stickMapped() }
         io.github.sommepo.furoshiki.reader.cursor.ReadMode.onGuideChord = { shoulder ->
-            if (guide?.offered() == true) {
+            if (guide?.takesChord(shoulder) == true) {
                 if (shoulder == 1) guide?.toggle() else guide?.done()
                 true
             } else false
@@ -186,6 +216,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             }
         }
     }
+
+    /** The game's name as the shelf has it, else its title record's, else its file's. */
+    private fun shownTitle(console: String): String =
+        HomeScreen.titleOf(this, shelfPath, console, "")
+            .ifEmpty { Covers.titleIn(this, gameId) }
+            .ifEmpty { HomeScreen.fileTitle(shelfPath) }
 
     /** The core's files in place and the core started: off the main thread. */
     private fun prepare(key: String): String? {
@@ -238,6 +274,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private fun startWhenReady() {
         if (started || !coreReady || !surfaceReady) return
         started = true
+        if (resumedNow && !inMenu) playsSince = android.os.SystemClock.uptimeMillis()
         sendSurface()
         val settings = Places.playSettings(this)
             .valuesFor(Console.KEY, gameId, Places.coreSettings(this, Console.KEY))
@@ -253,14 +290,18 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             }
         }
         if (Console.TWO_SCREENS) chooseScreens(settings.map { it.first })
-        if (Console.KEY in GpuDrivers.CONSOLES) GpuDrivers.start(this, Console.KEY, gameId)
+        if (GpuDrivers.takes(this, Console.KEY)) GpuDrivers.start(this, Console.KEY, gameId)
         adoptOldStates()
         GameNative.load(path)?.let { fail(getString(R.string.game_start_failed, it.removePrefix("core: "))) } ?: run {
             // The game's other discs, for the menu's "Change disc".
             for (other in discPaths.drop(1)) GameNative.addDisc(other)
             ocr?.start()
-            val chosen = intent.getIntExtra(EXTRA_STATE, 0)
-            if (chosen > 0) loadChosenState(chosen, 0) else loadResume()
+            // The state chosen for the first start is not loaded again: the place kept since then is newer.
+            val chosen = if (madeAgain) 0 else intent.getIntExtra(EXTRA_STATE, 0)
+            if (chosen > 0) {
+                resumeUndecided = true
+                loadChosenState(chosen, 0)
+            } else loadResume()
         }
     }
 
@@ -348,6 +389,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             Toast.makeText(this, done, Toast.LENGTH_SHORT).show()
             return
         }
+        statesAsked.incrementAndGet()
         thread(name = "StateAnswer") {
             val until = android.os.SystemClock.uptimeMillis() + STATE_ANSWER_AT_MOST_MS
             var answer: Pair<Boolean, String>? = null
@@ -355,6 +397,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 Thread.sleep(50)
                 answer = stateAnswer(what, slot, before)
             }
+            statesAsked.decrementAndGet()
             val said = when {
                 answer == null -> if (save) "Slot $slot may not be saved: timed out" else "Slot $slot may not be loaded: timed out"
                 answer.first -> done
@@ -369,15 +412,25 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     /**
      * The state written as the game is quit, waited for (the core writes it on its own thread, and
      * only while the game runs: it is let run for that long). On the thread that ends the game.
+     * With [still] the game is out of sight and stays paused: every core with savestates here also
+     * writes one then. A state that fails leaves the one before in its place: each core writes a
+     * file of its own first and moves it there once it is whole.
      */
-    private fun saveResume(atMostMs: Long = RESUME_SAVE_AT_MOST_MS): Boolean {
+    private fun saveResume(atMostMs: Long = RESUME_SAVE_AT_MOST_MS, still: Boolean = false): Boolean = synchronized(resumeLock) {
+        saveResumeNow(atMostMs, still)
+    }
+
+    /** One at a time: the game may be quit while its place is still being saved for having been left. */
+    private val resumeLock = Any()
+
+    private fun saveResumeNow(atMostMs: Long, still: Boolean): Boolean {
         resumeWhy = ""
         if (!resumes() || resumeDropped) return false
         val before = GameNative.stateSaved(RESUME_SLOT)
         val serial = stateSerial(0, RESUME_SLOT)
-        GameNative.pause(false)
+        if (!still) GameNative.pause(false)
         if (!GameNative.saveState(RESUME_SLOT)) {
-            GameNative.pause(true)
+            if (!still) GameNative.pause(true)
             resumeWhy = "not supported right now"
             return false
         }
@@ -399,7 +452,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             // A core that does not tell when a state was written is given a fixed time.
             written = if (now < 0) android.os.SystemClock.uptimeMillis() > start + 1500 else now > 1 && now != before
         }
-        GameNative.pause(true)
+        if (!still) GameNative.pause(true)
         if (!written && !answered) resumeWhy = "timed out"
         Log.i("Furoshiki", "resume: the state was ${if (written) "saved" else "not saved ($resumeWhy)"}")
         return written
@@ -432,7 +485,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     leave()
                     return@runOnUiThread
                 }
-                val ask = ShelfMenu(this).title("Couldn't save the state")
+                val ask = ShelfMenu(menuContext).title("Couldn't save the state")
                 ask.message(if (resumeWhy.isEmpty()) "The game is still running." else "The game is still running ($resumeWhy).")
                 ask.row("Try again") { quitKeepingPlace() }
                     .row(getString(R.string.game_quit_no_save)) {
@@ -446,10 +499,78 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    /** After the core has stopped and written its saves; [spots] as the core gave them before it stopped. */
-    private fun noteResume(spots: String, id: String) {
+    // ---- Left without being quit ----
+
+    /** The place kept from before was taken, or has been replaced by one of this time's. */
+    @Volatile
+    private var placeIsOurs = false
+
+    /** The place kept from before is being looked for, asked about or loaded. */
+    @Volatile
+    private var resumeUndecided = false
+
+    /** The note of a place that was asked about and not answered before the game went out of sight. */
+    private var askAgain: JSONObject? = null
+
+    /** Slots being saved or loaded that the player asked for (askState). */
+    private val statesAsked = java.util.concurrent.atomic.AtomicInteger()
+
+    /** How long the game has run, and since when it runs now (0: it stands still). */
+    private var playedMs = 0L
+    private var playsSince = 0L
+
+    /** Counts the times the game went out of sight and came back: a save that belongs to an earlier one is not begun. */
+    @Volatile
+    private var leftCount = 0
+
+    /** Home, another app in front, the screen off: Android may end the game from here on, so its place is saved. */
+    private fun keepPlaceSoon() {
+        if (leaving || !resumes()) return
+        val count = ++leftCount
+        window.decorView.postDelayed({ keepPlace(count, 0) }, LEFT_SAVE_AFTER_MS)
+    }
+
+    private fun keepPlace(count: Int, tries: Int) {
+        if (count != leftCount || isFinishing || isDestroyed || !resumes()) return
+        val decided = ResumeNotes.left(
+            away = !resumedNow && !ReaderGlue.behindOwnScreen && !menuReturnLeft,
+            ending = leaving || savingToQuit || resumeDropped,
+            undecided = resumeUndecided,
+            busy = statesAsked.get() > 0,
+            // A core may not tell when a state was written: then the note says that there is one.
+            older = !placeIsOurs && (GameNative.stateSaved(RESUME_SLOT) > 0 || resumeNote().isFile),
+            playedMs = playedMs,
+        )
+        if (decided == ResumeNotes.Left.WAIT && tries < LEFT_SAVE_TRIES) {
+            window.decorView.postDelayed({ keepPlace(count, tries + 1) }, 1000)
+        }
+        if (decided != ResumeNotes.Left.SAVE) return
+        thread(name = "ResumeLeft") {
+            runCatching {
+                val spots = saveSpots()
+                val before = newestSave(spots)
+                val id = runningId()
+                if (count != leftCount || !saveResume(still = true)) return@runCatching
+                placeIsOurs = true
+                // A core that writes a save down only as the game is paused has done so by then.
+                Thread.sleep(LEFT_SAVES_WRITTEN_MS)
+                val after = newestSave(spots)
+                synchronized(resumeLock) {
+                    // Quit meanwhile: that wrote its own note, or took it away.
+                    if (!leaving && !resumeDropped) noteResume(spots, id, ResumeNotes.savesAsLeft(before, after, still = count == leftCount && !resumedNow))
+                    if (resumeDropped) resumeNote().delete()
+                }
+            }.onFailure { Log.w("Furoshiki", "resume: ${it.message}") }
+        }
+    }
+
+    /**
+     * After the core has stopped and written its saves, or as the game is left ([keepPlace]);
+     * [spots] as the core gave them while it ran, [saves] the newest time of what they name.
+     */
+    private fun noteResume(spots: String, id: String, saves: Long = newestSave(spots)) {
         runCatching {
-            resumeNote().replaceText(ResumeNotes.text(discIn ?: path, System.currentTimeMillis(), newestSave(spots), spots, id))
+            resumeNote().replaceText(ResumeNotes.text(discIn ?: path, System.currentTimeMillis(), saves, spots, id))
         }.onFailure { Log.w("Furoshiki", "resume: ${it.message}") }
     }
 
@@ -468,6 +589,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             Log.i("Furoshiki", "resume: not offered, ${if (note.optString("path") != path) "the note is another file's" else "the saves changed since"}")
             return
         }
+        resumeUndecided = true
         offerResume(note, 0)
     }
 
@@ -483,6 +605,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 window.decorView.postDelayed({ offerResume(note, tries + 1) }, RESUME_FIND_EVERY_MS)
             } else {
                 Log.i("Furoshiki", "resume: not loaded, no state")
+                resumeUndecided = false
             }
             return
         }
@@ -507,7 +630,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             }
             ask.row(getString(R.string.game_resume_yes)) { takeResume() }
                 .row(getString(R.string.game_menu_start_over)) { Log.i("Furoshiki", "resume: the saved state was not taken") }
-                .overGame(at = 0)
+                .overGame(at = 0) { picked ->
+                    // Shut without an answer as the game went out of sight (the second display's
+                    // window goes with it): asked again when the game is back.
+                    if (!picked && !resumedNow) askAgain = note else resumeUndecided = false
+                }
         }, RESUME_LOAD_AFTER_MS)
     }
 
@@ -521,6 +648,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             if (tries < RESUME_FIND_TRIES) {
                 window.decorView.postDelayed({ loadChosenState(slot, tries + 1) }, RESUME_FIND_EVERY_MS)
             } else {
+                resumeUndecided = false
                 Log.i("Furoshiki", "saves: state $slot not found")
                 Toast.makeText(this, if (slot == RESUME_SLOT) "Couldn't load the resume state" else "Couldn't load slot $slot", Toast.LENGTH_SHORT).show()
             }
@@ -532,6 +660,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val listed = intent.getLongExtra(EXTRA_STATE_SAVED, 0L)
         val here = GameNative.stateSaved(slot)
         if (listed > 0 && here > 1 && kotlin.math.abs(here - listed) > 2000) {
+            resumeUndecided = false
             Log.i("Furoshiki", "saves: state $slot is not this game's slot (listed $listed, the core's $here)")
             Toast.makeText(this, "Couldn't load that state: it belongs to a different game revision", Toast.LENGTH_LONG).show()
             return
@@ -539,6 +668,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         window.decorView.postDelayed({
             if (leaving || !started || isFinishing || isDestroyed) return@postDelayed
             if (slot == RESUME_SLOT) resumeNote().delete()
+            resumeUndecided = false
             if (slot == RESUME_SLOT) loadResumeState() else askState(false, slot)
         }, RESUME_LOAD_AFTER_MS)
     }
@@ -559,11 +689,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val before = stateSerial(1, RESUME_SLOT)
         val asked = GameNative.loadState(RESUME_SLOT)
         Log.i("Furoshiki", "resume: the state was ${if (asked) "asked for" else "refused"}")
+        resumeUndecided = asked
         if (!asked) {
             Toast.makeText(this, "Couldn't load the resume state", Toast.LENGTH_SHORT).show()
             return
         }
         if (!statesAnswered()) {
+            placeIsOurs = true
+            resumeUndecided = false
             Toast.makeText(this, R.string.game_resumed, Toast.LENGTH_SHORT).show()
             return
         }
@@ -574,6 +707,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 Thread.sleep(50)
                 answer = stateAnswer(1, RESUME_SLOT, before)
             }
+            placeIsOurs = answer?.first == true
+            resumeUndecided = false
             Log.i("Furoshiki", "resume: the state was ${when { answer == null -> "not answered for"; answer.first -> "loaded"; else -> "not loaded: ${answer.second}" }}")
             runOnUiThread {
                 if (leaving || isFinishing || isDestroyed) return@runOnUiThread
@@ -594,6 +729,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         leave()
     }
 
+    @Volatile
     private var resumeDropped = false
 
     /** The game's discs: the one started first, then the others in their order (ScanService.discsOf). */
@@ -605,7 +741,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     /** The disc in now, kept for the next time the game starts. */
     private fun keepDisc() {
-        if (!started || discPaths.size < 2) return
+        // A PC-98 always starts from the first floppy disk; the others go in its second drive.
+        if (!started || discPaths.size < 2 || Console.KEY == "pc98") return
         val now = GameNative.discCurrent()
         val disc = discPaths.getOrNull(now) ?: return
         discIn = disc
@@ -668,9 +805,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     override fun onResume() {
         super.onResume()
         resumedNow = true
+        leftCount++
         AudioFocus.take(this, game = true)
         hideBars()
+        DisplayMove.toFirst(this, still = { !leaving })
         ReaderGlue.onResume()
+        // Started or come back to by a touch on the second display: the keys are still that display's.
+        if (ReaderSettings.hasSecondDisplay(this)) takeKeysSoon()
         // The page may have given the game another deck or tags meanwhile.
         if (started) Miner.place = Places.ankiPlace(this, Console.KEY, gameId)
         // The buttons read again: the page may have changed them while the game stood behind it.
@@ -693,6 +834,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // Back from a screen a Game menu row opened: the menu again, the game held still under it.
         reopenMenu()
         applyPause()
+        askAgain?.let {
+            askAgain = null
+            offerResume(it, 0)
+        }
         putDrawerAway(false)
         // Settings' Toolbar switch, changed while the game was behind them.
         val toolbar = LowerKeys.wanted(this)
@@ -733,16 +878,22 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onStop() {
+        keepPlaceSoon()
         super.onStop()
     }
 
     /** The game stands still behind a menu, while the app is not in front, and while it is held for reading. */
     private fun applyPause() {
-        if (!resumedNow || inMenu) pcFaceClick.release()
-        if (coreReady) GameNative.pause(!resumedNow || inMenu || held)
+        val behind = inMenu || ReaderGlue.screenBelow
+        if (!resumedNow || behind) pcFaceClick.release()
+        val stands = !resumedNow || behind || held
+        if (coreReady) GameNative.pause(stands)
+        val now = android.os.SystemClock.uptimeMillis()
+        if (playsSince > 0) playedMs += now - playsSince
+        playsSince = if (stands || !started) 0L else now
         // Keep the secondary display active while paused behind the in-game menu.
-        ReaderGlue.held = held || inMenu
-        ReaderGlue.menuOpen = inMenu
+        ReaderGlue.held = held || behind
+        ReaderGlue.menuOpen = behind
     }
 
     /** Held still by the second display's key, with the reader going on: for looking words up at leisure. */
@@ -769,7 +920,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      */
     private fun lowerKeys(context: android.content.Context): android.view.View? {
         if (!LowerKeys.wanted(this)) return null
-        return LowerKeys.view(context, keyList())
+        return LowerKeys.view(context, keyList(below = true))
     }
 
     /**
@@ -782,26 +933,23 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val layer = FrameLayout(context)
         val icon = android.widget.ImageView(context).apply {
             setImageResource(R.drawable.ic_reader_open_book)
-            imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
+            imageTintList = android.content.res.ColorStateList.valueOf(cornerInk(false))
             val pad = (9 * density).toInt()
             setPadding(pad, pad, pad, pad)
             alpha = .6f
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(0x88000000.toInt())
-            }
+            background = cornerRound(false)
             contentDescription = getString(R.string.drawer_show)
         }
         lateinit var keys: android.view.View
         var lineIconShown: android.view.View? = null
-        // Toggle visibility directly because slide animations can stall on the secondary display.
         fun show(open: Boolean) {
-            keys.visibility = if (open) android.view.View.VISIBLE else android.view.View.GONE
+            val away = -(keys.height.takeIf { it > 0 }?.toFloat() ?: (60 * density))
+            if (open) Motion.slideIn(keys, away, fade = false)
+            else Motion.slideOut(keys, away, fade = false) { keys.visibility = android.view.View.GONE }
             icon.visibility = if (open) android.view.View.GONE else android.view.View.VISIBLE
             lineIconShown?.visibility = icon.visibility
-            layer.invalidate()
         }
-        keys = LowerKeys.view(context, keyList() + LowerKeys.Key(getString(R.string.drawer_hide)) { show(false) })
+        keys = LowerKeys.view(context, keyList(below = true) + LowerKeys.Key(getString(R.string.drawer_hide)) { show(false) })
         keys.visibility = android.view.View.GONE
         icon.setOnClickListener { show(true) }
         // Place the toolbar and corner icon along the top edge so they do not cover the reader line at the bottom.
@@ -817,16 +965,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             text = "文"
             textSize = 15f
             gravity = android.view.Gravity.CENTER
-            setTextColor(android.graphics.Color.WHITE)
             contentDescription = getString(R.string.lower_key_line)
         }
         fun paintLine() {
             val on = settings.panelEnabled && !settings.panelAutoHide
             lineIcon.alpha = if (on) .95f else .6f
-            lineIcon.background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(if (on) 0xFFD9472B.toInt() else 0x88000000.toInt())
-            }
+            lineIcon.setTextColor(cornerInk(on))
+            lineIcon.background = cornerRound(on)
         }
         paintLine()
         lineIcon.setOnClickListener {
@@ -839,6 +984,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             setMargins(margin, margin, margin, margin)
         })
         return layer
+    }
+
+    /** An icon over a corner of the game, in the theme's colours: filled with its ink while [on]. */
+    private fun cornerInk(on: Boolean): Int = ShelfLook.of(this).let { if (on) it.ground else it.ink }
+
+    private fun cornerRound(on: Boolean) = android.graphics.drawable.GradientDrawable().apply {
+        val look = ShelfLook.of(this@GameActivity)
+        shape = android.graphics.drawable.GradientDrawable.OVAL
+        setColor(if (on) look.ink else (look.ground and 0x00FFFFFF) or (0xC0 shl 24))
     }
 
     /**
@@ -871,40 +1025,52 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }.apply()
     }
 
-    /** The keys, as the second display has them along its foot and one display in its drawer. */
-    private fun keyList(): List<LowerKeys.Key> {
+    /** The line is shown: one switch on a second display of the reader's own, the panel's pin elsewhere. */
+    private fun lineShown(settings: ReaderSettings): Boolean =
+        if (lowerLineApplies()) settings.lowerLine else settings.panelEnabled && !settings.panelAutoHide
+
+    private fun lowerLineApplies() = ReaderGlue.hasSecondScreen && !Console.TWO_SCREENS
+
+    private fun lineKey(settings: ReaderSettings) {
+        val covered = ReaderGlue.lowerBacklogShown
+        // The backlog lies over the line: the key puts it away and shows the line.
+        if (covered) ReaderGlue.setLowerBacklog(false)
+        when {
+            covered && lineShown(settings) -> Unit
+            lowerLineApplies() -> settings.lowerLine = !settings.lowerLine
+            else -> togglePinnedPanel(settings)
+        }
+    }
+
+    /**
+     * The keys, as the second display has them along its foot ([below]) and one display in its
+     * drawer. What a key opens opens on the display it was pressed on.
+     */
+    private fun keyList(below: Boolean = false): List<LowerKeys.Key> {
         val settings = ReaderSettings(this)
-        return (
-            listOfNotNull(
-                LowerKeys.Key(getString(R.string.lower_key_pause), { held }, getString(R.string.lower_key_resume)) { act("pause") },
-                LowerKeys.Key(getString(R.string.lower_key_stats), { settings.statsPaused }, getString(R.string.lower_key_stats_on)) { act("stats") },
-                // Dual-screen: live backlog on the bottom screen; single-screen: backlog screen.
-                LowerKeys.Key(
-                    getString(R.string.lower_key_log),
-                    {
-                        if (ReaderGlue.hasSecondScreen) ReaderGlue.lowerBacklogShown
-                        else io.github.sommepo.furoshiki.reader.ui.ReaderBacklogActivity.current != null
-                    },
-                ) { act("log") },
-                // The line shown always (on), or only where the game's own text can't be pointed at:
-                // on dual-screen, switching to Line puts the live backlog away.
-                LowerKeys.Key(getString(R.string.lower_key_line), { !ReaderGlue.lowerBacklogShown && settings.panelEnabled && !settings.panelAutoHide }) {
-                    if (ReaderGlue.lowerBacklogShown) {
-                        ReaderGlue.setLowerBacklog(false)
-                        settings.preferences.edit()
-                            .putBoolean(ReaderSettings.KEY_PANEL_ENABLED, true)
-                            .putBoolean(ReaderSettings.KEY_PANEL_AUTO_HIDE, false)
-                            .apply()
-                    } else {
-                        togglePinnedPanel(settings)
-                    }
+        fun press(action: String) {
+            if (!inMenu) menusBelow = below
+            act(action)
+        }
+        // On a second display of the reader's own the handle over the line folds it, and the figures pause the stats.
+        val free = below && !Console.TWO_SCREENS
+        return listOfNotNull(
+            LowerKeys.Key(getString(R.string.lower_key_pause), { held }, getString(R.string.lower_key_resume)) { press("pause") },
+            LowerKeys.Key(getString(R.string.lower_key_line), { !ReaderGlue.lowerBacklogShown && lineShown(settings) }) { lineKey(settings) }.takeIf { !free },
+            // Two displays: the live backlog on the lower one; one display: the backlog's screen.
+            LowerKeys.Key(
+                getString(R.string.lower_key_log),
+                {
+                    if (ReaderGlue.hasSecondScreen) ReaderGlue.lowerBacklogShown
+                    else io.github.sommepo.furoshiki.reader.ui.ReaderBacklogActivity.current != null
                 },
-                LowerKeys.Key(getString(R.string.lower_key_explain)) { act("explain") }.takeIf { Explain.offered(this) },
-                LowerKeys.Key(getString(R.string.lower_key_area), shown = { ocrInUse() }) { act("ocr_setup") },
-                LowerKeys.Key(getString(R.string.lower_key_read), shown = { ocr?.active == true }) { act("ocr_now") },
-                LowerKeys.Key(getString(R.string.lower_key_guide), { guide?.shown == true }) { act("guide") }.takeIf { guide?.offered() == true },
-                LowerKeys.Key(getString(R.string.lower_key_menu), says = getString(R.string.game_menu_title)) { act("menu") },
-            )
+            ) { press("log") },
+            LowerKeys.Key(getString(R.string.lower_key_stats), { settings.statsPaused }, getString(R.string.lower_key_stats_on)) { press("stats") }.takeIf { !free },
+            LowerKeys.Key(getString(R.string.lower_key_read), shown = { ocr?.active == true }) { press("ocr_now") },
+            LowerKeys.Key(getString(R.string.lower_key_area), shown = { ocrInUse() }) { press("ocr_setup") },
+            LowerKeys.Key(getString(R.string.lower_key_explain)) { press("explain") }.takeIf { Explain.offered(this) },
+            LowerKeys.Key(getString(R.string.lower_key_guide), { guide?.shown == true }) { press("guide") }.takeIf { guide?.offered() == true },
+            LowerKeys.Key(getString(R.string.lower_key_menu), says = getString(R.string.game_menu_title)) { press("menu") },
         )
     }
 
@@ -932,20 +1098,21 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val edge = if (drawerAtFoot) android.view.Gravity.BOTTOM else android.view.Gravity.TOP
         val handle = android.widget.ImageView(this).apply {
             setImageResource(R.drawable.ic_reader_down)
-            imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
+            imageTintList = android.content.res.ColorStateList.valueOf(cornerInk(false))
             rotation = if (drawerAtFoot) 180f else 0f
             contentDescription = getString(R.string.drawer_show)
             // The round mark is 36 across, and a finger has 44.
             val round = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(0xA6000000.toInt())
-                setStroke(density.toInt().coerceAtLeast(1), 0x66FFFFFF)
+                val look = ShelfLook.of(this@GameActivity)
+                setColor((look.ground and 0x00FFFFFF) or (0xC0 shl 24))
+                setStroke(density.toInt().coerceAtLeast(1), (look.ink and 0x00FFFFFF) or (0x66 shl 24))
             }
             background = android.graphics.drawable.InsetDrawable(round, (4 * density).toInt())
             val pad = (10 * density).toInt()
             setPadding(pad, pad, pad, pad)
         }
-        val keys = LowerKeys.view(this, keyList() + LowerKeys.Key(getString(R.string.drawer_hide)) { showDrawer(false) }, rows = true)
+        val keys = LowerKeys.view(this, keyList() + LowerKeys.Key(getString(R.string.drawer_hide)) { showDrawer(false) })
         keys.visibility = android.view.View.GONE
         keys.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) keys.post { layCorner() }
@@ -1009,9 +1176,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // Under the open drawer it would show through.
         menu?.alpha = if (open) 0f else 1f
         if (keys != null && !drawerAtFoot) {
-            val pad = dp(8)
-            if (keys.paddingTop != pad + hole.top || keys.paddingLeft != pad + hole.left || keys.paddingRight != pad + hole.right) {
-                keys.setPadding(pad + hole.left, pad + hole.top, pad + hole.right, pad)
+            if (keys.paddingTop != hole.top || keys.paddingLeft != hole.left || keys.paddingRight != hole.right) {
+                keys.setPadding(hole.left, hole.top, hole.right, keys.paddingBottom)
             }
         }
         guide?.view?.translationY = if (open) keys!!.height.toFloat() else 0f
@@ -1064,14 +1230,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val handle = drawerHandle ?: return
         val height = keys.height.takeIf { it > 0 }?.toFloat() ?: (80 * resources.displayMetrics.density)
         val away = if (drawerAtFoot) height else -height
-        val moves = io.github.sommepo.furoshiki.reader.ui.MarkGlide.animationsOn(this)
         if (open) {
-            keys.visibility = android.view.View.VISIBLE
-            keys.translationY = away
-            keys.animate().translationY(0f).setDuration(if (moves) 180 else 0).withEndAction(null).start()
+            Motion.slideIn(keys, away, fade = false)
             handle.visibility = android.view.View.GONE
         } else {
-            keys.animate().translationY(away).setDuration(if (moves) 160 else 0).withEndAction { keys.visibility = android.view.View.GONE; layCorner() }.start()
+            Motion.slideOut(keys, away, fade = false) { keys.visibility = android.view.View.GONE; layCorner() }
             handle.visibility = android.view.View.VISIBLE
         }
         layCorner()
@@ -1122,7 +1285,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             "ocr_setup" -> setUpOcr()
             "next_choice" -> if (Console.HAS_NEXT_CHOICE) NextChoice.toggle()
             "fast" -> setFast(!fast)
-            "guide" -> if (guide?.offered() == true) guide?.toggle()
+            "guide" -> guideKey()
             "guide_done" -> guide?.done()
             "quick_menu" -> showReaderMenu()
             "menu" -> showMenu()
@@ -1163,22 +1326,18 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }.getOrDefault(emptyList())
         inMenu = true
         applyPause()
-        Explain.show(this, line, before, ReaderSession.gameTitle, gameId) {
+        Explain.show(this, line, before, ReaderSession.gameTitle, gameId, ReaderGlue.lowerPlace ?: this) {
             inMenu = false
             applyPause()
         }
     }
 
-    private fun hideBars() {
-        window.insetsController?.let {
-            it.hide(WindowInsets.Type.systemBars())
-            it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-    }
+    private fun hideBars() = io.github.sommepo.furoshiki.reader.ui.SystemBars.hide(window)
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
+            ReaderGlue.gameFocused()
             hideBars()
             AudioFocus.take(this, game = true, again = true)
         }
@@ -1199,25 +1358,37 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private var guide: GuideCard? = null
 
     /** A menu over the game in the page's look ([ShelfMenu]): the game stands still while it is open. */
-    private fun menu(title: Int) = ShelfMenu(this).title(getString(title))
+    private fun menu(title: Int) = ShelfMenu(menuContext).title(getString(title))
+
+    /**
+     * The menus in hand open on the second display: the first was asked for by a touch there, or
+     * the game was started by one ([EXTRA_BELOW]) and asks where to go on from, and those that it
+     * leads to stay with it. So do all while that display passes the controller on, which a menu over
+     * the game would not hear. Otherwise they are over the game.
+     */
+    private var menusBelow = false
+    private val menuContext: android.content.Context get() = (if (menusBelow || ReaderGlue.controllerCarried) ReaderGlue.lowerPlace else null) ?: this
 
     /** Holds the game still for a menu, and lets it go as the menu shuts, once what was chosen is done. */
-    private fun ShelfMenu.overGame(at: Int = 0) {
+    private fun ShelfMenu.overGame(at: Int = 0, shut: (picked: Boolean) -> Unit = {}) {
         inMenu = true
         applyPause()
         menuKeys.clear()
         shelfMenu = onClosed { picked ->
             inMenu = false
             shelfMenu = null
+            shut(picked != null)
             // What was chosen, once the menu is gone: a menu it opens holds the game still itself.
             picked?.invoke()
+            // The last of them has shut; one whose screen was opened comes back where it was.
+            if (!inMenu && menuReturn == null && !savingToQuit) menusBelow = false
             applyPause()
             hideBars()
         }.show(at)
     }
 
     /** The menu over the game, for the Steam Controller: its keys come to this activity, not to the window in front. */
-    private var shelfMenu: android.app.Dialog? = null
+    private var shelfMenu: ShelfMenu.Open? = null
 
     /** The Steam Controller's keys the menu saw go down. */
     private val menuKeys = HashSet<Int>()
@@ -1229,6 +1400,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         if (event.action == KeyEvent.ACTION_DOWN) menuKeys.add(event.keyCode)
         else if (!menuKeys.remove(event.keyCode)) return false
         menu.dispatchKeyEvent(event)
+        return true
+    }
+
+    /**
+     * The row of the Game menu and the Quick menu for whose text Lookup mode is on: the game's, or the line on
+     * the second display. There where that line and a controller are. True when it was added.
+     */
+    private fun lookupModeText(list: ShelfMenu, settings: ReaderSettings): Boolean {
+        if (!lowerLineApplies() || !ReaderSettings.hasController(this)) return false
+        list.keep(getString(R.string.menu_lookup_mode_text), { getString(if (settings.readLower) R.string.menu_lookup_mode_line else R.string.menu_lookup_mode_game) }) {
+            settings.readLower = !settings.readLower
+            if (settings.readLower) settings.lowerLine = true // it is of no use with the line put away
+        }
         return true
     }
 
@@ -1245,23 +1429,146 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val settings = ReaderSettings(this)
         val list = menu(R.string.game_menu_reader)
         fun row(label: Int, shown: Boolean = true, act: () -> Unit) { if (shown) list.row(getString(label), act = act) }
+        fun opens(label: Int, shown: Boolean = true, act: () -> Unit) { if (shown) list.opens(getString(label), act = act) }
         row(R.string.game_menu_back) { showMenu() }
         row(R.string.game_menu_explain, Explain.offered(this)) { explain() }
-        row(if (guide?.shown == true) R.string.game_menu_guide_hide else R.string.game_menu_guide, guide?.offered() == true) { guide?.toggle() }
+        if (guide?.own != null) opens(R.string.game_menu_guide_open) { showGuideMenu() }
+        else row(if (guide?.shown == true) R.string.game_menu_guide_hide else R.string.game_menu_guide, guide?.offered() == true) { guide?.toggle() }
+        opens(R.string.guide_all_steps, guide?.own == null && guide?.offered() == true) { showGuideSteps() }
         row(R.string.game_menu_ocr_now, ocr?.active == true) { ocr?.readNow() }
         row(ocrSetupLabel(), ocr != null && started) { setUpOcr() }
-        list.keep(getString(R.string.reader_section_text_panel), { onOff(settings.panelEnabled) }) {
+        if (lowerLineApplies()) list.keep(getString(R.string.lower_key_line_free), { onOff(settings.lowerLine) }) { settings.lowerLine = !settings.lowerLine }
+        else list.keep(getString(R.string.reader_section_text_panel), { onOff(settings.panelEnabled) }) {
             settings.preferences.edit().putBoolean(ReaderSettings.KEY_PANEL_ENABLED, !settings.panelEnabled).apply()
         }
+        lookupModeText(list, settings)
         row(R.string.reader_card_undo, Miner.canUndo) { undoCard() }
-        list.row(getString(R.string.reader_card_audio_game)) { pickCardAudio() }
+        opens(R.string.reader_card_audio_game) { pickCardAudio() }
         row(if (NextChoice.going) R.string.game_menu_next_choice_stop else R.string.game_menu_next_choice, Console.HAS_NEXT_CHOICE) { NextChoice.toggle() }
-        row(R.string.game_menu_routes, Routes.offer() != null) { Routes.show(this) }
-        if (host.gameActions().isNotEmpty()) list.row(getString(R.string.reader_game_actions)) { pickGameAction() }
+        opens(R.string.game_menu_routes, Routes.offer() != null) { Routes.show(menuContext) }
+        opens(R.string.reader_game_actions, host.gameActions().isNotEmpty()) { pickGameAction() }
         list.row(getString(R.string.reader_statistics)) { host.openStatistics() }
-            .row(getString(R.string.reader_anki_setup)) { host.openAnkiSetup() }
+            .opens(getString(R.string.reader_anki_setup)) { host.openAnkiSetup() }
             .row(getString(R.string.reader_reload_profile)) { io.github.sommepo.furoshiki.reader.ReaderNative.reloadProfile() }
             .overGame(at = 1)
+    }
+
+    /** The Guide key: the step shown or hidden; the guide's menu while no route was chosen yet. */
+    private fun guideKey() {
+        val card = guide ?: return
+        if (card.own?.begun == false && !card.shown) showGuideMenu() else if (card.offered()) card.toggle()
+    }
+
+    /** VN Guide's guide of the game: its step shown or hidden, all steps, the step before, the route, its page. [ofGame]: opened from the Game menu; [asked]: the guide was asked for already. */
+    private fun showGuideMenu(ofGame: Boolean = false, asked: Boolean = false) {
+        if (inMenu || leaving || savingToQuit) return
+        val card = guide ?: return
+        val own = card.own ?: return
+        if (!asked) own.open()
+        val list = menu(R.string.lower_key_guide)
+        list.row(getString(if (ofGame) R.string.game_menu_back else R.string.guide_menu_back)) { if (ofGame) showMenu() else showReaderMenu() }
+        if (own.routes.isEmpty()) {
+            list.message(getString(if (own.failed) R.string.guide_not_downloaded else R.string.guide_asking))
+        } else {
+            list.message(if (own.edition.isEmpty()) getString(R.string.guide_from) else getString(R.string.guide_from_edition, own.edition))
+            list.row(getString(if (card.shown) R.string.game_menu_guide_hide else R.string.game_menu_guide)) {
+                // Which route is the player's to say, once.
+                if (!own.begun && own.routes.size > 1) pickGuideRoute() else card.toggle()
+            }
+            list.opens(getString(R.string.guide_all_steps)) { if (!own.begun && own.routes.size > 1) pickGuideRoute(steps = true) else showGuideSteps() }
+            if (own.done > 0) list.row(getString(R.string.guide_previous)) {
+                if (!card.shown) card.toggle()
+                card.back()
+            }
+            if (own.routes.size > 1) list.opens(getString(R.string.guide_route), own.routeTitle) { pickGuideRoute() }
+        }
+        list.row(getString(R.string.guide_page)) {
+            runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(own.page))) }
+        }
+        list.overGame(at = if (own.routes.isEmpty()) 0 else 1)
+        // While the guide is on its way: made again once it is here, or could not be fetched.
+        val open = shelfMenu
+        card.onChanged = {
+            if (own.routes.isNotEmpty() || own.failed) {
+                card.onChanged = {}
+                if (open?.isShowing == true) {
+                    open.dismiss()
+                    surface.post { showGuideMenu(ofGame, asked = true) }
+                }
+            }
+        }.takeIf { own.routes.isEmpty() && !own.failed } ?: {}
+    }
+
+    /** Every step of the guide: a press checks one or unchecks it, and the list stays. */
+    private fun showGuideSteps() {
+        if (inMenu || leaving || savingToQuit) return
+        val card = guide ?: return
+        val own = card.own
+        if (own != null) {
+            fun steps() = own.steps.mapIndexed { i, step -> ShelfMenu.Check(i.toString(), step.text, step.note, i < own.done) }
+            if (own.steps.isEmpty()) {
+                menu(R.string.guide_steps).message(getString(if (own.failed) R.string.guide_not_downloaded else R.string.guide_asking)).overGame()
+                val open = shelfMenu
+                card.onChanged = {
+                    card.onChanged = {}
+                    if (open?.isShowing == true) {
+                        open.dismiss()
+                        surface.post { showGuideSteps() }
+                    }
+                }.takeIf { !own.failed } ?: {}
+                return
+            }
+            lateinit var list: ShelfMenu.Checks
+            list = ShelfMenu.Checks(steps()) { own.press(it) }
+            card.onChanged = { list.steps = steps(); list.refresh() }
+            ShelfMenu(menuContext).title(own.routeTitle).checks(list).overGame(list.start()) { card.onChanged = {} }
+            return
+        }
+        menu(R.string.guide_steps).message(getString(R.string.guide_asking)).overGame()
+        val asking = shelfMenu
+        card.askWhole { whole ->
+            if (asking?.isShowing != true) return@askWhole
+            asking.dismiss()
+            surface.post { showWholeGuide(card, whole) }
+        }
+    }
+
+    /** The paired service's guide: each of its steps is kept by itself. */
+    private fun showWholeGuide(card: GuideCard, whole: GuideCard.Whole) {
+        if (inMenu || leaving || savingToQuit) return
+        if (whole.steps.isEmpty()) {
+            menu(R.string.guide_steps).message(whole.said.ifEmpty { getString(R.string.guide_section_done) }).overGame()
+            return
+        }
+        lateinit var list: ShelfMenu.Checks
+        list = ShelfMenu.Checks(whole.steps) { index ->
+            val step = list.steps[index]
+            val now = !step.done
+            step.done = now
+            card.keep(whole.slug, step.id, now) { kept ->
+                if (kept) return@keep
+                if (step.done == now) step.done = !now
+                list.refresh()
+                if (!isDestroyed) android.widget.Toast.makeText(this, R.string.guide_step_not_saved, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        ShelfMenu(menuContext).title(whole.title).checks(list).overGame(list.start(whole.at))
+    }
+
+    /** Asks for the route; then shows its step, or all of its [steps]. */
+    private fun pickGuideRoute(steps: Boolean = false) {
+        if (inMenu || leaving || savingToQuit) return
+        val card = guide ?: return
+        val own = card.own ?: return
+        val list = menu(R.string.guide_route)
+        for (route in own.routes) {
+            val progress = own.progress(route.id)?.takeIf { it.first > 0 }?.let { "${it.first} / ${it.second}" }
+            list.row(route.title, progress ?: if (route.after.isEmpty()) "" else getString(R.string.guide_after, route.after)) {
+                own.setRoute(route.id)
+                if (steps) showGuideSteps() else if (!card.shown) card.toggle()
+            }
+        }
+        list.overGame(at = own.routes.indexOfFirst { it.id == own.route }.coerceAtLeast(0))
     }
 
     /** Takes the last card made back out of Anki, and says so. */
@@ -1308,7 +1615,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             list.row(name) {
                 val said = io.github.sommepo.furoshiki.reader.ReaderNative.runAction(which)
                 if (!said.isNullOrEmpty()) {
-                    ShelfMenu(this).title(name).message(said).row(getString(android.R.string.ok)) {}.overGame()
+                    ShelfMenu(menuContext).title(name).message(said).row(getString(android.R.string.ok)) {}.overGame()
                 }
             }
         }
@@ -1337,14 +1644,22 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             keys += key
             list.row(getString(label), act = act)
         }
-        // A row that opens a screen in front of the game: coming back from it opens this menu again.
+        // A row that opens another list in the menu's place.
+        fun opens(key: String, label: Int, shown: Boolean = true, act: () -> Unit) {
+            if (!shown) return
+            keys += key
+            list.opens(getString(label), act = act)
+        }
+        // A row that opens a settings page in front of the game: coming back from it opens this menu again.
         fun away(key: String, label: Int, shown: Boolean = true, open: () -> Unit) =
-            row(key, label, shown) { leaveMenuFor(key, open) }
+            opens(key, label, shown) { leaveMenuFor(key, open) }
         row(MENU_RESUME, R.string.game_menu_resume) {}
         row(MENU_BACKLOG, R.string.reader_backlog, host != null) { host?.openBacklog() }
         row(MENU_UNDO_CARD, R.string.reader_card_undo, Miner.canUndo) { undoCard() }
         row(MENU_READ_TEXT, R.string.game_menu_ocr_now, ocr?.active == true) { ocr?.readNow() }
         row(MENU_TEXT_AREA, ocrSetupLabel(), ocrOffered()) { setUpOcr() }
+        if (guide?.own != null) opens(MENU_GUIDE, R.string.game_menu_guide_open) { showGuideMenu(ofGame = true) }
+        else opens(MENU_GUIDE, R.string.guide_all_steps, guide?.offered() == true) { showGuideSteps() }
         lastLine()?.let { (id, counted) ->
             row(MENU_COUNT, if (counted) R.string.game_menu_uncount_line else R.string.game_menu_count_line) {
                 setLastLineCounted(id, !counted)
@@ -1352,10 +1667,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         row(MENU_FAST, if (fast) R.string.game_menu_fast_off else R.string.game_menu_fast_on) { setFast(!fast) }
         if (host != null) {
-            keys += MENU_VOLUME
-            list.keep(getString(R.string.reader_volume_advance), { onOff(settings.volumeAdvance) }) {
-                settings.volumeAdvance = !settings.volumeAdvance
+            // With a second display the volume buttons are always the system's.
+            if (!settings.twoScreens) {
+                keys += MENU_VOLUME
+                list.keep(getString(R.string.reader_volume_advance), { onOff(settings.volumeAdvance) }) {
+                    settings.volumeAdvance = !settings.volumeAdvance
+                }
             }
+            if (lookupModeText(list, settings)) keys += MENU_LOOKUP_MODE
         }
         // Dual-display devices never show on-screen controls.
         row(MENU_TOUCH, if (ReaderGlue.wantsTouchButtons()) R.string.game_menu_touch_off else R.string.game_menu_touch_on, !settings.twoScreens) {
@@ -1381,9 +1700,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             HomeScreen.openFromGame(this, HomeScreen.OPEN_GAME, Console.KEY, gameId)
         }
         away(MENU_SETTINGS, R.string.game_menu_more_settings) { HomeScreen.openFromGame(this, HomeScreen.OPEN_SETTINGS) }
-        row(MENU_SAVE, R.string.game_menu_save, states) { pickState(save = true) }
-        row(MENU_LOAD, R.string.game_menu_load, states) { pickState(save = false) }
-        row(MENU_DISC, R.string.game_menu_disc, discs > 1) { pickDisc(discs) }
+        // A core with one slot saves and loads at once, without a list of slots.
+        val slots = states && GameNative.stateSlots() > 1
+        fun state(key: String, label: Int, save: Boolean) =
+            if (slots) opens(key, label) { pickState(save) } else row(key, label, states) { pickState(save) }
+        state(MENU_SAVE, R.string.game_menu_save, save = true)
+        state(MENU_LOAD, R.string.game_menu_load, save = false)
+        opens(MENU_DISC, R.string.game_menu_disc, discs > 1) { pickDisc(discs) }
         row(MENU_START_OVER, R.string.game_menu_start_over, states && resumes()) {
             menu(R.string.game_start_over_ask)
                 .message(getString(R.string.game_start_over_lost))
@@ -1420,9 +1743,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /** Called as the game resumes: opens the Game menu again when it comes back from a row's screen. */
-    private fun reopenMenu() {
+    private fun reopenMenu(tries: Int = 0) {
         val key = menuReturn ?: return
         if (!menuReturnLeft) return
+        // The second display's window comes back a moment after the game does.
+        if (menusBelow && ReaderGlue.lowerPlace == null && tries < MENU_WAITS && ReaderSettings.hasSecondDisplay(this)) {
+            window.decorView.postDelayed({ if (resumedNow && !leaving && !inMenu) reopenMenu(tries + 1) }, 100)
+            return
+        }
         menuReturn = null
         menuReturnLeft = false
         showMenu(returnTo = key)
@@ -1495,10 +1823,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             .overGame(at = 1)
     }
 
-    /** Material dialog builder for plain input dialogs (such as cheat codes). */
-    private fun dialog() = SheetBuilder(
-        android.view.ContextThemeWrapper(this, R.style.Theme_Reader)
-    )
+    /** A plain question or list, on the display that is touched. */
+    private fun dialog() = SheetBuilder(android.view.ContextThemeWrapper(ReaderGlue.lowerPlace ?: this, R.style.Theme_Reader))
 
     /**
      * Whether the game's text area is offered (the menu bar's TEXT AREA, the Game menu's row): the
@@ -1542,6 +1868,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val name = models.nameOf(vocr)
         val files = if (vocr) models.vocrFiles(this) else models.files(this)
         val size = models.megabytes(models.size(files))
+        menusBelow = true
         val list = menu(R.string.ocr_engine_needed_title).message(getString(R.string.ocr_engine_needed, name))
         if (files.isNotEmpty()) list.row(getString(R.string.ocr_download_engine, name, size)) {
             watchOcrDownload()
@@ -1549,10 +1876,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             android.widget.Toast.makeText(this, getString(R.string.ocr_downloading_now, name), android.widget.Toast.LENGTH_LONG).show()
         }
         list.row(getString(R.string.ocr_choose_engine)) {
-            startActivity(
-                android.content.Intent(this, io.github.sommepo.furoshiki.ocr.OcrActivity::class.java)
-                    .putExtra(io.github.sommepo.furoshiki.ocr.OcrActivity.EXTRA_TAB, io.github.sommepo.furoshiki.ocr.OcrActivity.ENGINES)
-            )
+            val engines = android.content.Intent(this, io.github.sommepo.furoshiki.ocr.OcrActivity::class.java)
+                .putExtra(io.github.sommepo.furoshiki.ocr.OcrActivity.EXTRA_TAB, io.github.sommepo.furoshiki.ocr.OcrActivity.ENGINES)
+            if (!ReaderGlue.openBelow(engines)) startActivity(engines)
         }
         list.row(getString(R.string.ocr_not_now)) {}
         list.overGame()
@@ -1568,6 +1894,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         val kept = getSharedPreferences("ocr-area-asked", MODE_PRIVATE)
         if (kept.getBoolean(gameId, false)) return
         kept.edit().putBoolean(gameId, true).apply()
+        menusBelow = true // nobody asked for it: where there is a second display, that one is touched
         menu(R.string.ocr_where_title).message(getString(R.string.ocr_where))
             .row(getString(R.string.ocr_where_choose)) { setUpOcr() }
             .row(getString(R.string.ocr_not_now)) {
@@ -1633,6 +1960,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     hideBars()
                 },
                 scripted = scripted,
+                place = ReaderGlue.lowerPlace ?: this,
             ).also { it.show() }
         }
     }
@@ -1788,10 +2116,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // The shelf's Quit game, which has asked already: quit as the menu's row does.
+        if (intent.getBooleanExtra(EXTRA_QUIT, false)) {
+            val decided = !resumeUndecided // before the question is shut
+            shelfMenu?.dismiss()
+            leave(keep = decided)
+            return
+        }
         val other = intent.getStringExtra(EXTRA_PATH).orEmpty()
         if (other.isEmpty() || other == shelfPath) return
         HomeScreen.setNext(this, other, intent.getStringExtra(EXTRA_CONSOLE).orEmpty(), intent.getStringExtra(EXTRA_GAME).orEmpty())
-        leave()
+        leave(keep = !resumeUndecided)
     }
 
     /**
@@ -1801,9 +2136,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
      */
     private fun turnedAway(): Boolean {
         val playing = live?.takeIf { !it.isFinishing && !it.isDestroyed }
-        if (playing == null && !SaveFolders.copying) return false
+        val quit = intent.getBooleanExtra(EXTRA_QUIT, false)
+        if (playing == null && !SaveFolders.copying && !quit) return false
         leaving = true // onDestroy leaves the process alone
         finish()
+        if (playing == null && quit) {
+            // Nothing is in play any more: Android ended it meanwhile.
+            HomeScreen.setPlaying(this, null)
+            return true
+        }
         if (playing == null) {
             Toast.makeText(this, "Saves are being copied. Try again when that's done.", Toast.LENGTH_LONG).show()
             return true
@@ -1814,7 +2155,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 intent.getStringExtra(EXTRA_GAME).orEmpty())
             return true
         }
-        playing.onNewIntent(intent)
+        playing.onNewIntent(intent) // with its extras: another game to play, or that this one is to be quit
         if (!playing.leaving) runCatching {
             // To the top of its own task, which is another than this one's where the library was
             // opened by another app or is the home screen since the game started.
@@ -1824,10 +2165,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         return true
     }
 
-    /** The session saved, then this process gone: a core is never unloaded. */
-    private fun leave() {
+    /**
+     * The session saved, then this process gone: a core is never unloaded. Without [keep] the
+     * place from before stays as it is: it was not decided yet whether to go on from it.
+     */
+    private fun leave(keep: Boolean = true) {
         if (leaving) return
         leaving = true
+        ReaderGlue.leaving = true
+        ReaderGlue.setCurtain(shownTitle(Console.KEY), getString(R.string.game_closing))
         keepDisc() // while the core still says which disc is in: it is stopped below, before onPause
         guide?.hide()
         ocr?.stop()
@@ -1855,10 +2201,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
         val kept = resumeKept
         val cardWait = if (Miner.isSending) CARD_AT_MOST_MS else 0L
-        window.decorView.postDelayed(go, LEAVE_AT_MOST_MS + cardWait + if (resumes() && !resumeDropped && !kept) RESUME_SAVE_AT_MOST_MS else 0L)
+        // Twice as long for the state: one begun as the game was left may have to end first.
+        window.decorView.postDelayed(go, LEAVE_AT_MOST_MS + cardWait + if (resumes() && !resumeDropped && !kept) 2 * RESUME_SAVE_AT_MOST_MS else 0L)
         thread(name = "GameEnd") {
             // Written already where the player asked for it by name (quitKeepingPlace).
-            val resume = kept || runCatching { saveResume() }.getOrDefault(false)
+            val resume = kept || keep && runCatching { saveResume() }.getOrDefault(false)
             // Where the game's saves are, asked while the core still runs the game.
             val spots = if (resume) saveSpots() else ""
             val id = runningId()
@@ -1924,7 +2271,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         for (code in stickHeld - now) {
             if (stickAtReader.remove(code)) dpadOf(code)?.let { key(it, KeyEvent.ACTION_UP) }
         }
-        val readerHas = io.github.sommepo.furoshiki.reader.ui.PopupKeys.isOpen || io.github.sommepo.furoshiki.reader.cursor.ReadMode.active
+        val readerHas = io.github.sommepo.furoshiki.reader.ui.PopupKeys.takesPad || io.github.sommepo.furoshiki.reader.cursor.ReadMode.active
         for (code in now - stickHeld) {
             val dpad = dpadOf(code) ?: continue
             if (readerHas) {
@@ -2161,7 +2508,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         downKeys.add(code)
         // A popup has its own buttons, unless lookup mode is on: then a combo (the one that turns
         // lookup mode off, above all) still works with the popup open.
-        if (io.github.sommepo.furoshiki.reader.ui.PopupKeys.isOpen && !io.github.sommepo.furoshiki.reader.cursor.ReadMode.active) return false
+        if (io.github.sommepo.furoshiki.reader.ui.PopupKeys.takesPad && !io.github.sommepo.furoshiki.reader.cursor.ReadMode.active) return false
         val chord = chords().firstOrNull { (it.a == code && it.b in downKeys) || (it.b == code && it.a in downKeys) } ?: return false
         val other = if (chord.a == code) chord.b else chord.a
         chordKept.add(code)
@@ -2203,8 +2550,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             "reader_close_popup" -> ReaderSession.dispatch(ReaderSession.Command.CLOSE_POPUP)
             "reader_next_choice" -> NextChoice.toggle()
             "furoshiki_game_menu" -> showMenu()
-            "furoshiki_guide" -> if (guide?.offered() == true) guide?.toggle()
+            "furoshiki_guide" -> guideKey()
             "furoshiki_guide_done" -> if (guide?.offered() == true) guide?.done()
+            "furoshiki_guide_back" -> guide?.back()
             // The actions "Shortcut buttons" had and the controller screen had not (ActionKeys.TO_MAP).
             "furoshiki_ocr_read" -> ocr?.readNow()
             "reader_toggle_panel" -> ReaderSession.dispatch(ReaderSession.Command.TOGGLE_PANEL)
@@ -2248,6 +2596,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     override fun dispatchKeyEvent(raw: KeyEvent): Boolean {
         ocrSetup?.let { return it.sendKey(raw) }
         if (steamKeyToMenu(raw)) return true
+        // A menu on the second display, whose window never has the focus: its keys come here.
+        if (ReaderGlue.lowerSheetOpen && raw.keyCode != KeyEvent.KEYCODE_VOLUME_UP && raw.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            return ReaderGlue.lowerSheetKey(FaceButtons.byPlace(raw, nintendoFace))
+        }
         // The face buttons by place, whatever the device's letters (FaceButtons).
         val event = FaceButtons.byPlace(raw, nintendoFace)
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.keyCode in ButtonMap.PAD_INPUTS.values) {
@@ -2261,7 +2613,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // The settings kept for the buttons, not new ones: this runs for every press, repeat and release.
         val settings = keySettings ?: ReaderSettings(this).also { keySettings = it }
         if (VolumeKeys.takes(event.keyCode, settings.volumeAdvance)) {
-            when (VolumeKeys.act(event.action, event.repeatCount, io.github.sommepo.furoshiki.reader.ui.PopupKeys.isOpen)) {
+            when (VolumeKeys.act(event.action, event.repeatCount, io.github.sommepo.furoshiki.reader.ui.PopupKeys.takesPad)) {
                 VolumeKeys.Act.CLOSE_POPUP -> io.github.sommepo.furoshiki.reader.ui.PopupKeys.close()
                 VolumeKeys.Act.ADVANCE -> ReaderSession.pressAdvance()
                 VolumeKeys.Act.NONE -> {}
@@ -2277,10 +2629,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         // An open popup or lookup mode takes priority (including Back to exit). A button of a
         // combo reaches it a moment late, so that the combo (Lookup mode on L3 and R3, say) still
         // runs when its other button comes, rather than the first one doing its own thing there.
-        if (io.github.sommepo.furoshiki.reader.ui.PopupKeys.isOpen || io.github.sommepo.furoshiki.reader.cursor.ReadMode.active) {
+        if (io.github.sommepo.furoshiki.reader.ui.PopupKeys.takesPad || io.github.sommepo.furoshiki.reader.cursor.ReadMode.active) {
             if (readerHoldsBack(event)) return true
             if (ReaderGlue.onKey(event)) return true
         }
+        // Back closes a popup that leaves the controller with the game, too.
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && io.github.sommepo.furoshiki.reader.ui.PopupKeys.isOpen && ReaderGlue.onKey(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
             event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
         ) {
@@ -2332,7 +2686,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             KeyEvent.KEYCODE_BUTTON_R1 -> 2
             else -> 0
         }
-        if (shoulder != 0 && down && selectDown && guide?.offered() == true) {
+        if (shoulder != 0 && down && selectDown && guide?.takesChord(shoulder) == true) {
             heldKeys.remove(KeyEvent.KEYCODE_BUTTON_SELECT)
             chordWaiting.remove(KeyEvent.KEYCODE_BUTTON_SELECT)
             heldKeys.remove(code)
@@ -2374,6 +2728,8 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         ocrSetup?.let { return it.sendMotion(event) }
+        // Untaken, a stick or a hat comes back from Android as the d-pad's keys, for that menu.
+        if (ReaderGlue.lowerSheetOpen) return super.dispatchGenericMotionEvent(event)
         if (event.source and InputDevice.SOURCE_CLASS_JOYSTICK == 0) return super.dispatchGenericMotionEvent(event)
         // Another window took the controller (a menu opened with a direction held). Android says so
         // with the last position in the event: read as one, it would hold that direction again.
@@ -2455,6 +2811,9 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     companion object {
+        /** The game in play is to be quit, as the menu's row does it and without a question. */
+        const val EXTRA_QUIT = "quit"
+
         /** The game in play in this process. */
         @android.annotation.SuppressLint("StaticFieldLeak")
         private var live: GameActivity? = null
@@ -2473,6 +2832,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         /** Beyond the slots the menu shows: the state of the last quit. The desktop's number. */
         private const val RESUME_SLOT = 99
         private const val RESUME_SAVE_AT_MOST_MS = 2500L
+
+        /** Out of sight this long, a game's place is saved: before Android stops the process's work (after about ten seconds). */
+        private const val LEFT_SAVE_AFTER_MS = 3000L
+        private const val LEFT_SAVE_TRIES = 4
+        private const val LEFT_SAVES_WRITTEN_MS = 500L
         /** How long a save the player asked for by name is waited for before they are asked again. */
         private const val RESUME_ASKED_AT_MOST_MS = 8000L
         private const val STATE_ANSWER_AT_MOST_MS = 6000L
@@ -2487,10 +2851,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         private const val MENU_UNDO_CARD = "undo_card"
         private const val MENU_READ_TEXT = "read_text"
         private const val MENU_TEXT_AREA = "text_area"
+        private const val MENU_GUIDE = "guide"
         /** The toolbar's arrow, in dp: what a finger has. */
         private const val HANDLE_DP = 44
         private const val MENU_COUNT = "count"
         private const val MENU_FAST = "fast"
+        private const val MENU_LOOKUP_MODE = "lookup_mode"
         private const val MENU_VOLUME = "volume"
         private const val MENU_TOUCH = "touch"
         private const val MENU_STATS = "stats"
@@ -2513,9 +2879,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         const val EXTRA_GAME = "game"
         /** A savestate slot to load once the game runs (SavesActivity); 99 is the resume state. */
         const val EXTRA_STATE = "state"
+        /** The game was started by a touch on the second display. */
+        const val EXTRA_BELOW = "below"
         /** When the state chosen on the Saves screen was written, as that screen listed it. */
         const val EXTRA_STATE_SAVED = "state_saved"
         private const val DEAD_ZONE = 0.12f
+        private val KEYS_AFTER_MS = longArrayOf(250, 1000, 2500)
+        private const val KEYS_CARRIED_AFTER_MS = 600L
+        private const val MENU_WAITS = 15
 
         private const val KEY_PAD_MAP = "pad_map"
 

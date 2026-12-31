@@ -65,7 +65,7 @@ class SheetBuilder(private val context: Context) {
     fun setOnCancelListener(act: () -> Unit) = apply { cancelled = act }
 
     fun create(): ReaderSheet {
-        val sheet = ReaderSheet(activityOf(context), title)
+        val sheet = ReaderSheet(hostOf(context) ?: throw IllegalArgumentException("a panel needs an activity or a second display's window"), title)
         if (message.isNotEmpty()) sheet.note(message)
         view?.let { sheet.content(it) }
         items.forEachIndexed { at, item ->
@@ -94,6 +94,9 @@ class SheetBuilder(private val context: Context) {
     fun show(): ReaderSheet = create().also { it.show() }
 
     companion object {
+        /** What a panel asked for from [context] opens over: a second display's window, else the activity; null for neither. */
+        fun hostOf(context: Context): Context? = if (SheetPlace.of(context) != null) context else runCatching { activityOf(context) }.getOrNull()
+
         fun activityOf(context: Context): Activity {
             var at: Context = context
             while (at !is Activity) at = (at as? ContextWrapper)?.baseContext ?: throw IllegalArgumentException("a panel needs an activity")

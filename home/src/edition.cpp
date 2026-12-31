@@ -32,7 +32,7 @@ QStringList CommandOf(const QJsonValue& value) {
 
 Edition::Command NamedCommand(const QJsonObject& object) {
     return {object.value(QStringLiteral("label")).toString(), CommandOf(object.value(QStringLiteral("command"))),
-            object.value(QStringLiteral("question")).toString()};
+            object.value(QStringLiteral("question")).toString(), object.value(QStringLiteral("button")).toString()};
 }
 
 QString PlayedKey(const QString& path, const QString& group = QStringLiteral("played/")) {
@@ -52,6 +52,15 @@ Edition ParseEdition(const QJsonObject& root) {
     out.name = root.value(QStringLiteral("name")).toString(out.name);
     out.reading = root.value(QStringLiteral("reading")).toBool(true);
     out.music = NamedCommand(root.value(QStringLiteral("music")).toObject());
+    for (const QJsonValue& value : root.value(QStringLiteral("tabs")).toArray()) {
+        const Edition::Command command = NamedCommand(value.toObject());
+        if (!command.label.isEmpty() && !command.command.isEmpty()) {
+            out.tabs.append(command);
+        }
+    }
+    if (out.tabs.isEmpty() && !out.music.label.isEmpty() && !out.music.command.isEmpty()) {
+        out.tabs.append(out.music);
+    }
     for (const QJsonValue& value : root.value(QStringLiteral("power")).toArray()) {
         const Edition::Command command = NamedCommand(value.toObject());
         if (!command.label.isEmpty() && !command.command.isEmpty()) {

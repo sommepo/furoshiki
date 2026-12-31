@@ -26,7 +26,32 @@ struct DiscMark {
     int number = 0;
 };
 
-/// The mark at or after `from`: "(Disc 2)", "(disk 2)", "(CD2)", "(Disc 1 of 3)".
+/// The end of the names in brackets that say again which disc it is, from `at`: "(Disk C)" and
+/// "(System Disk)" after "(Disk 3 of 9)", as floppy sets have them.
+std::size_t AfterDiscNames(std::string_view text, std::size_t at) {
+    for (;;) {
+        std::size_t open = at;
+        while (open < text.size() && IsSpace(text[open])) {
+            ++open;
+        }
+        const std::size_t close = open < text.size() && text[open] == '(' ? text.find(')', open) : std::string_view::npos;
+        if (close == std::string_view::npos) {
+            return at;
+        }
+        const std::string name = Text::Lower(text.substr(open + 1, close - open - 1));
+        const auto ends = [&](std::string_view word) {
+            return name.size() >= word.size() && name.compare(name.size() - word.size(), word.size(), word) == 0;
+        };
+        const bool lettered = name.size() == 6 && (name.starts_with("disk ") || name.starts_with("disc "));
+        if (!lettered && !ends(" disk") && !ends(" disc")) {
+            return at;
+        }
+        at = close + 1;
+    }
+}
+
+/// The mark at or after `from`: "(Disc 2)", "(disk 2)", "(CD2)", "(Disc 1 of 3)", "(Disk 3 of 9)(Disk C)",
+/// and "(Disk C)" for the third disk.
 DiscMark FindMark(std::string_view text, std::size_t from) {
     for (std::size_t open = text.find('(', from); open != std::string_view::npos; open = text.find('(', open + 1)) {
         std::size_t at = open + 1;
@@ -57,7 +82,17 @@ DiscMark FindMark(std::string_view text, std::size_t from) {
         spaces();
         const std::string_view number = digits();
         if (number.empty()) {
-            continue;
+            // A letter is a floppy's ("Disk"): a CD's "(Disc A)" is a name.
+            const bool floppy = Text::Lower(text.substr(open + 1, 5)) == "disk ";
+            const char letter = floppy && at + 1 < text.size() && text[at + 1] == ')' ? Text::Lower(text.substr(at, 1))[0] : ' ';
+            if (letter < 'a' || letter > 'z') {
+                continue;
+            }
+            DiscMark mark{open, at + 2, letter - 'a' + 1};
+            while (mark.begin > from && IsSpace(text[mark.begin - 1])) {
+                --mark.begin;
+            }
+            return mark;
         }
         if (const std::size_t kept = at; !(spaces() && word("of") && spaces() && !digits().empty())) {
             at = kept;
@@ -65,7 +100,7 @@ DiscMark FindMark(std::string_view text, std::size_t from) {
         if (at >= text.size() || text[at] != ')') {
             continue;
         }
-        DiscMark mark{open, at + 1, 0};
+        DiscMark mark{open, AfterDiscNames(text, at + 1), 0};
         while (mark.begin > from && IsSpace(text[mark.begin - 1])) {
             --mark.begin;
         }

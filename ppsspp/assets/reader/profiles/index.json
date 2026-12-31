@@ -3,6 +3,33 @@
   "system": "psp",
   "scripts": [
     {
+      "id": "NPJH50247",
+      "title": "Fate/EXTRA",
+      "reads": "Completed story paragraphs and portrait dialogue with names. Excludes choices and combat.",
+      "version": "NPJH50247 590929EE",
+      "api": 1,
+      "script_api": 1,
+      "file": "NPJH50247.lua",
+      "size": 3113,
+      "sha256": "c1f107f2a00b835f209fb007146f80b056152c5b788937f3dd779d52e0237158"
+    },
+    {
+      "id": "NPJH50329",
+      "title": "ペルソナ２ 罪 (Persona 2: Innocent Sin)",
+      "reads": "Story dialogue and speakers",
+      "version": "Japanese PSP release NPJH-50329",
+      "api": 1,
+      "script_api": 1,
+      "file": "NPJH50329.lua",
+      "size": 2628,
+      "sha256": "f441115f89c94a14f7f0ee3f74486556ee8ef57b385466947446efaa32d96511",
+      "names": {
+        "file": "names-persona-2-innocent-sin.zip",
+        "size": 16011,
+        "sha256": "96473b1fcaab2f3e9f9f1ab3503ced731652f89e17f0008f546b8ceef47d84f3"
+      }
+    },
+    {
       "id": "NPJH50372",
       "title": "ダンガンロンパ 希望の学園と絶望の高校生 (Danganronpa)",
       "reads": "Story dialogue, investigation talk, tutorial, and speakers",
@@ -14,8 +41,8 @@
       "sha256": "c7b780ef935fbee53ef5f017cc9ac0f3c1c677612b50ec9cba5a889f615ce4e1",
       "names": {
         "file": "names-danganronpa.zip",
-        "size": 10502,
-        "sha256": "123d3c3bc95c11140dc96704d1160c398a5308e6acec705c8a6544ec3790e39a"
+        "size": 16169,
+        "sha256": "e65c84635d33fdb5094e853b1e506e2c5d7c4874f69ada289d43224a24ccb100"
       }
     },
     {
@@ -30,8 +57,8 @@
       "sha256": "bbacce3ef4d51e624a96e1951083aa4020db3e38cc58174ce44463940840a835",
       "names": {
         "file": "names-tokimeki-memorial.zip",
-        "size": 5074,
-        "sha256": "c7363804d9ce6b40c544624135a6e546e10209df0e6b43ef3b5a214d22aa321b"
+        "size": 6946,
+        "sha256": "12d457683e44fe84347dd9faabfed2b2668df09c8926e3f782928b5b97b0f8e9"
       }
     },
     {
@@ -51,6 +78,49 @@
       }
     },
     {
+      "id": "ULJM05266",
+      "title": "フェイト/タイガーころしあむ (Fate/Tiger Colosseum)",
+      "reads": "Story mode speech balloons. No scrolling introduction or battle UI.",
+      "version": "ULJM05266 1.01 F0E70D3D",
+      "api": 1,
+      "script_api": 1,
+      "file": "ULJM05266.lua",
+      "size": 2098,
+      "sha256": "5b06eab6e2bb3ef1e2acfb921beaa6617a389ce50fa9ba0e9407c1b5d8b7f95d"
+    },
+    {
+      "id": "ULJM05422",
+      "title": "ペルソナ (Persona)",
+      "reads": "Dialogue, speakers, narration in the message window and choices",
+      "version": "Japanese PSP UMD ULJM-05422",
+      "api": 1,
+      "script_api": 1,
+      "file": "ULJM05422.lua",
+      "size": 3424,
+      "sha256": "b01bee1ea9b866f5577cc6abca512f9bba5da7c1d31e9ba81d1ff4085f359986",
+      "names": {
+        "file": "names-persona.zip",
+        "size": 10037,
+        "sha256": "c1d95b22636c620ade357dbe70629bc734ae2a6c13b76b4f03bed491f8a371a7"
+      }
+    },
+    {
+      "id": "ULJM05456",
+      "title": "Koutetsu no Girlfriend Tokubetsu-hen Portable",
+      "reads": "Voiced subtitles and their speakers. Excludes movies, choices and unscripted speech.",
+      "version": "ULJM05456 1.01, 95868132",
+      "api": 1,
+      "script_api": 1,
+      "file": "ULJM05456.lua",
+      "size": 1575,
+      "sha256": "4af1faee43a4b874dc8957b78f25f615719c99652742c006e8eb227ddeb5765c",
+      "names": {
+        "file": "names-girlfriend-of-steel-special.zip",
+        "size": 7106,
+        "sha256": "62a78f9d64d506b41d03da5d86fdaf5148610e6008ffb04188fde6febfeb6d7f"
+      }
+    },
+    {
       "id": "ULJM05603",
       "title": "My Merry May with be",
       "reads": "Dialogue, narration, speakers, and choices",
@@ -62,8 +132,8 @@
       "sha256": "9f8a6b984dfc9060e904b1fc65626eb891caba3aad389b2a6da4f6976de04ae8",
       "names": {
         "file": "names-my-merry-may.zip",
-        "size": 4962,
-        "sha256": "9c77a06c8a3b62dc927e9ec95a006b451594a7931ed27a2ac5569754435569d2"
+        "size": 7159,
+        "sha256": "9c01dba29ca4b4fe5d378ec5226aed32b6fc3869ce1b421d2e9930f2c7fc9451"
       }
     },
     {
@@ -78,8 +148,8 @@
       "sha256": "60c505bce343e600e4b3d3fb8c028b2e7b7e579d9bddc79f63b593ba896e9cd5",
       "names": {
         "file": "names-corpse-party.zip",
-        "size": 10972,
-        "sha256": "be01ebd1eb28dbf0cbe0a266939ded3c2510add187e15b37e11bc8440414d935"
+        "size": 17401,
+        "sha256": "f8d5bd298d1d057ef586e68b0be21a0f45dbbaf3590d69a479f3cb85175d41f5"
       }
     },
     {
@@ -94,8 +164,8 @@
       "sha256": "655cad4e436317bf63cea8dde6db6c56ee4541f0e9b8a2ae1330d00b2c18872c",
       "names": {
         "file": "names-da-capo.zip",
-        "size": 7033,
-        "sha256": "ada4853f6aaa87d8fa9517d0b69611163987e8133cbab8c91b923b71bb136a38"
+        "size": 11672,
+        "sha256": "609a791dda99c0fa712b9f4f7ed11e6f38b6a5290687c102ac57f9ff9b080e1e"
       }
     },
     {
@@ -110,9 +180,20 @@
       "sha256": "c05bda5845b8a311a55a0869d75dcea5979a801b4ed2e9a56e8e9faa3cddf219",
       "names": {
         "file": "names-da-capo-ii.zip",
-        "size": 9162,
-        "sha256": "79cd749035984d90c42188bec03c1fd29b19fc2f43fc9a68587ca476e9b367fa"
+        "size": 15109,
+        "sha256": "aaadc88d6b84461ed7dc21bf9d83eaeecf6a405ec25a8a2972c2c3337fe227be"
       }
+    },
+    {
+      "id": "ULJM05774",
+      "title": "戦極姫２・嵐 ～百華、戦乱辰風の如く～ (Sengoku Hime 2)",
+      "reads": "Event dialogue, speaker and narration. No strategy interface or choices.",
+      "version": "ULJM05774 1.03 121004D3",
+      "api": 1,
+      "script_api": 1,
+      "file": "ULJM05774.lua",
+      "size": 1735,
+      "sha256": "af5404f0c017bf1418f1fdbc28090a9686e191ecd19fd3725c58e46a499fe172"
     },
     {
       "id": "ULJM05821",
@@ -126,8 +207,8 @@
       "sha256": "1bdfb3923a97b23507ad85779e12dcc37267014adb7ff6243baabc0676c16ce3",
       "names": {
         "file": "names-chaos-head-love-chu-chu.zip",
-        "size": 4992,
-        "sha256": "9a8b2458b6d2cae595d4b4cdce2ecf7685b559494e6912fa2d3544b172e8d29f"
+        "size": 8598,
+        "sha256": "17d7f71e0956e6f28ddd235c938872e58d24cba4c21ed444dc86ee317161a099"
       }
     },
     {
@@ -142,8 +223,8 @@
       "sha256": "64b13843e359f47acfb4275857299634b3be4ea07e5832282ea9fa81aa1b826c",
       "names": {
         "file": "names-steins-gate.zip",
-        "size": 9780,
-        "sha256": "fd0a6fe8ead160140bfd06809f2d88d08ee4e4e5ff19932af480fca6411cb54c"
+        "size": 15659,
+        "sha256": "6be1f2707c9e1393597765e125c1aaca41a39b8303a8c0c0f5cd7c51854a12c0"
       }
     },
     {
@@ -158,8 +239,51 @@
       "sha256": "b20762f076fd73ff16ff033a10846997f6c62719b15c38e3cd47b26f2ad71ee3",
       "names": {
         "file": "names-corpse-party-book-of-shadows.zip",
-        "size": 9906,
-        "sha256": "e98709f1afa2437a1048f814a6ba6769d88716d698a032100daa7e6dff9dceb3"
+        "size": 16458,
+        "sha256": "d757704f81b16c02114c8be4ceda8f8c266885eccc1b3f1afd35deb7e68030e4"
+      }
+    },
+    {
+      "id": "ULJM06004",
+      "title": "戦極姫３ ～天下を切り裂く光と影～ (Sengoku Hime 3)",
+      "reads": "Event dialogue, speaker and narration. No strategy interface or choices.",
+      "version": "ULJM06004 1.02 C9ABBD4A",
+      "api": 1,
+      "script_api": 1,
+      "file": "ULJM06004.lua",
+      "size": 1729,
+      "sha256": "0176f70a87f21798f419285c350743cdb6b75eb81feb1479268e26e0dc1a0f60"
+    },
+    {
+      "id": "ULJM06081",
+      "title": "ペルソナ２ 罰 (Persona 2: Eternal Punishment)",
+      "reads": "Story dialogue and speakers",
+      "version": "Japanese PSP UMD ULJM-06081",
+      "api": 1,
+      "script_api": 1,
+      "file": "ULJM06081.lua",
+      "size": 2630,
+      "sha256": "e1423a0354b4907f460a73cae08fad233ca23048813169b278779303dfe5a361",
+      "names": {
+        "file": "names-persona-2-eternal-punishment.zip",
+        "size": 17770,
+        "sha256": "e02f452c423c5af9d5633e769712253006b6ac80de0899bf3ce8110196af30be"
+      }
+    },
+    {
+      "id": "ULJM06107",
+      "title": "Dies irae ~Amantes amentes~",
+      "reads": "Prologue narration and furigana. Speaker plates and choices untested.",
+      "version": "Disc 1 ULJM06107 1.02 BFD27510",
+      "api": 1,
+      "script_api": 1,
+      "file": "ULJM06107.lua",
+      "size": 3356,
+      "sha256": "fa9c46b65f31bbbbe5654d8f3c70ace2c1412cf7b859bdf37645d10c0adc3150",
+      "names": {
+        "file": "names-dies-irae.zip",
+        "size": 17801,
+        "sha256": "f8f71154731ce31e107e3d4138bc8daae9aa9164663e988d5cef0994113d32f0"
       }
     },
     {
@@ -174,8 +298,8 @@
       "sha256": "893f11dedad43b30dbb5586678b3b2411b1e981f86eb33da0a0645c40d95f4b2",
       "names": {
         "file": "names-dunamis15.zip",
-        "size": 5912,
-        "sha256": "49d571623fc1de69cf11d8870ffb1fbbf87a6932bb2811f42cca52df46e66691"
+        "size": 7280,
+        "sha256": "37e3eb15aab6a9faa133a716af6d34b5b68ef78fdcbc435c8c227765618020e9"
       }
     },
     {
@@ -190,8 +314,8 @@
       "sha256": "9c9971a80d2f45bb9ebdd88cf3208a7830ff42c3b1fb1e9d428427732919a8e6",
       "names": {
         "file": "names-grisaia-no-kajitsu.zip",
-        "size": 11230,
-        "sha256": "e4257f5851a2f362b673e91b4379c4f928e9e1de1bac78b4a5bda27363f82762"
+        "size": 15201,
+        "sha256": "31bfdc8df073aacbdcae8815da35cfb450faf0449e8b88773f7300b309194972"
       }
     },
     {
@@ -206,9 +330,20 @@
       "sha256": "bc62d37116b61e7f4a416d2ebb050c4a722f4fbe58a6e139e1c2d3d353b4b950",
       "names": {
         "file": "names-grisaia-no-kajitsu.zip",
-        "size": 11230,
-        "sha256": "e4257f5851a2f362b673e91b4379c4f928e9e1de1bac78b4a5bda27363f82762"
+        "size": 15201,
+        "sha256": "31bfdc8df073aacbdcae8815da35cfb450faf0449e8b88773f7300b309194972"
       }
+    },
+    {
+      "id": "ULJM06330",
+      "title": "戦極姫４ ～争覇百計、花守る誓い～ (Sengoku Hime 4)",
+      "reads": "Event dialogue, speaker and narration. No strategy interface or choices.",
+      "version": "ULJM06330 1.04 6192F559",
+      "api": 1,
+      "script_api": 1,
+      "file": "ULJM06330.lua",
+      "size": 1743,
+      "sha256": "921db914c5b8c45a201bfcfc7c70b8758f4a3f38850a139a7f1a4cb6dbc5019c"
     },
     {
       "id": "ULJM06390",
@@ -222,8 +357,8 @@
       "sha256": "2172b69cfee93a2afcb9cd093279a6c29ac13ae088d3f1c6f8743065c987649b",
       "names": {
         "file": "names-flowers.zip",
-        "size": 3313,
-        "sha256": "b4e48819aa6731d832f60521c5c4a04778f1b032ba0747b3d375172c17af3a69"
+        "size": 4750,
+        "sha256": "2591bdb5aeffbee8559884ba389a95b1376413c4b61f44eff26410c1d3f03531"
       }
     },
     {
@@ -238,8 +373,8 @@
       "sha256": "d52f832d33371cb346fc181297eb82e118107bfcc632eb9a6190b29310463482",
       "names": {
         "file": "names-428-shibuya.zip",
-        "size": 19466,
-        "sha256": "e70b9f6a6d929df11f379f1a26c56c836f9b1121cfb8dd313c7b984f17781b20"
+        "size": 20317,
+        "sha256": "9fef8689446a9a20bad60a224716ecc77844f2ed06d40de56a7414380cdb96b6"
       }
     }
   ]

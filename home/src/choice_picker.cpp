@@ -78,8 +78,8 @@ ChoicePicker::ChoicePicker(QWidget* over, const QString& title_, const QStringLi
                            const Colours& colours_, std::function<void(int)> picked_,
                            std::function<void(int)> focused_, const QString& note_)
     // None in use (-1, a list of actions): no mark, the first in hand.
-    : QWidget(over), title(title_), note(note_), choices(choices_), now(now_ < 0 ? -1 : std::min(now_, std::max(0, static_cast<int>(choices_.size()) - 1))),
-      chosen(std::max(now, 0)), colours(colours_), picked(std::move(picked_)), focused(std::move(focused_)) {
+    : QWidget(over), title(title_), chosen(std::clamp(now_, 0, std::max(0, static_cast<int>(choices_.size()) - 1))), colours(colours_), note(note_),
+      choices(choices_), now(now_ < 0 ? -1 : chosen), picked(std::move(picked_)), focused(std::move(focused_)) {
     Scale = colours.scale > 0 ? colours.scale : 1;
     setObjectName(QStringLiteral("choice-picker"));
     setGeometry(over->rect());
@@ -413,6 +413,10 @@ bool ChoicePicker::Key(int key) {
 }
 
 void ChoicePicker::keyPressEvent(QKeyEvent* event) {
+    if (event->spontaneous() && KeysUsed()) {
+        KeysUsed()();
+        update();
+    }
     Key(event->key());
 }
 
@@ -437,7 +441,7 @@ void ChoicePicker::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void ChoicePicker::mousePressEvent(QMouseEvent* event) {
-    if (event->button() == Qt::RightButton || !Card().contains(event->position())) {
+    if (event->button() == Qt::RightButton || event->button() == Qt::BackButton || !Card().contains(event->position())) {
         Leave(); // a click outside: as it was
         return;
     }
@@ -455,8 +459,7 @@ void ChoicePicker::wheelEvent(QWheelEvent* event) {
     }
 }
 
-void ChoicePicker::paintEvent(QPaintEvent*) {
-    QPainter p(this);
+void ChoicePicker::PaintGround(QPainter& p, const QRectF& card) {
     p.setRenderHint(QPainter::Antialiasing);
     p.setRenderHint(QPainter::TextAntialiasing);
     const qint64 t = clock.elapsed();
@@ -472,7 +475,6 @@ void ChoicePicker::paintEvent(QPaintEvent*) {
     }
 
     // The card rises a little into place.
-    const QRectF card = Card();
     p.translate(0, (1 - shown) * (Beside() ? -5 : 14) * Scale);
     QPainterPath outline;
     const double round = (Beside() ? 8 : 12) * Scale;
@@ -487,7 +489,6 @@ void ChoicePicker::paintEvent(QPaintEvent*) {
     p.setPen(QPen(WithAlpha(colours.rule, 0.8), 1));
     p.drawPath(outline);
 
-    // The title, a note if given, and a rule under each.
     if (!Beside()) {
         p.setFont(colours.title);
         p.setPen(colours.dim);
@@ -495,7 +496,29 @@ void ChoicePicker::paintEvent(QPaintEvent*) {
                    title.toUpper());
         p.fillRect(QRectF(card.left() + Side(), card.top() + Head() - 1, card.width() - 2 * Side(), 1), colours.rule);
     }
+}
 
+void ChoicePicker::PaintFoot(QPainter& p, const QRectF& card, const QString& keys, bool as_given) {
+    p.setFont(colours.title);
+    p.setPen(WithAlpha(colours.dim, 0.8));
+    const QString pad_foot = !as_given && PadFoot() ? PadFoot()() : QString();
+    p.drawText(QRectF(card.left() + Side(), card.bottom() - Foot(), card.width() - 2 * Side(), Foot()), Qt::AlignLeft | Qt::AlignVCenter,
+               pad_foot.isEmpty() ? keys : pad_foot);
+}
+
+void ChoicePicker::Animate() {
+    if (!frames.isActive()) {
+        frames.start();
+    }
+    update();
+}
+
+void ChoicePicker::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    const QRectF card = Card();
+    PaintGround(p, card);
+
+    // A note if given, and a rule under it.
     const double note_h = NoteHeight(card.width());
     if (note_h > 0) {
         QFont note_font = colours.row;
@@ -573,14 +596,9 @@ void ChoicePicker::paintEvent(QPaintEvent*) {
         p.fillPath(bar, WithAlpha(colours.dim, 0.6));
     }
 
-    if (Beside()) {
-        return;
+    if (!Beside()) {
+        PaintFoot(p, card, QStringLiteral("ENTER SELECT · ESC BACK"));
     }
-    p.setFont(colours.title);
-    p.setPen(WithAlpha(colours.dim, 0.8));
-    const QString pad_foot = PadFoot() ? PadFoot()() : QString();
-    p.drawText(QRectF(card.left() + Side(), card.bottom() - Foot(), card.width() - 2 * Side(), Foot()), Qt::AlignLeft | Qt::AlignVCenter,
-               pad_foot.isEmpty() ? QStringLiteral("ENTER SELECT · ESC BACK") : pad_foot);
 }
 
 } // namespace Home

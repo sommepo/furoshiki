@@ -36,5 +36,8 @@ jobs:
           python3 tools/replay.py
       - name: Desktop app
         run: home/tools/build-desktop.sh
+      # The program links the system's own PulseAudio client, which the runner does not have.
+      - name: Sound library for the tests
+        run: sudo apt-get update -q && sudo apt-get install -y -q libpulse0
       - name: Desktop app tests
         run: home/tools/run-desktop.sh reader-home-tests

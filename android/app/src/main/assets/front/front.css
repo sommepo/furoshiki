@@ -49,6 +49,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   border-bottom: 1px solid var(--rule);
   font: max(12px, calc(11 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase;
 }
+#tab { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#right { flex: none; white-space: nowrap; }
 #tab-text { color: var(--ink); }
 #tab-text i { font-style: normal; color: var(--muted); }
 #clock { color: var(--ink); }
@@ -89,8 +91,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
 /* A text that must be read whole (the first screen, what a scan counts as a game), and a console's missing BIOS. */
-#sub.long, body.lower #sub.long { -webkit-line-clamp: 14; }
-#sub.need, #stage-own.need, body.lower #sub.need { color: var(--ink); -webkit-line-clamp: 6; }
+#sub.long { -webkit-line-clamp: 14; }
+#sub.need, #stage-own.need { color: var(--ink); -webkit-line-clamp: 6; }
 /* Jiten's difficulty badge and the title's words, under its name (home/src/jiten.cpp draws the same). */
 #jiten {
   margin-top: calc(8 * var(--s));
@@ -331,73 +333,10 @@ body.two .row { min-height: calc(46 * var(--s)); }
 body.two .row .name { font-size: max(12px, calc(17 * var(--s))); }
 
 #before, #after { display: none; }
-#away { display: none; }
-
-/* ---- The second display's page (#lower): the title in hand, its cover large, keys for a thumb ---- */
-body.lower #list, body.lower .lr { display: none; }
-body.lower #sheet { padding: calc(20 * var(--s)) calc(28 * var(--s)) calc(12 * var(--s)); }
-body.lower #main, body.lower #main.shelf { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); padding: calc(20 * var(--s)) 0 calc(14 * var(--s)); }
-body.lower #main #card, body.lower #main.shelf #card {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: calc(12 * var(--s)) calc(24 * var(--s));
-  align-content: stretch; height: 100%;
-}
-body.lower #art { grid-column: 1; grid-row: 1 / 3; align-self: start; min-height: 0; max-height: 100%; flex: none; }
-body.lower #main.shelf #art { width: auto; height: auto; max-width: calc(250 * var(--s)); max-height: 100%; display: block; }
-body.lower #main.shelf #art:not(.boxed), body.lower #main:not(.shelf) #art { display: none; }
-body.lower #main.shelf #cover { max-height: calc(290 * var(--s)); }
-body.lower #card-text { grid-column: 2; grid-row: 1; }
-body.lower #figures { grid-column: 2; grid-row: 2; font-size: max(12px, calc(13 * var(--s))); }
-body.lower #card:not(.boxed) #card-text, body.lower #card:not(.boxed) #figures { grid-column: 1 / 3; }
-body.lower #main:not(.shelf) #card-text::after {
-  content: attr(data-value); display: block; margin-top: calc(14 * var(--s));
-  font: calc(26 * var(--s)) var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink);
-}
-body.lower #title { font-size: calc(28 * var(--s)); -webkit-line-clamp: 3; }
-body.lower #sub { font-size: max(12px, calc(14 * var(--s))); -webkit-line-clamp: 4; }
-/* One row of keys, always: the one that acts wide, the others beside it. */
-body.lower #card .keys { grid-column: 1 / 3; grid-row: 3; display: flex; flex-wrap: nowrap; gap: calc(10 * var(--s)); margin: 0; }
-body.lower #go { flex: 1 0 auto; min-width: max-content; min-height: calc(68 * var(--s)); padding: 0 calc(20 * var(--s)); font-size: max(12px, calc(15 * var(--s))); }
-body.lower #also { flex: 0 1 auto; min-width: 0; min-height: calc(68 * var(--s)); padding: 0 calc(16 * var(--s)); font-size: max(12px, calc(11 * var(--s))); }
-body.lower #before, body.lower #after {
-  display: block; flex: 0 0 calc(68 * var(--s)); min-height: calc(68 * var(--s));
-  border: 1px solid var(--rule); font: calc(22 * var(--s)) var(--mono); color: var(--ink);
-}
-body.lower #before[hidden], body.lower #after[hidden], body.lower #go[hidden], body.lower #also[hidden] { display: none; }
-body.lower #before:active, body.lower #after:active { transform: scale(.95); }
-body.lower #foot { padding-top: calc(6 * var(--s)); }
-body.lower #tabs { flex-wrap: wrap; overflow: visible; gap: 0 calc(2 * var(--s)); }
-body.lower #tabs button { min-height: calc(44 * var(--s)); padding: 0 calc(13 * var(--s)); font-size: max(12px, calc(11.5 * var(--s))); }
-
-/* With something else in front on the first display: the clock, the device, the way back. */
-body.lower.away #head, body.lower.away #main, body.lower.away #foot { display: none; }
-body.lower.away #away {
-  position: fixed; inset: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto;
-  padding: calc(20 * var(--s)) calc(28 * var(--s)) calc(24 * var(--s));
-}
-#away-head {
-  display: flex; justify-content: space-between; align-items: baseline;
-  padding-bottom: calc(12 * var(--s)); border-bottom: 1px solid var(--rule);
-  font: max(12px, calc(11 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
-}
-#away-clock { align-self: end; font: calc(118 * var(--s)) / 1 var(--display); letter-spacing: -.02em; }
-#away-date { margin: calc(12 * var(--s)) 0 calc(26 * var(--s)); font: max(12px, calc(13 * var(--s))) var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
-#away-keys { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: calc(12 * var(--s)) calc(22 * var(--s)); padding-top: calc(18 * var(--s)); border-top: 1px solid var(--rule); }
-#away-home {
-  grid-column: 1 / 3; min-height: calc(72 * var(--s));
-  background: var(--accent); color: var(--ground);
-  font: max(12px, calc(15 * var(--s))) var(--mono); letter-spacing: .16em; text-transform: uppercase;
-}
-#away-home:active, .dial button:active { transform: scale(.97); }
-.dial { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: calc(6 * var(--s)) 0; }
-.dial[hidden] { display: none; }
-.dial span { grid-column: 1 / 4; font: max(12px, calc(10.5 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-.dial b { text-align: center; font: calc(18 * var(--s)) var(--mono); font-weight: 400; letter-spacing: .06em; }
-.dial button { width: calc(64 * var(--s)); height: calc(60 * var(--s)); border: 1px solid var(--rule); font: calc(22 * var(--s)) var(--mono); color: var(--ink); }
 
 /* A game on the launcher's home screen; a title looked for. */
 #pin { justify-self: start; min-height: calc(34 * var(--s)); padding: 0 calc(14 * var(--s)); border: 1px solid var(--rule); font: max(12px, calc(10.5 * var(--s))) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
-#pin[hidden], body.lower #pin { display: none; }
+#pin[hidden] { display: none; }
 #pick-rows input[type=search] { width: 100%; min-height: calc(38 * var(--s)); background: none; border: 0; outline: 0; color: var(--ink); font: 500 max(12px, calc(16 * var(--s))) var(--text); }
 
 /* ---- Spines: Latin letters along the spine in the display face; a box's own spine where the build has it ---- */
@@ -415,7 +354,6 @@ body.square #main.shelf .row .name.latin { font-size: max(12px, calc(13 * var(--
 .far i { display: block; height: 100%; background: var(--ink); }
 #main.shelf #far { grid-column: 2; }
 #main:not(.shelf) #far { display: none; }
-body.lower #far { grid-column: 1 / 3; }
 
 /* ---- The stage: the title in hand as a page ---- */
 #stage { display: none; }
@@ -468,26 +406,19 @@ body.staged #stage {
 #stage-art { display: none; min-height: 0; align-items: center; }
 #stage-art.boxed { display: flex; }
 #stage-cover { display: block; max-height: 100%; max-width: min(42vw, calc(500 * var(--s))); }
-body.lower #stage { display: none !important; }
 /* Upright and near square: the cover is the shelf's; the stage is its words. */
 @media (orientation: portrait) { body.staged #stage { grid-template-columns: minmax(0, 1fr); } #stage-art.boxed { display: none; } }
 body.square.staged #stage-cover { max-width: 32vw; }
 
-/* The second display: the card fills the page, its keys along the foot, under the cover and never over it. */
-body.lower:not(.away) #main, body.lower:not(.away) #main.shelf { display: flex; }
-body.lower #main #card, body.lower #main.shelf #card { flex: 1 1 auto; min-width: 0; height: auto; max-height: none; min-height: 0; align-self: stretch; grid-template-rows: auto minmax(0, 1fr) auto auto; }
-body.lower #art { grid-row: 1 / 3; overflow: hidden; }
-body.lower #main.shelf #art { max-height: none; height: 100%; }
-body.lower #main.shelf #cover { max-height: 100%; max-width: calc(250 * var(--s)); object-fit: contain; }
-body.lower #far { grid-row: 3; }
-body.lower #card .keys { grid-row: 4; }
 
 /* ==== Motion (0.4.0): things arrive from where they come, the spine in hand opens, and the page
    is never quite still. Only transforms and opacity move, so the compositor does it all; with
    "remove animations" set on the device none of it runs. ==== */
-:root { --dir: 1; --ease: cubic-bezier(.2, .8, .2, 1); }
+/* What comes in takes --in and what goes out --out; it moves --rise. The same numbers are MOTION in
+   front.js and Motion.kt for the app's own windows. */
+:root { --dir: 1; --ease: cubic-bezier(.2, .8, .2, 1); --in: .22s; --out: .16s; --rise: 10; }
 @keyframes arrive { from { opacity: 0; transform: translate3d(calc(var(--dir) * 14 * var(--s)), 0, 0); } to { opacity: 1; transform: none; } }
-@keyframes rise { from { opacity: 0; transform: translate3d(0, calc(10 * var(--s)), 0); } to { opacity: 1; transform: none; } }
+@keyframes rise { from { opacity: 0; transform: translate3d(0, calc(var(--rise) * var(--s)), 0); } to { opacity: 1; transform: none; } }
 @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @keyframes drift { from { transform: scale(1) translate3d(0, 0, 0); } to { transform: scale(1.022) translate3d(0, calc(-3 * var(--s)), 0); } }
 @keyframes sweep { 0% { transform: translateX(-120%); } 55%, 100% { transform: translateX(320%); } }
@@ -502,10 +433,16 @@ body.lower #card .keys { grid-row: 4; }
 #stage.fresh-page .fact:nth-child(2) { animation-delay: 30ms; } #stage.fresh-page .fact:nth-child(3) { animation-delay: 60ms; }
 #stage.fresh-page .fact:nth-child(4) { animation-delay: 90ms; } #stage.fresh-page .fact:nth-child(5) { animation-delay: 120ms; }
 #stage.fresh-page .fact:nth-child(n+6) { animation-delay: 150ms; }
-#pick-box { animation: rise .2s var(--ease); }
+#pick-box { animation: rise var(--in) var(--ease); }
+/* A panel goes the way it came: hidden for the page, drawn until it has gone (front.js, sink). */
+#pick { animation: come var(--in) ease-out; }
+#pick.leaving[hidden] { display: grid; pointer-events: none; animation: gone var(--out) ease-in both; }
+#pick.leaving #pick-box { animation: fall var(--out) ease-in both; }
+@keyframes gone { from { opacity: 1; } to { opacity: 0; } }
+@keyframes fall { from { transform: none; } to { transform: translate3d(0, calc(var(--rise) * var(--s)), 0); } }
 #tabs button { transition: color .18s, border-color .18s; }
-#go, #stage-go, #away-home { transition: transform .12s var(--ease), filter .12s; }
-#go:active, #stage-go:active, #away-home:active { transform: scale(.96); filter: brightness(1.12); }
+#go, #stage-go { transition: transform .12s var(--ease), filter .12s; }
+#go:active, #stage-go:active { transform: scale(.96); filter: brightness(1.12); }
 #also, #pin, #before, #after, #stage .more button, .dial button { transition: transform .12s var(--ease), border-color .12s, color .12s; }
 #also:active, #pin:active, #before:active, #after:active, #stage .more button:active, .dial button:active { border-color: var(--ink); color: var(--ink); }
 .far i { transition: width .5s var(--ease); }
@@ -524,7 +461,7 @@ body.two #main.shelf .row.on.plated .plate { opacity: 1; animation: drift 16s ea
 body.two #main.shelf .row.on { transform: none; }
 
 /* Never quite still: the mark of the row in hand breathes, a cover drifts a hair, and now and
-   then a light passes over the key that acts. Not behind a game (the second display's away page). */
+   then a light passes over the key that acts. */
 .row.on::before { animation: breathe 4.2s ease-in-out infinite; }
 #main.shelf #cover.ready, #stage-art.boxed #stage-cover { animation: drift 18s ease-in-out infinite alternate; }
 #go, #stage-go { position: relative; overflow: hidden; }
@@ -533,11 +470,9 @@ body.two #main.shelf .row.on { transform: none; }
   background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--ground) 16%, transparent), transparent);
   animation: sweep 7s ease-in-out 2s infinite; pointer-events: none;
 }
-body.away *, body.away *::before, body.away *::after { animation: none !important; }
 /* Reduced motion (front.js, applyMotion). */
 .still *, .still *::before, .still *::after { animation: none !important; transition: none !important; }
 .still #go::after, .still #stage-go::after { display: none; }
-body.away #go::after { display: none; }
 body.two #main.shelf .row .plate.lying { height: auto; width: min(46vw, calc(520 * var(--s))); top: 0; bottom: 0; margin-top: auto; margin-bottom: auto; }
 /* ---- The controller mapping screen (map.js): the consoles along the top, the controller drawn at
  * the left, what each button does at the right; hairlines, the selected action's button the one
@@ -659,38 +594,6 @@ body.square .map-row { min-height: calc(44 * var(--s)); }
 #wiz-keys button { font: 500 calc(11 * var(--s)) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink); background: none; border: 1px solid var(--rule); padding: .8em 1.4em; }
 #wiz-keys button:disabled { opacity: .3; }
 
-/* Touch-oriented secondary display layout: hide cover artwork, show large tab buttons,
-   and render settings pages as tappable lists. */
-body.lower #art, body.lower #main.shelf #art { display: none !important; }
-body.lower #card-text, body.lower #figures, body.lower #card:not(.boxed) #card-text, body.lower #card:not(.boxed) #figures { grid-column: 1 / 3; }
-body.lower #foot { padding-top: calc(10 * var(--s)); }
-body.lower #tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(6 * var(--s)); overflow: visible; }
-body.lower #tabs button {
-  min-height: calc(46 * var(--s)); padding: 0 calc(4 * var(--s)); font-size: max(12px, calc(11 * var(--s))); letter-spacing: .12em;
-  border: 1px solid var(--rule); border-bottom: 1px solid var(--rule); color: var(--ink); text-align: center;
-}
-body.lower #tabs button.on { background: var(--accent); border-color: var(--accent); color: var(--ground); }
-body.lower #tabs button:active { transform: scale(.97); }
-body.lower.listed:not(.away) #main { flex-direction: column; gap: calc(8 * var(--s)); padding-top: calc(10 * var(--s)); }
-body.lower.listed #main #card { flex: none; grid-template-rows: auto auto; }
-body.lower.listed #sub, body.lower.listed #figures, body.lower.listed #file { display: none; }
-body.lower.listed #title { font-size: calc(18 * var(--s)); -webkit-line-clamp: 1; }
-body.lower.listed #go, body.lower.listed #also, body.lower.listed #before, body.lower.listed #after { min-height: calc(46 * var(--s)); }
-body.lower.listed #list { display: block; flex: 1 1 0; min-height: 0; overflow-y: auto; border: 0; padding: 0; background: none; scrollbar-width: none; }
-body.lower.listed #list::-webkit-scrollbar { display: none; }
-body.lower.listed #list .ac { display: none; }
-body.lower #rows { list-style: none; margin: 0; padding: 0; }
-body.lower .lrow {
-  display: flex; align-items: center; justify-content: space-between; gap: calc(12 * var(--s));
-  min-height: calc(44 * var(--s)); padding: 0 calc(12 * var(--s)); border-bottom: 1px solid var(--rule);
-  font-size: max(12px, calc(14 * var(--s))); color: var(--ink);
-}
-body.lower .lrow b { font: 500 max(12px, calc(10.5 * var(--s))) var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); text-align: right; }
-body.lower .lrow.on { box-shadow: inset calc(3 * var(--s)) 0 0 var(--accent); background: color-mix(in srgb, var(--ink) 7%, transparent); }
-body.lower .lrow:active { background: color-mix(in srgb, var(--ink) 14%, transparent); }
-body.lower #tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-body.lower:not(.listed) #sub { display: none; }
-body.lower #figures { overflow: hidden; }
 
 /* ---- Vertical side navigation rail for shelves and pages on dual-screen displays ---- */
 #add-game, #find-game { display: none; }
@@ -712,29 +615,6 @@ body.two #tabs button {
 }
 body.two #tabs button.on { border-left-color: var(--accent); background: var(--raised); }
 body.two #tabs .sep { margin: calc(8 * var(--s)) calc(12 * var(--s)); }
-/* The second display: the same rail at the left, for a thumb, and Add a game at its foot. */
-body.lower #sheet { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); padding-left: 0; column-gap: calc(26 * var(--s)); }
-body.lower #head { grid-column: 2; }
-body.lower #main { grid-column: 2; grid-row: 2; }
-body.lower #foot {
-  grid-column: 1; grid-row: 1 / 3; flex-direction: column; align-items: stretch; gap: 0;
-  width: calc(168 * var(--s)); margin: calc(-20 * var(--s)) 0 calc(-12 * var(--s)); padding: calc(14 * var(--s)) 0 calc(14 * var(--s));
-  border-top: 0; border-right: 1px solid var(--rule); background: color-mix(in srgb, var(--ground) 72%, #000);
-}
-body.lower #tabs { display: flex; flex: 1 1 auto; flex-direction: column; flex-wrap: nowrap; gap: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
-body.lower #tabs button {
-  flex: none; text-align: left; min-height: calc(31 * var(--s)); padding: 0 calc(16 * var(--s));
-  font-size: max(12px, calc(10.5 * var(--s))); letter-spacing: .14em; color: var(--muted); white-space: nowrap;
-  border: 0; border-left: calc(4 * var(--s)) solid transparent; background: none;
-}
-body.lower #tabs button.on { color: var(--ink); background: var(--raised); border-left-color: var(--accent); }
-body.lower #tabs .sep { margin: calc(7 * var(--s)) calc(16 * var(--s)); }
-body.lower #add-game {
-  display: block; flex: none; margin: calc(10 * var(--s)) calc(12 * var(--s)) 0; min-height: calc(46 * var(--s));
-  background: var(--accent); color: var(--ground); font: 500 max(12px, calc(11.5 * var(--s))) var(--mono); letter-spacing: .16em; text-transform: uppercase;
-}
-body.lower #add-game[hidden] { display: none; }
-body.lower #add-game:active { transform: scale(.97); }
 
 /* How a title is read, in its spine's corner: its script (a tick), OCR with an area (glasses), or
    OCR still to set up (a question mark). Small, in the theme's own colours. */
@@ -756,7 +636,6 @@ body.lower #add-game:active { transform: scale(.97); }
  * (front.js, setInList); pressing A or Right enters the row list. */
 body.rail #main:not(.shelf) .row.on::before { opacity: .25; animation: none; }
 body.rail #main:not(.shelf) .row.on, body.rail #main:not(.shelf) .row.on .side { color: inherit; }
-body.lower:not(.away) #status { display: none; }
 
 /* Explanatory note displayed below the picker dialog title (e.g. setup steps). */
 #pick-note { white-space: pre-line; margin: 0; padding: calc(14 * var(--s)) calc(18 * var(--s)); font: 500 max(12px, calc(14 * var(--s)))/1.45 var(--text); color: var(--ink); border-bottom: 1px solid var(--rule); max-width: calc(620 * var(--s)); }
@@ -778,15 +657,11 @@ body:not(.two):not(.lower) #add-game {
   border: 1px solid var(--rule); color: var(--ink); letter-spacing: .1em; text-transform: inherit; white-space: nowrap;
 }
 body:not(.two):not(.lower) #add-game[hidden] { display: none; }
-/* The search for a game, beside it; on the second display above it. */
+/* The search for a game, beside it. */
 #find-game svg { display: block; width: calc(17 * var(--s)); height: calc(17 * var(--s)); min-width: 17px; min-height: 17px; }
 body:not(.two):not(.lower) #find-game:not([hidden]) {
   display: grid; place-items: center; flex: none; min-height: calc(34 * var(--s)); min-width: max(40px, calc(38 * var(--s)));
   color: var(--muted); border: 1px solid var(--rule);
-}
-body.lower #find-game:not([hidden]) {
-  display: grid; place-items: center; flex: none; margin: calc(10 * var(--s)) calc(12 * var(--s)) 0; min-height: calc(38 * var(--s));
-  color: var(--ink); border: 1px solid var(--rule);
 }
 #find-game:active { transform: scale(.97); }
 #pick-rows li.none { color: var(--muted); }
@@ -1020,8 +895,7 @@ body.square #main.shelf .row .name.latin {
 #main.shelf .row.on::before { left: 0; right: auto; top: 1px; bottom: 1px; width: 3px; height: auto; }
 
 /* Corner registration ticks on the active cover plate (Chamfer detail). */
-#main.shelf #art.boxed,
-body.lower #main.shelf #art.boxed {
+#main.shelf #art.boxed {
   position: relative;
   padding: calc(4 * var(--s));
   background:
@@ -1045,7 +919,6 @@ body:not(.lower) #sheet { padding-left: calc(28 * var(--s)); }
   width: calc(max(40px, 44 * var(--s)) + env(safe-area-inset-left)); padding-left: env(safe-area-inset-left);
   border-right: 1px solid var(--rule);
 }
-body.lower #rail { display: none; }
 #rail button {
   flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center;
   border-top: 1px solid var(--rule); color: var(--muted); position: relative; z-index: 1;
@@ -1160,6 +1033,14 @@ body.tall .sruler span:last-of-type { text-indent: -26px; }
 body.tall .slabels { font-size: 8.5px; letter-spacing: .04em; gap: 2px; }
 body.tall .slabels span { text-align: center; }
 body.tall .snum { font-size: calc(30 * var(--s)); }
+/* A figure and its words are never wider than their column, at any text size. */
+.stile { container-type: inline-size; }
+#stats .stile:not(.setting) .snum { font-size: min(calc(34 * var(--s)), 15.5cqw); }
+#stats .stile.narrow .snum { font-size: min(calc(34 * var(--s)), 24cqw); }
+#stats .stile:not(.setting) :is(.shead, .sfoot, .scap, .drum, .sgoal) { font-size: clamp(11px, 6.2cqw, calc(10.5 * var(--s))); letter-spacing: .06em; white-space: nowrap; }
+#stats .stile.narrow :is(.shead, .sfoot) { font-size: clamp(11px, 9cqw, calc(10.5 * var(--s))); }
+body.tall #stats .stile:not(.setting) :is(.shead, .sfoot) { gap: 4px; }
+body.tall #stats .stile:not(.setting) :is(.shead, .sfoot, .scap, .drum, .sgoal) { letter-spacing: 0; }
 .tw.fixed { width: calc(20 * var(--s)); }
 /* A goal being set on an upright phone: its tile the whole width, so the wheels and keys fit. */
 body.tall .stile.setting { grid-column: 1 / -1; padding-right: 0; }
@@ -1187,66 +1068,6 @@ body.two #main { grid-column: 1; }
 body.two #list { display: flex; flex-direction: column; }
 body.two #list #rows { flex: 1 1 0; min-height: 0; overflow-y: auto; }
 
-/* ---- The second display's own pages (front.js, Lower.page) ---- */
-body.lowpage #sheet { display: flex; flex-direction: column; padding: 0; }
-body.lowpage #sheet > :not(#lowpage):not(#away):not(#say) { display: none; }
-body.lowpage #lowpage { flex: 1 1 0; min-height: 0; }
-#lowpage { display: none; }
-body.lowpage #lowpage { display: flex; flex-direction: column; padding: max(calc(10 * var(--s)), env(safe-area-inset-top)) calc(22 * var(--s)) calc(14 * var(--s)); gap: calc(10 * var(--s)); }
-body.lowpage.away #lowpage { display: none; }
-.lhead { display: flex; justify-content: space-between; align-items: center; min-height: calc(30 * var(--s)); border-bottom: 1px solid var(--rule); font: max(11px, calc(8.5 * var(--s))) var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-.lhead .lclock { color: var(--ink); }
-.lgame { flex: 1 1 0; min-height: 0; display: flex; gap: calc(18 * var(--s)); padding-top: calc(4 * var(--s)); }
-.lcover { flex: none; width: auto; height: 100%; max-height: calc(250 * var(--s)); max-width: 42%; object-fit: contain; object-position: top; align-self: flex-start; border: 1px solid var(--rule); }
-.ltext { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: calc(9 * var(--s)); overflow: hidden; }
-.ltext h1 { margin: 0; font: 700 calc(24 * var(--s)) var(--text); line-height: 1.08; }
-.lown { font: 700 calc(11 * var(--s)) var(--text); color: var(--muted); margin-top: calc(-4 * var(--s)); }
-.lfig { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(8 * var(--s)) calc(12 * var(--s)); }
-.lfig div { display: flex; flex-direction: column; gap: calc(2 * var(--s)); min-width: 0; }
-.lfig dt { font: max(10px, calc(7.5 * var(--s))) var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-.lfig dd { margin: 0; font: 500 calc(11 * var(--s)) var(--mono); letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lfar { height: 2px; background: var(--rule); }
-.lfar i { display: block; height: 100%; background: var(--ink); }
-.llast { background: var(--raised); padding: calc(8 * var(--s)) calc(10 * var(--s)); }
-.llast span { font: max(10px, calc(7.5 * var(--s))) var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-.llast p { margin: calc(4 * var(--s)) 0 0; font: 700 calc(12 * var(--s)) var(--text); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.ldays { display: flex; align-items: center; gap: calc(5 * var(--s)); }
-.ldays span { font: max(10px, calc(7.5 * var(--s))) var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-right: calc(4 * var(--s)); }
-.ldays i { width: calc(6 * var(--s)); height: calc(6 * var(--s)); border-radius: 50%; background: var(--rule); }
-.ldays i.on { background: var(--ink); }
-.ldays i.hot { background: var(--accent); }
-.lkeys { display: flex; gap: calc(8 * var(--s)); }
-.lkeys button { flex: 1 1 0; min-height: calc(44 * var(--s)); border: 1px solid var(--rule); font: 400 max(12px, calc(10 * var(--s))) var(--display); letter-spacing: .06em; text-transform: uppercase; }
-.lkeys .lgo { flex: 2 1 0; background: var(--accent); border-color: var(--accent); color: var(--ground); font-size: max(13px, calc(12 * var(--s))); }
-/* A game's other keys take their label's width on one line, and its play key takes the rest. */
-.lkeys [data-r="backlog"], .lkeys [data-r="also"] { flex: 0 1 auto; padding: 0 calc(14 * var(--s)); white-space: nowrap; }
-/* The game page's button in the controller's hand (the first display's Neo game page). */
-.lkeys button.focus { outline: 2px solid var(--ink); outline-offset: calc(3 * var(--s)); }
-.lshelves { display: flex; align-items: center; gap: calc(10 * var(--s)); border-top: 1px solid var(--rule); padding-top: calc(8 * var(--s)); font: 400 max(12px, calc(10 * var(--s))) var(--display); letter-spacing: .06em; text-transform: uppercase; }
-.lshelves button { min-height: calc(40 * var(--s)); color: var(--muted); }
-.lshelves button:disabled { visibility: hidden; }
-.lshelves b { flex: 1 1 0; text-align: center; font-weight: 400; }
-.lshelves .ladd { border: 1px solid var(--rule); padding: 0 calc(12 * var(--s)); min-height: calc(32 * var(--s)); font: max(11px, calc(8 * var(--s))) var(--mono); letter-spacing: .12em; color: var(--ink); margin-left: calc(8 * var(--s)); }
-.lcap { font: max(11px, calc(8 * var(--s))) var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-top: calc(6 * var(--s)); }
-.lgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(7 * var(--s)); }
-.lgrid button { min-height: calc(46 * var(--s)); border: 1px solid var(--rule); color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(3 * var(--s)); font: 400 max(11px, calc(9.5 * var(--s))) var(--display); letter-spacing: .05em; text-transform: uppercase; }
-.lgrid button small { font: max(10px, calc(8 * var(--s))) var(--mono); letter-spacing: .1em; }
-.lgrid button.on { background: var(--ink); color: var(--ground); border-color: var(--ink); }
-.lwheels { flex: 1 1 0; display: flex; justify-content: center; align-items: center; gap: calc(5 * var(--s)); }
-.lw { display: flex; flex-direction: column; align-items: center; width: calc(46 * var(--s)); }
-.lw button { width: 100%; height: calc(30 * var(--s)); font: 500 calc(13 * var(--s)) var(--mono); color: var(--muted); }
-.lw b { width: 100%; height: calc(58 * var(--s)); display: flex; align-items: center; justify-content: center; font: 400 calc(28 * var(--s)) var(--display); background: var(--raised); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
-.lw.on b { outline: 3px solid var(--accent); outline-offset: -3px; }
-.lw.fixed { width: calc(30 * var(--s)); }
-.lw.fixed b { background: none; color: var(--muted); margin: calc(30 * var(--s)) 0; }
-.lsep { color: var(--muted); font-size: calc(20 * var(--s)); }
-.lsections { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(calc(62 * var(--s)), 1fr); gap: calc(7 * var(--s)); overflow-y: auto; }
-.lsections button { border: 1px solid var(--rule); display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: calc(8 * var(--s)) calc(10 * var(--s)); text-align: left; }
-.lsections b { font: 400 max(12px, calc(10 * var(--s))) var(--display); letter-spacing: .05em; text-transform: uppercase; }
-.lsections span { font: max(10px, calc(8 * var(--s))) var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.lsections button.on { background: var(--ink); color: var(--ground); border-color: var(--ink); }
-.lsections button.on span { color: var(--ground); opacity: .7; }
-.lshelves button, .lshelves .ladd { text-transform: uppercase; letter-spacing: inherit; }
 
 /* Fallbacks for WebView 109 (AYN Thor) where CSS color-mix() is unsupported. */
 @supports not (color: color-mix(in srgb, red 50%, blue)) {
@@ -1255,9 +1076,6 @@ body.lowpage.away #lowpage { display: none; }
   .row, #main.shelf .row, #main.shelf .row.pictured, body.square #main.shelf .row, body.two #main.shelf .row { border-bottom-color: var(--rule); }
   .row.on, #main.shelf .row.on { background: rgba(128, 128, 128, 0.12); }
   #pick { background: rgba(0, 0, 0, 0.78); }
-  body.lower .lrow.on { background: rgba(128, 128, 128, 0.14); }
-  body.lower .lrow:active { background: rgba(128, 128, 128, 0.22); }
-  body.lower #foot { background: var(--ground); }
   .row .mark.script { background: rgba(128, 128, 128, 0.14); }
 }
 
@@ -1412,7 +1230,7 @@ body:not(.square):not(.tall):not(.two):not(.lower) #main.shelf .row.cased .side 
 /* The app's version in the lower right corner: small and muted, never in the way of a tap. */
 #build-version { position: fixed; right: calc(10 * var(--s)); bottom: calc(6 * var(--s)); z-index: 5; pointer-events: none;
   font: max(9px, calc(8.5 * var(--s))) var(--mono); letter-spacing: .14em; color: var(--muted); opacity: .55; }
-body.lower #build-version, #build-version:empty { display: none; }
+#build-version:empty { display: none; }
 
 /* ---- A page with a preview over most of the window and its settings beside it (side.js): the CRT
    filter's (crt.js) and the popup's editor (popup-editor.js) ---- */

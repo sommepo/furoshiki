@@ -326,8 +326,11 @@ void Engine::OnGameLoading(Host& host_) {
     next_sequence = 1;
     last_error.clear();
     quiet = false;
+    read_lines.reset();
     choices_emitted = 0;
     texts_emitted = 0;
+    states_loaded = 0;
+    choice_open = false;
 }
 
 void Engine::OnModuleLoaded(const std::string& name, u64 base, u64 size,
@@ -376,6 +379,11 @@ void Engine::OnStateLoaded() {
     std::scoped_lock lock{mutex};
     CloseAllLayouts();
     windows.clear();
+    // The choice that was open was not answered, and the cursor's last place was in another game.
+    states_loaded.fetch_add(1, std::memory_order_relaxed);
+    choice_open = false;
+    cursor_told = false;
+    latest_sequence = 0;
     if (!lua) {
         return;
     }
@@ -578,6 +586,9 @@ void Engine::UnloadProfile() {
 void Engine::UnloadProfileLocked() {
     CloseAllLayouts();
     windows.clear();
+    latest_sequence = 0;
+    latest_id.clear();
+    stopped_on.clear();
     last_quiet.reset();
     last_quiet_layout.reset();
     // Profile hooks go; hooks with C++ handlers belong to whoever added them.
@@ -842,6 +853,17 @@ std::optional<Engine::AnswerCursor> Engine::Cursor() const {
 void Engine::SetCursor(std::optional<AnswerCursor> cursor_) {
     std::scoped_lock lock{mutex};
     cursor = cursor_;
+    if (cursor) {
+        cursor_told = true;
+        marked_answer = cursor->index;
+    }
+}
+
+void Engine::MarkAnswer(int index) {
+    std::scoped_lock lock{mutex};
+    if (choice_open && !cursor) {
+        marked_answer = index;
+    }
 }
 
 std::optional<ProgressList> Engine::Progress() {
@@ -1003,6 +1025,7 @@ void Engine::Emit(TextEvent event) {
     }
     event.sequence = next_sequence++;
     event.frame = frame;
+    event.states_loaded = states_loaded.load(std::memory_order_relaxed);
     const u64 now_audio = AudioTap::Instance().Position();
     event.audio_position = now_audio;
     event.window = SanitizeUtf8(event.window);
@@ -1011,7 +1034,7 @@ void Engine::Emit(TextEvent event) {
     }
     const bool choice = event.channel == "choice";
     const bool kept = quiet && !choice;
-    if (!choice && !kept && !event.window.empty() && AudioTap::Instance().IsEnabled()) {
+    if (!choice && (!kept || read_lines) && !event.window.empty() && AudioTap::Instance().IsEnabled()) {
         // Most game profiles close the previous line's layout as soon as the new line begins
         // typing out (when the character starts speaking) and emit only once typing has settled.
         // Backdate audio_position to that close within a bounded typing window so the start of
@@ -1019,7 +1042,7 @@ void Engine::Emit(TextEvent event) {
         const auto prev = windows.find(event.window);
         constexpr u64 MaxCloseBacktrack = static_cast<u64>(AudioTap::SampleRate) * 2500 / 1000;
         if (prev != windows.end() && prev->second.has_closed_audio && !prev->second.choice &&
-            !prev->second.quiet && now_audio >= prev->second.closed_audio_position &&
+            (!prev->second.quiet || read_lines) && now_audio >= prev->second.closed_audio_position &&
             (now_audio - prev->second.closed_audio_position) <= MaxCloseBacktrack) {
             event.audio_position = prev->second.closed_audio_position;
         }
@@ -1032,10 +1055,32 @@ void Engine::Emit(TextEvent event) {
         // New text in the window: a layout reported earlier was for the text it replaces.
         windows[event.window] = WindowText{event.sequence, text_length, false, choice, kept};
     }
+    if (!choice && event.channel != "menu") {
+        if (kept && read_lines && !read_lines->Contains(event.source_id, latest_id, event.text) &&
+            !stopped_on.contains({event.source_id, latest_id})) {
+            if (++unread_lines == 1) {
+                stopped_on.emplace(event.source_id, latest_id);
+            }
+        }
+        latest_id = event.source_id;
+        latest_window = event.window;
+        latest_sequence = event.sequence;
+    }
     if (kept) {
         last_quiet = std::move(event);
         last_quiet_layout.reset();
         return;
+    }
+
+    // A line that comes while the answers are still up is not what follows the choice.
+    if (choice_open && (choice || !ChoiceShownLocked())) {
+        event.answered = marked_answer;
+        choice_open = false;
+    }
+    if (choice) {
+        choice_open = true;
+        choice_sequence = event.sequence;
+        marked_answer = cursor && cursor_told ? cursor->index : -1;
     }
 
     EventCallback callback;
@@ -1077,6 +1122,7 @@ bool Engine::ShowLayout(TextLayout layout) {
         trace->Layout(layout);
     }
     known.shown = true;
+    known.gone = false;
     known.has_closed_audio = false;
     if (known.quiet) {
         if (last_quiet && last_quiet->sequence == known.sequence) {
@@ -1103,10 +1149,11 @@ void Engine::CloseLayout(const std::string& window_) {
         return;
     }
     it->second.shown = false;
+    it->second.gone = true;
     if (trace) {
         trace->Closed(window);
     }
-    if (!it->second.choice && !it->second.quiet && AudioTap::Instance().IsEnabled()) {
+    if (!it->second.choice && (!it->second.quiet || read_lines) && AudioTap::Instance().IsEnabled()) {
         it->second.closed_audio_position = AudioTap::Instance().Position();
         it->second.has_closed_audio = true;
     }
@@ -1136,25 +1183,66 @@ void Engine::SetQuiet(bool quiet_) {
     if (quiet == quiet_) {
         return;
     }
-    quiet = quiet_;
-    if (quiet) {
-        last_quiet.reset();
-        last_quiet_layout.reset();
+    if (!quiet_) {
+        EndQuiet(false);
         return;
     }
+    quiet = true;
+    last_quiet.reset();
+    last_quiet_layout.reset();
+}
+
+void Engine::SkipFrom(std::shared_ptr<const ReadLines> read) {
+    std::scoped_lock lock{mutex};
+    read_lines = std::move(read);
+    unread_lines = 0;
+    quiet = true;
+    last_quiet.reset();
+    last_quiet_layout.reset();
+}
+
+SkipRead::Seen Engine::Skipped() const {
+    std::scoped_lock lock{mutex};
+    SkipRead::Seen seen;
+    seen.choices = choices_emitted.load(std::memory_order_relaxed);
+    seen.texts = texts_emitted.load(std::memory_order_relaxed);
+    seen.unread = unread_lines;
+    if (latest_sequence != 0) {
+        const auto it = windows.find(latest_window);
+        const bool known = it != windows.end() && it->second.sequence == latest_sequence;
+        // A line of a script that reports no windows is up until the next one.
+        seen.up = latest_window.empty() || (known && !it->second.gone);
+        seen.placed = known && it->second.shown;
+    }
+    return seen;
+}
+
+void Engine::EndSkip(bool keep_line) {
+    std::scoped_lock lock{mutex};
+    read_lines.reset();
+    if (quiet) {
+        EndQuiet(keep_line);
+    }
+}
+
+void Engine::EndQuiet(bool keep_line) {
+    quiet = false;
     // The last message passed, if it is still up: it is what the choice is about.
     std::optional<TextEvent> event = std::move(last_quiet);
     std::optional<TextLayout> layout = std::move(last_quiet_layout);
     last_quiet.reset();
     last_quiet_layout.reset();
-    if (!event || !layout) {
+    if (!event || (!layout && !keep_line)) {
         return;
     }
     const auto it = windows.find(event->window);
-    if (it == windows.end() || it->second.sequence != event->sequence || !it->second.shown) {
+    const bool known = it != windows.end() && it->second.sequence == event->sequence;
+    if (layout ? !known || !it->second.shown : !event->window.empty() && !known) {
         return;
     }
-    it->second.quiet = false;
+    if (known) {
+        it->second.quiet = false;
+    }
     EventCallback event_to;
     LayoutCallback layout_to;
     {
@@ -1162,16 +1250,25 @@ void Engine::SetQuiet(bool quiet_) {
         event_to = event_callback;
         layout_to = layout_callback;
     }
+    if (choice_open && event->sequence > choice_sequence) {
+        // The first line sent after an answered choice, as in Emit.
+        event->answered = marked_answer;
+        choice_open = false;
+    }
     if (event_to) {
         event_to(*event);
     }
-    if (layout_to) {
+    if (layout && layout_to) {
         layout_to(*layout);
     }
 }
 
 bool Engine::ChoiceShown() const {
     std::scoped_lock lock{mutex};
+    return ChoiceShownLocked();
+}
+
+bool Engine::ChoiceShownLocked() const {
     for (const auto& [window, text] : windows) {
         if (text.choice && text.shown) {
             return true;

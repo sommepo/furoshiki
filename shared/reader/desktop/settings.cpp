@@ -113,6 +113,9 @@ const QString ReaderSettings::KeyAnkiConnectUrl = QStringLiteral("reader_ankicon
 const QString ReaderSettings::KeyAnkiConnectKey = QStringLiteral("reader_ankiconnect_key");
 const QString ReaderSettings::KeyAnkiDuplicates = QStringLiteral("reader_anki_duplicates");
 const QString ReaderSettings::KeyAnkiScenes = QStringLiteral("reader_anki_scenes");
+const QString ReaderSettings::KeyChoiceStates = QStringLiteral("reader_choice_states");
+const QString ReaderSettings::KeySessionAudio = QStringLiteral("reader_session_audio");
+const QString ReaderSettings::KeyScrollColours = QStringLiteral("reader_scroll_colours");
 const QString ReaderSettings::KeyAnkiUpdateExisting = QStringLiteral("reader_anki_update_existing");
 const QString ReaderSettings::KeyAnkiDuplicatesAnywhere =
     QStringLiteral("reader_anki_duplicates_anywhere");
@@ -943,6 +946,19 @@ bool ReaderSettings::AnkiUpdateExisting() const {
 bool ReaderSettings::AnkiScenes() const {
     return Bool(KeyAnkiScenes, false);
 }
+bool ReaderSettings::ChoiceStates() const {
+    return Bool(KeyChoiceStates, false);
+}
+
+bool ReaderSettings::SessionAudio() const {
+    return Bool(KeySessionAudio, false);
+}
+
+QString ReaderSettings::ScrollColours() const {
+    const QString value = String(KeyScrollColours, QStringLiteral("ask"));
+    return value == QStringLiteral("paper") || value == QStringLiteral("dark") ? value : QStringLiteral("ask");
+}
+
 bool ReaderSettings::AnkiDuplicatesAnywhere() const {
     return Bool(KeyAnkiDuplicatesAnywhere, false);
 }

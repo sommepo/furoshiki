@@ -4183,6 +4183,38 @@ function handler(regs, index) {
     }
 #endif
 
+    {
+        // Edition launcher tabs: explicit "tabs" list, and fallback to "music" when "tabs" is omitted.
+        const QJsonObject with_tabs{
+            {QStringLiteral("name"), QStringLiteral("Furoshiki Home")},
+            {QStringLiteral("music"),
+             QJsonObject{{QStringLiteral("label"), QStringLiteral("KYOKU")},
+                         {QStringLiteral("command"), QJsonArray{QStringLiteral("/bin/kyoku")}}}},
+            {QStringLiteral("tabs"),
+             QJsonArray{
+                 QJsonObject{{QStringLiteral("label"), QStringLiteral("KYOKU")},
+                             {QStringLiteral("button"), QStringLiteral("Open Kyoku")},
+                             {QStringLiteral("command"), QJsonArray{QStringLiteral("/bin/kyoku")}}},
+                 QJsonObject{{QStringLiteral("label"), QStringLiteral("STEAM")},
+                             {QStringLiteral("button"), QStringLiteral("Open Steam Big Picture")},
+                             {QStringLiteral("command"), QJsonArray{QStringLiteral("/bin/steam")}}},
+             }},
+        };
+        const Home::Edition parsed = Home::ParseEdition(with_tabs);
+        CHECK(parsed.present && parsed.tabs.size() == 2);
+        CHECK(parsed.tabs[0].label == QStringLiteral("KYOKU") && parsed.tabs[0].button == QStringLiteral("Open Kyoku"));
+        CHECK(parsed.tabs[1].label == QStringLiteral("STEAM") && parsed.tabs[1].button == QStringLiteral("Open Steam Big Picture"));
+        CHECK((parsed.tabs[1].command == QStringList{QStringLiteral("/bin/steam")}));
+
+        const QJsonObject music_only{
+            {QStringLiteral("music"),
+             QJsonObject{{QStringLiteral("label"), QStringLiteral("KYOKU")},
+                         {QStringLiteral("command"), QJsonArray{QStringLiteral("/bin/kyoku")}}}},
+        };
+        const Home::Edition fallback = Home::ParseEdition(music_only);
+        CHECK(fallback.tabs.size() == 1 && fallback.tabs[0].label == QStringLiteral("KYOKU"));
+    }
+
     std::printf(failures == 0 ? "All tests passed\n" : "%d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }

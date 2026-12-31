@@ -105,6 +105,9 @@ struct SteamPad::Private {
                 emit owner->KeyPressed(key);
             }
         }
+        void ReaderButton(int button, bool down) override {
+            emit owner->BackChanged(button, down);
+        }
         void PadAxis(Bridge::Axis axis, int value) override {
             if (owner->d->game_mode.load()) {
                 emit owner->AxisChanged(axis, value);

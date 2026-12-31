@@ -13,6 +13,10 @@
   {"name": "Aconcagua (Disc 1", "number": 0, "without": "Aconcagua (Disc 1"},
   {"name": "Aconcagua (Disc 1 of)", "number": 0, "without": "Aconcagua (Disc 1 of)"},
   {"name": "Disc 2", "number": 0, "without": "Disc 2"},
+  {"name": "Yume (1992)(Kaisha)(Disk 3 of 9)(Disk C).FDI", "number": 3, "without": "Yume (1992)(Kaisha).FDI"},
+  {"name": "Yume (1992)(Kaisha)(Disk 1 of 2)(System Disk).d88", "number": 1, "without": "Yume (1992)(Kaisha).d88"},
+  {"name": "Yume (Disk B).hdm", "number": 2, "without": "Yume.hdm"},
+  {"name": "Yume (Disk User).hdm", "number": 0, "without": "Yume (Disk User).hdm"},
   {"name": "テイルズ (Japan) (Disc 2)", "number": 2, "without": "テイルズ (Japan)"}
  ],
  "keys": [
@@ -39,6 +43,15 @@
     {"path": "/g/Da Capo (Japan) (Disc 2).iso", "record": "da-capo-ii"}
    ],
    "games": [[1, 0], [2], [3]]
+  },
+  {
+   "what": "Floppy disks with a number and a letter are one game",
+   "files": [
+    {"path": "/g/Yume (1992)(Kaisha)(Disk 2 of 3)(Disk B).FDI", "record": ""},
+    {"path": "/g/Yume (1992)(Kaisha)(Disk 1 of 3)(Disk A).FDI", "record": ""},
+    {"path": "/g/Yume (1992)(Kaisha)(Disk 3 of 3)(Disk C).FDI", "record": ""}
+   ],
+   "games": [[1, 0, 2]]
   },
   {
    "what": "The same name in two folders is two games",

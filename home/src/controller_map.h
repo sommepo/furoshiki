@@ -106,8 +106,9 @@ struct Binding {
 [[nodiscard]] QString GameSource(const Store& store, const QString& button, const QString& console, bool* inherited = nullptr,
                                  bool* changed = nullptr);
 /// Puts the console's `button` on the controller's `input`; what was on that input takes the
-/// one `button` leaves, so that no two are on one. False for a back button (it cannot be held).
-bool AssignGame(const Store& store, const QString& button, const QString& input, const QString& console);
+/// one `button` leaves, so that no two are on one. A back button only with `backs`: where the
+/// controller says when it is let go. It loses its action then.
+bool AssignGame(const Store& store, const QString& button, const QString& input, const QString& console, bool backs = false);
 /// The input wizard's answers at once (console button to the controller's input pressed for
 /// it), as they were pressed: no swaps. A button passed over keeps what it had, unless that is
 /// now another's: then nothing presses it.

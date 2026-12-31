@@ -45,6 +45,7 @@ import org.readers.app.reader.ui.ReaderOverlay
 import org.readers.app.reader.ui.ReaderTextView
 import org.readers.app.reader.ui.ScreenTextLayer
 import org.readers.app.reader.ui.WordMarkLook
+import org.readers.app.reader.cursor.HoverCursor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -527,6 +528,53 @@ class ScreenTextOverlayTest {
         tap(scaleX(300f), scaleY(201f))
         assertEquals(View.GONE, popup().visibility)
         assertEquals(1, gameTaps)
+    }
+
+    @Test
+    fun aGameWhoseAnswersAreClickedGetsEveryTapOnAnAnswerAndAHeldFingerLooksItUp() {
+        installDictionary(""",["はい","はい","int","",5,["yes"],6,""]""")
+        val presses = ArrayList<Triple<Boolean, Float, Float>>()
+        val before = HoverCursor.gameMouse
+        HoverCursor.gameMouse = object : HoverCursor.GameMouse {
+            override fun moveTo(x: Float, y: Float) {}
+            override fun button(right: Boolean, down: Boolean, x: Float, y: Float) {
+                assertEquals(false, right)
+                presses.add(Triple(down, x, y))
+            }
+        }
+        try {
+            showInGame()
+            overlay.answersTakeClicks = true
+            tap(scaleX(300f), scaleY(201f)) // in the story's box, right of the first row
+            assertEquals("beside the story's words", 0, presses.size + gameTaps)
+            showChoice()
+            fun clicksAt(x: Float, y: Float, millis: Long = 40) {
+                presses.clear()
+                press(x, y, millis)
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200)) // the button is held a moment
+                assertEquals(listOf(Triple(true, x, y), Triple(false, x, y)), presses)
+                assertEquals(View.GONE, popup().visibility)
+            }
+            // On a word, and beside the shortest answer, where a longer one still has characters.
+            val (wordX, wordY) = answerCentre(0)
+            clicksAt(wordX, wordY)
+            val rows = answers.split('\n')
+            val row = rows.indexOf(rows.minBy { it.length })
+            val besideX = scaleX(150f + 16f * rows.maxOf { it.length } - 4f)
+            val besideY = scaleY(60f + 30f * row + 10f)
+            clicksAt(besideX, besideY)
+            clicksAt(besideX, besideY, 800)
+            // A held finger looks the word up and clicks nothing.
+            presses.clear()
+            press(wordX, wordY, 800)
+            awaitPopup("yes")
+            assertEquals(0, presses.size)
+            // With the popup open a tap on the answer still picks it.
+            clicksAt(wordX, wordY)
+            assertEquals("only through the mouse", 0, gameTaps)
+        } finally {
+            HoverCursor.gameMouse = before
+        }
     }
 
     @Test
@@ -1529,13 +1577,21 @@ class ScreenTextOverlayTest {
     }
 
     @Test
-    fun theSecondScreenHasNoSessionLine() {
+    fun theSecondScreenHasTheSessionInItsStripAlone() {
         val second = ReaderOverlay(activity, host, secondary = true)
         root.addView(second)
         layout()
         second.onSessionActivity(ReadingCounters(activeMs = 60_000L, characters = 50))
         layout()
-        assertFalse(TestSupport.allText(second).contains("字"))
+        val said = TestSupport.allText(second).lines().filter { it.contains("字") }
+        assertEquals("$said", 1, said.size)
+        // Over a console's own lower screen there is no strip and no figures.
+        val console = ReaderOverlay(activity, host, secondary = true, overGame = true)
+        root.addView(console)
+        layout()
+        console.onSessionActivity(ReadingCounters(activeMs = 60_000L, characters = 50))
+        layout()
+        assertFalse(TestSupport.allText(console).contains("字"))
     }
 
     @Test

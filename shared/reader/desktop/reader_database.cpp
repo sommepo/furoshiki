@@ -126,12 +126,14 @@ struct RepeatedLine {
 /**
  * The lines of `game` whose speaker and text are those of the line just before them in its
  * history: a hook that sent the same line twice. Of each run of such lines one stays, the first
- * that was counted, else the first. The same words met again later (a reread, a 「はい」) stay.
+ * that was counted, else the first. The same words met again later (a reread, a 「はい」) stay, and
+ * so does a choice asked again that was answered in another way.
  */
 QList<RepeatedLine> RepeatedLines(SqliteDb& db, const QString& game) {
     QList<RepeatedLine> out;
     QList<RepeatedLine> run;
     QString run_key;
+    int run_answer = -1;
     const auto close_run = [&out, &run] {
         if (run.size() > 1) {
             qsizetype keep = 0;
@@ -151,8 +153,8 @@ QList<RepeatedLine> RepeatedLines(SqliteDb& db, const QString& game) {
         run.clear();
     };
     SqliteDb::Statement st(
-        db, "SELECT id, session_id, ts, channel, speaker, text, chars, reread, source_id "
-            "FROM lines WHERE game = ? ORDER BY id ASC");
+        db, "SELECT id, session_id, ts, channel, speaker, text, chars, reread, source_id, COALESCE(answer, -1) "
+            "FROM lines LEFT JOIN choice_answers ON line = id WHERE game = ? ORDER BY id ASC");
     st.Bind(1, game);
     while (st.Step()) {
         RepeatedLine r;
@@ -166,9 +168,11 @@ QList<RepeatedLine> RepeatedLines(SqliteDb& db, const QString& game) {
         r.chars = static_cast<int>(st.Int(6));
         r.reread = st.Int(7) != 0;
         r.source_id = st.Text(8);
-        if (!run.isEmpty() && key != run_key) {
+        const int answer = static_cast<int>(st.Int(9));
+        if (!run.isEmpty() && (key != run_key || (answer >= 0 && run_answer >= 0 && answer != run_answer))) {
             close_run();
         }
+        run_answer = run.isEmpty() ? answer : std::max(run_answer, answer);
         run_key = key;
         run.append(std::move(r));
     }
@@ -281,6 +285,16 @@ ReaderDatabase::ReaderDatabase(const QString& path) {
             "PRIMARY KEY (deletion, session_id, day)) WITHOUT ROWID");
     // The lines with a star, by their id, in a table of its own for the same reason.
     db.Exec("CREATE TABLE IF NOT EXISTS starred_lines (line INTEGER PRIMARY KEY)");
+    // What is known of each choice beside its line, by the line's id: the answer given (-1: not
+    // known), the line it was asked under, how the game came to it (ChoiceMap::Came) and the state
+    // kept at it. Lines from before this table have no row here.
+    db.Exec("CREATE TABLE IF NOT EXISTS choice_answers ("
+            "line INTEGER PRIMARY KEY,"
+            "answer INTEGER NOT NULL DEFAULT -1,"
+            "before INTEGER NOT NULL DEFAULT 0,"
+            "came INTEGER NOT NULL DEFAULT 0,"
+            "origin INTEGER NOT NULL DEFAULT 0,"
+            "state TEXT NOT NULL DEFAULT '')");
 }
 
 void ReaderDatabase::CountLookup(const QString& expression, const QString& reading,
@@ -348,6 +362,18 @@ void ReaderDatabase::SetGameTitle(const QString& game, const QString& title) {
     statement.Bind(1, game).Bind(2, title).Run();
 }
 
+QList<SpeakerRead> ReaderDatabase::SpeakersRead(const QString& game) {
+    QMutexLocker lock(&mutex);
+    QList<SpeakerRead> out;
+    SqliteDb::Statement statement(db, "SELECT speaker, COUNT(*), MIN(id), MAX(id) FROM lines "
+                                      "WHERE game = ? AND speaker <> '' GROUP BY speaker");
+    statement.Bind(1, game);
+    while (statement.Step()) {
+        out.append(SpeakerRead{statement.Text(0), static_cast<int>(statement.Int(1)), statement.Int(2), statement.Int(3)});
+    }
+    return out;
+}
+
 qint64 ReaderDatabase::InsertLine(const QString& game, const TextLine& line,
                                   const LineAccounting& accounting) {
     QMutexLocker lock(&mutex);
@@ -409,6 +435,29 @@ QList<BacklogEntry> ReaderDatabase::SearchLines(const QString& game, const QStri
                       {game, pattern, pattern}, limit, false, starred);
 }
 
+ReaderDatabase::LinesPage ReaderDatabase::LinesWithAny(const QStringList& parts, qint64 before_id, int rows) {
+    LinesPage page;
+    if (parts.isEmpty()) {
+        return page;
+    }
+    QMutexLocker lock(&mutex);
+    if (before_id < 0) {
+        SqliteDb::Statement newest(db, "SELECT MAX(id) FROM lines");
+        before_id = newest.Step() && !newest.IsNull(0) ? newest.Int(0) + 1 : 0;
+    }
+    const qint64 from = std::max<qint64>(before_id - rows, 0);
+    std::string where = "id < CAST(? AS INTEGER) AND id >= CAST(? AS INTEGER) AND (";
+    QList<QString> arguments{QString::number(before_id), QString::number(from)};
+    for (const QString& part : parts) {
+        where += arguments.size() > 2 ? " OR instr(text, ?)" : "instr(text, ?)";
+        arguments.append(part);
+    }
+    where += ")";
+    page.lines = QueryLines(where.c_str(), arguments, rows);
+    page.next = from > 0 ? from : -1;
+    return page;
+}
+
 void ReaderDatabase::SetLineStarred(qint64 id, bool starred) {
     QMutexLocker lock(&mutex);
     SqliteDb::Statement(db, starred ? "INSERT OR IGNORE INTO starred_lines(line) VALUES(?)" : "DELETE FROM starred_lines WHERE line = ?")
@@ -416,10 +465,91 @@ void ReaderDatabase::SetLineStarred(qint64 id, bool starred) {
         .Run();
 }
 
+void ReaderDatabase::AddChoice(qint64 line, qint64 before, int came, qint64 origin) {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Statement(db, "INSERT OR IGNORE INTO choice_answers(line, before, came, origin) VALUES(?, ?, ?, ?)")
+        .Bind(1, line)
+        .Bind(2, before)
+        .Bind(3, came)
+        .Bind(4, origin)
+        .Run();
+}
+
+void ReaderDatabase::SetChoiceAnswer(qint64 line, int answer) {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Statement(db, "UPDATE choice_answers SET answer = ? WHERE line = ?").Bind(1, answer).Bind(2, line).Run();
+}
+
+void ReaderDatabase::SetChoiceBefore(qint64 line, qint64 before) {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Statement(db, "UPDATE choice_answers SET before = ? WHERE line = ?").Bind(1, before).Bind(2, line).Run();
+}
+
+void ReaderDatabase::SetChoiceState(qint64 line, const QString& state) {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Statement(db, "UPDATE choice_answers SET state = ? WHERE line = ?").Bind(1, state).Bind(2, line).Run();
+}
+
+qint64 ReaderDatabase::LastChoice(const QString& game) {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Statement statement(db, "SELECT id FROM lines WHERE game = ? AND channel = 'choice' ORDER BY id DESC LIMIT 1");
+    return statement.Bind(1, game).Step() ? statement.Int(0) : 0;
+}
+
+QList<ChoiceRow> ReaderDatabase::Choices(const QString& game) {
+    QMutexLocker lock(&mutex);
+    // A choice from before the table: the line kept before it, and the one after it, which may say
+    // which answer was given.
+    SqliteDb::Statement statement(
+        db, "WITH c AS (SELECT l.id, l.ts, l.source_id, l.text, a.line IS NOT NULL AS known, "
+            "COALESCE(a.answer, -1) AS answer, COALESCE(a.came, 0) AS came, COALESCE(a.origin, 0) AS origin, "
+            "COALESCE(a.state, '') AS state, CASE WHEN a.line IS NOT NULL THEN a.before ELSE COALESCE("
+            "(SELECT b.id FROM lines b WHERE b.game = l.game AND b.id < l.id AND b.channel <> 'choice' "
+            "ORDER BY b.id DESC LIMIT 1), 0) END AS before, CASE WHEN a.line IS NOT NULL THEN 0 ELSE COALESCE("
+            "(SELECT n.id FROM lines n WHERE n.game = l.game AND n.id > l.id ORDER BY n.id LIMIT 1), 0) END AS after "
+            "FROM lines l LEFT JOIN choice_answers a ON a.line = l.id WHERE l.game = ? AND l.channel = 'choice') "
+            "SELECT c.id, c.ts, c.source_id, c.text, c.known, c.answer, c.came, c.origin, c.state, c.before, "
+            "COALESCE(b.speaker, ''), COALESCE(b.text, ''), COALESCE(CASE WHEN n.channel <> 'choice' THEN n.text END, '') "
+            "FROM c LEFT JOIN lines b ON b.id = c.before LEFT JOIN lines n ON n.id = c.after ORDER BY c.id");
+    statement.Bind(1, game);
+    QList<ChoiceRow> out;
+    while (statement.Step()) {
+        ChoiceRow row;
+        row.id = statement.Int(0);
+        row.timestamp = statement.Int(1);
+        row.source_id = statement.Text(2);
+        row.text = statement.Text(3);
+        row.known = statement.Int(4) != 0;
+        row.answer = static_cast<int>(statement.Int(5));
+        row.came = static_cast<int>(statement.Int(6));
+        row.origin = statement.Int(7);
+        row.state = statement.Text(8);
+        row.before = statement.Int(9);
+        row.speaker = statement.Text(10);
+        row.before_text = statement.Text(11);
+        row.next = statement.Text(12);
+        out.append(row);
+    }
+    return out;
+}
+
 qint64 ReaderDatabase::LineCount(const QString& game) {
     QMutexLocker lock(&mutex);
     SqliteDb::Statement statement(db, "SELECT COUNT(*) FROM lines WHERE game = ?");
     return statement.Bind(1, game).Step() ? statement.Int(0) : 0;
+}
+
+QList<ReaderDatabase::ReadLine> ReaderDatabase::LinesWithReadings(const QString& game, qint64 after) {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Statement statement(db, "SELECT id, text, ruby FROM lines WHERE game = ? AND id > ? AND ruby != '[]' ORDER BY id ASC");
+    statement.Bind(1, game).Bind(2, after);
+    QList<ReadLine> out;
+    while (statement.Step()) {
+        ReadLine line{statement.Int(0), statement.Text(1), {}};
+        line.ruby = TextLine::RubyFromJson(QJsonDocument::fromJson(statement.Text(2).toUtf8()).array(), line.text);
+        out.append(std::move(line));
+    }
+    return out;
 }
 
 QList<BacklogEntry> ReaderDatabase::QueryLines(const char* where, const QList<QString>& arguments,
@@ -454,6 +584,13 @@ QList<BacklogEntry> ReaderDatabase::QueryLines(const char* where, const QList<QS
         out.append(entry);
     }
     return out;
+}
+
+qint64 ReaderDatabase::FirstLineOfLastSession(const QString& game) {
+    QMutexLocker lock(&mutex);
+    SqliteDb::Statement statement(db, "SELECT MIN(id) FROM lines WHERE game = ?1 AND session_id = (SELECT session_id FROM lines "
+                                      "WHERE game = ?1 AND session_id IS NOT NULL ORDER BY id DESC LIMIT 1)");
+    return statement.Bind(1, game).Step() && !statement.IsNull(0) ? statement.Int(0) : -1;
 }
 
 std::optional<SessionRecord> ReaderDatabase::OpenSession(const QString& game) {
@@ -799,6 +936,49 @@ QStringList ReaderDatabase::SessionSources(qint64 id) {
     return out;
 }
 
+std::shared_ptr<const Reader::ReadLines> ReaderDatabase::LinesRead(const QString& game) {
+    constexpr int Stretch = 1000;
+    auto read = std::make_shared<Reader::ReadLines>();
+    for (QString after;;) {
+        QMutexLocker lock(&mutex);
+        SqliteDb::Statement statement(
+            db, "SELECT source_id FROM seen WHERE game = ? AND source_id > ? ORDER BY source_id LIMIT ?");
+        statement.Bind(1, game).Bind(2, after).Bind(3, Stretch);
+        int found = 0;
+        for (; statement.Step(); ++found) {
+            after = statement.Text(0);
+            read->Add(after.toStdString());
+        }
+        if (found < Stretch) {
+            break;
+        }
+    }
+    std::string before;
+    for (qint64 after = -1;;) {
+        QMutexLocker lock(&mutex);
+        SqliteDb::Statement statement(db, "SELECT id, source_id, text, channel FROM lines "
+                                          "WHERE game = ? AND id > ? ORDER BY id LIMIT ?");
+        statement.Bind(1, game).Bind(2, after).Bind(3, Stretch);
+        int found = 0;
+        for (; statement.Step(); ++found) {
+            after = statement.Int(0);
+            TextLine probe;
+            probe.channel = statement.Text(3);
+            const std::string id = statement.Text(1).toStdString();
+            if (id.empty() || probe.IsChoice()) {
+                continue;
+            }
+            read->Add(id, before, statement.Text(2).toStdString());
+            before = id;
+        }
+        if (found < Stretch) {
+            break;
+        }
+    }
+    read->Finish();
+    return read;
+}
+
 bool ReaderDatabase::MarkSeen(const QString& game, const QString& source_id, qint64 timestamp) {
     QMutexLocker lock(&mutex);
     bool seen_before;
@@ -1010,6 +1190,19 @@ int ReaderDatabase::ClearDuplicateLines(const QString& game) {
         SqliteDb::Statement(db, "DELETE FROM lines WHERE id = ?").Bind(1, r.id).Run();
         SqliteDb::Statement(db, "UPDATE OR IGNORE starred_lines SET line = ? WHERE line = ?").Bind(1, r.kept).Bind(2, r.id).Run();
         SqliteDb::Statement(db, "DELETE FROM starred_lines WHERE line = ?").Bind(1, r.id).Run();
+        if (r.choice) {
+            // The one kept has the answer that is known, the last state, and what followed.
+            SqliteDb::Statement(db, "UPDATE choice_answers SET answer = MAX(answer, COALESCE((SELECT o.answer FROM choice_answers o WHERE o.line = ?1), -1)), "
+                                    "state = COALESCE(NULLIF((SELECT o.state FROM choice_answers o WHERE o.line = ?1), ''), state) WHERE line = ?2")
+                .Bind(1, r.id)
+                .Bind(2, r.kept)
+                .Run();
+            SqliteDb::Statement(db, "UPDATE OR IGNORE choice_answers SET line = ? WHERE line = ?").Bind(1, r.kept).Bind(2, r.id).Run();
+            SqliteDb::Statement(db, "DELETE FROM choice_answers WHERE line = ?").Bind(1, r.id).Run();
+            SqliteDb::Statement(db, "UPDATE choice_answers SET origin = ? WHERE origin = ?").Bind(1, r.kept).Bind(2, r.id).Run();
+        } else {
+            SqliteDb::Statement(db, "UPDATE choice_answers SET before = ? WHERE before = ?").Bind(1, r.kept).Bind(2, r.id).Run();
+        }
         if (r.session_id.has_value() && r.chars > 0) {
             TakeOutOfDaily(db, *r.session_id, ReadingRules::ReadingDay(r.ts), r.chars, r.choice,
                            r.reread);

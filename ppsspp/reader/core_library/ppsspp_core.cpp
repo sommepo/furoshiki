@@ -147,7 +147,7 @@ reader_core_info MakeInfo() {
     info.api_version = READER_CORE_API_VERSION;
     info.key = "psp";
     info.name = "PPSSPP";
-    info.version = "2.0 (PPSSPP Reader)";
+    info.version = "2.0.2 (PPSSPP Reader)";
     info.system = "PlayStation Portable"; // as PPSSPP Reader names it in Reader Home's files
     info.short_name = "PSP";
     info.app_key = Traits::AppKey;

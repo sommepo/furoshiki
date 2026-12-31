@@ -1,0 +1,21 @@
+{
+ "title": "神咒神威神楽 曙之光",
+ "english": "Kajiri Kamui Kagura",
+ "ids": [
+  "PCSG00172"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": "v5844",
+ "jiten": 197,
+ "anilist": null,
+ "guide": null,
+ "jiten_figures": {
+  "difficulty": 4.24,
+  "words": 448407,
+  "decks": [
+   197
+  ],
+  "fetched": "2026-12-30"
+ }
+}

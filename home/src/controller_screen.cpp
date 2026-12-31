@@ -5,13 +5,13 @@
 #include <cmath>
 #include <QFontMetricsF>
 #include <QKeyEvent>
-#include <QLinearGradient>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QWheelEvent>
 #include "controller_screen.h"
 #include "paint_util.h"
+#include "play_settings.h"
 #include "reader/qt/reduced_motion.h"
 
 namespace Home {
@@ -20,7 +20,7 @@ namespace {
 
 constexpr double SheetW = 1280, SheetH = 720;
 constexpr double Left = 40, Right = 1240;
-constexpr double TabsTop = 84, TabsHeight = 32, TabGap = 30, TabsEnd = 56;
+constexpr double MenuTop = 84, MenuHeight = 28;
 constexpr double ListLeft = 690, ListTop = 132, RowH = 29, ListBottom = 626;
 constexpr qint64 OpenTime = 180, CloseTime = 120, LearnWait = 6000, GlowTime = 450, WizardWait = 10000;
 
@@ -38,6 +38,16 @@ ControllerScreen::ControllerScreen(QWidget* over, Look look_, ControllerMap::Sto
     // Lookup mode's one button is Settings › Controls › Lookup mode with (read_start); its row
     // here shows that and takes a combo beside it.
     actions = ControllerMap::Load().actions;
+    // In the menu's order, so that stepping from one to the next goes down its columns.
+    std::stable_partition(consoles.begin(), consoles.end(), [](const Console& one) { return !IsPcEngine(one.key); });
+    menu.take = [this](const QString& key) {
+        for (int i = 0; i < consoles.size(); ++i) {
+            if (consoles[i].key == key) {
+                ChooseTab(i);
+                break;
+            }
+        }
+    };
     Build();
     setGeometry(over->rect());
     over->installEventFilter(this);
@@ -494,13 +504,13 @@ void ControllerScreen::Pressed(const QString& input, bool down, bool from_pad) {
         }
         const bool busy = !wizard_held.isEmpty();
         const ControllerMap::Input* pressed = ControllerMap::InputById(input);
-        if (pressed != nullptr && pressed->back == 0) {
-            wizard_held.insert(input); // a back button says no release
+        if (pressed != nullptr && (pressed->back == 0 || hand_steam)) {
+            wizard_held.insert(input); // another controller's back button says no release
         }
         if (busy) {
             return;
         }
-        if (pressed == nullptr || pressed->back > 0) {
+        if (pressed == nullptr || (pressed->back > 0 && !hand_steam)) {
             wizard_note = QStringLiteral("Game buttons can't use back buttons");
             wizard_since = clock.elapsed();
             return;
@@ -516,7 +526,7 @@ void ControllerScreen::Pressed(const QString& input, bool down, bool from_pad) {
         if (lines[learning].kind == Line::Game) {
             const Line line = lines[learning];
             Stop();
-            if (!ControllerMap::AssignGame(store, line.id, input, ConsoleKey())) {
+            if (!ControllerMap::AssignGame(store, line.id, input, ConsoleKey(), hand_steam)) {
                 Say(QStringLiteral("Game buttons can't use back buttons"));
                 return;
             }
@@ -564,23 +574,41 @@ void ControllerScreen::Pressed(const QString& input, bool down, bool from_pad) {
     if (!from_pad || !down) {
         return;
     }
-    // The controller works the screen: the d-pad along the rows and the tabs, A learns, B goes
-    // back, X takes a button off, Y is all consoles' again, the shoulders change console.
+    // The controller works the screen: the d-pad along the rows and the consoles, A learns, B goes
+    // back, X takes a button off, Y is all consoles' again, the shoulders change console and the
+    // left trigger opens their menu.
     static const QHash<QString, int> keys{
         {QStringLiteral("up"), Qt::Key_Up},       {QStringLiteral("down"), Qt::Key_Down},
         {QStringLiteral("left"), Qt::Key_Left},   {QStringLiteral("right"), Qt::Key_Right},
         {QStringLiteral("south"), Qt::Key_Return}, {QStringLiteral("east"), Qt::Key_Escape},
         {QStringLiteral("west"), Qt::Key_Backspace}, {QStringLiteral("north"), Qt::Key_Y},
         {QStringLiteral("l1"), Qt::Key_Q},        {QStringLiteral("r1"), Qt::Key_E},
+        {QStringLiteral("l2"), Qt::Key_M},
         {QStringLiteral("start"), Qt::Key_W},     {QStringLiteral("select"), Qt::Key_C}};
     if (const int key = keys.value(input, 0); key != 0) {
         Key(key);
     }
 }
 
+void ControllerScreen::ChooseTab(int index) {
+    const int count = static_cast<int>(consoles.size());
+    tab = (index + count) % count;
+    notice.clear();
+    Build();
+}
+
 void ControllerScreen::Key(int key) {
     if (leaving) {
         return;
+    }
+    if (menu.Open()) {
+        if (key == Qt::Key_M) {
+            menu.Close();
+        }
+        if (key == Qt::Key_M || menu.Key(key)) {
+            update();
+            return;
+        }
     }
     if (combos_for >= 0) {
         // The combo list has the keys while it is open.
@@ -626,17 +654,16 @@ void ControllerScreen::Key(int key) {
     case Qt::Key_Left:
     case Qt::Key_Q:
     case Qt::Key_PageUp:
-        tab = (tab + static_cast<int>(consoles.size()) - 1) % static_cast<int>(consoles.size());
-        notice.clear();
-        Build();
+        ChooseTab(tab - 1);
         break;
     case Qt::Key_Right:
     case Qt::Key_E:
     case Qt::Key_PageDown:
     case Qt::Key_Tab:
-        tab = (tab + 1) % static_cast<int>(consoles.size());
-        notice.clear();
-        Build();
+        ChooseTab(tab + 1);
+        break;
+    case Qt::Key_M:
+        menu.Show();
         break;
     case Qt::Key_Return:
     case Qt::Key_Enter:
@@ -703,6 +730,15 @@ void ControllerScreen::mouseMoveEvent(QMouseEvent* event) {
         setCursor(entry >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
         return;
     }
+    bool changed = false;
+    const bool on_menu = menu.Hover(at, changed);
+    if (changed) {
+        update();
+    }
+    if (menu.Open()) {
+        setCursor(on_menu ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        return;
+    }
     // The row under the pointer, and which of its parts: each of its buttons lights alone.
     int now = -1, kind = -1;
     for (const Hit& hit : hits) {
@@ -716,6 +752,7 @@ void ControllerScreen::mouseMoveEvent(QMouseEvent* event) {
         hover_kind = kind;
         update();
     }
+    clickable = on_menu;
     for (const Hit& hit : hits) {
         clickable = clickable || hit.area.contains(at);
     }
@@ -756,6 +793,10 @@ void ControllerScreen::mousePressEvent(QMouseEvent* event) {
         update();
         return;
     }
+    if (menu.Press(at)) {
+        update();
+        return;
+    }
     // The hits are kept in drawing order: a row's button is after its row.
     const Hit* found = nullptr;
     for (const Hit& hit : hits) {
@@ -766,11 +807,7 @@ void ControllerScreen::mousePressEvent(QMouseEvent* event) {
     if (found == nullptr) {
         return;
     }
-    if (found->kind == 0) {
-        tab = found->index;
-        notice.clear();
-        Build();
-    } else if (found->kind == 1) {
+    if (found->kind == 1) {
         if (event->button() == Qt::RightButton) {
             ShowRow(found->index);
             Key(Qt::Key_Backspace);
@@ -790,8 +827,6 @@ void ControllerScreen::mousePressEvent(QMouseEvent* event) {
     } else if (found->kind == 9) {
         ShowRow(found->index);
         Key(Qt::Key_Backspace);
-    } else if (found->kind == 10) {
-        strip_to += found->index * (Right - Left) * 0.6;
     } else if (found->kind == 7) {
         OpenCombos(found->index);
     }
@@ -799,11 +834,7 @@ void ControllerScreen::mousePressEvent(QMouseEvent* event) {
 }
 
 void ControllerScreen::wheelEvent(QWheelEvent* event) {
-    const QPointF at = ToSheet(event->position());
-    if (at.y() >= TabsTop && at.y() <= TabsTop + TabsHeight && combos_for < 0) {
-        const QPoint by = event->angleDelta();
-        strip_to -= std::abs(by.x()) > std::abs(by.y()) ? by.x() : by.y();
-        update();
+    if (menu.Open()) {
         return;
     }
     const int visible = static_cast<int>((ListBottom - ListTop) / RowH);
@@ -812,70 +843,19 @@ void ControllerScreen::wheelEvent(QWheelEvent* event) {
     update();
 }
 
-void ControllerScreen::PaintTabs(QPainter& p, bool asking) {
-    const QFont face = look.font(2, 12, 0.14);
-    const QFontMetricsF metrics(face);
-    QList<double> widths;
-    double whole = -TabGap, middle = 0;
-    for (int i = 0; i < consoles.size(); ++i) {
-        widths.append(metrics.horizontalAdvance(consoles[i].name.toUpper()));
-        if (i == tab) {
-            middle = whole + TabGap + widths[i] / 2;
-        }
-        whole += TabGap + widths[i];
+void ControllerScreen::PaintMenu(QPainter& p, bool asking) {
+    if (asking) {
+        menu.Leave();
+        return;
     }
-    const double shown = Right - Left, most = std::max(0.0, whole - shown);
-    const qint64 now = clock.elapsed();
-    const bool first = strip_tab < 0;
-    if (strip_tab != tab) {
-        strip_tab = tab;
-        strip_to = middle - shown / 2;
-    }
-    strip_to = std::clamp(strip_to, 0.0, most);
-    const double passed = static_cast<double>(now - strip_at) / 1000;
-    strip = first || ReaderUi::ReducedMotion() ? strip_to : strip + (strip_to - strip) * (1 - std::exp(-passed * 14));
-    strip = std::clamp(strip, 0.0, most);
-    strip_at = now;
-
-    const QRectF line(Left, TabsTop, shown, TabsHeight);
-    p.save();
-    p.setClipRect(line);
-    p.setFont(face);
-    double x = Left - strip;
-    for (int i = 0; i < consoles.size(); ++i) {
-        const bool on = i == tab;
-        p.setPen(on ? look.ink : asking ? Faded(look.muted, 0.35) : look.muted);
-        p.drawText(QPointF(x, 102), consoles[i].name.toUpper());
-        if (on) {
-            p.fillRect(QRectF(x, 110, widths[i], 2), look.ink);
-        }
-        if (const QRectF area = QRectF(x - 6, TabsTop, widths[i] + 12, TabsHeight).intersected(line); !asking && !area.isEmpty()) {
-            hits.append({area, 0, i});
-        }
-        x += widths[i] + TabGap;
-    }
-    // An end with more consoles past it fades out under an arrow.
-    for (const int side : {-1, 1}) {
-        const double more = side < 0 ? strip : most - strip;
-        if (more < 1) {
-            continue;
-        }
-        const double seen = std::min(1.0, more / 24), edge = side < 0 ? Left : Right;
-        const QRectF end(side < 0 ? Left : Right - TabsEnd, TabsTop, TabsEnd, TabsHeight);
-        QLinearGradient fade(QPointF(edge, 0), QPointF(edge - side * TabsEnd, 0));
-        fade.setColorAt(0, Faded(look.ground, seen));
-        fade.setColorAt(0.45, Faded(look.ground, seen));
-        fade.setColorAt(1, Faded(look.ground, 0));
-        p.fillRect(end, fade);
-        if (!asking) {
-            const QRectF arrow(side < 0 ? Left : Right - 24, TabsTop, 24, TabsHeight);
-            p.setPen(QPen(Faded(look.ink, seen), 1.5));
-            const QPointF tip(side < 0 ? Left + 2 : Right - 2, 97.5);
-            p.drawPolyline(QPolygonF{tip + QPointF(-side * 5, -5), tip, tip + QPointF(-side * 5, 5)});
-            hits.append({arrow, 10, side});
+    QList<FilterMenu::Item> list;
+    for (const Console& one : consoles) {
+        if (!one.key.isEmpty()) {
+            list.append({one.key, one.name.toUpper(), -1, IsPcEngine(one.key)});
         }
     }
-    p.restore();
+    menu.Set(consoles.first().name.toUpper(), -1, list, ConsoleKey(), QStringLiteral("CONSOLES"), QStringLiteral("PC"));
+    menu.PaintButton(p, QPointF(Left, MenuTop), MenuHeight, 400, look.font(2, 12, 0.14), look);
 }
 
 void ControllerScreen::PaintPad(QPainter& p, const QRectF& area) {
@@ -1012,7 +992,7 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
         }
     }
 
-    PaintTabs(p, asking);
+    PaintMenu(p, asking);
 
     // The tab's controller.
     PaintPad(p, QRectF(Left, 140, 600, 380));
@@ -1183,14 +1163,17 @@ void ControllerScreen::paintEvent(QPaintEvent*) {
     const QString keys = combos_for >= 0 ? (pad_hints ? QStringLiteral("%1 CHOOSE · %2 CANCEL").arg(hand_names.south, hand_names.east).toUpper()
                                                       : QStringLiteral("ENTER SELECT · ESC CANCEL"))
                          : asking ? QStringLiteral("WAIT TO SKIP A BUTTON")
+                         : menu.Open() ? (pad_hints ? QStringLiteral("%1 SELECT · %2 CLOSE").arg(hand_names.south, hand_names.east).toUpper()
+                                                    : QStringLiteral("ENTER SELECT · ESC CLOSE"))
                          : learning >= 0 ? QStringLiteral("PRESS ANY BUTTON · ESC OR CLICK CANCEL")
                          : !pad_hints ? QStringLiteral("ESC BACK")
-                         : QStringLiteral("%1 CHANGE · %7 COMBO · %2 CLEAR · %3%4 %5 CONSOLE · %6 BACK")
+                         : QStringLiteral("%1 CHANGE · %6 COMBO · %2 CLEAR · %3%4 CONSOLE · %5 BACK")
                                .arg(hand_names.south, hand_names.west,
-                                    console.isEmpty() || !ControllerMap::HasOwn(store, console) ? QString() : hand_names.north + QStringLiteral(" RESET · "), hand_names.l1,
-                                    hand_names.r1, hand_names.east, hand_names.select)
+                                    console.isEmpty() || !ControllerMap::HasOwn(store, console) ? QString() : hand_names.north + QStringLiteral(" RESET · "), hand_names.l2,
+                                    hand_names.east, hand_names.select)
                                .toUpper();
     p.drawText(QRectF(Left + 640, 656, Right - Left - 640, 28), Qt::AlignVCenter | Qt::AlignRight, keys);
+    menu.PaintList(p, 640, look.font(2, 12, 0.14), number_face, look);
     PaintCombos(p);
 }
 

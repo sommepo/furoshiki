@@ -13,16 +13,18 @@
 | Nintendo 3DS | [Azahar](https://github.com/azahar-emu/azahar) | Yes | Yes |
 | PS Vita | [Vita3K](https://github.com/Vita3K/Vita3K) | Yes | Yes |
 | Nintendo DS | [melonDS](https://github.com/melonDS-emu/melonDS) | Yes | Yes |
+| NEC PC-98 (experimental) | [Neko Project II kai](https://github.com/libretro/NP2kai) | Yes | Yes |
 | System 4 (AliceSoft) | [xsystem4](https://github.com/nunuhara/xsystem4) | Yes | Yes |
 | BGI (Ethornell) | [OpenBGI](https://github.com/Cytlan/openbgi) | Yes | Yes |
 | Lucifen | [shinki-emu-lucifen](https://github.com/Project-Shinkirou/shinki-emu-lucifen) | Yes | Yes |
 | NScripter | [OnscripterYuri](https://github.com/YuriSizuku/OnscripterYuri) and [Ponscripter](https://github.com/07th-mod/ponscripter-fork) | Yes | Yes |
+| Siglus (experimental) | [siglus_rs](https://github.com/xmoezzz/siglus_rs) | Yes | Yes |
 
 Each emulator or game engine is a downloadable **core** (similar to RetroArch). Furoshiki ships without cores, and you download the ones you need from **Settings › Cores**. During Setup it offers the cores for the games in your folders with their download sizes, and starting a game whose core isn't installed offers to open **Settings › Cores**. You can update, roll back, or remove each core on its own, or install one from a local `.zip` file (*From file…*). Core and video settings can be set globally, per console, or per game.
 
-The System 4, BGI, Lucifen, and NScripter cores play Windows visual novels from their installed game files. If a game came as a disc image or installer, install or unpack it first.
+The System 4, BGI, Lucifen, NScripter, and Siglus cores play Windows visual novels from their installed game files. If a game came as a disc image or installer, install or unpack it first.
 
-## Supported games (118 games)
+## Supported games (146 games)
 
 Each game script is a small Lua file targeting a specific Japanese release (check the ID below). All scripts live in [sommepo/furoshiki-scripts](https://github.com/sommepo/furoshiki-scripts), organized by console and game. Furoshiki downloads and verifies them automatically under **Settings › Game scripts**, and new games can be added by pull request using a coding agent (see [Adding a game](adding-a-game.md)).
 
@@ -44,7 +46,7 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 
 </details>
 
-<details><summary><b>PlayStation 2</b> (54 games)</summary>
+<details><summary><b>PlayStation 2</b> (59 games)</summary>
 
 | Game | Japanese title | ID | What is read |
 | --- | --- | --- | --- |
@@ -64,7 +66,7 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 | [Duel Savior Destiny](https://vndb.org/v309) | DUEL SAVIOR DESTINY | SLPM-66139 | Dialogue, narration, speakers, choices |
 | [ef - a fairy tale of the two.](https://vndb.org/v88) | ef - a fairy tale of the two. | SLPM-55241 | Dialogue, narration, speakers, choices |
 | [Eien no Aselia: Kono Daichi no Hate de](https://vndb.org/v74) | 永遠のアセリア －この大地の果てで－ | SLPS-25468 | Dialogue, narration, speakers, choices |
-| [EVE burst error PLUS](https://vndb.org/v147) | EVE burst error PLUS | SLPM-65320 | Message window |
+| [EVE burst error PLUS](https://vndb.org/v147) | EVE burst error PLUS | SLPM-65320, SLPM-65319 | Message window |
 | [Ever17](https://vndb.org/v17) | Ever17 -the out of infinity- Premium Edition | SLPM-65421 | Story text with speakers, choices |
 | [Fate/stay night \[Realta Nua\]](https://vndb.org/v11) | Fate/stay night [Realta Nua] | SLPM-66512, SLPM-66513 | Dialogue, narration, furigana |
 | [Final Fantasy X International](https://giantbomb.com/wiki/Games/Final_Fantasy_X) | ファイナルファンタジーX インターナショナル | SLPS-25088 | Message windows with speakers, subtitles, choices |
@@ -102,10 +104,15 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 | [Tomoyo After ~It's a Wonderful Life~ CS Edition](https://vndb.org/v12) | 智代アフター ～It's a Wonderful Life～ CS Edition | SLPM-66611 | Dialogue, narration, speakers, choices |
 | [Utawarerumono](https://vndb.org/v3) | うたわれるもの 散りゆく者への子守唄 | SLPS-25679 | Message window with speakers |
 | [Wind -a breath of heart-](https://vndb.org/v35) | Wind -a breath of heart- | SLPM-65464 | Dialogue, narration, speakers, choices |
+| Fate/unlimited codes | フェイト/アンリミテッドコード | SLPM-55108 | Arcade story dialogue |
+| [Neon Genesis Evangelion: Girlfriend of Steel 2nd](https://vndb.org/v1357) | 新世紀エヴァンゲリオン 鋼鉄のガールフレンド2nd | SLPM-65867 | Dialogue with speakers (4:3 picture) |
+| [Kuon no Kizuna Sairinshou](https://vndb.org/v2773) | 久遠の絆 再臨詔 | SLPS-25136 | Story pages |
+| [Secret of Evangelion](https://vndb.org/v45095) | シークレット オブ エヴァンゲリオン | SLPM-66569 | Dialogue in the portrait window |
+| [Sengoku Hime](https://vndb.org/v1120) | 戦極姫 ～戦乱に舞う乙女達～ | SLPM-55225 | Event dialogue with speakers, narration |
 
 </details>
 
-<details><summary><b>PSP</b> (14 games)</summary>
+<details><summary><b>PSP</b> (24 games)</summary>
 
 | Game | Japanese title | ID | What is read |
 | --- | --- | --- | --- |
@@ -123,6 +130,16 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 | [Steins;Gate](https://vndb.org/v2002) | STEINS;GATE | ULJM05887 | Message window with speakers and furigana, phone mails |
 | [Tokimeki Memorial Forever with You](https://vndb.org/v19) | ときめきメモリアル forever with you | ULJM05078 | Message window with speakers, choices |
 | [Trails in the Sky FC](https://giantbomb.com/wiki/Games/The_Legend_of_Heroes_Trails_in_the_Sky) | 英雄伝説 空の軌跡FC | ULJM05170 | Talk windows with speakers and furigana, choices |
+| [Dies irae: Amantes amentes](https://vndb.org/v548) | Dies irae ～Amantes amentes～ | ULJM06107 | Narration with furigana |
+| [Fate/EXTRA](https://vndb.org/v7602) | フェイト/エクストラ | NPJH50247 | Story text, dialogue with speakers |
+| Fate/tiger colosseum | フェイト/タイガーころしあむ | ULJM05266 | Story mode speech balloons |
+| [Neon Genesis Evangelion: Girlfriend of Steel Special Edition Portable](https://vndb.org/v556) | 新世紀エヴァンゲリオン 鋼鉄のガールフレンド 特別編 ポータブル | ULJM05456 | Voiced subtitles with speakers |
+| Persona 2: Eternal Punishment | ペルソナ2 罰 | ULJM06081 | Story dialogue with speakers |
+| Persona 2: Innocent Sin | ペルソナ2 罪 | NPJH50329 | Story dialogue with speakers |
+| Shin Megami Tensei: Persona | ペルソナ | ULJM05422 | Dialogue with speakers, narration, choices |
+| [Sengoku Hime 2](https://vndb.org/v3071) | 戦極姫2・嵐 ～百華、戦乱辰風の如く～ | ULJM05774 | Event dialogue with speakers, narration |
+| [Sengoku Hime 3](https://vndb.org/v6763) | 戦極姫3 ～天下を切り裂く光と影～ | ULJM06004 | Event dialogue with speakers, narration |
+| [Sengoku Hime 4](https://vndb.org/v11237) | 戦極姫4 ～争覇百計、花守る誓い～ | ULJM06330 | Event dialogue with speakers, narration |
 
 </details>
 
@@ -141,13 +158,17 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 
 </details>
 
-<details><summary><b>Nintendo 3DS</b> (3 games)</summary>
+<details><summary><b>Nintendo 3DS</b> (7 games)</summary>
 
 | Game | Japanese title | ID | What is read |
 | --- | --- | --- | --- |
+| Fate/kaleid liner Prisma Illya | Fate/kaleid liner プリズマ☆イリヤ | 00040000000FA700 | Story conversations with speakers |
+| Persona Q2: New Cinema Labyrinth | ペルソナQ2 ニュー シネマ ラビリンス | 00040000001CBE00 | Message windows with speakers, narration, choices |
+| Persona Q: Shadow of the Labyrinth | ペルソナQ シャドウ オブ ザ ラビリンス | 00040000000C3600 | Message windows with speakers, narration |
 | [Phoenix Wright: Ace Attorney Trilogy](https://vndb.org/v711) | 逆転裁判123 成歩堂セレクション | 0004000000108800 | Dialogue |
 | [Professor Layton vs. Phoenix Wright: Ace Attorney](https://vndb.org/v15119) | レイトン教授VS逆転裁判 | 0004000000078B00 | Dialogue with speakers, narration, subtitles, puzzle texts |
 | [Shin Megami Tensei IV](https://giantbomb.com/wiki/Games/Shin_Megami_Tensei_IV) | 真・女神転生IV | 0004000000088A00 | Dialogue, narration, choices |
+| [Zero Escape: Virtue's Last Reward](https://vndb.org/v7809) | 極限脱出ADV 善人シボウデス | 000400000005DE00 | Dialogue with speakers |
 
 </details>
 
@@ -160,18 +181,25 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 
 </details>
 
-<details><summary><b>PS Vita</b> (12 games)</summary>
+<details><summary><b>PS Vita</b> (19 games)</summary>
 
 | Game | Japanese title | ID | What is read |
 | --- | --- | --- | --- |
 | [CHAOS;CHILD](https://vndb.org/v14018) | CHAOS;CHILD | PCSG00555 | Dialogue, narration, speakers, furigana, full pages, TIPS |
 | [CHAOS;HEAD NOAH](https://vndb.org/v22505) | CHAOS;HEAD NOAH | PCSG00434 | Dialogue, narration, furigana, chat room |
+| [Collar x Malice: Unlimited](https://vndb.org/v21789) | Collar×Malice -Unlimited- | PCSG01162 | Story captions |
+| [Collar x Malice](https://vndb.org/v18160) | Collar×Malice | PCSG00866 | Full-page story narration |
 | [Danganronpa 1-2 Reload](https://vndb.org/v7014) | ダンガンロンパ１・２ Reload | PCSG00202 | Dialogue, narration, investigation and class trial talk, speakers, choices in both games |
+| [Fate/EXTELLA: The Umbral Star](https://vndb.org/v19119) | Fate/EXTELLA | PCSG00600 | Opening story narration with furigana |
+| [Fate/hollow ataraxia](https://vndb.org/v50) | Fate/hollow ataraxia | PCSG00386 | Full-page story narration with furigana |
+| [Kajiri Kamui Kagura](https://vndb.org/v5844) | 神咒神威神楽 曙之光 | PCSG00172 | Vertical story text |
 | [Oretachi ni Tsubasa wa Nai](https://vndb.org/v1141) | 俺たちに翼はない | PCSG00299 | Dialogue and speakers |
 | [Rewrite](https://vndb.org/v751) | Rewrite | PCSG00414 | Dialogue, narration, speakers, choices, Memory pages |
+| [Robotics;Notes Elite](https://vndb.org/v5883) | ROBOTICS;NOTES ELITE | PCSG00352 | Story text with speakers |
 | [STEINS;GATE 0](https://vndb.org/v17102) | STEINS;GATE 0 | PCSG00673 | Dialogue, narration, speakers, furigana, full pages, RINE messages and replies, TIPS |
 | [STEINS;GATE: Linear Bounded Phenogram](https://vndb.org/v11660) | STEINS;GATE 線形拘束のフェノグラム | PCSG00250 | Dialogue, narration, speakers, furigana, phone calls, mails and replies |
 | [STEINS;GATE: My Darling's Embrace](https://vndb.org/v6618) | STEINS;GATE 比翼恋理のだーりん | PCSG00146 | Dialogue, narration, speakers, furigana, phone mails and replies |
+| [To Love Ru Darkness: True Princess](https://vndb.org/v18027) | To LOVEる-とらぶる- ダークネス トゥループリンセス | PCSG00689 | Dialogue with speakers |
 | [Tokeijikake no Ley Line](https://vndb.org/v10016) | 時計仕掛けのレイライン -陽炎に彷徨う魔女- | PCSG01015 | Dialogue, narration, speakers, furigana, choices |
 | [Trails in the Sky FC Evolution](https://giantbomb.com/wiki/Games/The_Legend_of_Heroes_Trails_in_the_Sky) | 英雄伝説 空の軌跡 FC Evolution | PCSG00488 | Talk windows with speakers and furigana |
 | [WHITE ALBUM 2: Shiawase no Mukougawa](https://vndb.org/v7771) | WHITE ALBUM 2 幸せの向こう側 | PCSG00249 | Dialogue (ADV and NVL), speakers, furigana, choices |
@@ -218,6 +246,31 @@ Each game script is a small Lua file targeting a specific Japanese release (chec
 | [Narcissu -Side 2nd-](https://vndb.org/v70) | ナルキッソス -SIDE 2nd- (free web edition, 2007) | NANA25W_C96A9948 | Dialogue and narration |
 | [Tsukihime](https://vndb.org/v7) | 月姫 (Tsuki-Bako set, 2003) | NS_DD3BC5CF | Dialogue, narration, and choices |
 | [Umineko When They Cry](https://vndb.org/v24) | うみねこのなく頃に (free trial of the 2019 PC edition, Episode 1) | NS_76C8204F | Dialogue and narration |
+
+</details>
+
+<details><summary><b>Siglus</b> (2 games)</summary>
+
+| Game | Japanese title | ID | What is read |
+| --- | --- | --- | --- |
+| [Tsuki no Kanata de Aimashou](https://vndb.org/v24803) | 月の彼方で逢いましょう (first-press disc edition, 2019) | SIGLUS_A2CA8989 | Dialogue, narration, choices, phone messages, and backlog |
+| [Tsuki no Kanata de Aimashou](https://vndb.org/v24803) | 月の彼方で逢いましょう (free trial, 2019) | SIGLUS_68EEB1A2 | Dialogue, narration, choices, phone messages, and backlog |
+
+Other games of the engine have not been tried yet; the engine's general script (`siglus`) may read them. Editions with copy protection of their own (such as the DLsite PlayDRM edition) don't work.
+
+</details>
+
+<details><summary><b>PC-98</b> (one script for all games)</summary>
+
+The `engine-pc98` script reads text drawn with the PC-98's built-in font, so games don't need individual scripts. Text drawn as a game's own graphics can't be read. These Japanese games have been tried:
+
+| Game | Japanese title | What is read |
+| --- | --- | --- |
+| [Doukyuusei](https://vndb.org/v185) | 同級生 | Dialogue and narration |
+| Giten Megami Tensei: Tokyo Mokushiroku | 偽典・女神転生 東京黙示録 | Dialogue with speakers |
+| [Isaku](https://vndb.org/v2340) | 遺作 | Dialogue and narration |
+| [Welcome to Pia Carrot!!](https://vndb.org/v169) | Pia♥キャロットへようこそ!! | Dialogue and narration |
+| [YU-NO](https://vndb.org/v1377) | この世の果てで恋を唄う少女YU-NO | Dialogue and narration |
 
 </details>
 

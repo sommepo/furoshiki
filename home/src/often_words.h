@@ -8,7 +8,6 @@
 #include <QPointer>
 #include <QThreadPool>
 #include <atomic>
-#include "game_overlays.h"
 #include "reader/desktop/reader_database.h"
 #include "reader/qt/reader_media.h"
 
@@ -30,9 +29,6 @@ public:
     ~OftenWords() override;
 
     void Open();
-    /// The lines of a word are open over the library, and take its keys.
-    [[nodiscard]] bool IsOpen() const;
-    bool Key(int key);
 
 private:
     /// Leaves out what is not vocabulary, and shows the rest.
@@ -47,7 +43,6 @@ private:
 
     HomeWindow* home;
     ReaderUi::Miner miner;
-    QPointer<GameBacklogOverlay> lines;
     bool asking{};
     std::atomic_bool stopping{};
     QThreadPool worker;

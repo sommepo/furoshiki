@@ -24,8 +24,8 @@ Refuses (exit 1, each finding on a line) a package that has
 - Eden's core (reader_core_eden*) or the driver hooks it loads Turnip with (adrenotools'):
   the maintainer's alone, never published;
 - a core that is not one of the published ones (PUBLIC_CORES below), or one that is published
-  only as a core's own zip (DOWNLOADED_ONLY: the PC engines' xsystem4, openbgi, lucifen and nscripter, which no
-  package carries; from 0.7 every public core is downloaded);
+  only as a core's own zip (DOWNLOADED_ONLY: the PC engines' xsystem4, openbgi, lucifen, nscripter and siglus, and pc98,
+  which no package carries; from 0.7 every public core is downloaded);
 - the text server (its WebSocket handshake), the dev line's;
 - in the program, what the public tree leaves out between its dev-only marks: a program built from
   the private repository and not from public-tree.py export (DEV_ONLY; in the private repository
@@ -74,18 +74,19 @@ NEEDED = ("COPYING.txt", "NOTICES.txt", "SOURCE.txt", "licenses/LGPL-3.0.txt", "
 # the program's own client of a texthooker (src/ws_client.cpp, public) hashes the same one.
 WEBSOCKET = b"101 Switching Protocols"
 # The published cores, by the id in their file's name. A new public core is added here.
-PUBLIC_CORES = {"station", "flycast", "ppsspp", "azahar", "pcsx2", "armsx2", "vita3k", "melonds", "xsystem4", "openbgi", "lucifen", "nscripter"}
+PUBLIC_CORES = {"station", "flycast", "ppsspp", "azahar", "pcsx2", "armsx2", "vita3k", "melonds", "xsystem4", "openbgi", "lucifen", "nscripter", "siglus", "pc98"}
 # Published only as their own zips for Settings › Cores, never inside a package.
-DOWNLOADED_ONLY = {"xsystem4", "openbgi", "lucifen", "nscripter"}
+DOWNLOADED_ONLY = {"xsystem4", "openbgi", "lucifen", "nscripter", "siglus", "pc98"}
 # What Eden's, ARMSX2's and Vita3K's cores open a GPU driver with on Android (adrenotools). In a published
 # file only beside those of DRIVER_CORES.
 DRIVER_HOOKS = ("libhook_impl.so", "libmain_hook.so", "libfile_redirect_hook.so", "libgsl_alloc_hook.so")
 DRIVER_CORES = {"armsx2", "vita3k"}
-# Texts that only a program built with the lines between dev-only marks has (public-tree.py cuts
-# them). A part that becomes public is taken out here.
+# Texts that only the dev line's program has: from between dev-only marks (public-tree.py cuts them) or
+# outside READER_NO_DEV_FEATURES. A part that becomes public is taken out here.
 DEV_ONLY = {b"ff7-hand": "the popup's FF7 style", b"krkrrel": "how KiriKiri games are recognised",
             b"cs2conf": "how CatSystem2 games are recognised",
-            b"gameexe.dat": "how SiglusEngine games are recognised"}
+            b"Skip to &unread text": "Skip to unread text",
+            b"&Open up the line": "Open up the line"}
 # The folders whose C++ the program is built from.
 PROGRAM_SOURCES = ("home/src", "shared", "cores")
 # The marks, put together here so that public-tree.py does not take these lines for them.

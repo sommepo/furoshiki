@@ -722,6 +722,9 @@ bool CoresPanel::Key(int key) {
         Play(1);
         return true;
     case Qt::Key_Escape:
+        if (from_setup && from_setup()) {
+            return false;
+        }
         if (shelf->Work().busy) {
             shelf->Cancel();
             Play(2);
@@ -772,7 +775,8 @@ QList<QPair<QString, int>> CoresPanel::KeyHints() const {
     hints.append({QStringLiteral("Q E KIND"), Qt::Key_E});
     hints.append({QStringLiteral("F5 CHECK"), Qt::Key_F5});
     hints.append({QStringLiteral("/ SEARCH"), Qt::Key_Slash});
-    hints.append({shelf->Work().busy ? QStringLiteral("ESC CANCEL")
+    hints.append({from_setup && from_setup() ? QStringLiteral("ESC SETUP")
+                  : shelf->Work().busy ? QStringLiteral("ESC CANCEL")
                   : !marked.isEmpty() ? QStringLiteral("ESC UNMARK")
                                       : QStringLiteral("ESC SECTIONS"),
                   Qt::Key_Escape});

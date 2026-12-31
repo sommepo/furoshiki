@@ -316,6 +316,14 @@ class ReaderSettings(context: Context) {
     /** Show controller hints along the bottom while walking words with the controller. */
     val readHints get() = preferences.getBoolean(KEY_READ_HINTS, true)
 
+    /**
+     * Lookup mode works on the line that a second display shows ([lowerLine]), not on the game's own
+     * text. While no line is shown there it works on the game's.
+     */
+    var readLower
+        get() = preferences.getBoolean(KEY_READ_LOWER, false)
+        set(value) = preferences.edit().putBoolean(KEY_READ_LOWER, value).apply()
+
     /** Draw the controller's input under the status badge in lookup mode (a row of dev builds only). */
     val readInputShown get() = preferences.getBoolean(KEY_READ_INPUT_SHOWN, false)
 
@@ -385,11 +393,31 @@ class ReaderSettings(context: Context) {
 
     /**
      * Uses hardware volume buttons to advance to the next line instead of adjusting volume.
-     * Disabled by default; toggled from the in-game menu (two-finger tap).
+     * Disabled by default; toggled from the in-game menu (two-finger tap). Always off with a second
+     * display, where neither the menu nor the settings have its row.
      */
     var volumeAdvance
-        get() = preferences.getBoolean(KEY_VOLUME_ADVANCE, false)
+        get() = !twoScreens && preferences.getBoolean(KEY_VOLUME_ADVANCE, false)
         set(value) = preferences.edit().putBoolean(KEY_VOLUME_ADVANCE, value).apply()
+
+    /**
+     * Whether the line is shown on a second display that shows no game, whatever the game's own
+     * picture shows; the rules of the panel over a game do not count there. Until it is chosen: on,
+     * unless the text panel was turned off or put on the game's display.
+     */
+    var lowerLine
+        get() = preferences.getBoolean(KEY_LOWER_LINE, panelEnabled && panelDisplay != DISPLAY_PRIMARY)
+        set(value) = preferences.edit().putBoolean(KEY_LOWER_LINE, value).apply()
+
+    /** The text there fills the display: every line of the game to scroll through, in the trackpad's place. */
+    val lowerStream get() = preferences.getBoolean(KEY_LOWER_STREAM, false)
+
+    /** [lowerLine] and [lowerStream] together, so that nothing is seen between the two. */
+    fun showLower(line: Boolean, stream: Boolean) =
+        preferences.edit().putBoolean(KEY_LOWER_LINE, line).putBoolean(KEY_LOWER_STREAM, stream).apply()
+
+    /** A second display that shows no game is dimmed while the game has no text to read. */
+    val lowerDim get() = preferences.getBoolean(KEY_LOWER_DIM, true)
 
     /** Keep the panel away while the line it would show can be tapped in the game's picture. */
     val panelAutoHide get() = preferences.getBoolean(KEY_PANEL_AUTO_HIDE, true)
@@ -397,7 +425,9 @@ class ReaderSettings(context: Context) {
     val panelPosition get() = preferences.getString(KEY_PANEL_POSITION, POSITION_BOTTOM)!!
     val panelHeightPercent get() = preferences.getInt(KEY_PANEL_HEIGHT, 38).coerceIn(15, 100)
     val panelOpacityPercent get() = preferences.getInt(KEY_PANEL_OPACITY, 85).coerceIn(0, 100)
-    val fontSizeSp get() = preferences.getInt(KEY_FONT_SIZE, 22).coerceIn(10, 64)
+    var fontSizeSp
+        get() = preferences.getInt(KEY_FONT_SIZE, 22).coerceIn(FONT_SIZES)
+        set(value) = preferences.edit().putInt(KEY_FONT_SIZE, value.coerceIn(FONT_SIZES)).apply()
     val showFurigana get() = preferences.getBoolean(KEY_FURIGANA, true)
     val showChoices get() = preferences.getBoolean(KEY_SHOW_CHOICES, true)
     val rereadColour get() = preferences.getBoolean(KEY_REREAD_COLOUR, true)
@@ -864,6 +894,7 @@ class ReaderSettings(context: Context) {
         const val KEY_READ_MARK = "reader_read_mark"
         const val KEY_READ_INPUT_SHOWN = "reader_read_input_shown"
         const val KEY_READ_HINTS = "reader_read_hints"
+        const val KEY_READ_LOWER = "reader_read_lower"
         const val KEY_READ_SKIP_RANK = "reader_read_skip_rank"
         const val KEY_READ_STEP_SKIP_RANK = "reader_read_step_skip_rank"
         const val KEY_READ_MIN_REVIEWS = "reader_read_min_reviews"
@@ -876,12 +907,18 @@ class ReaderSettings(context: Context) {
         const val KEY_SECOND_SCREEN = "reader_second_screen"
         const val KEY_PANEL_ENABLED = "reader_panel_enabled"
         const val KEY_VOLUME_ADVANCE = "reader_volume_advance"
+        const val KEY_LOWER_LINE = "reader_lower_line"
+        const val KEY_LOWER_STREAM = "reader_lower_stream"
+        const val KEY_LOWER_DIM = "reader_lower_dim"
         const val KEY_PANEL_AUTO_HIDE = "reader_panel_auto_hide"
         const val KEY_PANEL_DISPLAY = "reader_panel_display"
         const val KEY_PANEL_POSITION = "reader_panel_position"
         const val KEY_PANEL_HEIGHT = "reader_panel_height"
         const val KEY_PANEL_OPACITY = "reader_panel_opacity"
         const val KEY_FONT_SIZE = "reader_font_size"
+
+        /** The sizes that its row in the settings offers (reader_prefs_text_panel.xml). */
+        val FONT_SIZES = 10..64
         const val KEY_FURIGANA = "reader_furigana"
         const val KEY_SHOW_CHOICES = "reader_show_choices"
         const val KEY_REREAD_COLOUR = "reader_reread_colour"

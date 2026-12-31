@@ -32,6 +32,7 @@ object ReadMode {
         MINE_AUDIO, MINE_NO_AUDIO, TOGGLE_MORE,
     }
 
+    /** What has text to walk: the game's picture, or the line on a second display ([below]). */
     interface Host {
         fun onReadModeChanged()
         /** The controller's input changed while it is drawn ([showInput], [Input]). */
@@ -158,7 +159,7 @@ object ReadMode {
      * read, and no choice is up. Only south, with no popup open, is then the game's.
      */
     val hasController: Boolean
-        get() = active && !choicesUp() && hosts.any { it.hasReadableText() }
+        get() = active && !choicesUp() && readers.any { it.hasReadableText() }
 
     /** Whether the left stick comes as d-pad keys instead (the controller map gives it the d-pad's directions). */
     var leftStickIsKeys: () -> Boolean = { false }
@@ -169,7 +170,32 @@ object ReadMode {
     /** Called when Select + L1 (1) or Select + R1 (2) is pressed while Select is held. */
     var onGuideChord: (Int) -> Boolean = { false }
 
+    /** The hosts with the game's own text. */
     private val hosts = CopyOnWriteArrayList<Host>()
+
+    /** The line on a second display, while Lookup mode is to work on that and not on the game's own text. */
+    @Volatile
+    private var below: Host? = null
+
+    /** Those that Lookup mode works on now. */
+    private val readers: List<Host> get() = below?.let(::listOf) ?: hosts
+
+    /** Whether Lookup mode, when it is on, works on [host]'s text. */
+    fun reads(host: Host): Boolean = host in readers
+
+    /** [host], the line on a second display, is where Lookup mode is to work from now on ([on]), or no longer is. */
+    fun below(host: Host, on: Boolean) {
+        val before = below
+        val now = if (on) host else before.takeIf { it !== host }
+        if (now === before) return
+        below = now
+        if (!active) return
+        inPopup = false
+        stopRepeat()
+        // The one that had it lets go of its word and popup before the other opens its own.
+        before?.onReadModeChanged()
+        notifyHosts()
+    }
     private val main = Handler(Looper.getMainLooper())
 
     /** Keys consumed on ACTION_DOWN so their repeats and ACTION_UP are also consumed. */
@@ -203,7 +229,7 @@ object ReadMode {
                 return
             }
             val dy = (scrollAxis * abs(scrollAxis) * SCROLL_STEP).toInt()
-            hosts.forEach { it.onReadScroll(dy) }
+            readers.forEach { it.onReadScroll(dy) }
             main.postDelayed(this, FRAME_MS)
         }
     }
@@ -217,6 +243,27 @@ object ReadMode {
     /** Hat d-pad and trigger axis states. */
     private val hatDown = BooleanArray(4)
     private val triggerDown = BooleanArray(2)
+
+    /**
+     * Many controllers say a full press of L2 or R2 twice: as an axis on its way down, then as a
+     * button at the end. When the axis did something here, from when to when it was down (event
+     * times), so that the button of the same press does nothing more; [NOT_TAKEN] otherwise.
+     */
+    private val axisFrom = longArrayOf(NOT_TAKEN, NOT_TAKEN)
+    private val axisUntil = longArrayOf(NOT_TAKEN, NOT_TAKEN)
+
+    /** Whether the button [event] is the end of a press that the trigger's axis already counted for. */
+    private fun axisHadIt(event: KeyEvent): Boolean {
+        val index = when (event.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_L2 -> 0
+            KeyEvent.KEYCODE_BUTTON_R2 -> 1
+            else -> return false
+        }
+        val from = axisFrom[index]
+        if (from == NOT_TAKEN) return false
+        axisFrom[index] = NOT_TAKEN
+        return event.eventTime in from - AXIS_KEY_SLACK_MS..axisUntil[index]
+    }
 
     fun configure(
         button: Int,
@@ -268,6 +315,7 @@ object ReadMode {
         stopRepeat()
         scrollAxis = 0f
         resizeDir = 0
+        leftReady = false
         hatDown.fill(false)
         taken.clear()
         notifyHosts()
@@ -306,6 +354,10 @@ object ReadMode {
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (taken.contains(code)) return true
+                if (axisHadIt(event)) {
+                    taken.add(code)
+                    return true
+                }
                 // Handle Select chords (Select + Start = menu, Select + L1/R1 = guide) while Select is held.
                 if (selectPending) {
                     if (code == KeyEvent.KEYCODE_BUTTON_START) {
@@ -423,8 +475,8 @@ object ReadMode {
         // Trigger axes can also act as the toggle button (if bound to L2/R2) or popup tab switches.
         val l2 = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
         val r2 = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
-        handleTriggerAxis(0, KeyEvent.KEYCODE_BUTTON_L2, l2, inGame)
-        handleTriggerAxis(1, KeyEvent.KEYCODE_BUTTON_R2, r2, inGame)
+        handleTriggerAxis(0, KeyEvent.KEYCODE_BUTTON_L2, l2, event.eventTime, inGame)
+        handleTriggerAxis(1, KeyEvent.KEYCODE_BUTTON_R2, r2, event.eventTime, inGame)
 
         if (!active || inPopup || choicesUp()) {
             hatDown.fill(false)
@@ -458,7 +510,7 @@ object ReadMode {
         }
 
         // The left stick, once a push: the match's start, or the popup's entries.
-        if (!leftStickIsKeys() && hosts.any { it.hasReadableText() }) {
+        if (!leftStickIsKeys() && readers.any { it.hasReadableText() }) {
             val x = event.getAxisValue(MotionEvent.AXIS_X)
             val y = event.getAxisValue(MotionEvent.AXIS_Y)
             val far = maxOf(abs(x), abs(y))
@@ -499,16 +551,25 @@ object ReadMode {
         return false
     }
 
-    private fun handleTriggerAxis(index: Int, code: Int, value: Float, inGame: Boolean) {
+    private fun handleTriggerAxis(index: Int, code: Int, value: Float, time: Long, inGame: Boolean) {
         val down = if (triggerDown[index]) value > 0.25f else value > 0.5f
         if (down == triggerDown[index]) return
         triggerDown[index] = down
-        if (!down) return
-        if (button == code && (inGame || active)) {
-            if (active || armed()) toggle()
+        if (!down) {
+            axisUntil[index] = time
             return
         }
-        if (active && !inPopup && !choicesUp()) {
+        axisFrom[index] = NOT_TAKEN
+        if (code in taken) return // its button came first, and was counted
+        val toggles = button == code && (inGame || active)
+        if (toggles && !active && !armed()) return
+        if (!toggles && (!active || inPopup || choicesUp())) return
+        axisFrom[index] = time
+        axisUntil[index] = Long.MAX_VALUE
+        if (toggles) {
+            toggle()
+        } else {
+            PopupKeys.inputFrom(pad = true)
             dispatchKey(if (index == 0) Key.TAB_PREV else Key.TAB_NEXT)
         }
     }
@@ -533,7 +594,7 @@ object ReadMode {
     }
 
     private fun dispatchKey(key: Key) {
-        hosts.forEach { it.onReadKey(key) }
+        readers.forEach { it.onReadKey(key) }
     }
 
     private fun startRepeat(key: Key) {
@@ -550,6 +611,7 @@ object ReadMode {
 
     private fun notifyHosts() {
         hosts.forEach { it.onReadModeChanged() }
+        below?.onReadModeChanged()
     }
 
     private const val REPEAT_INITIAL_MS = 380L
@@ -560,4 +622,8 @@ object ReadMode {
     private const val FRAME_MS = 16L
     private const val RESIZE_THRESHOLD = 0.55f
     private const val RESIZE_RELEASE = 0.25f
+    private const val NOT_TAKEN = -1L
+
+    /** The button may carry a time a little before that of the axis, whose movements come in batches. */
+    private const val AXIS_KEY_SLACK_MS = 100L
 }

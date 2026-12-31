@@ -265,13 +265,14 @@ public:
 	bool bDisableHTTPS;
 
 	bool bShrinkIfWindowSmall;
-	bool bSeparateSASThread;
+	bool bSASMixingThread;
 	int iIOTimingMethod;
 	int iLockedCPUSpeed;
 	bool bAutoSaveSymbolMap;
 	bool bCompressSymbols;
 	bool bCacheFullIsoInRam;
 	bool bAutoUpgradeFirmware;
+	bool bLaunchXmbAtStartup;  // When started without a game to boot, like --vsh.
 	// The game screen's "Compress game" (UI/GamePacker.h).
 	int iCSOPreset;  // CSOCompress::Preset: 0 = Best, 1 = PSP Compatible
 	bool bPackKeepOriginal;
@@ -421,6 +422,9 @@ public:
 	float fRemoteScrollPosition;
 	bool bReportAccurateFreeStorageSpace;
 	int iBloomHack; //0 = off, 1 = safe, 2 = balanced, 3 = aggressive
+	bool b3DCameraHacks;  // Turns on the four below, and the camera offsets. Not on VR.
+	float fFieldOfViewPercentage;
+	float fProjectionAspectRatio;  // Relative to 480:272.
 	int iSkipGPUReadbackMode;  // 0 = off, 1 = skip, 2 = to texture
 	bool bShaderCache;  // Hidden ini-only setting, useful for debugging shader compile times.
 	bool bUberShaderVertex;
@@ -434,6 +438,8 @@ public:
 
 	// Note that this is separate from VR stereo, though it'll share some code paths.
 	bool bStereoRendering;
+	// Percent of the default eye separation, 6.5 cm at the game's world scale.
+	float fStereoSeparation;
 	// There can only be one, unlike regular post shaders.
 	std::string sStereoToMonoShader;
 
@@ -645,6 +651,7 @@ public:
 	bool bEncryptSave;
 	// /CONFIG/SYSTEM/umd_autoboot: whether the VSH starts an inserted disc by itself.
 	bool bVshUmdAutoboot;
+	int iXmbDiscImageSource;  // XmbDiscImageSource
 	// /CONFIG/SYSTEM/XMB (language and button_assign are iLanguage and iButtonPreference).
 	int iXmbThemeType;
 	int iXmbThemeColorMode;
@@ -684,6 +691,10 @@ public:
 	int iAdhocSimJitterMs;  // Up to this much more, at random (order is kept).
 	int iAdhocSimLossPercent;  // Datagrams dropped.
 
+	// The default: the list from the report server, with its monitor data. https only.
+	static constexpr const char *ADHOC_SERVER_LIST_URL = "https://report.ppsspp.org/api/v1/adhoc-servers";
+	// The same list without the monitor data, also over http. The fallback, and the old default.
+	static constexpr const char *ADHOC_SERVER_LIST_URL_STATIC = "http://metadata.ppsspp.org/adhoc-servers.json";
 	std::string sAdhocServerListUrl;
 	std::vector<std::string> vCustomAdhocServerList;
 	std::vector<std::string> vCustomAdhocServerListWithRelay;
@@ -715,19 +726,19 @@ public:
 	bool bEnableVR;
 	bool bEnable6DoF;
 	bool bEnableStereo;
+	bool bSwapStereoEyes;
 	bool bEnableImmersiveVR;
 	bool bForce72Hz;
-	bool bForceVR;
 	bool bManualForceVR;
 	bool bPassthrough;
 	bool bRescaleHUD;
+	float fVRFieldOfViewPercentage;
 	float fCameraDistance;
 	float fCameraHeight;
 	float fCameraSide;
 	float fCameraPitch;
 	float fCanvasDistance;
 	float fCanvas3DDistance;
-	float fFieldOfViewPercentage;
 	float fHeadUpDisplayScale;
 
 	// Debugger
@@ -926,6 +937,8 @@ private:
 };
 
 std::string CreateRandMAC();
+// False for an address peers can't send to: malformed, all zero, or with the group bit set.
+bool IsUsableMAC(const std::string &str);
 std::string DefaultProAdhocServer();
 
 // The frame rate limit for an alternative speed. Unlimited (0) and disabled (negative) stay as they are.

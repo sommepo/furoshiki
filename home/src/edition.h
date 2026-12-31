@@ -7,7 +7,8 @@
 // file nothing here changes anything. The file's fields, each optional:
 //   { "name": "Furoshiki Home",
 //     "reading": false,                               what Reading mode is until it is set
-//     "music": { "label": "KYOKU", "command": ["/path/to/start"] },   a tab in the top bar
+//     "music": { "label": "KYOKU", "command": ["/path/to/start"] },   shortcut program (X / M); also a tab if "tabs" is omitted
+//     "tabs": [ { "label": "KYOKU", "button": "Open Kyoku", "command": ["/path/to/start"] } ],  top-bar launcher tabs
 //     "power": [ { "label": "Turn off", "command": ["shutdown", "-h", "now"],
 //                  "question": "Turn off?" } ],        rows in Quit, each asked about when it has a question
 //     "before_game": ["/path/to/script"],             run before each game (console, game ID, file)
@@ -28,11 +29,13 @@ struct Edition {
         QString label;
         QStringList command; ///< The program and its arguments
         QString question;    ///< Asked first, where there is one
+        QString button;      ///< Button label on a launcher tab (optional)
     };
     bool present{false};
     QString name{QStringLiteral("Furoshiki")};
     bool reading{true};
     Command music;
+    QList<Command> tabs;
     QList<Command> power;
     QStringList before_game;
     QStringList reading_changed;

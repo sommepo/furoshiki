@@ -78,6 +78,12 @@ object Covers {
         one.optString("english") to one.optString("vndb")
     }.getOrDefault("" to "")
 
+    /** The title in a game's title record, or "". */
+    fun titleIn(context: Context, id: String): String {
+        recordOf(context, id) // reads the records once
+        return records?.optJSONObject(id)?.optString("title").orEmpty()
+    }
+
     @Volatile private var records: JSONObject? = null
 
     /** A game's title record's GameTDB ID of its console (titles.json, "gametdb"), or "". */

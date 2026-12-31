@@ -46,6 +46,7 @@
 #include "reader/qt/host.h"
 #include "reader/qt/install.h"
 #include "reader/qt/reader_control.h"
+#include "reader/qt/open_line_flow.h"
 #include "reader/qt/reader_controller.h"
 #include "reader/qt/reader_session.h"
 
@@ -622,6 +623,19 @@ void Install(QMainWindow* window, QWidget* screen) {
             callback(QImage());
         }
     };
+    host.grab_window_part = [](const QRectF& part, std::function<void(const QImage&)> callback) {
+        // Cut on the core's thread: only the part is copied.
+        if (!GameLoaded() ||
+            !g_session->Grab(READER_CORE_GRAB_WINDOW, [part, callback](const uint8_t* rgba, uint32_t width, uint32_t height, uint32_t stride) {
+                const QRect cut = QRectF(part.x() * width, part.y() * height, part.width() * width, part.height() * height)
+                                      .toAlignedRect()
+                                      .intersected(QRect(0, 0, static_cast<int>(width), static_cast<int>(height)));
+                PostPicture(rgba == nullptr || cut.isEmpty() ? nullptr : rgba + static_cast<std::size_t>(cut.y()) * stride + static_cast<std::size_t>(cut.x()) * 4,
+                            static_cast<uint32_t>(cut.width()), static_cast<uint32_t>(cut.height()), stride, callback);
+            })) {
+            callback(QImage());
+        }
+    };
     host.set_pointer_filter = [](ReaderPointerFilter* filter) {
         g_pointer_filter = filter;
         g_has_pointer = false;
@@ -714,11 +728,17 @@ void GamePicture(std::function<void(const QImage& frame, const QRectF& where)> d
 
 void ProgramPaused(bool paused) {
     g_program_paused = paused;
+    if (paused && g_controller != nullptr) {
+        g_controller->Voice().End(); // the program's pause stands: the game does not go on in between
+    }
     if (g_session == nullptr) {
         return;
     }
     if (paused) {
         g_session->Pause(true);
+        if (g_controller != nullptr) {
+            g_controller->OpenedLine().Close(true); // what is on top now has the game's picture under it
+        }
     } else if (!g_paused_by_reader || g_controller == nullptr) {
         g_session->Pause(false);
     } else {
@@ -767,6 +787,10 @@ void RunAction(const QString& name) {
     if (g_controller != nullptr) {
         g_controller->RunAction(name);
     }
+}
+
+bool HoldAction(const QString& name, bool down) {
+    return g_controller != nullptr && g_controller->HoldAction(name, down);
 }
 
 LookupFlow* GameLookups() {
@@ -822,6 +846,12 @@ bool PointerPress(float x, float y, bool left_button) {
         return true;
     }
     return false;
+}
+
+void GamePress(float x, float y) {
+    if (g_controller != nullptr && GameInFront()) {
+        g_controller->OnGamePress(QPointF(x, y));
+    }
 }
 
 bool PointerMove(float x, float y) {

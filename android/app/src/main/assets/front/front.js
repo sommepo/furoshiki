@@ -190,7 +190,7 @@ const made_up = {
     sessions: 26, difficulty: 2.93, coverage: 84.23, hours: 15.35, last: '2026-11-10'}}, title: {}}),
   trackerAddress: () => 'https://tracker.example:8788',
   askTrackerAddress() { say('Type the study tracker\'s address'); },
-  reading: () => JSON.stringify({days: Array.from({length: 30}, (_, i) => ({day: 'd' + i, chars: (i * 7919) % 4000})), lines: 2140}),
+  reading: () => JSON.stringify({days: Array.from({length: 30}, (_, i) => ({day: 'd' + i, chars: (i * 7919) % 4000})), lines: 2140, last: 'まゆりは、いつものように<ruby>'.replace(/<.*/, '') + '椅子に座って裁縫をしていた。'}),
   openLog(game) { say('Backlog of ' + game); },
   haptics: () => true, setHaptics() {}, hasVibrator: () => true,
   reducedMotion: () => localStorage.getItem('reduced-motion') === '1', setReducedMotion(on) { localStorage.setItem('reduced-motion', on ? '1' : '0'); },
@@ -214,16 +214,18 @@ const made_up = {
   toolbar: () => true, setToolbar() {}, padLayout: () => 'auto', setPadLayout() {},
   padMarks: () => made_up.marks || '', setPadMarks(marks) { made_up.marks = marks; },
   padMarksExample: () => JSON.stringify({system: 'PS2', console: {marks: ['×', '○', '□', '△'], keys: {}}, own: {marks: ['A', 'B', 'X', 'Y'], keys: {}}, names: {}}),
-  playing: () => location.hash.includes('playing') ? JSON.stringify({path: '/g/sg.iso', console: 'psp', game: 'ULJM05887'}) : '',
-  status: () => JSON.stringify({battery: 87, charging: true, wifi: true, online: true, volume: 60, brightness: 70, dim: true,
+  playing: () => location.hash.includes('playing') ? JSON.stringify({path: '/g/sg.iso', console: 'psp', game: 'ULJM05887', title: 'STEINS;GATE'}) : '',
+  status: () => JSON.stringify({battery: 87, charging: true, wifi: true, online: true, volume: made_up.loud ?? 60, volumeSteps: 15, brightness: made_up.bright ?? 70, dim: true,
     storage: [{name: 'Device', free: 81e9, total: 256e9}, {name: 'Card', free: 310e9, total: 512e9}]}),
-  volume: () => 60, brightness: () => 70, home() {},
-  apps: () => JSON.stringify([{label: 'AnkiDroid', package: 'com.ichi2.anki', activity: 'a'}, {label: 'Calendar', package: 'com.android.calendar', activity: 'a'},
-    {label: 'Firefox', package: 'org.mozilla.firefox', activity: 'a'}, {label: 'GameNative', package: 'app.gamenative', activity: 'a'},
-    {label: 'Minecraft', package: 'com.mojang.minecraftpe', activity: 'a', game: true},
-    {label: 'Syncthing-Fork', package: 'com.github.catfriend1.syncthingandroid', activity: 'a'}, {label: 'Tailscale', package: 'com.tailscale.ipn', activity: 'a'}]),
-  openApp(name) { say('Open ' + name); }, system(what) { say('Android: ' + what); },
-  remote(what) { say(what); },
+  setVolume(value) { made_up.loud = value; }, setBrightness(value) { made_up.bright = value; }, home() { say('Library'); }, resume() { say('Resume'); }, quitPlaying() {},
+  // Two of this page side by side (tools/two-screens.html): each tells the other what the app would.
+  lower(json) { parent.toLower?.(json); },
+  apps: () => JSON.stringify(['AnkiDroid', 'Calendar', 'Camera', 'Chrome', 'Clock', 'Contacts', 'Drive', 'Files', 'Firefox', 'GameNative', 'Gmail', 'Kindle', 'Kobo Books', 'Maps', 'Minecraft', 'Netflix',
+    'Obsidian', 'Photos', 'Play Store', 'Poweramp', 'Settings', 'Spotify', 'Steam Link', 'Syncthing-Fork', 'Tailscale', 'Weather', 'YouTube', '辞書', '読書メーター'].map(label => ({label, package: 'app.' + label.toLowerCase(), activity: 'a',
+    game: label === 'Minecraft', pinned: (made_up.pins ||= {AnkiDroid: 1, Firefox: 2, Kindle: 3})[label] || 0, used: {Settings: 3, Spotify: 2}[label] || 0}))),
+  openAppOn(name, activity, below) { say('Open ' + name + (below ? ' below' : '')); }, pinApp(id, on) { const name = JSON.parse(made_up.apps()).find(one => id.startsWith(one.package + '/')).label; if (on) made_up.pins[name] = Date.now(); else delete made_up.pins[name]; },
+  system(what) { say('Android: ' + what); },
+  remote(what) { parent.toUpper?.(what); },
   services: () => JSON.stringify({tracker: 'x', furochibi: 'x', guides: 'x'}), askServices() {},
   wide: () => JSON.stringify({value: 'off', choices: ['off', '21:9', '32:9'], consoles: ['Switch']}), setWide() {},
   labels: () => JSON.stringify(location.hash.includes('renamed') ? {'Settings/Theme': 'Colours', 'Page/Settings': 'Options'} : {}),
@@ -347,20 +349,22 @@ function applyTheme() {
   root.setProperty('--tint', over(.07));
   root.setProperty('--press', over(.14));
   root.setProperty('--thumb', clearerOn(theme.accent, theme.ink, theme.ground) || 'var(--ink)');
+  // Words on the accent: whichever of the two is easier to read there.
+  root.setProperty('--on', clearerOn(theme.accent, theme.ground, theme.ink) || 'var(--ground)');
   window.Neo?.onTheme?.();
   fit();
   Tea.show(backgroundShown(), () => !page()?.shelf || state.stage || !!window.Neo?.heroOpen?.());
 }
 
-/** True when running on the secondary display (index.html#lower), which mirrors the selected item and actions from the primary display (see Lower below). */
+/** True on the second display (index.html#lower), which shows a copy of parts of the first display's page (below.js). */
 const LOWER = location.hash.startsWith('#lower');
 
 /**
  * Computes the UI scale factor (--s, relative to the 1280x720 desktop baseline) and layout mode
  * classes: wide (landscape phones/handhelds >= 1.7 aspect: side-by-side detail and list), square
  * (open foldables and landscape tablets up to 16:10: detail card above full-width shelf), tall
- * (portrait phones and closed foldables), and dual-screen (top screen shelf-only, bottom screen
- * shows details and touch actions).
+ * (portrait phones and closed foldables), and dual-screen (the top screen has what is looked at,
+ * the bottom one what is touched: below.js).
  */
 /** Available UI text sizes, persisted in localStorage and synced to the secondary display. */
 const TEXT_SIZES = [['Small', .9], ['Normal', 1.1], ['Large', 1.3], ['Extra large', 1.5]];
@@ -413,13 +417,7 @@ function tick() {
   $('clock').textContent = time;
   const version = $('build-version');
   if (version && !version.textContent) version.textContent = appVersion();
-  if (LOWER) {
-    $('away-clock').textContent = time;
-    $('away-date').textContent = ymd(now);
-    // The shown page's own clock: its markup is made again only when the choice changes.
-    const shown = document.querySelector('#lowpage .lclock');
-    if (shown) shown.textContent = time;
-  }
+  if (LOWER) window.Away?.tick(time, ymd(now));
 }
 
 // ---- The device, where Furoshiki is its home screen: said in the head, set on the System page ----
@@ -505,6 +503,15 @@ const japaneseTitles = () => {
 function setJapaneseTitles(on) {
   titlesJapanese = !!on;
   try { localStorage.setItem('titles', on ? 'japanese' : 'english'); } catch (e) { /* this run */ }
+  tellNames();
+}
+/** Tells the app what the shelf calls each game, so that its own screens (Loading, questions) say the same. */
+let namesTold = '';
+function tellNames() {
+  const names = JSON.stringify(Object.fromEntries(state.games.map(game => [game.path, shelfName(game)])));
+  if (names === namesTold) return;
+  namesTold = names;
+  host.shelfNames?.(names);
 }
 
 /**
@@ -676,15 +683,18 @@ function pickOrder() {
 const chosenCover = game => /\.chosen(\.\d+)?\.jpg$/.test(game.cover || '') ? game.cover : '';
 
 /** A game as the box art window takes it (boxart.js). */
-const boxArtGame = game => ({id: game.id, console: game.console, path: game.path || '', title: shelfName(game),
+const boxArtGame = game => ({id: game.id, console: game.console, path: game.missing ? '' : game.path || '', title: shelfName(game),
   cover: chosenCover(game) || recordOf(game)?.cover || game.cover || ''});
 
 /** A game the box art window takes: a console's, or a title another app plays (its Steam and VNDB art). */
 const takesBoxArt = game => !!(game && (CONSOLE_NAMES[game.console] || game.console === 'app'));
 
-/** The library's games of the consoles that show no cover, and with `every` every other one after them. */
-function boxArtRun(every) {
-  const games = (state.games || []).filter(takesBoxArt);
+/**
+ * The library's games of the consoles that show no cover, and with `every` every other one after
+ * them; `outside`: the supported games that are not in the library, in place of the library's.
+ */
+function boxArtRun(every, outside = false) {
+  const games = ((outside ? state.missing : state.games) || []).filter(takesBoxArt);
   const missing = games.filter(game => !boxArtGame(game).cover);
   return every ? missing.concat(games.filter(game => boxArtGame(game).cover)) : missing;
 }
@@ -694,17 +704,44 @@ function openArtOf(row) {
   if (takesBoxArt(row?.game) && window.BoxArt) BoxArt.open(boxArtGame(row.game));
 }
 
-/** Settings › Library › Set box art: the games without a cover, or every game, one by one. */
-function setBoxArt() {
+/**
+ * Settings › Library › Set box art, and the same for the supported games that are not in the
+ * library (`outside`): the games without a cover, or every game, one by one. For those outside,
+ * the first choice finds their covers without asking which (MissingArt.kt). Nothing else looks for
+ * the box art of a game that is not in the library.
+ */
+function setBoxArt(outside = false) {
   const start = every => {
-    const run = boxArtRun(every).map(boxArtGame);
-    if (!run.length) { say('The library has no games'); return; }
+    const run = boxArtRun(every, outside).map(boxArtGame);
+    if (!run.length) { say(outside ? 'No supported games outside the library' : 'The library has no games'); return; }
     BoxArt.open(run[0], run, 0);
   };
-  const missing = boxArtRun(false).length;
+  if (outside && missingArtWork().total) {
+    pick(SET_ART_OUTSIDE, ['Stop finding box art'], 0, () => { host.stopMissingArt(); say('Stopped finding box art'); Front.reload(); }, '', {acts: true});
+    return;
+  }
+  const without = boxArtRun(false, outside), missing = without.length;
   if (!missing) { start(true); return; }
+  if (outside) {
+    pick(SET_ART_OUTSIDE, [`Find automatically (${missing})`, 'Choose for games without box art', 'Choose for all games'], 0, at => {
+      if (at) { start(at === 2); return; }
+      let art = {};
+      try { art = JSON.parse(host.artSources?.() || '{}'); } catch (e) { /* none */ }
+      if (!art.vndb && !art.collections && !art.ready) { say('Turn on a box art source first'); return; }
+      host.findMissingArt(JSON.stringify(without.map(game => ({id: game.id, console: game.console, title: shelfName(game)}))));
+      rebuild();
+    }, '', {acts: true});
+    return;
+  }
   pick('Set box art', [missing === 1 ? 'Missing box art (1)' : `Missing box art (${missing})`, 'All games'], 0, at => start(at === 1), '', {acts: true});
 }
+
+/** How far the covers of the games not in the library are, while they are being found: `{done, total}`. */
+function missingArtWork() {
+  try { return JSON.parse(host.missingArtWork?.() || '{}'); } catch (e) { return {}; }
+}
+
+const SET_ART_OUTSIDE = 'Set box art for supported games not in library';
 
 /** Said of a game on storage that is not connected, or not readable yet (ScanService.UNAVAILABLE). */
 const UNAVAILABLE = 'This game\'s storage is not available';
@@ -753,7 +790,7 @@ function gameRows(games) {
     // Its box's spine: built in, else found (VNDB, ScreenScraper), else drawn in its console's look
     // (Spines.kt, as the desktop draws one).
     // One chosen in the box art window comes before the built-in one.
-    spine: (/\.chosen(\.\d+)?\.jpg$/.test(game.spine || '') ? game.spine : '') || recordOf(game)?.spine || game.spine || game.drawn || '',
+    spine: (/\.chosen(\.\d+)?\.jpg$/.test(game.spine || '') ? game.spine : '') || recordOf(game)?.spine || game.spine || drawnSpine(game),
     band: bandOf(game),
     // How its text is read, in words: the tick, the glasses and the "?" on its spine say no more.
     figures: [...gameFigures(game), ['Text source', READ_BY[readBy(game)]]],
@@ -937,31 +974,102 @@ function play(game) {
 
 // ---- The device's own pages, while Furoshiki is its home screen ----
 
+/** The other apps as Android has them, read again only where they changed (AppList.kt). */
+function appList() {
+  let text = '[]';
+  try { text = host.apps(); } catch (error) { console.error(error); }
+  if (text !== state.appsText) {
+    state.appsText = text;
+    try { state.apps = JSON.parse(text); } catch (error) { state.apps = []; }
+  }
+  return state.apps || [];
+}
+
+/** The letter a name is filed under: A to Z, the first kana of its row, or # for the rest. */
+function letterOf(name) {
+  const first = String(name).normalize('NFKD').replace(/^[^\p{L}\p{N}]+/u, '').charAt(0).toUpperCase();
+  if (/[A-Z]/.test(first)) return first;
+  const kana = searchWords(first);
+  const row = 'あかさたなはまやらわ', last = 'おこそとのほもよろん';
+  if (/[ぁ-ん]/.test(kana)) for (let at = 0; at < row.length; at++) if (kana <= last[at]) return row[at];
+  return '#';
+}
+
+/** An app opened on the display it is wanted on: the first, or the second under it. */
+function openApp(app, below = false) {
+  host.openAppOn(app.package, app.activity, below);
+}
+
+/** What else can be done with an app: opened on either display, pinned, looked at in Android's settings. */
+function appOptions(app) {
+  const two = LOWER || !!host.twoScreens?.();
+  const does = [
+    ...(two ? [['Open on upper screen', () => openApp(app)], ['Open on lower screen', () => openApp(app, true)]] : [['Open', () => openApp(app)]]),
+    ...(host.pinApp ? [[app.pinned ? 'Unpin' : 'Pin', () => { host.pinApp(app.package + '/' + app.activity, !app.pinned); if (LOWER) window.Away?.draw(); else rebuild(); }]] : []),
+    ['App info', () => host.system('app:' + app.package)],
+  ];
+  pick(app.label, does.map(one => one[0]), 0, at => does[at]?.[1](), '', {acts: true});
+}
+
+/** The apps pinned, in the order they were. */
+function appsPinned() {
+  return appList().filter(app => app.pinned).sort((a, b) => a.pinned - b.pinned);
+}
+
+/** The apps as rows: those pinned, the last few opened from here, then every one by name under its letter. */
+function appRows() {
+  const apps = appList();
+  const made = (app, part) => ({
+    title: app.label, icon: app.icon || '', about: '', go: 'Open', id: part + app.package + '/' + app.activity,
+    act() { openApp(app); }, also: 'Options', alsoAct() { appOptions(app); },
+  });
+  const part = (name, list, key) => list.map((app, at) => ({...made(app, key), head: at === 0 ? name : ''}));
+  const pinned = appsPinned();
+  const recent = apps.filter(app => app.used && !app.pinned).sort((a, b) => b.used - a.used).slice(0, 5);
+  let letter = '';
+  const every = apps.map(app => {
+    const own = letterOf(app.label), first = own !== letter;
+    letter = own;
+    return {...made(app, ''), head: first ? own : '', letter: first ? own : ''};
+  });
+  return [...part('Pinned', pinned, 'pinned:'), ...part('Recent', recent, 'recent:'), ...every];
+}
+
 function appsPage() {
-  let apps = [];
-  try { apps = JSON.parse(host.apps()); } catch (error) { console.error(error); }
-  const rows = apps.map(app => ({
-    title: app.label, about: app.package, go: 'Open', kind: 'open', id: app.package + '/' + app.activity,
-    act() { host.openApp(app.package, app.activity); },
-    also: 'App info', alsoAct() { host.system('app:' + app.package); },
-  }));
+  const rows = appRows();
   if (!rows.length) rows.push({title: 'No apps', about: '', id: 'none'});
-  return {key: 'apps', tab: 'Apps', head: 'Apps', sub: '', rows};
+  // Two displays have the search on the second one's bar.
+  else if (!host.twoScreens?.()) rows.unshift({title: 'Search apps', about: '', go: 'Search', kind: 'find', id: 'find', act: findApp});
+  return {key: 'apps', tab: 'Apps', head: 'Apps', sub: '', rows, letters: rows.length > 24};
+}
+
+/** An app looked for by its name. */
+function findApp() {
+  const all = appList().map(app => ({label: app.label, name: searchWords(app.label), act() { openApp(app); }}));
+  searchList('Search apps', 'App name', wanted => {
+    const begins = all.filter(one => one.name.split(/[^\p{L}\p{N}]+/u).some(word => word.startsWith(wanted)));
+    return [...begins, ...all.filter(one => !begins.includes(one) && one.name.includes(wanted))];
+  });
+}
+
+/** The volume or the brightness as a number that is set while it is held: `steps` is how finely the device sets it. */
+function dialNumber(value, steps, set) {
+  return {value: Math.max(0, value), low: 0, high: 100, step: 100 / steps, said: shown => Math.round(shown) + '%', live: set, write: set};
 }
 
 function systemPage() {
   const status = state.status || {};
   const size = bytes => (bytes / 1e9).toFixed(bytes < 1e10 ? 1 : 0) + ' GB';
   const open = (title, side, about, what, go = 'Open') => ({title, side, value: side, about, go, kind: 'open', act() { host.system(what); }, id: what});
-  const dial = (title, key, about, screen, change) => ({
-    title, side: percent(status[key]), value: percent(status[key]), about, go: 'More', kind: 'open', id: key,
-    act() { host.system(screen); },
-    step(direction) { change(direction); readStatus(); rebuild(); },
+  const dial = (title, key, steps, set, screen) => ({
+    title, id: key, about: '',
+    ...numberOf(dialNumber(status[key], steps, value => { set(value); readStatus(); rebuild(); })),
+    also: 'More', alsoAct() { host.system(screen); },
   });
   const rows = [
-    dial('Volume', 'volume', '', 'sound', direction => host.volume(direction)),
+    dial('Volume', 'volume', status.volumeSteps || 15, value => host.setVolume(value), 'sound'),
     status.dim
-      ? dial('Brightness', 'brightness', '', 'display', direction => host.brightness(direction))
+      ? dial('Brightness', 'brightness', 20, value => host.setBrightness(value), 'display')
       : {title: 'Brightness', side: percent(status.brightness), value: percent(status.brightness), about: 'Allow Furoshiki to change system settings', go: 'Allow', kind: 'open', act() { host.system('dim'); }, id: 'brightness'},
     open('Wi-Fi', status.wifi ? 'Connected' : 'Not connected', '', 'wifi'),
     open('Bluetooth', '', '', 'bluetooth'),
@@ -1197,7 +1305,9 @@ const goalValue = (kind, digits) => Number(digits.join('')) * GOALS[kind][0];
 function openGoal(kind) {
   if (!GOALS[kind]) return;
   const at = state.statsAt;
-  Object.assign(at, {open: 'goal', kind, digits: goalDigits(kind, goalOf(kind)), wheel: 1});
+  Object.assign(at, {open: 'goal', kind, digits: goalDigits(kind, goalOf(kind)), wheel: 1,
+    // Set on the second display, its wheels are only there, until a controller turns them.
+    below: Below.asking()});
   at.wheel = Math.max(at.digits.findIndex(digit => digit > 0), 0);
   drawStats();
 }
@@ -1250,7 +1360,7 @@ function drawStats() {
     const lit = of > 0 ? Math.min(24, Math.round(24 * n / of)) : 0;
     return '<div class="sdots">' + Array.from({length: 24}, (_, i) => `<i class="${i < lit ? 'lit' : ''}"></i>`).join('') + '</div>';
   };
-  const setting = kind => at.open === 'goal' && at.kind === kind;
+  const setting = kind => at.open === 'goal' && !at.below && at.kind === kind;
   // A period's goal not set by itself follows the daily one, and says so by its figure.
   const goalShown = kind => kind === 'daily' ? f.daily : f.goal;
   const rung = n => n >= 1e6 ? n / 1e6 + 'M' : n / 1e3 + 'K';
@@ -1328,9 +1438,15 @@ function drawStats() {
       if (best) HistoryScreen.day(best.dataset.day);
     });
   }
-  box.querySelector('[data-goal-keep]')?.addEventListener('click', () => closeGoal(true));
+  wireTumbler(box);
   // The second display shows the period and the wheels too, for a thumb.
-  if (!LOWER && host.lower) mirror();
+  mirror();
+}
+
+/** The goal's wheels under a finger, on the page's own and the second display's: a tap on a digit's neighbour, or a stroke. */
+function wireTumbler(box) {
+  const at = state.statsAt;
+  box.querySelector('[data-goal-keep]')?.addEventListener('click', () => closeGoal(true));
   box.querySelector('[data-goal-cancel]')?.addEventListener('click', () => closeGoal(false));
   box.querySelectorAll('.tw[data-wheel]').forEach(wheel => {
     const index = Number(wheel.dataset.wheel);
@@ -1340,7 +1456,7 @@ function drawStats() {
     wheel.addEventListener('pointerdown', event => { from = event.clientY; });
     wheel.addEventListener('pointerup', event => {
       if (from === null) return;
-      const steps = Math.round((event.clientY - from) / (wheel.offsetHeight / 3));
+      const steps = Math.round((event.clientY - from) / ((wheel.offsetHeight || 140) / 3));
       from = null;
       if (steps) turnWheel(index, steps);
       else if (event.target.tagName === 'B') { at.wheel = index; drawStats(); }
@@ -1352,6 +1468,7 @@ function drawStats() {
 function statsKey(name) {
   const at = state.statsAt;
   if (at.open === 'goal') {
+    at.below = false;
     if (name === 'ArrowLeft' || name === 'ArrowRight') { at.wheel = Math.max(0, Math.min(at.digits.length - 1, at.wheel + (name === 'ArrowLeft' ? -1 : 1))); drawStats(); }
     else if (name === 'ArrowUp' || name === 'ArrowDown') turnWheel(at.wheel, name === 'ArrowUp' ? 1 : -1);
     else if (name === 'Enter' || name === 'Play') closeGoal(true);
@@ -1495,11 +1612,15 @@ function consolesPage() {
     if (bios) rows.push(bios);
   }
   // A console's GPU drivers go under its renderer, or first of all where the core has one renderer only.
+  // A core with drivers of its own lists them as a setting: they are choices of the same row.
+  const ownDrivers = settings.find(setting => setting.key === scope.console + '.gpu_driver');
+  const drivers = driverRows(ownDrivers);
+  if (drivers.length) settings = settings.filter(setting => setting !== ownDrivers);
   const driversAfter = settings.some(setting => setting.key === 'picture.renderer') ? 'picture.renderer' : '';
-  if (!driversAfter) rows.push(...driverRows());
+  if (!driversAfter) rows.push(...drivers);
   for (const setting of settings.filter(setting => !grouped.has(setting))) {
     rows.push(settingRow(setting));
-    if (setting.key === driversAfter) rows.push(...driverRows());
+    if (setting.key === driversAfter) rows.push(...drivers);
   }
   for (const group of groups) {
     const open = group.name === state.consoleGroup;
@@ -1598,29 +1719,34 @@ function gpuDrivers() {
   try { return JSON.parse((key && host.gpuDrivers?.(key, game)) || 'null'); } catch (error) { console.error(error); return null; }
 }
 
-/** The GPU driver of a console or of one of its games, and a Mesa driver's options on the console's page. */
-function driverRows() {
+/**
+ * The GPU driver of a console or of one of its games, and a Mesa driver's options on the console's
+ * page. `own` is the core's setting for the drivers it brings, where it has one.
+ */
+function driverRows(own) {
   const drivers = gpuDrivers();
   if (!drivers) return [];
   const {console: key, game} = state.scope;
-  const nameOf = id => drivers.installed.find(one => one.id === id)?.name || 'System driver';
+  const builtIn = own ? own.choices.map((id, at) => ({id, name: own.labels?.[at] || id})) : [{id: 'system', name: 'System driver'}];
+  const nameOf = id => [...drivers.installed, ...builtIn].find(one => one.id === id)?.name || 'System driver';
+  const using = !own || drivers.using !== 'system' ? drivers.using : own.choices.includes(own.value) ? own.value : own.default;
   const write = value => host.setSetting(key + '.gpu_driver', value, key, game);
   const row = {
-    title: 'GPU driver', side: nameOf(drivers.using), value: nameOf(drivers.using), id: 'console-gpu-driver', go: 'Choose', kind: 'list',
+    title: 'GPU driver', side: nameOf(using), value: nameOf(using), id: 'console-gpu-driver', go: 'Choose', kind: 'list',
     about: drivers.vulkan || drivers.using === 'system' ? drivers.gpu : 'Needs the Vulkan renderer',
     act() {
       const options = [];
-      if (game) options.push({label: `Use console setting (${drivers.shared || 'System driver'})`, id: '', act() { write(''); Front.reload(); }});
+      if (game) options.push({label: own ? 'Use console setting' : `Use console setting (${drivers.shared || 'System driver'})`, id: '', act() { write(''); Front.reload(); }});
       for (const one of drivers.installed) options.push({label: one.name, id: one.id, act() { write(one.id); Front.driverInstalled(one.name, key, game); }});
-      options.push({label: 'System driver', id: 'system', act() { write('system'); Front.reload(); }});
+      for (const one of builtIn) options.push({label: one.name, id: one.id, act() { write(one.id); Front.reload(); }});
       if (drivers.sources.length) options.push({label: 'Download driver', act() { pickDriverSource(drivers); }});
       options.push({label: 'Install from file', act() { host.importDriver(key, game); }});
       if (drivers.installed.length) options.push({label: 'Delete driver', act() { deleteDriver(drivers); }});
-      const now = game && !drivers.chosen ? '' : drivers.using;
+      const now = game && !drivers.chosen ? '' : using;
       pick('GPU driver', options.map(option => option.label), options.findIndex(option => option.id === now), at => options[at].act(), drivers.gpu);
     },
   };
-  if (game ? drivers.chosen : drivers.chosen && drivers.chosen !== 'system') {
+  if (game ? drivers.chosen : drivers.chosen && drivers.chosen !== (own ? own.default : 'system')) {
     Object.assign(row, {also: game ? 'Use console setting' : 'Reset to default', undo: true, alsoAct() { write(''); Front.reload(); }});
   }
   if (game || !drivers.installed.length || !/adreno/i.test(drivers.gpu)) return [row];
@@ -1650,6 +1776,7 @@ function pickDriverSource(drivers) {
     say('Looking for drivers…');
     state.driverSource = drivers.sources[at];
     state.driverFor = {console: state.scope.console, game: state.scope.game};
+    state.driverRelease = drivers.sources[at].id === drivers.recommended ? drivers.release : '';
     host.findDrivers(drivers.sources[at].id);
   }, drivers.gpu, {acts: true});
 }
@@ -1859,8 +1986,16 @@ function showCoreStep(title, next, focus) {
 function closePick() {
   state.picking = null;
   state.setupNote = null;
-  $('pick').hidden = true;
+  if (!$('pick').hidden) sink($('pick'));
   $('pick-note').querySelector('iframe')?.remove();
+}
+
+/** Shows the panel, on the display it was asked for on: a list opened on the second one leaves the first as it is. */
+function showPick() {
+  const box = $('pick');
+  box.classList.remove('leaving');
+  box.classList.toggle('below', Below.asking() && !box.querySelector('iframe'));
+  box.hidden = false;
 }
 
 /** A row that only shuts the list, under rows that each do something. */
@@ -1902,6 +2037,8 @@ function drawPick() {
           item.classList.add('marked');
           item.append(Object.assign(document.createElement('span'), {className: 'marks', textContent: label.marks.join('  ')}));
         }
+        if (label?.side) item.append(Object.assign(document.createElement('small'), {textContent: label.side}));
+        if (label?.after) item.classList.add('after');
         if (index === picking.first) item.append(Object.assign(document.createElement('small'), {textContent: 'Default'}));
         item.setAttribute('role', 'button');
       }
@@ -1942,7 +2079,7 @@ function pick(title, labels, at, chosen, note, options = {}) {
   $('pick').classList.toggle('few', labels.length <= 3);
   $('pick-title').textContent = title;
   $('pick-note').textContent = note || '';
-  $('pick').hidden = false;
+  showPick();
   drawPick();
 }
 
@@ -2046,8 +2183,8 @@ function searchList(title, hint, find) {
     list.scrollTop = 0;
     search.mark();
   };
-  $('pick').hidden = false;
-  field.focus();
+  showPick();
+  takeFocus(field);
 }
 
 /** A title looked for by any of its names: every word typed is somewhere in them. */
@@ -2255,9 +2392,14 @@ function artRows() {
   let art = null;
   try { art = JSON.parse(host.artSources?.() || 'null'); } catch (e) { /* none */ }
   if (!art) return [];
-  const missing = boxArtRun(false).length;
+  const setRow = (title, id, outside) => {
+    const work = outside ? missingArtWork() : {}, missing = boxArtRun(false, outside).length;
+    const said = work.total ? `Finding · ${Math.min(work.done + 1, work.total)} of ${work.total}` : missing ? `${missing} missing` : '';
+    return {title, id, go: 'Open', kind: missing ? 'box' : 'open', side: said, value: said, about: '', act() { setBoxArt(outside); }};
+  };
   return [
-    {title: 'Set box art', id: 'art-set', go: 'Open', kind: missing ? 'box' : 'open', side: missing ? `${missing} missing` : '', value: missing ? `${missing} missing` : '', about: '', act() { setBoxArt(); }},
+    setRow('Set box art', 'art-set', false),
+    ...(host.showsMissing?.() ? [setRow(SET_ART_OUTSIDE, 'art-set-missing', true)] : []),
     switchRow('Box art from VNDB', 'art-vndb', art.vndb, on => host.setArtSource('vndb', on)),
     switchRow('Box art from public collections', 'art-collections', art.collections !== false, on => host.setArtSource('collections', on)),
     switchRow('Box art from ScreenScraper', 'art-ss', art.screenscraper, on => host.setArtSource('screenscraper', on)),
@@ -2640,6 +2782,8 @@ function showCover(path) {
 
 /** A picture's address: a file on the device by its path, or one the build carries (covers/…, spines/…). */
 const pictureSource = path => path.startsWith('/') ? 'file://' + path.split('/').map(encodeURIComponent).join('/') : path;
+/** A drawn spine's address, with when it was drawn: a file drawn again is then loaded again. */
+const drawnSpine = game => game.drawn ? pictureSource(game.drawn) + (game.drawn_at ? '?' + game.drawn_at : '') : '';
 
 /** Sets whether controller focus is inside the active list page (true) or on the left rail (false). */
 function setInList(on) {
@@ -2770,6 +2914,24 @@ const railSize = window.ResizeObserver ? new ResizeObserver(fitRail) : null;
 function reduceMotion() {
   return document.documentElement.classList.contains('still');
 }
+/** How long what comes in and goes out takes, and how far it moves: the page's --in, --out, --rise and --ease (front.css), and Motion.kt's. */
+const MOTION = {in: 220, out: 160, rise: 10, ease: 'cubic-bezier(.2, .8, .2, 1)'};
+
+/** An element comes in from the right (1) or the left (-1). */
+function slideIn(element, way) {
+  if (reduceMotion() || !element?.animate) return;
+  element.animate([{opacity: 0, transform: `translate3d(${way * MOTION.rise * 2.4}px, 0, 0)`}, {opacity: 1, transform: 'none'}], {duration: MOTION.in, easing: MOTION.ease});
+}
+
+/** Hides a panel, which goes the way it came: hidden for the page at once, drawn until it has gone. */
+function sink(element) {
+  element.hidden = true;
+  if (reduceMotion()) return;
+  element.classList.add('leaving');
+  clearTimeout(element._sink);
+  element._sink = setTimeout(() => element.classList.remove('leaving'), MOTION.out);
+}
+
 function applyMotion() {
   const system = !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   document.documentElement.classList.toggle('still', system || !!(LOWER ? window.lowerStill : host.reducedMotion?.()));
@@ -3245,65 +3407,11 @@ function listShown() {
   return !(page().shelf && body.contains('neo-on')) && !body.contains('stats');
 }
 
-/**
- * What the second display's own pages need (Lower.page): the game in hand with its shelf's
- * neighbours, the Statistics page's period and goal, or the sections of Settings. Null for the
- * other pages, which keep the card.
- */
-function lowerPlace(current, row) {
-  if (inLibrary(current) && current.shelf) {
-    const shelves = state.pages.map((one, index) => ({tab: one.tab, index, on: index === state.page})).filter(one => inLibrary(state.pages[one.index]));
-    const at = shelves.findIndex(one => one.on);
-    let reading = {};
-    if (row?.game) { try { reading = JSON.parse(host.reading?.(row.game.id) || '{}'); } catch (e) { /* none */ } }
-    const record = row?.game ? recordOf(row.game) : null;
-    const round = shelves.length > 1;
-    return {kind: 'library', before: round ? shelves[(at - 1 + shelves.length) % shelves.length] : null,
-      after: round ? shelves[(at + 1) % shelves.length] : null, shelf: current.tab,
-      // The game page's button in the controller's hand, marked here too.
-      focus: window.Neo?.heroFocus?.() || '',
-      title: row?.title || '', own: record?.title && record.title !== row?.title ? record.title : '',
-      file: $('file').textContent, figures: row?.figures || [], far: row?.far ?? -1, cover: row?.cover || '',
-      last: reading.last || '', days: (reading.days || []).slice(0, 14).reverse().map(one => one.chars),
-      go: row?.go || '', also: row?.also || '', backlog: (reading.lines || 0) > 0};
-  }
-  if (current.view === 'stats') {
-    const at = state.statsAt;
-    return {kind: 'stats', range: at.range, periods: PERIODS, goal: at.open === 'goal' ? at.kind : '',
-      digits: at.open === 'goal' ? at.digits : [], wheel: at.wheel, step: at.open === 'goal' ? GOALS[at.kind][0] : 0,
-      goals: Object.fromEntries(Object.keys(GOALS).map(kind => [kind, goalOf(kind)]))};
-  }
-  // The Consoles page is one of the settings' groups: the same sections, Cores marked.
-  if (current.key === 'settings' || current.key === 'consoles') {
-    const open = current.key === 'consoles' ? 'cores' : state.settingsGroup || '';
-    const groups = SETTING_GROUPS.map(group => {
-      const row = open ? null : current.rows.find(one => one.id === 'group:' + group.key);
-      return {key: group.key, title: group.title, side: row ? (row.value || row.side || '') : '', on: open === group.key};
-    });
-    return {kind: 'settings', groups, open};
-  }
-  return null;
-}
-
-/** What the second display's page shows: the row in hand, its keys, the shelves and pages. */
+/** The second display follows (below.js): what it has of its own is drawn, and the rest copied. */
 function mirror() {
-  if (LOWER || !host.lower || !host.twoScreens?.()) return;
-  const current = page();
-  const row = current.rows[chosenIndex()];
-  const theme = state.themes[state.theme] || {};
-  host.lower(JSON.stringify({
-    size: textSizeIndex(), still: !!host.reducedMotion?.(),
-    background: backgroundShown(),
-    theme: Object.fromEntries(['ground', 'raised', 'ink', 'muted', 'accent', 'rule'].map(key => [key, theme[key]])),
-    head: current.shelf ? current.sub : current.head, shelf: !!current.shelf,
-    file: $('file').textContent, title: row?.title || '', sub: row?.about || '', long: !!row?.long, need: !!row?.need, value: current.shelf ? '' : row?.value || '',
-    figures: row?.figures || [], go: row?.act ? row.go || '' : '', also: row?.also || '', cover: current.shelf ? row?.cover || '' : '',
-    tabs: state.pages.map(one => one.tab), shelves: state.pages.map(one => !!one.shelf), page: state.page, steps: !!row?.step,
-    at: chosenIndex(), count: current.rows.length, far: current.shelf ? row?.far ?? -1 : -1,
-    // A page of settings: its rows too, each a key for a finger on the second display.
-    rows: current.shelf ? null : current.rows.map(one => ({title: one.title || '', value: one.value || ''})),
-    place: lowerPlace(current, row), find: state.games.length + state.missing.length > 0,
-  }));
+  if (LOWER || !window.Hand) return;
+  Hand.draw();
+  Below.draw();
 }
 
 function rebuild() {
@@ -3426,6 +3534,8 @@ function swipes() {
 }
 
 const Front = {
+  /** Box art was looked for, for one more game that is not in the library: the row says how far it is. */
+  artFound() { if (page()?.key === 'settings' && (state.settingsGroup || state.splitGroup) === 'library' && !state.picking) rebuild(); },
   coresChanged() { state.picking?.refreshCores?.(); },
   /** A line from the app, said along the foot. */
   said(text) { say(text); },
@@ -3436,7 +3546,8 @@ const Front = {
     if (!list) { say("Couldn't find drivers: " + problem); return; }
     if (!list.length) { say(`${from.name} has no drivers for this GPU`); return; }
     const {console: key, game} = state.driverFor;
-    pick(from.name, list.map(one => one.name), 0, at => {
+    const best = state.driverRelease ? list.findIndex(one => one.name.includes(state.driverRelease)) : -1;
+    pick(from.name, list.map((one, at) => one.name + (at === best ? ' (recommended)' : '')), Math.max(best, 0), at => {
       say(`Downloading ${list[at].name}…`);
       host.fetchDriver(list[at].id, key, game);
     }, '', {acts: true});
@@ -3475,6 +3586,7 @@ const Front = {
       }
       state.stats = JSON.parse(host.stats());
       if (!Object.keys(state.titles).length) state.titles = JSON.parse(host.titles?.() || '{}');
+      tellNames();
       state.tracker = JSON.parse(host.tracker?.() || 'null');
       state.elsewhere = JSON.parse(host.elsewhere?.() || 'null');
       state.playing = JSON.parse(host.playing?.() || 'null');
@@ -3646,55 +3758,27 @@ const Front = {
       }, 700);
     }
   },
-  /** What a finger did on the second display's page. */
+  /** The other apps' icons came, or an app came or went. */
+  appsChanged() { if (page()?.key === 'apps') rebuild(); },
+  /** What a finger did on the second display's page (below.js), or the Home key pressed there. */
   remote(what) {
-    const [kind, value] = String(what).split(':');
-    const index = chosenIndex();
-    if (kind === 'home') { Front.home(); return; }
-    if (window.Neo?.remote?.(kind, value)) return;
-    if (kind === 'go') page().rows[index]?.act?.();
-    else if (kind === 'also') page().rows[index]?.alsoAct?.();
-    else if (kind === 'add') addGame();
-    else if (kind === 'find') findTitle();
-    else if (kind === 'askalso') {
-      // A long press on the title in hand (the second display): its second key, asked first.
-      const row = page().rows[index];
-      if (row?.alsoAct) ask(row.title, '', row.also, () => row.alsoAct());
-    }
-    else if (kind === 'tab') goTo(Number(value));
-    else if (kind === 'pick') {
-      // A row tapped on the second display: in hand, and done if it was in hand already.
-      const to = Number(value);
-      if (!page().shelf) choose(to, true);
-      else if (to === index) (page().rows[to]?.open || page().rows[to]?.act)?.();
-      else choose(to, false);
-    }
-    else if (kind === 'row') choose(Math.max(0, Math.min(page().rows.length - 1, index + Number(value))), false);
-    else if (kind === 'step') page().rows[index]?.step?.(Number(value));
-    // The second display's own pages (Lower.page).
-    else if (kind === 'backlog') host.openLog?.(page().rows[index]?.game?.id || '');
-    else if (kind === 'range') { state.statsAt.open = ''; setRange(Number(value)); }
-    else if (kind === 'goal') { setInList(true); state.statsAt.focus = value === 'daily' ? 2 : 1; openGoal(value); }
-    else if (kind === 'wheel') { const [wheel, by] = value.split('/').map(Number); turnWheel(wheel, by); }
-    else if (kind === 'keep') closeGoal(true);
-    else if (kind === 'cancel') closeGoal(false);
-    else if (kind === 'section') {
-      const at = state.pages.findIndex(one => one.key === 'settings');
-      if (state.page !== at) goTo(at);
-      // The groups again, this one in hand, before a screen of its own opens on the second display:
-      // the first display keeps no group that was open before.
-      state.settingsGroup = null;
-      state.nest = null;
-      state.chosen.settings = 'group:' + value;
-      setInList(true);
-      rebuild();
-      const first = page().rows.find(one => one.id === 'group:' + value);
-      if (first?.act) first.act();
-      else { const group = SETTING_GROUPS.find(one => one.key === value); if (group) openSettingsGroup(value, null); }
-    }
-    else if (kind === 'find') findSetting();
+    const at = String(what).indexOf(':');
+    const kind = at < 0 ? what : what.slice(0, at), value = at < 0 ? '' : what.slice(at + 1);
+    if (kind === 'home') Front.home();
+    else if (kind === 'whole') { Below.sent = ''; Below.draw(); }
+    else if (kind === 'along') Front.along(Number(value));
+    else if (kind === 'touch') Below.touch(JSON.parse(value));
+    else if (kind === 'place') goTo(Math.max(state.pages.findIndex(one => one.key === value), 0));
+  },
+  /** The game after or before the one in hand, in whichever way the library is laid out. */
+  along(by) {
+    const next = chosenIndex() + by;
+    if (!page().shelf || !page().rows[next]) return;
+    if (!window.Neo?.take?.(next)) choose(next, false);
   },
   key(name, byFinger) {
+    // A list opened on the second display is a controller's too: it is shown over this page as well.
+    if (!byFinger) $('pick').classList.remove('below');
     // A number being typed has the keys.
     if (state.typing) {
       if (name === 'Enter' || name === 'Play') state.typing.keep();
@@ -3846,265 +3930,40 @@ if (!LOWER) {
 }
 $('pick').onclick = event => { if (event.target === $('pick') && !window.MapScreen?.leave()) closePick(); };
 
-// ---- The second display's page: shown what the first tells it, its keys told back ----
-
-const Lower = {
-  /** What the first display's page shows, and whether it is in front: with anything else there
-   *  (another app, a game that leaves this display alone) this is the clock and the device's keys. */
-  tell(json, away) {
-    if (json) Lower.show(json);
-    document.body.classList.toggle('away', !!away);
-    Lower.status();
-  },
-  status() {
-    // The second display's page beside the shelf (a Presentation) has no device figures to give.
-    if (!host.status) return;
-    let status = null;
-    try { status = JSON.parse(host.status()); } catch (error) { console.error(error); }
-    if (!status) return;
-    $('status').textContent = $('away-status').textContent = statusWords(status);
-    $('away-volume').textContent = percent(status.volume);
-    $('away-brightness').textContent = percent(status.brightness);
-    $('away-dim').hidden = !status.dim;
-  },
-  show(json) {
-    const shown = JSON.parse(json);
-    if (window.lowerStill !== shown.still) { window.lowerStill = shown.still; applyMotion(); }
-    if (shown.size !== undefined && shown.size !== window.lowerTextSize) {
-      window.lowerTextSize = shown.size;
-      fit();
-    }
-    // Another title or row on the first display: this card comes in from the side it lies on.
-    const moved = Lower.was && (Lower.was.title !== shown.title || Lower.was.page !== shown.page);
-    if (moved) {
-      document.documentElement.style.setProperty('--dir', shown.page !== Lower.was.page || shown.at >= Lower.was.at ? '1' : '-1');
-      fresh($('card'), 'fresh-card');
-    }
-    Lower.was = {title: shown.title, page: shown.page, at: shown.at};
-    const root = document.documentElement.style;
-    for (const [key, value] of Object.entries(shown.theme || {})) if (value) root.setProperty('--' + key, value);
-    const look = (shown.background || 'off') + (shown.theme?.ground || '');
-    if (look !== Lower.look) {
-      Lower.look = look;
-      Tea.show(shown.background || 'off', () => true);
-    }
-    $('main').classList.toggle('shelf', shown.shelf);
-    const head = $('tab-text');
-    head.textContent = '';
-    const where = document.createElement('i');
-    where.textContent = shown.shelf ? 'Library · ' : 'Furoshiki · ';
-    head.append(where, shown.head);
-    $('file').textContent = shown.file;
-    putText($('title'), shown.title);
-    putText($('sub'), shown.sub);
-    $('sub').classList.toggle('long', !!shown.long);
-    $('sub').classList.toggle('need', !!shown.need);
-    $('value').textContent = '';
-    $('card-text').dataset.value = shown.value || '';
-    const figures = $('figures');
-    figures.textContent = '';
-    for (const [label, value] of shown.figures) {
-      const term = document.createElement('dt');
-      term.textContent = label;
-      const definition = document.createElement('dd');
-      definition.textContent = value;
-      figures.append(term, definition);
-    }
-    showFar($('far'), shown.far ?? -1);
-    const go = $('go');
-    go.hidden = !shown.go;
-    go.textContent = shown.go;
-    const also = $('also');
-    also.hidden = !shown.also;
-    also.textContent = shown.also;
-    // Before and after, for a finger: along the shelf, or a setting's value down and up.
-    // Only a setting's value down and up: a title is chosen on the first display (or its tabs here).
-    $('before').hidden = $('after').hidden = !shown.steps;
-    $('before').dataset.what = shown.steps ? 'step:-1' : 'row:-1';
-    $('after').dataset.what = shown.steps ? 'step:1' : 'row:1';
-    showCover(shown.cover);
-    // A page of settings: every row a key (a tap takes it in hand, another does it).
-    const list = $('rows');
-    const scrolled = list.scrollTop;
-    list.textContent = '';
-    document.body.classList.toggle('listed', !!shown.rows);
-    (shown.rows || []).forEach((row, index) => {
-      const item = document.createElement('li');
-      item.className = 'lrow' + (index === shown.at ? ' on' : '');
-      const name = document.createElement('span');
-      name.textContent = row.title;
-      const value = document.createElement('b');
-      value.textContent = row.value;
-      item.append(name, value);
-      item.onclick = () => host.remote('pick:' + index);
-      list.append(item);
-    });
-    list.scrollTop = scrolled;
-    list.querySelector('.on')?.scrollIntoView({block: 'nearest'});
-    const tabs = $('tabs');
-    tabs.textContent = '';
-    shown.tabs.forEach((label, index) => {
-      if (index > 0 && shown.shelves && !shown.shelves[index] && shown.shelves[index - 1]) tabs.append(Object.assign(document.createElement('i'), {className: 'sep'}));
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = label;
-      button.className = index === shown.page ? 'on' : '';
-      button.onclick = () => host.remote('tab:' + index);
-      tabs.append(button);
-    });
-    tabs.querySelector('.on')?.scrollIntoView({block: 'nearest'});
-    // "+ Add game" asks which way first (a folder, another app's game, a scan): always offered.
-    $('add-game').hidden = false;
-    $('find-game').hidden = !shown.find;
-    // Removing a title is kept behind a long press on it, not a key beside Continue.
-    Lower.removeBehindPress = shown.shelf && /remove/i.test(shown.also || '');
-    if (Lower.removeBehindPress) also.hidden = true;
-    Lower.page(shown.place);
-  },
-  /**
-   * Renders dedicated touch layouts on the secondary display: selected game card (cover, last
-   * line, and action buttons), Statistics period selector and goal tumbler wheels, or Settings
-   * section grid. Other pages use the mirrored card layout above.
-   */
-  page(place) {
-    const box = $('lowpage');
-    document.body.classList.toggle('lowpage', !!place);
-    box.hidden = !place;
-    if (!place) return;
-    const esc = text => String(text ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
-    const head = `<header class="lhead"><span>${place.kind === 'library' ? esc(place.file) : place.kind === 'stats' ? 'Statistics' : 'Settings'}</span><span class="lclock">${esc($('clock').textContent)}</span></header>`;
-    if (place.kind === 'library') {
-      const most = Math.max(1, ...place.days);
-      const days = place.days.length ? `<div class="ldays"><span>${place.days.length} ${place.days.length === 1 ? 'day' : 'days'}</span>${place.days.map(n => `<i class="${n <= 0 ? '' : n >= most ? 'hot' : 'on'}"></i>`).join('')}</div>` : '';
-      box.innerHTML = `${head}
-        <div class="lgame">
-          ${place.cover ? `<img class="lcover" src="${esc(pictureSource(place.cover))}" alt="">` : ''}
-          <div class="ltext">
-            <h1>${esc(place.title)}</h1>${place.own ? `<div class="lown">${esc(place.own)}</div>` : ''}
-            <dl class="lfig">${place.figures.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
-            ${place.far >= 0 ? `<div class="lfar"><i style="width:${Math.round(place.far * 100)}%"></i></div>` : ''}
-            ${place.last ? `<div class="llast"><span>Last line</span><p lang="ja">${esc(place.last)}</p></div>` : ''}
-            ${days}
-          </div>
-        </div>
-        <div class="lkeys">
-          ${place.go ? `<button type="button" class="lgo${place.focus === 'go' ? ' focus' : ''}" data-r="go">${esc(place.go)}</button>` : ''}
-          ${place.backlog ? `<button type="button"${place.focus === 'backlog' ? ' class="focus"' : ''} data-r="backlog">Backlog</button>` : ''}
-          ${place.also ? `<button type="button"${place.focus === 'also' ? ' class="focus"' : ''} data-r="also">${esc(place.also)}</button>` : ''}
-        </div>
-        <nav class="lshelves">
-          <button type="button" data-r="${place.before ? 'tab:' + place.before.index : ''}"${place.before ? '' : ' disabled'}>‹ ${esc(place.before?.tab || '')}</button>
-          <b>${esc(place.shelf)}</b>
-          <button type="button" data-r="${place.after ? 'tab:' + place.after.index : ''}"${place.after ? '' : ' disabled'}>${esc(place.after?.tab || '')} ›</button>
-          <button type="button" class="ladd" data-r="add">+ Add game</button>
-        </nav>`;
-    } else if (place.kind === 'stats') {
-      const kinds = [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['yearly', 'Yearly']];
-      let wheels = '';
-      if (place.goal) {
-        const zeros = String(place.step).length - 1, count = place.digits.length + zeros;
-        place.digits.forEach((digit, i) => {
-          if (i > 0 && (count - i) % 3 === 0) wheels += '<span class="lsep">,</span>';
-          wheels += `<span class="lw${i === place.wheel ? ' on' : ''}"><button type="button" data-r="wheel:${i}/1">${(digit + 1) % 10}</button><b data-r="wheel:${i}/0">${digit}</b><button type="button" data-r="wheel:${i}/-1">${(digit + 9) % 10}</button></span>`;
-        });
-        for (let i = 0; i < zeros; i++) {
-          if ((zeros - i) % 3 === 0) wheels += '<span class="lsep">,</span>';
-          wheels += '<span class="lw fixed"><b>0</b></span>';
-        }
-      }
-      box.innerHTML = `${head}
-        <div class="lcap">Period</div>
-        <div class="lgrid">${place.periods.map((name, i) => `<button type="button" class="${i === place.range ? 'on' : ''}" data-r="range:${i}">${esc(name)}</button>`).join('')}</div>
-        <div class="lcap">Goal</div>
-        <div class="lgrid">${kinds.map(([kind, name]) => `<button type="button" class="${place.goal === kind ? 'on' : ''}" data-r="goal:${kind}">${name}<small>${place.goals[kind] > 0 ? number(place.goals[kind]) : 'Off'}</small></button>`).join('')}</div>
-        ${place.goal ? `<div class="lwheels">${wheels}</div>
-        <div class="lkeys"><button type="button" class="lgo" data-r="keep">Save</button><button type="button" data-r="cancel">Cancel</button></div>` : ''}`;
-    } else if (place.kind === 'settings') {
-      box.innerHTML = `${head}
-        <div class="lsections">${place.groups.map(group => `<button type="button" class="${group.on ? 'on' : ''}" data-r="section:${group.key}"><b>${esc(group.title)}</b><span>${esc(group.side)}</span></button>`).join('')}</div>
-        <div class="lkeys"><button type="button" data-r="find">Search settings</button></div>`;
-    }
-    for (const key of box.querySelectorAll('[data-r]')) {
-      const what = key.dataset.r;
-      if (what && !what.endsWith('/0')) key.onclick = () => host.remote(what);
-    }
-  },
-};
-window.Lower = Lower;
-
-if (LOWER) {
-  fit();
-  addEventListener('resize', fit);
-  // On the second, as the first display's clock turns, so that both change together.
+/** Starts the first display's page, once every page's script is there (the second display's: below.js). */
+addEventListener('DOMContentLoaded', () => {
+  if (LOWER) return;
+  loadThemes();
+  // In a plain browser "#look,page" shows that theme and page, for pictures of them.
+  const [look, startPage] = window.FuroshikiHost ? [] : location.hash.slice(1).split(',');
+  if (state.themes[look]) state.theme = look;
+  applyTheme();
+  document.fonts?.load('20px Machine');
+  document.fonts?.load('700 20px Text');
+  swipes();
+  Front.reload();
+  if (startPage) goTo(Number(startPage));
+  // In a plain browser "#look,page,stage" shows the title in hand as its page; "group:library" a
+  // group of the Settings page, "addgame" and "addapp" the two lists of Add game, "gamesettings"
+  // the settings of the game in hand.
+  if (!window.FuroshikiHost && location.hash.includes('stage')) setStage(true);
+  // "keys=Enter+ArrowRight" presses those keys once the page is drawn (pictures of a state a key leads to).
+  if (!window.FuroshikiHost) (location.hash.match(/keys=([\w+]+)/)?.[1] || '').split('+').filter(Boolean).forEach(name => Front.key(name));
+  if (!window.FuroshikiHost) {
+    const group = /group:(\w+)/.exec(location.hash);
+    if (group) openSettingsGroup(group[1]);
+    if (location.hash.includes('addgame')) addGame();
+    if (location.hash.includes('addapp')) addTitle();
+    if (location.hash.includes('gamesettings')) page().rows[chosenIndex()]?.alsoAct?.();
+    // "search:the" shows Search settings with that typed.
+    const search = /search:(\w+)/.exec(location.hash);
+    if (search) { findSetting(); const field = document.querySelector('#pick-rows input'); field.value = search[1]; field.oninput(); }
+    if (location.hash.includes('nest:')) { state.nest = /nest:(\w+)/.exec(location.hash)[1]; makeSettingsAgain(); }
+  }
+  // The clock turns on the second, not somewhere within it.
   (function onTheSecond() {
     tick();
+    if (new Date().getSeconds() % 20 === 0) readStatus();
     setTimeout(onTheSecond, 1000 - Date.now() % 1000 + 5);
   })();
-  setInterval(Lower.status, 15000);
-  $('away-home').onclick = () => host.home();
-  for (const key of document.querySelectorAll('#away [data-dial]')) {
-    key.onclick = () => {
-      host[key.dataset.dial](Number(key.dataset.by));
-      Lower.status();
-    };
-  }
-  if (!window.FuroshikiHost) Lower.tell(null, location.hash.includes('away'));
-  $('go').onclick = () => host.remote('go');
-  $('also').onclick = () => host.remote('also');
-  $('add-game').onclick = () => host.remote('add');
-  $('find-game').onclick = () => host.remote('find');
-  let pressed = 0;
-  $('card').addEventListener('pointerdown', () => { pressed = setTimeout(() => { if (Lower.removeBehindPress) host.remote('askalso'); }, 650); });
-  for (const end of ['pointerup', 'pointercancel', 'pointerleave']) $('card').addEventListener(end, () => clearTimeout(pressed));
-  for (const id of ['before', 'after']) $(id).onclick = () => host.remote($(id).dataset.what);
-  // In a plain browser: something to look at.
-  if (!window.FuroshikiHost) {
-    Lower.show(JSON.stringify({theme: {}, head: 'PSP', shelf: true, file: 'ULJM05887', title: 'STEINS;GATE', sub: '', value: '',
-      figures: [['Characters', '184,220'], ['Play time', '7h 03m'], ['Last read', '2026/11/01'], ['Read by', 'Game script']], go: 'Continue', also: 'Game settings', cover: 'covers/steins-gate.psp.jpg', far: .2,
-      tabs: ['PSP', 'PS2', 'Statistics', 'Consoles', 'Settings'], page: 0, steps: false, at: 0, count: 3,
-      // "#lower,library", "#lower,stats", "#lower,settings": that page of the second display.
-      place: location.hash.includes('library') ? {kind: 'library', before: {tab: 'All games', index: 0}, after: {tab: 'PS2', index: 2}, shelf: 'PSP',
-        title: 'STEINS;GATE', own: '', file: 'ULJM05887', figures: [['Characters', '184,220'], ['Play time', '15h 21m'], ['Last read', '2026/11/10'], ['Read by', 'Game script']],
-        far: .31, cover: 'covers/steins-gate.psp.jpg', last: '今日の天気は晴れ、ところにより一時雨。', days: [0, 0, 1200, 3000, 0, 900, 0, 0, 4000, 2500, 3100, 0, 5200, 6100],
-        go: 'Continue', also: 'Game settings', backlog: true}
-        : location.hash.includes('stats') ? {kind: 'stats', range: 2, periods: ['Week', 'Month', 'Year', 'All time'], goal: 'daily', digits: [0, 9, 0], wheel: 1, step: 100,
-          goals: {daily: 9000, weekly: 0, monthly: 0, yearly: 3000000}}
-        : location.hash.includes('settings') ? {kind: 'settings', open: 'popup', groups: ['Library', 'Dictionaries', 'Game scripts', 'Cores', 'Saves', 'OCR', 'Popup', 'Anki', 'Controls', 'Display', 'Statistics', 'Integrations', 'About']
-          .map((title, i) => ({key: title === 'Popup' ? 'popup' : 'g' + i, title, side: ['68 games', '46 · 40 on', 'Game script', '8', '', '', 'Kon · 80%', 'AnkiDroid', 'Thor', 'Two screens', '', '', '0.7.39'][i], on: title === 'Popup'}))}
-        : null}));
-  }
-} else {
-loadThemes();
-// In a plain browser "#look,page" shows that theme and page, for pictures of them.
-const [look, startPage] = window.FuroshikiHost ? [] : location.hash.slice(1).split(',');
-if (state.themes[look]) state.theme = look;
-applyTheme();
-document.fonts?.load('20px Machine');
-document.fonts?.load('700 20px Text');
-swipes();
-Front.reload();
-if (startPage) goTo(Number(startPage));
-// In a plain browser "#look,page,stage" shows the title in hand as its page; "group:library" a
-// group of the Settings page, "addgame" and "addapp" the two lists of Add game, "gamesettings"
-// the settings of the game in hand.
-if (!window.FuroshikiHost && location.hash.includes('stage')) setStage(true);
-// "keys=Enter+ArrowRight" presses those keys once the page is drawn (pictures of a state a key leads to).
-if (!window.FuroshikiHost) (location.hash.match(/keys=([\w+]+)/)?.[1] || '').split('+').filter(Boolean).forEach(name => Front.key(name));
-if (!window.FuroshikiHost) {
-  const group = /group:(\w+)/.exec(location.hash);
-  if (group) openSettingsGroup(group[1]);
-  if (location.hash.includes('addgame')) addGame();
-  if (location.hash.includes('addapp')) addTitle();
-  if (location.hash.includes('gamesettings')) page().rows[chosenIndex()]?.alsoAct?.();
-  // "search:the" shows Search settings with that typed.
-  const search = /search:(\w+)/.exec(location.hash);
-  if (search) { findSetting(); const field = document.querySelector('#pick-rows input'); field.value = search[1]; field.oninput(); }
-  if (location.hash.includes('nest:')) { state.nest = /nest:(\w+)/.exec(location.hash)[1]; makeSettingsAgain(); }
-}
-// The clock turns on the second, not somewhere within it.
-(function onTheSecond() {
-  tick();
-  if (new Date().getSeconds() % 20 === 0) readStatus();
-  setTimeout(onTheSecond, 1000 - Date.now() % 1000 + 5);
-})();
-}
+});

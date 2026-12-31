@@ -413,6 +413,12 @@ public:
     [[nodiscard]] bool AnkiUpdateExisting() const;
     /// A state is kept with a card whose field has {scene}, and the card links to it. Furoshiki on the desktop alone.
     [[nodiscard]] bool AnkiScenes() const;
+    /// A state is kept at each choice, to go back to it from the backlog's Choices. Furoshiki on the desktop alone.
+    [[nodiscard]] bool ChoiceStates() const;
+    /// The voices of a session saved as one recording when its game ends.
+    [[nodiscard]] bool SessionAudio() const;
+    /// The colours of a reading log: "paper", "dark", or "ask" until one was chosen.
+    [[nodiscard]] QString ScrollColours() const;
     /// The first field of note type `model`, which is what Anki tells notes apart by, or
     /// empty when it was not recorded for this note type.
     [[nodiscard]] QString AnkiKeyField(const QString& model) const;
@@ -566,6 +572,9 @@ public:
     static const QString KeyAnkiDuplicatesAnywhere;
     static const QString KeyAnkiUpdateExisting;
     static const QString KeyAnkiScenes;
+    static const QString KeyChoiceStates;
+    static const QString KeySessionAudio;
+    static const QString KeyScrollColours;
     static const QString KeyAnkiKeyField;
 
 private:

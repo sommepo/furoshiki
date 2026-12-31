@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <utility>
 #include <QJsonArray>
@@ -12,6 +13,7 @@
 #include <QSet>
 #include <QString>
 #include "reader/desktop/sqlite_db.h"
+#include "reader/core/read_lines.h"
 #include "reader/desktop/stats.h"
 #include "reader/desktop/text_line.h"
 
@@ -51,10 +53,32 @@ struct LookedUpWord {
     int count{};
 };
 
+/// Somebody whose lines were read in a game.
+struct SpeakerRead {
+    QString speaker;
+    int lines{};
+    qint64 first{}; ///< The ids of the first and the newest of those lines
+    qint64 last{};
+};
+
 /// Lines to read a word in: the game, and what SearchLines finds them by.
 struct WordPlace {
     QString game;
     QString query;
+};
+
+/// A choice of the backlog with what is kept of it (ReaderDatabase::Choices).
+struct ChoiceRow {
+    qint64 id{}, timestamp{};
+    QString source_id, text;
+    bool known{};     ///< It came since answers are kept: what follows was written then
+    int answer{-1};   ///< Which answer was given; -1: not known
+    int came{};       ///< ChoiceMap::Came
+    qint64 origin{};  ///< The choice that `came` speaks of
+    QString state;    ///< The ID of the state kept at it
+    qint64 before{};  ///< The line it was asked under, with its speaker and text
+    QString speaker, before_text;
+    QString next;     ///< Where it is not `known`: the line after it
 };
 
 /**
@@ -100,9 +124,43 @@ public:
     /// Lines of `game` whose text or speaker contains `query`, newest first.
     [[nodiscard]] QList<BacklogEntry> SearchLines(const QString& game, const QString& query,
                                                   int limit, bool starred = false);
+    /// A page of lines of every game, newest first: those whose text has one of `parts`, among the
+    /// lines before `before_id` (-1: from the newest) whose IDs go back `rows` at most.
+    struct LinesPage {
+        QList<BacklogEntry> lines;
+        qint64 next{-1}; ///< `before_id` of the page after this one, or -1 at the first line
+    };
+    [[nodiscard]] LinesPage LinesWithAny(const QStringList& parts, qint64 before_id, int rows);
     /// Gives line `id` a star or takes it away.
     void SetLineStarred(qint64 id, bool starred);
+    // ---- Choices ----
+    /// Notes a choice just stored as line `line`: the line it was asked under, and how the game came
+    /// to it (ChoiceMap::Came with its `origin`).
+    void AddChoice(qint64 line, qint64 before, int came, qint64 origin);
+    void SetChoiceAnswer(qint64 line, int answer);
+    void SetChoiceBefore(qint64 line, qint64 before);
+    void SetChoiceState(qint64 line, const QString& state);
+    /// The last choice of `game`, or 0.
+    [[nodiscard]] qint64 LastChoice(const QString& game);
+    /// Every choice of `game`, oldest first. Reads the whole backlog: for a worker thread.
+    [[nodiscard]] QList<ChoiceRow> Choices(const QString& game);
+
     [[nodiscard]] qint64 LineCount(const QString& game);
+    /// The first line of the newest session of `game` that has a counted line, or -1.
+    [[nodiscard]] qint64 FirstLineOfLastSession(const QString& game);
+    /// The lines of `game` after line `after` that have readings printed above them, oldest first.
+    struct ReadLine {
+        qint64 id{};
+        QString text;
+        QList<RubySpan> ruby;
+    };
+    [[nodiscard]] QList<ReadLine> LinesWithReadings(const QString& game, qint64 after);
+    /// The speakers of `game`'s kept lines, as the game writes their names.
+    [[nodiscard]] QList<SpeakerRead> SpeakersRead(const QString& game);
+    /// Every line of `game` that was read: the sources in `seen`, and the backlog's lines, which has
+    /// the ones that count nothing too (「……」, lines read while the statistics were paused). For a
+    /// worker: a long novel's takes a moment, a stretch at a time, so that nobody waits for it.
+    [[nodiscard]] std::shared_ptr<const Reader::ReadLines> LinesRead(const QString& game);
     /// One kept line by its id.
     [[nodiscard]] std::optional<BacklogEntry> LineById(qint64 id);
     /// The newest line of `game` that counted nothing, by its source, else its text.

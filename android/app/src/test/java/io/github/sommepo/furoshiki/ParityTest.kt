@@ -113,11 +113,11 @@ class ParityTest {
 
     @Test
     fun anAppIsAGameByItsCategoryOrItsOlderFlag() {
-        assertTrue(Device.isGame(android.content.pm.ApplicationInfo.CATEGORY_GAME, 0))
+        assertTrue(AppList.isGame(android.content.pm.ApplicationInfo.CATEGORY_GAME, 0))
         @Suppress("DEPRECATION")
-        assertTrue(Device.isGame(android.content.pm.ApplicationInfo.CATEGORY_UNDEFINED, android.content.pm.ApplicationInfo.FLAG_IS_GAME))
-        assertFalse(Device.isGame(android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY, 0))
-        assertFalse(Device.isGame(-1, 0))
+        assertTrue(AppList.isGame(android.content.pm.ApplicationInfo.CATEGORY_UNDEFINED, android.content.pm.ApplicationInfo.FLAG_IS_GAME))
+        assertFalse(AppList.isGame(android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY, 0))
+        assertFalse(AppList.isGame(-1, 0))
     }
 
     // ---- A console is called by its name, never its key ----
@@ -127,6 +127,7 @@ class ParityTest {
         assertEquals("PS Vita", Places.shortName("psvita"))
         assertEquals("Dreamcast", Places.shortName("dc"))
         assertEquals("DS", Places.shortName("nds"))
+        assertEquals("PC-98", Places.fullName("pc98"))
         assertEquals("Nintendo 3DS", Places.fullName("3ds"))
         assertEquals("PlayStation", Places.fullName("ps1"))
     }

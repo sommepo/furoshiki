@@ -90,6 +90,16 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
     /** Custom dictionary tab kinds keyed by dictionary title (ReaderSettings.dictionaryKinds). */
     var dictionaryKinds: Map<String, String> = emptyMap()
 
+    /** Its card buttons are for the thumbs: bigger than beside a game's text, where they would cover it. */
+    var thumbs = false
+        set(value) {
+            if (field == value) return
+            field = value
+            page?.setStyle("device", deviceCss())
+        }
+
+    private fun deviceCss() = if (thumbs) PopupPage.DEVICE_CSS + PopupPage.THUMB_CSS else PopupPage.DEVICE_CSS
+
     /**
      * A controller is the input: the page marks its buttons (L and R by the tabs, the top and the
      * left button on the card buttons), by the names the controller in the hand has (PadNames).
@@ -358,7 +368,7 @@ class LookupPopupView(context: Context) : FrameLayout(context) {
             addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             it.setStyle("console", PopupPage.consoleCss(context))
             it.setStyle("theme", PopupPage.themeCss(context, theme))
-            it.setStyle("device", PopupPage.DEVICE_CSS)
+            it.setStyle("device", deviceCss())
             if (userCss.isNotEmpty()) it.setStyle("user", userCss)
             forgetSentPictures()
             pageStyles = null

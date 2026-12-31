@@ -49,6 +49,14 @@ object Spines {
         File(Places.console(context, key, "spines"), "${Covers.safeId(id)}.drawn.png")
 
     /**
+     * Writes a drawn spine into a game's [entry] for the page: its path, and when it was drawn, as
+     * the page keeps showing its loaded copy of a file that was drawn again under the same name.
+     */
+    fun put(entry: org.json.JSONObject, file: File) {
+        entry.put("drawn", file.path).put("drawn_at", file.lastModified())
+    }
+
+    /**
      * Returns the generated spine image for a game, creating or regenerating it when missing or
      * when [title] or [DRAWING] changed. Returns null for consoles without a spine style (a PC engine).
      */

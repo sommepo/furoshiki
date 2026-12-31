@@ -6,7 +6,9 @@
 
 Hover or click a word on desktop (or tap it on Android) to open a dictionary popup with automatic deinflection. Import Yomitan `.zip` dictionaries for definitions, frequency rankings, pitch accents (such as Kanjium), grammar, and per-character kanji entries (such as KANJIDIC). Setup can download JMdict, KANJIDIC, and Jiten for you; no dictionaries are bundled in the app.
 
-Supported games also include character names dictionaries built from [VNDB](https://vndb.org), shown ahead of general dictionaries. Hovering or tapping a character's name opens a card with their portrait, full name, reading, role, and description.
+Supported games also include character names dictionaries built from [VNDB](https://vndb.org), shown ahead of general dictionaries. Hovering or tapping a character's name opens a card with their full name, reading, and role. Open **Profile** on the card to see the character's voice actor, birthday, age, height, and blood type, when VNDB has them. Select the voice actor to see their other supported games and the characters they play. If two characters in the same game share a voice actor, the card leaves out the actor's name so it won't give away a hidden character.
+
+Furoshiki updates names dictionaries automatically along with the list of game scripts. Updates take effect the next time you start the game. On Android, open **Settings › Game scripts** to check for updates.
 
 Inside an open popup, you can also look up words that appear inside a definition (recursive lookup) and go back to the previous word. When a word has multiple entries, select the definition you want before adding a card so that entry comes first (on Android, press and hold the definition).
 
@@ -92,15 +94,51 @@ For pointer control on a gamepad, the Steam Controller and Steam Deck trackpads 
 
 The backlog stores every line read in the session (with speaker names when available), lets you look up words in past lines, replay line audio, make cards, and toggle whether a line counts toward your reading stats.
 
+On desktop, select **Backlog** on a game's page to open the same backlog after you quit. You can still look up words, make cards, and use **More**. Lines from your last session keep their picture and audio until you start another game or close Furoshiki. Cards made from older lines have text only.
+
 - **Search:** Press `/` or `Ctrl+F` on desktop (or tap **Search backlog** on Android) to filter past lines. Scrolling up past the oldest loaded line loads earlier lines automatically.
 - **Multi-line cards (desktop):** Tick several lines with `M`, `Shift`+click, or `L2` and press `D` or `R2` to make one Anki card combining all of them. The card has the game's audio when the lines follow each other and fit the maximum clip length.
 - **Remove repeats:** Clear duplicate lines from the backlog so repeated prompts don't skew your stats.
+- **New words (desktop):** **More › Show new words** filters your current session to lines with a word you don't have in Anki, with the word marked. When no game is running, it covers your last session instead. It uses the same frequency setting as Lookup mode. Add a card for a word or ignore it to remove it from the list.
 
 Furoshiki also tracks characters read, play time, and reading speed (characters per hour) locally per title.
 
 <p align="center"><img src="../home/publish/media/title-page.png" width="760" alt="428: Shibuya Scramble title page on the desktop showing box art, reading stats, and character names"></p>
 
+## After a session (desktop)
+
+When you quit a game, its page has options to save what you read. You can also save both while playing from **More** in the Backlog.
+
+- **Reading log:** A web page with every line from the session, its pictures, and who said it. It opens in your browser, where you can look up words with dictionary extensions such as Yomitan. The first time, Furoshiki asks whether you want a light or dark background. Change it later under **Settings › Display › Reading log background**.
+- **Condensed audio:** A single audio file of only the voiced lines, with the pauses between them removed, along with a timed text file (`.lrc`) of the lines. It requires **Record game audio** in **Settings › Anki**. To save it after every game, turn on **Save condensed audio after quitting** in the same section.
+
+Both are saved in the Furoshiki folder.
+
+## Replay a line (desktop)
+
+*Play line audio* replays the voice for the current line and marks the text as it plays. Press it again to start over. No button is set by default: choose one in **Settings › Controls › Button mapping**. It also requires **Record game audio** in **Settings › Anki**.
+
+## Guides from VN Guide
+
+For visual novels with a complete guide on [VN Guide](https://github.com/kanjieater/VN-Guide), Furoshiki shows the next step over the game, such as which answer to choose or when to save. Open **Guide** in the Game menu, choose a route, and check steps off as you go. **All guide steps** shows the whole route. Furoshiki downloads the guide the first time you open it, and it works offline after that. Games without a guide have no **Guide** row.
+
 ## Desktop keyboard shortcuts
+
+You can play without a controller. These keys control the game:
+
+| Key | Button |
+| --- | --- |
+| Arrow keys | D-pad |
+| `Space` | Confirm button (depends on the console) |
+| `Z` / `X` / `A` / `S` | Bottom / right / left / top face buttons |
+| `Q` / `W` | `L1` / `R1` |
+| `1` / `2` | `L2` / `R2` |
+| `3` / `4` | `L3` / `R3` |
+| `Enter` / `Backspace` | Start / Select |
+
+In the dictionary popup, the mouse wheel moves to the next or previous entry (long entries scroll first). Right-click a word or definition to copy it.
+
+Furoshiki shortcuts:
 
 | Key | Action |
 | --- | --- |
@@ -113,7 +151,12 @@ Furoshiki also tracks characters read, play time, and reading speed (characters 
 | `Ctrl+T` | Pause stats |
 | `Ctrl+N` | Skip to next choice |
 | `Ctrl+Shift+R` | Read on-request OCR boxes |
-| `F1` / Right-click | Quick menu (right-click opens the game's own menu in NScripter games, and the Game menu in other PC engine games) |
+| `Ctrl+Shift+G` | Show or hide the guide step |
+| `Ctrl+Shift+N` / `Ctrl+Shift+B` | Check off the guide step / go back a step |
+| `F1` / Right-click | Game menu (opens to **Reading**; in NScripter games, right-click opens the game's own menu; in other PC engine games, it opens the Game menu to **Resume**) |
 | `Esc` | Game menu |
 | `F2` | Settings |
 | `F5` / `F8` | Quick save / Quick load |
+| `F11` | Full screen |
+| `Ctrl+C` | Copy the word or definition |
+| `Ctrl+Q` | Quit Furoshiki |

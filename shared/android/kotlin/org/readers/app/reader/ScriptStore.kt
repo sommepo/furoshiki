@@ -106,6 +106,17 @@ object ScriptStore {
         folder.install(entry, files)
     }
 
+    /**
+     * Fetches the names dictionaries of the scripts installed from the list at [index] that are
+     * missing or not as the list has them now (a script installed before its game's names were
+     * listed has none). Returns the files taken. One that cannot be had is left for the next time.
+     */
+    fun refreshNames(entries: List<Entry>, folder: Folder, index: String = indexUrl): List<String> =
+        entries.filter { it.names != null && folder.recorded(it.id).isNotEmpty() && folder.needsNames(it) }
+            .distinctBy { it.names!!.file }
+            .filter { entry -> runCatching { folder.installNames(entry, fetcher(urlOf(entry.names!!.file, index))) }.isSuccess }
+            .map { it.names!!.file }
+
     /** [user] is the script in the user's folder, [bundled] the app's own, [recorded] [Folder.recorded]. */
     fun stateOf(entry: Entry, user: ByteArray?, bundled: ByteArray?, recorded: String): State =
         State.entries[NativeLogic.scriptState(entry.api, entry.script.sha256, user, bundled, recorded)]

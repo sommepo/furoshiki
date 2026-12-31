@@ -55,6 +55,14 @@ DictionaryPanel::DictionaryPanel(QWidget* parent, DictionaryShelf* shelf_) : QWi
     search->setClearButtonEnabled(true);
     search->setFrame(false);
     search->installEventFilter(this);
+    kind_menu.take = [this](const QString& name) { ChooseKind(name); };
+    cards_menu.take = [this](const QString& key) {
+        cards = key;
+        first = 0;
+        Filter();
+        update();
+    };
+    kind_menu.sound = cards_menu.sound = [this](int which) { Play(which); };
     connect(search, &QLineEdit::textChanged, this, [this] {
         first = 0;
         Filter();
@@ -231,6 +239,8 @@ void DictionaryPanel::resizeEvent(QResizeEvent*) {
 }
 
 void DictionaryPanel::hideEvent(QHideEvent* event) {
+    kind_menu.Close();
+    cards_menu.Close();
     if (dragging) {
         EndDrag(false);
     }
@@ -1214,6 +1224,10 @@ bool DictionaryPanel::Key(int key) {
     if (moving) {
         return MoveKey(key);
     }
+    if (kind_menu.Key(key) || cards_menu.Key(key)) {
+        update();
+        return true;
+    }
     if (Empty()) {
         switch (key) {
         case Qt::Key_Left:
@@ -1467,6 +1481,11 @@ void DictionaryPanel::Release() {
 }
 
 bool DictionaryPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == search && event->type() == QEvent::FocusIn && MenuOpen()) {
+        kind_menu.Close();
+        cards_menu.Close();
+        update();
+    }
     if (watched == search && event->type() == QEvent::KeyPress) {
         // The search's own keys; leaving it gives the keys back to the page and the list.
         const auto* key = static_cast<QKeyEvent*>(event);
@@ -1649,53 +1668,39 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
         }
     }
     if (empty) {
+        kind_menu.Leave();
+        cards_menu.Leave();
         PaintEmpty(p, per_kind[Names]);
         return;
     }
     const double chips = ChipsTop() + U(12), chips_right = wrapped ? ChipsTop() + U(27) + ButtonTall() / 2 + QFontMetricsF(style.mono_small).capHeight() / 2 : chips;
-    x = 0;
-    x += chip(x, chips, QStringLiteral("ALL"), others, kind < 0, [this] { ChooseKind({}); Play(0); });
-    for (int k = 0; k < KindCount; ++k) {
-        if (per_kind[k] > 0 || kind == k) {
-            x += chip(x, chips, KindName(static_cast<Kind>(k)).toUpper(), per_kind[k], kind == k,
-                      [this, k] { ChooseKind(KindName(static_cast<Kind>(k))); Play(0); });
-        }
-    }
     {
-        // What they are on Anki cards, as filters beside the kinds: only those some dictionary
-        // is, and the chosen one again takes the filter off. Short words where the line is full.
-        static const char* const keys[] = {"monolingual", "bilingual", "exclude"};
-        static const char* const words[] = {"MONOLINGUAL", "BILINGUAL", "NO CARDS"};
-        static const char* const brief[] = {"MONO", "BIL", "NO CARDS"};
-        int per_cards[3] = {};
-        for (const DictionaryEntry& entry : all) {
-            for (int c = 0; c < 3 && CardsUsed(); ++c) {
-                per_cards[c] += entry.category == QLatin1String(keys[c]) ? 1 : 0;
+        // What kind and, with the advanced columns, which language: a menu each (filter_menu.h). A
+        // language that no dictionary has is not in it.
+        QList<FilterMenu::Item> list;
+        for (int k = 0; k < KindCount; ++k) {
+            if (per_kind[k] > 0 || kind == k) {
+                list.append({KindName(static_cast<Kind>(k)), KindName(static_cast<Kind>(k)).toUpper(), per_kind[k]});
             }
         }
-        const QFontMetricsF metrics(style.mono_small);
-        const double room = right - (wrapped ? 0 : metrics.horizontalAdvance(QStringLiteral("ANY ON OFF")) + U(60)) - x;
-        double full = 14;
-        for (int c = 0; c < 3; ++c) {
-            if (per_cards[c] > 0 || cards == QLatin1String(keys[c])) {
-                full += metrics.horizontalAdvance(QStringLiteral("%1 %2").arg(QLatin1String(words[c])).arg(per_cards[c])) + U(18);
+        kind_menu.Set(QStringLiteral("ALL TYPES"), others, list, kind < 0 ? QString() : KindName(static_cast<Kind>(kind)));
+        const double after = kind_menu.PaintButton(p, QPointF(0, ChipsTop() - U(4)), ButtonTall(), right / 3, style.mono_small, style);
+        static const std::pair<const char*, const char*> languages[] = {
+            {"monolingual", "MONOLINGUAL"}, {"bilingual", "BILINGUAL"}, {"exclude", "NO CARDS"}};
+        list.clear();
+        for (const auto& [key, name] : languages) {
+            const int count = !CardsUsed() ? 0 : static_cast<int>(std::count_if(all.cbegin(), all.cend(), [&](const DictionaryEntry& entry) {
+                return entry.category == QLatin1String(key);
+            }));
+            if (count > 0 || cards == QLatin1String(key)) {
+                list.append({QString::fromLatin1(key), QString::fromLatin1(name), count});
             }
         }
-        if (full > 14) {
-            p.fillRect(QRectF(x - 3, ChipsTop() + U(2), 1, U(12)), style.rule);
-            x += 12;
-        }
-        for (int c = 0; c < 3; ++c) {
-            const QString key = QLatin1String(keys[c]);
-            if (per_cards[c] > 0 || cards == key) {
-                x += chip(x, chips, QLatin1String(full <= room ? words[c] : brief[c]), per_cards[c], cards == key, [this, key] {
-                    cards = cards == key ? QString() : key;
-                    first = 0;
-                    Filter();
-                    Play(0);
-                    update();
-                });
-            }
+        if (list.isEmpty()) {
+            cards_menu.Leave();
+        } else {
+            cards_menu.Set(QStringLiteral("ANY LANGUAGE"), others, list, cards);
+            cards_menu.PaintButton(p, QPointF(after + 8, ChipsTop() - U(4)), ButtonTall(), right / 3, style.mono_small, style);
         }
     }
     {
@@ -2190,6 +2195,8 @@ void DictionaryPanel::paintEvent(QPaintEvent*) {
             y = used.bottom() + 10;
         }
     }
+    kind_menu.PaintList(p, H, style.mono_small, style.head, style);
+    cards_menu.PaintList(p, H, style.mono_small, style.head, style);
 }
 
 void DictionaryPanel::PaintEmpty(QPainter& p, int names) {
@@ -2281,6 +2288,10 @@ void DictionaryPanel::mousePressEvent(QMouseEvent* event) {
         EndMove(true);
         return;
     }
+    if (cards_menu.Open() ? cards_menu.Press(at) : kind_menu.Press(at) || cards_menu.Press(at)) {
+        update();
+        return;
+    }
     for (int i = hits.size() - 1; i >= 0; --i) {
         if (hits[i].area.contains(at) && hits[i].act) {
             hits[i].act();
@@ -2350,17 +2361,19 @@ void DictionaryPanel::mouseMoveEvent(QMouseEvent* event) {
             return;
         }
     }
+    bool changed = false;
+    const bool on_kinds = kind_menu.Hover(at, changed), on_cards = cards_menu.Hover(at, changed);
     int over = -1;
-    for (int i = 0; i < hits.size(); ++i) {
+    for (int i = 0; i < hits.size() && !MenuOpen(); ++i) {
         over = hits[i].act && hits[i].area.contains(at) ? i : over;
     }
-    const int row = RowAt(at.y());
+    const int row = MenuOpen() ? -1 : RowAt(at.y());
     // A row can be taken and dragged: an open hand over it (a pointing one over its check box, its
     // switch and the cells a click sets), and none over a names dictionary.
     const double right = Width() - Bar;
     const bool grabbable = row >= 0 && over < 0 && at.x() >= CheckWide() && at.x() < right - SwitchEdge() && !moving &&
                            !all[shown[row]].names && !shelf->Work().busy;
-    const Qt::CursorShape shape = grabbable ? Qt::OpenHandCursor : over >= 0 || row >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor;
+    const Qt::CursorShape shape = grabbable ? Qt::OpenHandCursor : on_kinds || on_cards || over >= 0 || row >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor;
     if (cursor().shape() != shape) {
         setCursor(shape);
     }
@@ -2373,7 +2386,7 @@ void DictionaryPanel::mouseMoveEvent(QMouseEvent* event) {
             column = SwitchColumn;
         }
     }
-    if (over != hover_hit || row != hover_row || column != hover_column) {
+    if (changed || over != hover_hit || row != hover_row || column != hover_column) {
         hover_hit = over;
         hover_row = row;
         hover_column = column;
@@ -2397,7 +2410,7 @@ void DictionaryPanel::mouseReleaseEvent(QMouseEvent*) {
 }
 
 void DictionaryPanel::mouseDoubleClickEvent(QMouseEvent* event) {
-    if (event->button() != Qt::LeftButton || problems_open || updates_open || moving) {
+    if (event->button() != Qt::LeftButton || problems_open || updates_open || moving || MenuOpen()) {
         return;
     }
     const QPointF at = Sheet(event->position());
@@ -2415,6 +2428,9 @@ void DictionaryPanel::leaveEvent(QEvent*) {
 }
 
 void DictionaryPanel::wheelEvent(QWheelEvent* event) {
+    if (MenuOpen()) {
+        return;
+    }
     const int steps = -event->angleDelta().y() / 40;
     first = std::clamp(first + (steps == 0 ? (event->angleDelta().y() < 0 ? 1 : -1) : steps), 0,
                        std::max(0, (dragging ? DragSlots() : static_cast<int>(shown.size())) - Rows()));

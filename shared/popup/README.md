@@ -71,6 +71,24 @@ button that opens `.breakdown` (`.parts` of `.part`, the one in hand `.on`, and 
 words are in `inflections.js`. `Reader.part(±1)` goes between the pieces, and the page posts
 `{"type": "parts", "before", "after"}` when there is one that way.
 
+`earlier` makes the `history` line a button (`.lookups.opens`) that opens the player's own earlier
+lines with the word. `{"opens": true}` says that the app can show the backlog at a line. Without the
+field the line is plain text, as on Android today.
+
+- Opened, the page posts `{"type": "earlier", "index", "on": true}`, and `"on": false` when it is
+  closed. The app answers with `Reader.earlier(index, lines, done)`, as often as it finds some.
+- A line is `{"id": "1234", "who", "where", "when", "before", "word", "after", "play"}`: its number in
+  the backlog as text, the speaker, the game, the time, the words in three parts, and whether its
+  voice is kept.
+- The page posts `{"type": "line", "id", "play": true}` to play one and `{"type": "line", "id"}` to
+  open the backlog there. `Reader.linePlaying(id)` says which one is playing (`"-1"`: none).
+- With a controller, east opens the list after everything else of the entry, left and right go to its
+  lines, east opens the backlog, L3 plays the line and south closes the list.
+
+Android still needs: `earlier` in the model, these messages in `LookupPopupView.kt`, the query
+(`ReaderDatabase::LinesWithAny`), a way from Kotlin to `reader/lookup/earlier_lines.h`, and a backlog
+that opens at a line.
+
 ## Dictionary layout, styles, and pictures (2026-11-22)
 
 To draw each dictionary's own CSS as Yomitan does, without forcing a compact layout:
@@ -279,7 +297,9 @@ entry also has `"card"`, read from its dictionary's one glossary item (`Names::C
 
 The page draws it in place of the name's own senses (which hold the same as plain lines, for the
 classic popup and for cards): the picture at the left, the full name under its reading part by
-part, the romaji and what part it has, its other names, a sentence about it. `image` is the
+part, the romaji and what part it has, its other names, a sentence about it. `voice` (the actor),
+`birthday`, `age`, `height` and `blood` go under it in a closed *Profile* (a `<details>`). `games` (the actor's other
+games: a line for each, its title, a tab, their characters there, a tab and the names in romaji) makes the actor's line a `<details>` of its own. `image` is the
 picture from the dictionary's zip (`img/<id>.jpg`, the dev line's dictionaries only) as a data
 address, read once and kept (`Names::Picture`, `NamesDictionaries.picture`: the zip is the one
 `Ensure`/`ensure` was last asked about); without one the card has no picture. Other dictionaries'
@@ -331,6 +351,10 @@ popup's bottom edge. So:
   `ReaderSettings::PopupFitEntry`, `ReaderSettings.popupFitEntry`), so it changes size as the
   d-pad goes to another entry; with it off, to the content up to the height set, and in either
   case never under `need`.
+- **A click of the mouse wheel** goes to the entry after or before, as the stick does, so the height
+  follows it (`turned`). An entry taller than the popup scrolls inside first and stops at its end. A
+  trackpad's small steps scroll freely and settle on an entry (`settled`). Desktop only.
+  `node tools/test_popup_wheel.mjs` tries it in a real browser.
 - **The card buttons** are one size. The second is the same plus with a small speaker in its
   upper corner (`.card .with-audio`): a speaker alone read as "play the audio".
 - **What is pressed answers**: `.card.pressing` (it gives, a ring goes out), `.card.making` (the
@@ -457,6 +481,10 @@ motion itself only on a device.
   lookup, skipping dictionary links (which still require a click). After each new result, the
   pointer must move at least 6 px before triggering another lookup so shifting content does not
   chain lookups under a stationary cursor.
+- **Voices.** They are in the card's closed *Profile*. `model.voices` has, by a names card's character id, the actor and characters of theirs from
+  other games: `{actor, own, heard: [{name, title, line, clip}]}`. A press on a row posts
+  `{type:"voice", id, at}` (`at` -1: the character's own line); the app replies via
+  `Reader.heard(id, at, address)`. A model without `voices` shows the card's own `voice` alone.
 - **Word audio.** A speaker icon beside each word posts `{type:"say", index}`; the app replies via
   `Reader.said(index, address)` with a `data:` URI to play, or `""` if no source has a recording
   (which dims the speaker). The page keeps the recordings it was given for as long as one result

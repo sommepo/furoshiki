@@ -507,7 +507,7 @@ int g_screenshotFailures;
 			CallbackRefused(op.callback);
 			return false;
 		}
-		// A game booted from a state alone (headless) runs without its disc. A state saved from that
+		// A game booted from a state alone (see bootFromState) runs without its disc. A state saved from that
 		// would hold the broken environment, and be no use with the game or without it.
 		if (op.type == OperationType::Save && PSP_CoreParameter().fileType == IdentifiedFileType::PPSSPP_SAVESTATE) {
 			ERROR_LOG(Log::SaveState, "Can't save a state while running from a state without its game");
@@ -1166,25 +1166,27 @@ int g_screenshotFailures;
 		return state < gitVer;
 	}
 
+	// For a state whose file read fine but whose contents failed to load. Only a state from a newer
+	// version is expected to fail; older ones are meant to load, so their failure is a bug to report.
+	static std::string LoadFailureMessage(const std::string &savedByGitVersion) {
+		auto sc = GetI18NCategory(I18NCat::SCREEN);
+		const Version state(savedByGitVersion);
+		const Version ours(PPSSPP_GIT_VERSION);
+		if (savedByGitVersion.empty() || !state.IsValid() || !ours.IsValid()) {
+			return std::string(sc->T("Failed to load state"));
+		}
+		if (ours < state || (state == ours && state.commits > ours.commits)) {
+			return std::string(sc->T("LoadStateWrongVersion", "Failed to load state: Savestate is from a newer version of PPSSPP!"));
+		}
+		return std::string(sc->T("LoadStateFailedReport", "Failed to load state. Please report this as a bug, with the savestate file."));
+	}
+
 	static Status TriggerLoadWarnings(std::string &callbackMessage) {
 		auto sc = GetI18NCategory(I18NCat::SCREEN);
 
 		if (g_Config.bHideStateWarnings)
 			return Status::SUCCESS;
 
-		if (IsStale()) {
-			// For anyone wondering why (too long to put on the screen in an osm):
-			// Using save states instead of saves simulates many hour play sessions.
-			// Sometimes this exposes game bugs that were rarely seen on real devices,
-			// because few people played on a real PSP for 10 hours straight.
-			callbackMessage = sc->T("Loaded. Save in game, restart, and load for less bugs.");
-			return Status::SUCCESS;
-		}
-		if (IsOldVersion()) {
-			// Save states also preserve bugs from old PPSSPP versions, so warn.
-			callbackMessage = sc->T("Loaded. Save in game, restart, and load for less bugs.");
-			return Status::SUCCESS;
-		}
 		// If the loaded state (saveDataGeneration) is older, the game may prevent saving again.
 		// This can happen with newer too, but ignore to/from 0 as a common likely safe case.
 		if (saveDataGeneration != lastSaveDataGeneration && saveDataGeneration != 0 && lastSaveDataGeneration != 0) {
@@ -1484,9 +1486,8 @@ int g_screenshotFailures;
 			if (!restored) {
 				HandleLoadFailure(false, &metadata);
 			}
-			// The file was fine, its contents weren't: almost always a state from another version.
-			// errorString is the section that failed.
-			message = sc->T("LoadStateWrongVersion", i18nLoadFailure);
+			// The file was fine, its contents weren't. errorString is the section that failed.
+			message = LoadFailureMessage(read.gitVersion);
 			metadata = read.savedBy.empty() ? "(" + errorString + ")" : read.savedBy + " (" + errorString + ")";
 			ERROR_LOG(Log::SaveState, "Load state failure at %s (saved by %s)", errorString.c_str(), read.savedBy.c_str());
 			status = Status::FAILURE;
@@ -1601,7 +1602,7 @@ int g_screenshotFailures;
 
 	// NOTE: This can cause ending of the current renderpass, due to the readback needed for the screenshot.
 	void Process(bool takeRewindSnapshots) {
-		if (takeRewindSnapshots && !IsVSHSession()) {
+		if (takeRewindSnapshots && !IsVSHSession() && !needsRestart) {
 			rewindStates.Process();
 		}
 		RunCompletions(true);
@@ -1615,8 +1616,15 @@ int g_screenshotFailures;
 		}
 
 		std::unique_lock<std::mutex> lock(mutex);
-		if (!__KernelIsRunning()) {
-			ERROR_LOG(Log::SaveState, "Savestate failure: Unable to load without kernel, this should never happen.");
+		// After a load that failed with no way back, the state is half loaded (with null pointers in it) until
+		// the game restarts, so it can't be saved or measured.
+		const bool halfLoaded = needsRestart;
+		if (!__KernelIsRunning() || halfLoaded) {
+			if (halfLoaded) {
+				WARN_LOG(Log::SaveState, "Refusing savestate operations until the game restarts after a failed load");
+			} else {
+				ERROR_LOG(Log::SaveState, "Savestate failure: Unable to load without kernel, this should never happen.");
+			}
 			std::deque<Operation> operations;
 			operations.swap(g_pendingOperations);
 			needsProcess = false;
@@ -1647,6 +1655,10 @@ int g_screenshotFailures;
 			}
 			ranAny = true;
 			g_pendingOperations.pop_front();
+			if (needsRestart) {
+				// Leave the rest for the next Process(), which refuses them.
+				break;
+			}
 		}
 		needsProcess = !g_pendingOperations.empty();
 		lock.unlock();

@@ -3,7 +3,6 @@
 
 package io.github.sommepo.furoshiki
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -20,12 +19,12 @@ import org.json.JSONObject
 
 /**
  * Provides device status and system controls when Furoshiki runs as the Android home screen
- * ([HomeScreen]): battery, network, volume, brightness, installed launcher apps, and shortcuts
- * to Android settings screens. Only brightness adjustment requires the `WRITE_SETTINGS`
+ * ([HomeScreen]): battery, network, volume, brightness, and shortcuts to Android settings screens
+ * (the other apps: [AppList]). Only brightness adjustment requires the `WRITE_SETTINGS`
  * special permission.
  */
 object Device {
-    /** What the head of a page says: `{battery, charging, wifi, online, volume, brightness}`. */
+    /** What the head of a page says: `{battery, charging, wifi, online, volume, volumeSteps, brightness, dim}`; `dim`: this app may set the brightness. */
     fun status(context: Context): JSONObject {
         val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -39,7 +38,9 @@ object Device {
             .put("wifi", now?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
             .put("online", now?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true)
             .put("volume", volume(context))
+            .put("volumeSteps", volumeSteps(context))
             .put("brightness", brightness(context))
+            .put("dim", mayDim(context))
     }
 
     // ---- The volume of games and the brightness, each 0 to 100 ----
@@ -50,13 +51,13 @@ object Device {
         return audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / most
     }
 
-    /** One of the device's own steps up or down. */
-    fun stepVolume(context: Context, direction: Int): Int {
-        val audio = context.getSystemService(AudioManager::class.java)
-        val most = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val next = (audio.getStreamVolume(AudioManager.STREAM_MUSIC) + direction).coerceIn(0, most)
-        runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0) }
-        return volume(context)
+    /** How many steps the volume has. */
+    private fun volumeSteps(context: Context): Int =
+        context.getSystemService(AudioManager::class.java).getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+
+    fun setVolume(context: Context, level: Int) {
+        val step = (level.coerceIn(0, 100) * volumeSteps(context) + 50) / 100
+        runCatching { context.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) }
     }
 
     fun mayDim(context: Context): Boolean = Settings.System.canWrite(context)
@@ -65,18 +66,16 @@ object Device {
     fun brightness(context: Context): Int {
         val raw = runCatching { Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) }.getOrNull()
             ?: return -1
-        return (raw * 100 / 255).coerceIn(0, 100)
+        return ((raw * 100 + 127) / 255).coerceIn(0, 100)
     }
 
-    /** A tenth up or down; by hand from then on, not by the light in the room. */
-    fun stepBrightness(context: Context, direction: Int): Int {
-        if (!mayDim(context)) return brightness(context)
-        val next = ((brightness(context).coerceAtLeast(0) + direction * 10 + 5) / 10 * 10).coerceIn(5, 100)
+    /** By hand from then on, not by the light in the room. Never so dark that the screen cannot be read. */
+    fun setBrightness(context: Context, level: Int) {
+        if (!mayDim(context)) return
         runCatching {
             Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-            Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, (next * 255 / 100).coerceIn(1, 255))
+            Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, ((level.coerceIn(5, 100) * 255 + 50) / 100).coerceIn(1, 255))
         }
-        return brightness(context)
     }
 
     /** Free and whole, in bytes, of the device and of each card: `[{name, free, total}]`. */
@@ -92,42 +91,6 @@ object Device {
             list.put(JSONObject().put("name", name).put("free", space.availableBytes).put("total", space.totalBytes))
         }
         return list
-    }
-
-    // ---- The other apps ----
-
-    /**
-     * Every app with a way in from a launcher, but this one: `[{label, package, activity, game}]`,
-     * by name. `game`: what Android itself calls a game (its category, or the older flag), for
-     * the list an added game's app is chosen from.
-     */
-    fun apps(context: Context): JSONArray {
-        val packages = context.packageManager
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val found = packages.queryIntentActivities(launcher, 0)
-            .filter { it.activityInfo.packageName != context.packageName }
-            .sortedBy { it.loadLabel(packages).toString().lowercase() }
-        val list = JSONArray()
-        for (one in found) {
-            val app = one.activityInfo.applicationInfo
-            list.put(
-                JSONObject().put("label", one.loadLabel(packages).toString()).put("package", one.activityInfo.packageName)
-                    .put("activity", one.activityInfo.name).put("game", isGame(app?.category ?: -1, app?.flags ?: 0))
-            )
-        }
-        return list
-    }
-
-    /** Whether Android marks an app as a game: its category, or the flag older apps set. */
-    @Suppress("DEPRECATION")
-    fun isGame(category: Int, flags: Int): Boolean =
-        category == android.content.pm.ApplicationInfo.CATEGORY_GAME || flags and android.content.pm.ApplicationInfo.FLAG_IS_GAME != 0
-
-    fun openApp(context: Context, name: String, activity: String) {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            .setComponent(ComponentName(name, activity))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        runCatching { context.startActivity(intent) }
     }
 
     // ---- Android's own screens ----

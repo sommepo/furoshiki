@@ -265,8 +265,10 @@ struct PendingMessage {
 	std::string value;
 };
 
-static std::mutex g_pendingMutex;
-static std::vector<PendingMessage> pendingMessages;
+// Never destroyed: threads with their own global objects (like the recent files thread) can still post messages
+// while exit() runs the static destructors, in an order we don't control.
+static std::mutex &g_pendingMutex = *new std::mutex();
+static std::vector<PendingMessage> &pendingMessages = *new std::vector<PendingMessage>();
 static Draw::DrawContext *g_draw;
 static Draw::Pipeline *colorPipeline;
 static Draw::Pipeline *texColorPipeline;
@@ -501,7 +503,7 @@ void renderImDebugger(Draw::DrawContext *draw) {
 }
 
 
-std::vector<std::function<void()>> g_pendingClosures;
+static std::vector<std::function<void()>> &g_pendingClosures = *new std::vector<std::function<void()>>();
 
 AudioBackend *g_audioBackend = nullptr;
 
@@ -918,6 +920,16 @@ void NativeInit(int argc, const char *argv[], const CommandLineOptions &cmdLineO
 		}
 	}
 
+	// Like --vsh, when there's nothing else to start with. Without an XMB installed, it's ignored, and a
+	// debugger client expects the app as it normally starts.
+	if (boot_filename.empty() && g_Config.bLaunchXmbAtStartup && !cmdLineOptions.startScreen.has_value() && !cmdLineOptions.DebuggerPort().has_value()) {
+		boot_filename = GetVSHBootPath();
+		if (!boot_filename.empty()) {
+			INFO_LOG(Log::System, "Launching the XMB at startup");
+			skipLogo = true;
+		}
+	}
+
 	if (cmdLineOptions.log.has_value() && !cmdLineOptions.log.value().empty()) {
 		// Start logging immediately.
 		g_logManager.EnableOutput(LogOutput::File);
@@ -1231,7 +1243,8 @@ bool CreateGlobalPipelines() {
 	}
 
 	InputLayout *inputLayout = ui_draw2d.CreateInputLayout(g_draw);
-	BlendState *blendNormal = g_draw->CreateBlendState({ true, 0xF, BlendFactor::ONE, BlendFactor::ONE_MINUS_SRC_ALPHA });
+	// Premultiplied "over" for alpha too, so an opaque UI leaves the backbuffer opaque.
+	BlendState *blendNormal = g_draw->CreateBlendState({ true, 0xF, BlendFactor::ONE, BlendFactor::ONE_MINUS_SRC_ALPHA, BlendOp::ADD, BlendFactor::ONE, BlendFactor::ONE_MINUS_SRC_ALPHA, BlendOp::ADD });
 	DepthStencilState *depth = g_draw->CreateDepthStencilState({ false, false, Comparison::LESS });
 	RasterState *rasterNoCull = g_draw->CreateRasterState({});
 
@@ -1700,6 +1713,11 @@ bool HandleGlobalMessage(UIMessage message, const std::string &value) {
 			imDebugger_->OnSoftKeyboardHidden();
 		}
 		return true;
+	} else if (message == UIMessage::GAME_FILE_CHANGED) {
+		if (g_gameInfoCache) {
+			g_gameInfoCache->Forget(Path(value));
+		}
+		return true;
 	} else {
 		return false;
 	}
@@ -1773,7 +1791,7 @@ bool NativeKey(const KeyInput &key) {
 	System_Notify(SystemNotification::ACTIVITY);
 
 	// VR actions
-	if ((IsVREnabled() || g_Config.bForceVR) && !UpdateVRKeys(key)) {
+	if (IsVREnabled() && !UpdateVRKeys(key)) {
 		return false;
 	}
 
@@ -1979,7 +1997,7 @@ bool NativeKey(const KeyInput &key) {
 
 void NativeAxis(const AxisInput *axes, size_t count) {
 	// VR actions
-	if ((IsVREnabled() || g_Config.bForceVR) && !UpdateVRAxis(axes, count)) {
+	if (IsVREnabled() && !UpdateVRAxis(axes, count)) {
 		return;
 	}
 
@@ -2279,6 +2297,17 @@ void Native_RemoveOutput(int id) {
 	request.type = OutputRequest::Type::REMOVE;
 	request.id = id;
 	std::lock_guard<std::mutex> guard(g_outputRequestLock);
+	// If the output hasn't been added yet (the graphics were down since), drop its requests instead. The caller
+	// releases the window once this returns, so a queued ADD would create a swapchain on a released window.
+	const bool addPending = std::any_of(g_outputRequests.begin(), g_outputRequests.end(), [id](const OutputRequest &r) {
+		return r.id == id && r.type == OutputRequest::Type::ADD;
+	});
+	if (addPending) {
+		g_outputRequests.erase(std::remove_if(g_outputRequests.begin(), g_outputRequests.end(), [id](const OutputRequest &r) {
+			return r.id == id;
+		}), g_outputRequests.end());
+		return;
+	}
 	g_outputRequests.push_back(request);
 	g_outputRequestsQueued++;
 }

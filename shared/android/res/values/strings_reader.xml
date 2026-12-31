@@ -16,8 +16,14 @@
     <string name="reader_backlog">Backlog</string>
     <string name="reader_mine_sentence">Add sentence card</string>
     <string name="reader_more">More</string>
+    <string name="reader_stats_pause">Pause stats</string>
+    <string name="reader_stats_resume">Resume stats</string>
     <string name="reader_hide_panel">Hide text panel</string>
     <string name="reader_show_panel">Show text panel</string>
+    <string name="reader_expand_panel">Expand text panel</string>
+    <string name="reader_collapse_panel">Collapse text panel</string>
+    <string name="reader_text_smaller">Decrease text size</string>
+    <string name="reader_text_larger">Increase text size</string>
     <string name="reader_copy_line">Copy line</string>
     <string name="reader_line_copied">Line copied</string>
     <string name="reader_copied">Copied</string>
@@ -504,6 +510,7 @@
     <string name="reader_pref_second_screen">Use second display</string>
     <string name="reader_pad_active">Trackpad</string>
     <string name="reader_pref_cursor_toggle">Pointer button toggles</string>
+    <string name="reader_pref_read_lower">Step through words on second display</string>
     <string name="reader_pref_read_mark">Mark</string>
     <string name="reader_pref_read_hints">Hints</string>
     <string name="reader_pref_read_skip_rank">Skip words more common than</string>
@@ -518,6 +525,8 @@
     <string name="reader_panel_hide">Turn off text panel</string>
     <string name="reader_panel_settings">Text panel settings</string>
     <string name="reader_volume_advance">Volume buttons advance text</string>
+    <string name="reader_pref_lower_line">Show line on second display</string>
+    <string name="reader_pref_lower_dim">Dim second display when there is no text</string>
     <string name="reader_pref_panel_auto_hide">Auto-hide when game text is tappable</string>
     <string name="reader_pref_panel_display">Display</string>
     <string name="reader_pref_panel_position">Position</string>

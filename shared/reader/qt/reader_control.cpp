@@ -40,6 +40,7 @@
 #include "reader/core/engine.h"
 #include "reader/core/emulator.h"
 #include "reader/core/input_filter.h"
+#include "reader/qt/open_line_flow.h"
 #include "reader/qt/reader_control.h"
 #include "reader/qt/reader_pad.h"
 #include "reader/qt/reader_steam.h"
@@ -205,7 +206,10 @@ QString ReaderControl::Status() const {
                     QJsonObject{{QStringLiteral("id"), session.Current()->backlog_id},
                                 {QStringLiteral("speaker"), session.Current()->line.speaker},
                                 {QStringLiteral("text"), session.Current()->line.text},
-                                {QStringLiteral("window"), session.Current()->line.window}});
+                                {QStringLiteral("window"), session.Current()->line.window},
+                                {QStringLiteral("source"), session.Current()->line.source_id},
+                                {QStringLiteral("audio"), session.Current()->line.audio_position},
+                                {QStringLiteral("read_before"), controller->LineReadBefore()}});
     }
     if (session.CurrentChoices()) {
         root.insert(QStringLiteral("choices"), session.CurrentChoices()->line.text);
@@ -565,6 +569,14 @@ void ReaderControl::Run(const QString& command, const Reply& reply) {
             }
             ok(parts.value(1) != QStringLiteral("?") ? QStringLiteral("asked")
                : Reader::Emu::GoingToNextChoice() ? QStringLiteral("going") : QStringLiteral("not going"));
+        } else if (name == QStringLiteral("skip-read")) {
+            // skip-read: starts going on to the first line that was not read before, or stops it;
+            // "skip-read ?" only says whether it is going.
+            if (parts.value(1) != QStringLiteral("?")) {
+                controller->SkipToUnread();
+            }
+            ok(parts.value(1) != QStringLiteral("?") ? QStringLiteral("asked")
+               : Reader::Emu::SkippingToUnread() ? QStringLiteral("going") : QStringLiteral("not going"));
         } else if (name == QStringLiteral("progress")) {
             // progress: what the game's script offers to mark, one "id done|- label" a line;
             // "progress ID on|off" marks one (reader.progress).
@@ -686,6 +698,20 @@ void ReaderControl::Run(const QString& command, const Reply& reply) {
                                [reply] { reply(QStringLiteral("OK")); });
         } else if (name == QStringLiteral("grab")) {
             Grab(rest, reply);
+        } else if (name == QStringLiteral("open-line")) {
+            // open-line down|up|tap|say: the action's button, or how the line stands. at N: an open one
+            // stands still at N of its way (0 to 1), to look at how it moves. type own|game: which letters.
+            const QString what = parts.value(1);
+            if (what == QStringLiteral("down") || what == QStringLiteral("up")) {
+                controller->HoldAction(QStringLiteral("reader_open_line"), what == QStringLiteral("down"));
+            } else if (what == QStringLiteral("tap")) {
+                controller->RunAction(QStringLiteral("reader_open_line"));
+            } else if (what == QStringLiteral("type")) {
+                controller->OpenedLine().OwnType(parts.value(2) == QStringLiteral("own"));
+            } else if (what == QStringLiteral("at")) {
+                controller->OpenedLine().StandAt(parts.value(2).toDouble());
+            }
+            ok(controller->OpenedLine().Said());
         } else if (name == QStringLiteral("record")) {
             // record DIR MS [FPS]: pictures of what a player sees for the README's demos.
             Record(parts.value(1), parts.value(2).toInt(), parts.size() > 3 ? parts.value(3).toInt() : 30,
@@ -704,6 +730,18 @@ void ReaderControl::Run(const QString& command, const Reply& reply) {
             // closed, and this command is answered before that.
             QTimer::singleShot(0, controller, [this, rest] { controller->TriggerAction(rest); });
             ok();
+        } else if (name == QStringLiteral("line-voice")) {
+            // line-voice [press|end|save FILE]: the newest line's voice played again (the
+            // action reader_line_audio), and what it does now as JSON; FILE gets the sound as it is
+            // played, as a WAV.
+            LineVoice& voice = controller->Voice();
+            const QString& what = parts.value(1);
+            if (what == QStringLiteral("press")) {
+                controller->RunAction(QStringLiteral("reader_line_audio"));
+            } else if (what == QStringLiteral("end")) {
+                voice.End();
+            }
+            ok(voice.Describe(what == QStringLiteral("save") ? parts.value(2) : QString()));
         } else if (name == QStringLiteral("lookup")) {
             // lookup TEXT: what a lookup at the start of TEXT finds while the running game runs
             // (its names dictionary used and first), as JSON: each headword, its reading, its
@@ -819,6 +857,29 @@ void ReaderControl::Run(const QString& command, const Reply& reply) {
                                   Qt::NoModifier);
                 QCoreApplication::sendEvent(popup, &event);
             }
+            ok();
+        } else if (name == QStringLiteral("window-click") || name == QStringLiteral("window-move")) {
+            // The pointer at a point of the main window, X Y: on a menu that lies over the game.
+            const QPoint at(static_cast<int>(number(1)), static_cast<int>(number(2)));
+            QWidget* target = main_window->childAt(at);
+            if (!target) {
+                reply(QStringLiteral("ERR nothing there"));
+                return;
+            }
+            const QPoint local = target->mapFrom(main_window, at);
+            const QPoint global = main_window->mapToGlobal(at);
+            for (const QEvent::Type type : {QEvent::MouseMove, QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type, QPointF(local), QPointF(global), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+                QCoreApplication::sendEvent(target, &event);
+                if (name == QStringLiteral("window-move")) {
+                    break;
+                }
+            }
+            ok(QString::fromLatin1(target->metaObject()->className()));
+        } else if (name == QStringLiteral("popup-say")) {
+            // The controller's play button on the open popup's page: a word's audio, or a kept line.
+            controller->Lookups().Popup()->PadSay();
             ok();
         } else if (name == QStringLiteral("badge")) {
             // A game list picture as the game of this ID would get it.

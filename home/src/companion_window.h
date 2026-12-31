@@ -21,6 +21,7 @@
 #include <QElapsedTimer>
 #include <QFont>
 #include <QPixmap>
+#include <QPointer>
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QWidget>
@@ -33,6 +34,8 @@ class LookupFlow;
 }
 
 namespace Home {
+
+class VnGuides;
 
 class CompanionWindow : public QWidget {
     Q_OBJECT
@@ -91,7 +94,8 @@ public:
         std::function<void(bool hook)> read_by;        ///< Reads by a text hook, or by OCR, from now on
         std::function<void(bool yes)> answer;          ///< The answer to Info::notice
         std::function<void()> explain;                 ///< None in a published build
-        QString guide_service, game_id;                ///< No service: no guide tab
+        QString guide_service, game_id;                ///< Neither a service nor `guide`: no guide tab
+        std::function<VnGuides*()> guide;              ///< Opens VN Guide's guide of the title, where it has one
         QString game_title;                            ///< The title as its record has it, which the guide service also knows
         QString title_id;                              ///< The title read, to know the same reading taken up again
         QString layer_label;                           ///< "LAYER" (over the game), "TEXT PANEL"
@@ -149,6 +153,8 @@ public:
     }
     /// The guide's next step ticked (Ctrl+Shift+N), where there is a guide.
     void GuideTick();
+    /// VN Guide's guide has changed: its place is shown again.
+    void GuideChanged();
     /// Its place as kept, or at the top right of the screen.
     void Place();
     /// For a test: what it shows, in one line.
@@ -292,7 +298,7 @@ private:
     int open_width{Width};   ///< Its width, as resized
     int open_height{OpenHeight}; ///< Its height unfolded, as resized
     double text{1.0};        ///< The text's size, as times the usual
-    // The guide (the dev line's): the section the checklist stands at.
+    // The guide: the section the checklist stands at, or the route.
     struct Step {
         QString id, text, note; ///< What to do, and the note under it
         QString group;          ///< The part of the section it is in, shown over its first step
@@ -301,6 +307,7 @@ private:
     };
     QString guide_slug, guide_head, guide_said;
     QList<Step> guide_steps;
+    QPointer<VnGuides> own_guide; ///< VN Guide's, once it was opened
     bool guide_asking{};
     QElapsedTimer guide_asked;
     // Movement, by the clock: a new line comes in, the tab's mark slides, the characters count up,

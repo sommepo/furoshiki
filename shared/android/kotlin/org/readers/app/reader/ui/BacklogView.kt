@@ -31,6 +31,7 @@ import org.readers.app.reader.ReaderSession
 import org.readers.app.reader.ReaderSettings
 import org.readers.app.reader.dict.DictionaryStore
 import org.readers.app.reader.dict.LineWord
+import org.readers.app.reader.mining.LineReplay
 import org.readers.app.reader.screen.Area
 import org.readers.app.reader.stats.LineAccounting
 import org.readers.app.reader.stats.ReadingRules
@@ -47,7 +48,7 @@ import org.readers.app.reader.store.ReaderDatabase
 class BacklogView(
     context: Context,
     private val game: String,
-    /** The search field: none where typing would take the keys from the game. */
+    /** The search field: none where typing would take the keys from the game for good. */
     searchable: Boolean = true,
     /** The lines' size beside the game's text size: larger on a screen of its own, read from a distance. */
     private val textScale: Float = 1.15f,
@@ -57,8 +58,25 @@ class BacklogView(
     private val live: Boolean = false,
     /** Shows why a card could not be made with a way to open Anki setup; true when it did ([LookupLayer]). */
     offerAnkiSetup: ((String) -> Boolean)? = null,
+    /** Where the popup is drawn, over more than the lines; null: over the lines. */
+    private val popupOver: FrameLayout? = null,
+    /** The lines and nothing else, the newest larger: a second display given over to the text. */
+    private val stream: Stream? = null,
     openDictionaries: () -> Unit,
 ) : LinearLayout(context) {
+    /**
+     * How the lines are drawn and looked up where they are the whole display ([LowerDesk]): as the line
+     * alone is there, whose popup they use.
+     */
+    class Stream(
+        val look: ReaderFaces.Look,
+        val lookups: LookupLayer,
+        /** The newest line's size beside the game's text size; [textScale] is that of the lines before it. */
+        val newestScale: Float,
+        /** A word at an offset of a line was tapped, its row at these bounds of the view. */
+        val onWord: (view: ReaderTextView, line: PresentedLine, offset: Int, bounds: android.graphics.Rect) -> Unit,
+    )
+
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val db: ReaderDatabase = ReaderSession.database(context)
@@ -108,6 +126,64 @@ class BacklogView(
         topBar.setPadding(dp(CORNER_BUTTON), topBar.paddingTop, dp(CORNER_BUTTON), topBar.paddingBottom)
     }
 
+    /** A line came: it is the newest now, and is shown unless a finger is moving the lines. */
+    fun arrived(presented: PresentedLine) {
+        val entry = BacklogEntry(presented.backlogId, game, presented.line, presented.accounting.characters,
+            presented.accounting.reread, presented.accounting.counted && presented.accounting.characters > 0)
+        if (adapter.append(entry) && listView.scrollState != RecyclerView.SCROLL_STATE_DRAGGING) toNewest()
+    }
+
+    /** Scrolls to the newest line. */
+    fun toNewest() {
+        listView.stopScroll()
+        if (adapter.itemCount > 0) listView.scrollToPosition(adapter.itemCount - 1)
+    }
+
+    /** The lines are scrolled away from the newest. */
+    val scrolledBack: Boolean get() = listView.canScrollVertically(1)
+
+    /** Marks [range] in [line] where that is shown: a word looked up on the other display. */
+    fun mark(line: PresentedLine, range: IntRange?) = eachLine { holder, entry ->
+        holder.text.setHighlight(range?.takeIf { entry.id == line.backlogId })
+    }
+
+    private var cursorLine = 0L
+    private var cursorRange: IntRange? = null
+
+    /** Lookup mode's cursor is on [range] of [line], wherever that is shown now or later; null: it is on none. */
+    fun cursor(line: PresentedLine?, range: IntRange?) {
+        cursorLine = line?.backlogId ?: 0L
+        cursorRange = range
+        eachLine { holder, entry -> holder.text.cursorRange = range?.takeIf { entry.id == cursorLine } }
+    }
+
+    /** The view that shows [line], or null while it is scrolled away or not laid out. */
+    fun viewOf(line: PresentedLine): ReaderTextView? {
+        var found: ReaderTextView? = null
+        eachLine { holder, entry -> if (entry.id == line.backlogId) found = holder.text }
+        return found
+    }
+
+    /** The text of a line is at this place of the view. */
+    fun textAt(x: Float, y: Float): Boolean {
+        val top = (listView.parent as View).top
+        val row = listView.findChildViewUnder(x, y - top) ?: return false
+        val text = (listView.getChildViewHolder(row) as LineHolder).text
+        val inRow = y - top - row.top
+        return inRow >= text.top && inRow < text.bottom
+    }
+
+    /** The settings for the text changed. */
+    @android.annotation.SuppressLint("NotifyDataSetChanged")
+    fun restyle() = adapter.notifyDataSetChanged()
+
+    private fun eachLine(act: (LineHolder, BacklogEntry) -> Unit) {
+        for (at in 0 until listView.childCount) {
+            val holder = listView.getChildViewHolder(listView.getChildAt(at)) as LineHolder
+            adapter.entryAt(holder.bindingAdapterPosition)?.let { act(holder, it) }
+        }
+    }
+
     init {
         orientation = VERTICAL
         ReaderTextView.markStyle = settings.wordMark
@@ -121,9 +197,17 @@ class BacklogView(
             val field = EditText(context).apply {
                 setHint(R.string.reader_backlog_search)
                 isSingleLine = true
+                typeface = ReaderFaces.text(context)
                 setText(query)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 setPadding(dp(8f), dp(6f), dp(8f), dp(6f))
+                minimumHeight = dp(44f)
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                // A second display's window has the keyboard only while something in it is typed in.
+                SheetPlace.of(context)?.let { place ->
+                    setOnFocusChangeListener { _, has -> place.typing(has) }
+                    setOnEditorActionListener { view, _, _ -> view.clearFocus(); true }
+                }
                 addTextChangedListener(object : TextWatcher {
                     override fun afterTextChanged(s: Editable) {
                         query = s.toString().trim()
@@ -138,23 +222,32 @@ class BacklogView(
         } else {
             topBar.addView(View(context), LayoutParams(0, 1, 1f))
         }
-        val clearBtn = TextView(context).apply {
+        // A button in the reader's own look: small spaced capitals between hairlines.
+        val clearBtn = android.widget.Button(context, null, 0).apply {
             text = context.getString(R.string.reader_backlog_clear_duplicates)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = ReaderFaces.mono(context)
+            isAllCaps = true
+            letterSpacing = .1f
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
+            gravity = Gravity.CENTER
+            minHeight = dp(40f)
             setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
             val stroke = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutline)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(6f).toFloat()
-                setStroke(dp(1f), stroke)
-            }
+            background = GradientDrawable().apply { setStroke(maxOf(1, dp(.5f)), stroke) }
+            isClickable = true
+            isFocusable = true
             setOnClickListener { clearDuplicates() }
         }
         topBar.addView(clearBtn, LayoutParams(WRAP, WRAP).apply { marginStart = dp(8f) })
-        addView(topBar, LayoutParams(MATCH, WRAP))
+        if (stream == null) addView(topBar, LayoutParams(MATCH, WRAP))
+        // Lines scroll away under an edge that is there to see.
+        else addView(View(context).apply { setBackgroundColor(stream.look.rule) }, LayoutParams(MATCH, maxOf(1, dp(.5f))))
         val frame = FrameLayout(context)
         listView = RecyclerView(context).apply {
-            layoutManager = LinearLayoutManager(context)
+            // Few lines are at the foot too, where the next one comes.
+            layoutManager = LinearLayoutManager(context).apply { stackFromEnd = stream != null }
+            if (stream != null && !Motion.on(context)) itemAnimator = null
             // The chosen line has its own mark: without this Android tints the whole list on the first key.
             defaultFocusHighlightEnabled = false
             adapter = this@BacklogView.adapter
@@ -162,6 +255,8 @@ class BacklogView(
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     val first = (layoutManager as LinearLayoutManager).findFirstVisibleItemPosition()
                     if (first in 0..4) loadOlder()
+                    // The popup stands beside a word that is on its way elsewhere.
+                    if (stream != null && scrollState == RecyclerView.SCROLL_STATE_DRAGGING) lookups.close()
                 }
             })
         }
@@ -171,10 +266,13 @@ class BacklogView(
             visibility = View.GONE
         }
         frame.addView(empty)
-        lookups = LookupLayer(context, offerAnkiSetup) { openDictionaries() }
-        if (game != ReaderSession.gameKey) lookups.game = { game }
-        lookups.passThrough = listView
-        frame.addView(lookups)
+        lookups = stream?.lookups ?: LookupLayer(context, offerAnkiSetup) { openDictionaries() }.also {
+            it.ownDisplay = popupOver != null
+            it.takesPad = popupOver == null // beside a game in play, the controller is the game's
+            if (game != ReaderSession.gameKey) it.game = { game }
+            it.passThroughAt = { x, y -> LookupLayer.areaOf(listView, it).contains(x, y) }
+            (popupOver ?: frame).addView(it)
+        }
         addView(frame, LayoutParams(MATCH, 0, 1f))
         if (live) ReaderSession.addListener(liveListener)
         reload()
@@ -297,33 +395,9 @@ class BacklogView(
         replay(entry)
     }
 
-    private var playingId = -1L
+    private val sound = LineReplay(context)
 
-    private fun replay(entry: BacklogEntry) {
-        val media = ReaderSession.media
-        if (media == null) {
-            Toast.makeText(context, R.string.reader_backlog_replay_no_game, Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (media.isPlaying && playingId == entry.id) {
-            media.stopPlaying()
-            playingId = -1L
-            return
-        }
-        if (!settings.captureAudio) {
-            Toast.makeText(context, R.string.reader_backlog_replay_audio_off, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val start = ReaderSession.recentLine(entry.id)?.line?.audioPosition ?: entry.line.audioPosition
-        playingId = entry.id
-        media.playLine(entry.id, start, ReaderSession.audioEndFor(entry.id), ReaderSession.audioFloorFor(entry.id)) { played ->
-            if (gone || playingId != entry.id) return@playLine
-            if (!played) {
-                playingId = -1L
-                Toast.makeText(context, R.string.reader_backlog_replay_none, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
+    private fun replay(entry: BacklogEntry) = sound.toggle(entry.id, entry.line.audioPosition)
 
     /** Until when a second press deletes the repeated lines counted at the first, and how many. */
     private var clearUntil = 0L
@@ -426,8 +500,9 @@ class BacklogView(
     fun release() {
         gone = true
         clearAsk?.takeIf { it.isShowing }?.dismiss()
-        if (playingId >= 0) ReaderSession.media?.stopPlaying()
+        sound.release()
         if (live) ReaderSession.removeListener(liveListener)
+        popupOver?.removeView(lookups)
         worker.shutdown()
     }
 
@@ -441,6 +516,12 @@ class BacklogView(
                 if (gone || wanted != query) return@post
                 loading = false
                 reachedStart = wanted.isNotEmpty() || page.size < PAGE
+                if (stream != null) {
+                    // What came while the page was read is newer than all of it.
+                    adapter.replace(adapter.without(page).let { page.asReversed() + it })
+                    toNewest()
+                    return@post
+                }
                 lookups.close()
                 adapter.replace(page.asReversed())
                 empty.visibility = if (page.isEmpty()) View.VISIBLE else View.GONE
@@ -469,6 +550,7 @@ class BacklogView(
 
     private fun text(value: CharSequence, sizeSp: Float, colour: Int) = TextView(context).apply {
         text = value
+        typeface = ReaderFaces.text(context)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
         setTextColor(MaterialColors.getColor(this, colour))
         setLineSpacing(0f, 1.15f)
@@ -488,6 +570,15 @@ class BacklogView(
         }
 
         fun entryAt(pos: Int): BacklogEntry? = items.getOrNull(pos)
+
+        /** The entries that are not in [page]. */
+        fun without(page: List<BacklogEntry>): List<BacklogEntry> {
+            val known = page.mapTo(HashSet()) { it.id }
+            return items.filter { it.id !in known }
+        }
+
+        /** Where the newest begins: the last line, with the answers to it that follow. */
+        private fun newest(): Int = items.indexOfLast { !it.line.isChoice }.let { if (it < 0) items.lastIndex else it }
 
         fun updateCounted(id: Long, counted: Boolean, chars: Int) {
             val idx = items.indexOfFirst { it.id == id }
@@ -512,10 +603,13 @@ class BacklogView(
         }
 
         fun append(entry: BacklogEntry): Boolean {
-            if (items.lastOrNull()?.id == entry.id) return false
+            if (items.lastOrNull()?.id == entry.id && entry.id > 0) return false
+            val before = newest()
             items.add(entry)
             selected = items.lastIndex
             notifyItemInserted(items.lastIndex)
+            // The one that was the newest is a line like the others now.
+            if (stream != null && before >= 0 && newest() != before) notifyItemRangeChanged(before, items.lastIndex - before)
             return true
         }
 
@@ -526,7 +620,7 @@ class BacklogView(
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): LineHolder {
             val row = LinearLayout(parent.context).apply {
                 orientation = VERTICAL
-                setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
+                setPadding(dp(16f), dp(4f), dp(16f), dp(10f))
                 layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
             }
             val headerRow = LinearLayout(parent.context).apply {
@@ -535,14 +629,19 @@ class BacklogView(
             }
             val caption = text("", if (textScale > 1f) 15f else 13f, com.google.android.material.R.attr.colorOnSurfaceVariant)
             val badge = TextView(parent.context).apply {
+                typeface = ReaderFaces.text(context)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                gravity = Gravity.CENTER
+                minHeight = dp(HIT)
+                minWidth = dp(HIT)
                 setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
             }
             val play = TextView(parent.context).apply {
                 text = "▶"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 gravity = Gravity.CENTER
-                minWidth = dp(40f)
+                minHeight = dp(HIT)
+                minWidth = dp(HIT + 8f)
                 setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
                 contentDescription = context.getString(R.string.reader_backlog_replay)
             }
@@ -550,18 +649,41 @@ class BacklogView(
             headerRow.addView(play, LayoutParams(WRAP, WRAP).apply { marginStart = dp(8f) })
             headerRow.addView(badge, LayoutParams(WRAP, WRAP).apply { marginStart = dp(8f) })
             val line = ReaderTextView(parent.context).apply {
+                typeface = ReaderFaces.text(context)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, settings.fontSizeSp * textScale)
                 setLineSpacing(0f, 1.2f)
                 wordHighlightColor = ReaderStyle.HIGHLIGHT
             }
+            if (stream != null) {
+                // Placed as the line alone is on that display, so that the newest is where it was.
+                caption.typeface = android.graphics.Typeface.DEFAULT
+                caption.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                caption.letterSpacing = .06f
+                caption.setLineSpacing(0f, 1f)
+                caption.includeFontPadding = false
+                caption.maxLines = 1
+                headerRow.removeView(play)
+                headerRow.removeView(badge)
+                line.typeface = android.graphics.Typeface.DEFAULT
+                line.setLineSpacing(0f, 1.1f)
+                line.onEmptyTap = { lookups.close() }
+                // The frame round a word is a little outside the text.
+                row.clipChildren = false
+                row.clipToPadding = false
+            }
             row.addView(headerRow, LayoutParams(MATCH, WRAP))
-            row.addView(line, LayoutParams(MATCH, WRAP).apply { topMargin = dp(4f) })
+            row.addView(line, LayoutParams(MATCH, WRAP).apply { topMargin = if (stream != null) 0 else dp(4f) })
             return LineHolder(row, caption, play, badge, line)
         }
 
         override fun onBindViewHolder(holder: LineHolder, position: Int) {
             val entry = items[position]
             val line = entry.line
+            holder.text.onLongPress = {
+                ReaderSession.copyToClipboard(line.text)
+                Toast.makeText(context, R.string.reader_line_copied, Toast.LENGTH_SHORT).show()
+            }
+            if (stream != null) return bindStream(stream, holder, entry, position)
             val stamp = time.format(Instant.ofEpochMilli(line.timestamp).atZone(ZoneId.systemDefault()))
             holder.caption.text = if (line.speaker.isEmpty()) stamp else "${line.speaker} · $stamp"
             val isSelected = position == selected
@@ -580,7 +702,7 @@ class BacklogView(
             )
             holder.badge.setTextColor(if (entry.counted) muted else ink)
             holder.badge.background = if (entry.counted) null else GradientDrawable().apply {
-                cornerRadius = dp(4f).toFloat()
+                setColor(0)
                 setStroke(dp(1f), (ink and 0x00FFFFFF) or 0x66000000)
             }
             holder.play.setTextColor(muted)
@@ -618,10 +740,30 @@ class BacklogView(
                 val row = Area(area.left, area.top + bounds.top, area.right, area.top + bounds.bottom)
                 lookups.lookup(holder.text, presented, offset, LookupLayer.Anchor(row, area.left + bounds.left))
             }
-            holder.text.onLongPress = {
-                ReaderSession.copyToClipboard(line.text)
-                Toast.makeText(context, R.string.reader_line_copied, Toast.LENGTH_SHORT).show()
-            }
+        }
+
+        private fun bindStream(stream: Stream, holder: LineHolder, entry: BacklogEntry, position: Int) {
+            val line = entry.line
+            val look = stream.look
+            val newest = position >= newest()
+            // Answers stand close under the line they are for.
+            holder.itemView.setPadding(dp(18f), if (line.isChoice) 0 else dp(10f), dp(22f), dp(10f))
+            holder.caption.text = line.speaker
+            (holder.caption.parent as View).visibility = if (line.speaker.isEmpty()) View.GONE else View.VISIBLE
+            holder.caption.setTextColor(if (newest) look.accent else look.muted)
+            holder.text.setTextColor(
+                when {
+                    line.isChoice -> if (newest) look.accent else look.muted
+                    entry.reread && settings.rereadColour -> look.muted
+                    else -> look.ink
+                }
+            )
+            val scale = if (newest) stream.newestScale else textScale
+            holder.text.setTextSize(TypedValue.COMPLEX_UNIT_SP, settings.fontSizeSp * if (line.isChoice) .85f else scale)
+            holder.text.setLine(line.text, line.ruby, settings.showFurigana)
+            holder.text.cursorRange = cursorRange?.takeIf { entry.id == cursorLine }
+            val presented = presentedOf(entry)
+            holder.text.onCharacterTap = { offset, bounds -> stream.onWord(holder.text, presented, offset, bounds) }
         }
     }
 
@@ -634,6 +776,9 @@ class BacklogView(
 
         /** The room, in dp, that a round button with its margins takes in a corner of the display. */
         const val CORNER_BUTTON = 48f
+
+        /** A row's keys are at least this large, in dp, for a finger. */
+        const val HIT = 40f
 
         const val SEARCH_LIMIT = 500
         /** How long after the question a second press of the same key deletes. */

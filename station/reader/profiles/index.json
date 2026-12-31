@@ -14,8 +14,8 @@
       "sha256": "12a0e5d7ae7d84456a1945bb6c094f5401c80fe6b032c26103d98df3a951720c",
       "names": {
         "file": "names-double-cast.zip",
-        "size": 3015,
-        "sha256": "28b6013d4ca949e9880fc14018af2808d6322d0bd15bfca430bd93fb3616c260"
+        "size": 4132,
+        "sha256": "32bc5a3d73ed877c55013ed6281f44688cb484fc4b159e7576a98f1cac60d30f"
       }
     },
     {
@@ -30,8 +30,8 @@
       "sha256": "31beaecc5320e4872f4760a3e790db497bf11db58722df27c9b9290204128f58",
       "names": {
         "file": "names-double-cast.zip",
-        "size": 3015,
-        "sha256": "28b6013d4ca949e9880fc14018af2808d6322d0bd15bfca430bd93fb3616c260"
+        "size": 4132,
+        "sha256": "32bc5a3d73ed877c55013ed6281f44688cb484fc4b159e7576a98f1cac60d30f"
       }
     },
     {
@@ -78,8 +78,8 @@
       "sha256": "dce3e94ebab3adf935039a922f8aae0ce0c439cf327dd7384087a9eca966aa91",
       "names": {
         "file": "names-gakkou-de-atta-kowai-hanashi-s.zip",
-        "size": 4384,
-        "sha256": "023a70c107c68d7618c416c999c150705faedec28e99286eff018c054e781881"
+        "size": 5098,
+        "sha256": "19ae840e05ba2596b1102dbafba08d61bc1c356c02ff63410d2e1bfc18eb5802"
       }
     },
     {
@@ -94,8 +94,8 @@
       "sha256": "181a750b7017ef820beb40043ddc655927139debab075460da3fabf2bf5a11e6",
       "names": {
         "file": "names-kamaitachi-no-yoru.zip",
-        "size": 4420,
-        "sha256": "88fa487e2ec6a2b6bd0a578c423d08d922468b60fd09d8b64b4c22609f185878"
+        "size": 6708,
+        "sha256": "8ce9397a777c4ca0536072b72a612ab5459d875aaba89a85836a0156f537ef4d"
       }
     }
   ]

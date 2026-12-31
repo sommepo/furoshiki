@@ -54,7 +54,7 @@ class PopupModelTest {
     fun aNameWithACardIsDrawnAsOne() {
         val glossary = """[{"type":"structured-content","content":{"tag":"div","data":{"furoshiki":"name","id":"c53392",
             "kind":"person","name":"真宮寺 是清","reading":"しんぐうじ これきよ","romaji":"Shinguuji Korekiyo",
-            "role":"Main character","also":"超高校級の「民俗学者」、是清","about":"He studies folklore.","image":"img/c53392.jpg"},
+            "role":"Main character","voice":"石田 彰","games":"Other\t誰か\nThird\t","also":"超高校級の「民俗学者」、是清","about":"He studies folklore.","image":"img/c53392.jpg"},
             "content":[{"tag":"div","content":"真宮寺 是清（しんぐうじ これきよ）"},{"tag":"div","content":"Main character"}]}}]"""
         // The dictionary's zip, with the picture: remembered as NamesDictionaries.ensure does.
         val zip = java.io.File.createTempFile("names-test", ".zip")
@@ -69,6 +69,8 @@ class PopupModelTest {
         assertEquals("真宮寺 是清", card.getString("name"))
         assertEquals("しんぐうじ これきよ", card.getString("reading"))
         assertEquals("Main character", card.getString("role"))
+        assertEquals("石田 彰", card.getString("voice"))
+        assertEquals("Other\t誰か\nThird", card.getString("games"))
         assertEquals(2, card.getJSONArray("also").length())
         assertEquals("He studies folklore.", card.getString("about"))
         assertEquals("data:image/jpeg;base64,AQID", card.getString("image"))

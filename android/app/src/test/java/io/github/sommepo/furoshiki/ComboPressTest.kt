@@ -230,4 +230,37 @@ class ComboPressTest {
         sent.clear()
         assertEquals(listOf(bit("south"), 0L), tapped(KeyEvent.KEYCODE_BUTTON_A))
     }
+
+    @Test
+    fun aPopupOfTheSecondDisplayLeavesTheButtonsWithTheGameAndClosesOnBack() {
+        ReaderSettings.fresh(activity)
+        activity.loadPad()
+        val layer = LookupLayer(activity) {}
+        layer.takesPad = false
+        val popup = TestSupport.find(FrameLayout(activity).apply { addView(layer) }, LookupPopupView::class.java)!!
+        this.popup = popup
+        popup.visibility = View.VISIBLE
+        for ((code, place) in listOf(KeyEvent.KEYCODE_BUTTON_A to "south", KeyEvent.KEYCODE_BUTTON_X to "west", KeyEvent.KEYCODE_DPAD_DOWN to "down")) {
+            sent.clear()
+            assertEquals(place, listOf(bit(place), 0L), tapped(code))
+            assertTrue("still open after $place", PopupKeys.isOpen)
+        }
+        assertTrue(down(KeyEvent.KEYCODE_BACK))
+        assertFalse(PopupKeys.isOpen)
+        assertTrue("its release opens no menu", up(KeyEvent.KEYCODE_BACK))
+    }
+
+    @Test
+    fun lookupModeStepsIntoAPopupOfTheSecondDisplay() {
+        lookupModeWithCombo("l3+r3")
+        val layer = LookupLayer(activity) {}
+        layer.takesPad = false
+        val popup = TestSupport.find(FrameLayout(activity).apply { addView(layer) }, LookupPopupView::class.java)!!
+        this.popup = popup
+        popup.visibility = View.VISIBLE
+        assertFalse(PopupKeys.takesPad)
+        tapped(KeyEvent.KEYCODE_BUTTON_THUMBR)
+        assertTrue(ReadMode.inPopup)
+        assertTrue("inside it, the buttons are the popup's", PopupKeys.takesPad)
+    }
 }

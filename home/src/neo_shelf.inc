@@ -536,7 +536,7 @@ bool HomeWindow::NeoMoving() {
         return false;
     }
     if (ReaderUi::ReducedMotion() || playing_game || !running.isEmpty() || !isVisible() || isMinimized() ||
-        shelf_pages || shelf_stats || shelf_log || wizard_on) {
+        shelf_pages || shelf_stats || wizard_on) {
         return false;
     }
     if (neo_stage_p != neo_stage_to) {
@@ -572,7 +572,7 @@ bool HomeWindow::NeoMoving() {
 }
 
 bool HomeWindow::NeoSwaying() {
-    return IsNeoLayout() && !ReaderUi::ReducedMotion() && !shelf_pages && !shelf_stats && !shelf_log && !wizard_on && !neo_sway_area.isEmpty() && !NeoMoving();
+    return IsNeoLayout() && !ReaderUi::ReducedMotion() && !shelf_pages && !shelf_stats && !wizard_on && !neo_sway_area.isEmpty() && !NeoMoving();
 }
 
 /// Where a case and its reflection are drawn as the case sways.
@@ -1332,7 +1332,10 @@ void HomeWindow::PaintShelfNeoPanel(QPainter& p, const QRectF& area) {
     const double keys_h = 24.0 + 18.0 + 44.0;
     const double summary_h = lines.isEmpty() ? 0.0 : 34.0 + std::min(static_cast<double>(lines.size()) * 22.0, area.height()) + 24.0;
     const double content_h = std::min(area.height(), head_h + keys_h + summary_h);
-    const double top = area.top() + std::round((area.height() - content_h) * 0.45);
+    // Higher where the keys under the play key would run past the panel's foot.
+    const QList<GameKey> keys = GameKeys(width, game, false);
+    const double rows_h = keys.isEmpty() ? 0.0 : 10.0 + keys.last().box.bottom();
+    const double top = std::min(area.top() + std::round((area.height() - content_h) * 0.45), std::max(area.top(), area.bottom() - head_h - keys_h - rows_h));
 
     // The box, at the left, at most 236 high and 178 wide.
     const QPixmap raw_cover = TitleCover(game);

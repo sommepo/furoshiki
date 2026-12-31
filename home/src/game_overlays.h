@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 #include <QColor>
 #include <QElapsedTimer>
 #include <QFont>
@@ -20,7 +22,9 @@
 #include <QTextLayout>
 #include <QTimer>
 #include <QWidget>
+#include "backlog/new_words.h"
 #include "choice_picker.h"
+#include "choices_overlay.h"
 #include "reader/desktop/reader_database.h"
 #include "reader/desktop/screen_text.h"
 #include "reader/qt/lookup_flow.h"
@@ -51,8 +55,11 @@ public:
     static GameBacklogOverlay* Open(QWidget* over, const ChoicePicker::Colours& colours,
                                     std::function<void(const ReaderApp::PresentedLine&)> on_explain);
     /// The backlog of a game that need not be playing, over the library: `game` by its ID, with
-    /// the search open for `text`.
-    static GameBacklogOverlay* OpenAt(QWidget* over, const ChoicePicker::Colours& colours, const QString& game, const QString& text);
+    /// the search open for `text`, or all of it where that is empty.
+    static GameBacklogOverlay* OpenAt(QWidget* over, const ChoicePicker::Colours& colours, const QString& game, const QString& text,
+                                      std::function<void(const ReaderApp::PresentedLine&)> on_explain);
+    /// Told when this run was saved from here: its reading log (true) or all its voices (false).
+    std::function<void(bool log)> run_saved;
     /// The same list as a part of another window (the companion's Backlog tab): no card, header,
     /// foot or backdrop, the newest line followed as lines come, never closed by a click or a key.
     /// Its words (a card made from its popup) go to `notify`.
@@ -63,10 +70,27 @@ public:
                                      std::function<void(const QString&)> notify, const QColor& uncounted = QColor());
 
     bool Key(int key);
-    /// What MORE offers: starred lines alone, and the backlog saved as a file.
+    /// What MORE offers: starred lines alone, those with a new word alone, the game's choices, and the
+    /// backlog saved as a file.
     void OpenMore();
+    /// Every choice of the game with the answers given (choices_overlay.h), over the backlog.
+    void OpenChoices();
+    /// Going back to a choice of the running game; without it the choices are only shown.
+    void SetChoices(std::function<ChoicesHost()> host) {
+        choices_host = std::move(host);
+    }
+    /// Closed whatever is open over it: a state was loaded, and the game goes on.
+    void CloseAll();
     /// Saves the game's backlog, or its starred lines, in Downloads as text or as a table.
     void Export(bool starred, bool table);
+    /// This run's lines as a reading log (reading_log.h). Asks for its colours first where none were
+    /// chosen yet, and keeps the answer.
+    void SaveReadingLog();
+    /// What an export ends with: where the file is, or why there is none.
+    void Exported(const QString& path, const QString& none);
+    /// Saves the voices of the lines shown, of those read in this run, in Downloads: one sound file
+    /// and their text timed to it.
+    void SaveAsAudio();
     void Notify(const QString& text);
     /// The game's own picture behind the card, blurred (ChoicePicker::GameBackdrop); until it
     /// comes, and where there is none, a plain dark ground.
@@ -78,6 +102,9 @@ public:
     /// A lookup of `text` in the newest line that has it, as a click on its first character
     /// (page scripts); false when no line has it.
     bool LookUpText(const QString& text);
+    /// Shows line `id` of `game` (the one playing or another) in the middle of the list, chosen,
+    /// with what was said around it.
+    void GoTo(const QString& game, qint64 id);
     /// The search field opened with `text` in it: every kept line of the game that has it.
     void Search(const QString& text);
     /// Its lookups: the popup over its lines.
@@ -110,6 +137,8 @@ private:
     /// Each row's place and height for the overlay's width.
     void LayoutRows();
     void PlaceSearch();
+    /// The chosen line in the middle of the list.
+    void CentreChosen();
     /// The search ended: the whole backlog again, at the line chosen among what was found.
     void CloseSearch();
     /// Selects or deselects a line for a card of several; Extend selects every line from the one
@@ -152,6 +181,25 @@ private:
     void Follow(bool line_came);
     [[nodiscard]] double ToolsHeight() const;
     void EnsureVisible(int index);
+    /// Only the lines with a word new to the player of this run, or of the game's last session where it
+    /// was not played since the program started, from the first of them on. They come in as they are
+    /// found (NewWordLines::Find).
+    void ShowNewWords();
+    void FindNewWords();
+    /// Where the lines that ShowNewWords looks through begin; -1: there are none.
+    [[nodiscard]] qint64 FirstOfSession() const;
+    /// All lines again after the starred ones or those with a new word, at the line in hand.
+    void ShowAllLines();
+    /// The new word before (-1) or after (1) the word in hand, on whichever line, looked up.
+    void StepNewWord(int by);
+    void GoToNewWord(const NewWords::Place& place, bool look_up);
+    /// Where the word in hand is: that of the popup, else the one stepped to, else an end of the line.
+    [[nodiscard]] NewWords::Cursor CursorNow(int by) const;
+    /// The new word in hand; nothing on another word or none.
+    [[nodiscard]] std::optional<NewWords::Place> NewWordInHand() const;
+    /// The word `key` was dealt with: it leaves the list, and the cursor goes on to the next one.
+    void DropNewWord(const std::string& key, NewWords::Cursor from, bool look_up);
+    void IgnoreNewWord();
     void Leave();
     [[nodiscard]] static ReaderApp::PresentedLine PresentedOf(const ReaderApp::BacklogEntry& entry);
     [[nodiscard]] ReaderApp::PresentedLine PresentedFor(int index) const;
@@ -169,8 +217,20 @@ private:
     QTimer search_soon;             ///< The search made once typing pauses
     bool searching{};
     bool starred_only{};            ///< Only the lines with a star are shown
+    bool new_only{};                ///< Only the lines with a new word are shown
+    /// new_only: the new words of each line shown, in the order of `entries`.
+    std::vector<NewWords::Line> new_words;
+    enum class Finding { UnderWay, NoDeck, Done };
+    Finding finding{Finding::Done};
+    std::optional<NewWords::Cursor> back_at; ///< Where the player was as the words were asked for again
+    int deck_tries{};               ///< How often the copy of the deck was asked for in vain
+    bool any_dealt_with{};          ///< A word left the list since it was opened
+    std::shared_ptr<std::atomic<bool>> stop_finding;
     QPointer<ChoicePicker> more;    ///< OpenMore's list while it is up
+    QPointer<ChoicesOverlay> choices; ///< OpenChoices' page while it is up
+    std::function<ChoicesHost()> choices_host;
     bool exporting{};
+    bool joining_voices{};          ///< SaveAsAudio is at work
     QString found_for;              ///< What the lines shown were searched for
     QMap<qint64, ReaderApp::BacklogEntry> marked; ///< Lines selected for one card, oldest first
     qint64 marked_last{-1};         ///< The line selected last, where Extend starts

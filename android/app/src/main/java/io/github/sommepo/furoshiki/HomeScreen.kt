@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import io.github.sommepo.furoshiki.reader.replaceText
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -44,6 +45,7 @@ object HomeScreen {
         for (component in components(context)) {
             context.packageManager.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP)
         }
+        if (!on) context.getSharedPreferences("home", Context.MODE_PRIVATE).edit().remove(KEY_HOME_SINCE).apply()
     }
 
     /** Returns true if Furoshiki is currently Android's default home launcher. */
@@ -131,6 +133,68 @@ object HomeScreen {
         }
         return kept
     }
+
+    /** Whether the game in play is another app's, read by the companion. */
+    fun isCompanion(playing: JSONObject): Boolean =
+        playing.optString("console") == io.github.sommepo.furoshiki.companion.AppTitles.CONSOLE
+
+    private fun namesFile(context: Context) = File(context.filesDir, "shelf-names.json")
+
+    /** The shelf's names for its games by path, in the language chosen there, as its page tells them. */
+    fun setNames(context: Context, names: String) {
+        val file = namesFile(context)
+        if (runCatching { file.readText() }.getOrNull() != names) file.replaceText(names)
+    }
+
+    /** What the library calls the game at [path], or [unknown]. */
+    fun titleOf(context: Context, path: String, console: String, unknown: String): String {
+        val name = runCatching { JSONObject(namesFile(context).readText()).optString(path) }.getOrDefault("")
+        if (name.isNotEmpty()) return name
+        val list = runCatching {
+            if (console == io.github.sommepo.furoshiki.companion.AppTitles.CONSOLE) io.github.sommepo.furoshiki.companion.AppTitles.list(context)
+            else JSONArray(Places.gamesFile(context, console).readText())
+        }.getOrDefault(JSONArray())
+        return (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+            .firstOrNull { it.optString("path") == path }?.optString("title").orEmpty().ifEmpty { unknown }
+    }
+
+    /** A name from the file at [path]: its own, or its folder's for a Vita game, whose file is always `eboot.bin`. */
+    fun fileTitle(path: String): String {
+        val file = java.io.File(path)
+        val folder = file.parentFile?.name.orEmpty()
+        return if (file.name.equals("eboot.bin", ignoreCase = true) && folder.isNotEmpty()) folder else file.nameWithoutExtension
+    }
+
+    /** The game in play in this app in front again, as it stands; false when there is none. */
+    fun gameInFront(context: Context): Boolean {
+        val playing = playing(context) ?: return false
+        if (isCompanion(playing) || !gameProcess(context)) return false
+        val intent = apart(context, Intent(context, GameActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        if (chosen(context)) return Displays.start(context, intent, Displays.FIRST)
+        context.startActivity(intent)
+        return true
+    }
+
+    /**
+     * Whether Furoshiki was the home app until an update and is no longer, as Android may have it
+     * after one: true once for each such update. Noted each time the library comes in front.
+     */
+    fun lostByUpdate(context: Context): Boolean {
+        val kept = context.getSharedPreferences("home", Context.MODE_PRIVATE)
+        val version = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+        val was = kept.getLong(KEY_HOME_SINCE, 0)
+        if (chosen(context)) {
+            if (was != version) kept.edit().putLong(KEY_HOME_SINCE, version).apply()
+            return false
+        }
+        if (was == 0L) return false
+        // Without an update the user chose another home app themself.
+        kept.edit().remove(KEY_HOME_SINCE).apply()
+        return was != version
+    }
+
+    /** The version of the app that was last the home app. */
+    private const val KEY_HOME_SINCE = "home_since_version"
 
     /** Queues the next game to launch once the currently running `:game` process exits. */
     fun setNext(context: Context, path: String, console: String, game: String) {

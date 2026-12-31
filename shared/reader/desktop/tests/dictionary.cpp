@@ -977,7 +977,7 @@ TEST_CASE("Dictionary: a dictionary's styles.css and pictures come with it, and 
                  ["線","せん","n","",1,["line"],2,""]])")},
          {QStringLiteral("dict/term_meta_bank_1.json"),
           Q(uR"([["絵","pitch",{"reading":"え","pitches":[{"position":"HL"}]}],
-                 ["線","pitch",{"reading":"せん","pitches":[{"position":"LHH"}]}]])")}});
+                 ["線","pitch",{"reading":"せん","pitches":[{"position":"LHH"},{"position":"2 セン"},{"position":"H.L"}]}]])")}});
     const DictionaryImporter::Result result = f.importer.Import(archive);
     REQUIRE(result.ok);
     REQUIRE(result.media == 1);
@@ -986,9 +986,9 @@ TEST_CASE("Dictionary: a dictionary's styles.css and pictures come with it, and 
     REQUIRE(!found.isEmpty());
     const QString picture = found.first().entries.first().media.value(QStringLiteral("img/a.png"));
     REQUIRE(picture == QStringLiteral("data:image/png;base64,") + QString::fromLatin1(QByteArray("PNGDATA").toBase64()));
-    // Yomitan's other form of a pitch: high and low by mora.
+    // The forms of text/pitch.h.
     REQUIRE(found.first().pitches.first().positions == QList<int>{1});
-    REQUIRE(f.lookup.Lookup(Q(u"線")).first().pitches.first().positions == QList<int>{0});
+    REQUIRE(f.lookup.Lookup(Q(u"線")).first().pitches.first().positions == QList<int>{0, 2});
     REQUIRE(f.lookup.Lookup(Q(u"線")).first().entries.first().media.isEmpty());
     // Switched off, its styles are not handed out; deleted, its pictures go too.
     const qint64 id = f.db.Dictionaries().first().id;

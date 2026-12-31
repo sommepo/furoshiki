@@ -3,6 +3,22 @@
   "system": "3ds",
   "scripts": [
     {
+      "id": "000400000005DE00",
+      "title": "Zero Escape: Virtue's Last Reward",
+      "reads": "Dialogue and speaker labels on the upper screen. Excludes cutscenes, puzzles and choices.",
+      "version": "000400000005DE00 Japanese 3DS cartridge",
+      "api": 1,
+      "script_api": 1,
+      "file": "000400000005DE00.lua",
+      "size": 2506,
+      "sha256": "11e75eaa5ebde54e730dd34a3273446afb4feac4763681bdc6a73f0f90226bc4",
+      "names": {
+        "file": "names-virtues-last-reward.zip",
+        "size": 5972,
+        "sha256": "144275a026612921e3572f3fdca2b14fd7beeda2b3f75e02c9f6fb1d559cff1f"
+      }
+    },
+    {
       "id": "0004000000078B00",
       "title": "レイトン教授VS逆転裁判 (Professor Layton vs. Phoenix Wright: Ace Attorney)",
       "reads": "Dialogue, narration, speakers, subtitles, and puzzles",
@@ -14,8 +30,8 @@
       "sha256": "75ed188ed9365dd2c02a275aee93d9f74798eeae76ab9f2babb729c1a57e4c33",
       "names": {
         "file": "names-layton-vs-ace-attorney.zip",
-        "size": 5259,
-        "sha256": "7c42f31609b918e6cd84686ecd425f135804bc184f581fdc6f05e3dcf802872d"
+        "size": 6852,
+        "sha256": "fe79a012d8a61870602e02e3106053afa3327b0aba5236eee4e39f3fa9f1a2de"
       }
     },
     {
@@ -35,6 +51,33 @@
       }
     },
     {
+      "id": "00040000000C3600",
+      "title": "ペルソナQ シャドウ オブ ザ ラビリンス (Persona Q: Shadow of the Labyrinth)",
+      "reads": "Message window, including names and narration",
+      "version": "Japanese cartridge CTR-P-AQQJ",
+      "api": 1,
+      "script_api": 1,
+      "file": "00040000000C3600.lua",
+      "size": 3366,
+      "sha256": "98c5834172507ace922510723f6a45df50a9dcffeb768a599dfc6556c4fcded5",
+      "names": {
+        "file": "names-persona-q.zip",
+        "size": 6568,
+        "sha256": "f2d462ec86b0d4a9e58e357b3aa486745f9a283195aca9e7744067cb816efda7"
+      }
+    },
+    {
+      "id": "00040000000FA700",
+      "title": "Fate/kaleid liner プリズマ☆イリヤ (Prisma Illya)",
+      "reads": "Upper screen story conversation and speaker. No map or battles.",
+      "version": "00040000000FA700 Japanese 3DS cartridge",
+      "api": 1,
+      "script_api": 1,
+      "file": "00040000000FA700.lua",
+      "size": 2239,
+      "sha256": "d2f64830319e33162591308bd84738488c27a8ea2c8ae5c23aacf7c2efaa4c14"
+    },
+    {
       "id": "0004000000108800",
       "title": "逆転裁判123 成歩堂セレクション (Phoenix Wright: Ace Attorney Trilogy)",
       "reads": "Dialogue",
@@ -46,8 +89,24 @@
       "sha256": "c273872e8c2c0555ff35ad7136e054e8c8df49f0f6bd2b1083d4d230c25af40d",
       "names": {
         "file": "names-phoenix-wright-ace-attorney-trilogy.zip",
-        "size": 22633,
-        "sha256": "bd2217e97e67a8ae8ad2620199fa84d60406e671e0fb4bac3464062ef4e3ba24"
+        "size": 24925,
+        "sha256": "4893295da37bdda629ee4786a6064f9feb607f74da2c7d1e690a03d70ae9cb5a"
+      }
+    },
+    {
+      "id": "00040000001CBE00",
+      "title": "ペルソナQ2 ニュー シネマ ラビリンス (Persona Q2: New Cinema Labyrinth)",
+      "reads": "Message window, including names, narration and choices",
+      "version": "Japanese cartridge CTR-P-AQ2J",
+      "api": 1,
+      "script_api": 1,
+      "file": "00040000001CBE00.lua",
+      "size": 4773,
+      "sha256": "175da826832b49c5556225c6da4d45793e5738f4d8891fe3f829c8c07d215559",
+      "names": {
+        "file": "names-persona-q2.zip",
+        "size": 10929,
+        "sha256": "96a37f0d2da41c71ceb755b93490b8fd51e68b3eaf4c4c1f3dba44a6d6b05124"
       }
     }
   ]

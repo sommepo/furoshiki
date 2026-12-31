@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <array>
 #include <QApplication>
 #include <QFontMetricsF>
 #include <QPainter>
@@ -14,7 +15,9 @@
 #include <QPixmap>
 #include <QPainterPath>
 #include <QPen>
+#include <QPolygonF>
 #include <QRegularExpression>
+#include "reader/qt/open_line_view.h"
 #include "reader/qt/reader_overlay.h"
 #include "reader/qt/reader_word_mark.h"
 #include "reader/qt/reduced_motion.h"
@@ -456,7 +459,22 @@ void ReaderOverlay::ShowMessage(const QString& text, const QRectF& picture) {
 
 bool ReaderOverlay::HasContent() const {
     return !marks.isEmpty() || mark_glide.Visible() || !crt_frame.Image().isNull() || !outline_boxes.isEmpty() || !session_line.isEmpty() || session_paused ||
-           cursor_visible || !message.isEmpty() || hud != nullptr;
+           cursor_visible || !message.isEmpty() || hud != nullptr || opened != nullptr;
+}
+
+void ReaderOverlay::SetOpened(const OpenLineView* view, qreal progress) {
+    if (opened == view && opened_progress == progress) {
+        return;
+    }
+    const bool changed = (opened != nullptr) != (view != nullptr);
+    const QRectF before = opened != nullptr ? opened->Area() : opened_area;
+    opened = view;
+    opened_progress = progress;
+    opened_area = view != nullptr ? view->Area() : QRectF();
+    update(before.united(opened_area).toAlignedRect().adjusted(-2, -2, 2, 2));
+    if (changed) {
+        emit ContentChanged();
+    }
 }
 
 void ReaderOverlay::SetHud(std::function<void(QPainter& painter, const QRect& window)> paint) {
@@ -494,6 +512,10 @@ void ReaderOverlay::Paint(QPainter& painter) {
         for (const QRectF& cell : std::as_const(outline_cells)) {
             painter.drawRect(cell);
         }
+    }
+
+    if (opened != nullptr) {
+        opened->Paint(painter, opened_progress);
     }
 
     painter.setOpacity(mark_glide.Opacity());
@@ -578,7 +600,11 @@ void ReaderOverlay::Paint(QPainter& painter) {
             painter.setPen(QPen(Style::Accent, 2));
             painter.drawRoundedRect(frame, 3, 3);
         } else {
-            Style::DrawPointer(painter, cursor_position, Style::PointerSize(this));
+            if (Style::SystemPointerOver(this)) {
+                Style::DrawArrow(painter, cursor_position, Style::PointerSize(this));
+            } else {
+                Style::DrawPointer(painter, cursor_position, Style::PointerSize(this));
+            }
         }
     }
     if (hud) {
@@ -601,6 +627,32 @@ QCursor Style::PointerCursor(qreal size, qreal ratio) {
     }
     picture.setDevicePixelRatio(ratio);
     return QCursor(picture, static_cast<int>(size / 2), static_cast<int>(size / 2));
+}
+
+bool Style::SystemPointerOver(const QWidget* over) {
+    return over != nullptr && over->window() != nullptr && over->window()->property("readerSystemPointer").toBool();
+}
+
+QCursor Style::PointerCursorOver(const QWidget* over) {
+    return SystemPointerOver(over) ? QCursor(Qt::ArrowCursor)
+                                   : PointerCursor(PointerSize(over), over != nullptr ? over->devicePixelRatioF() : 1.0);
+}
+
+void Style::DrawArrow(QPainter& painter, const QPointF& tip, qreal size) {
+    // The usual mouse pointer on a grid 12 wide and 19 high, its tip at the place it points at.
+    static constexpr std::array<std::pair<double, double>, 7> Outline{
+        {{0, 0}, {0, 16}, {3.8, 12.6}, {6.3, 18.4}, {8.8, 17.3}, {6.3, 11.7}, {11.4, 11.7}}};
+    const qreal unit = size * 0.8 / 19;
+    QPolygonF arrow;
+    for (const auto& [x, y] : Outline) {
+        arrow << tip + QPointF(x, y) * unit;
+    }
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(Qt::black, unit * 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::white);
+    painter.drawPolygon(arrow);
+    painter.restore();
 }
 
 qreal Style::PointerSize(const QWidget* over) {

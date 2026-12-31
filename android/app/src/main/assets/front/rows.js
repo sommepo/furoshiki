@@ -146,8 +146,7 @@ function typeNumber(place, number, now) {
   };
   place.textContent = '';
   place.append(field);
-  field.focus();
-  field.select();
+  takeFocus(field, true);
 }
 
 /** A row of a list page. */
@@ -164,6 +163,17 @@ function listRow(row, index, on) {
   // A long compound may be broken between its parts and nowhere else: RetroAchievements.
   putText(name, (row.title || '').replace(/\S{13,}/g, word => word.replace(/([a-z])([A-Z])/g, '$1\u200b$2')));
   if (row.section) name.dataset.name = name.textContent;
+  // The first row of a part has the part's name over it.
+  if (row.head) {
+    item.classList.add('headed');
+    item.append(Object.assign(document.createElement('em'), {textContent: row.head}));
+  }
+  if (row.icon !== undefined) {
+    const icon = document.createElement('i');
+    icon.className = 'icon';
+    if (row.icon) icon.append(Object.assign(document.createElement('img'), {src: pictureSource(row.icon), alt: '', loading: 'lazy'}));
+    item.append(icon);
+  }
   item.append(name);
   // Only a value that was changed has this: its way back to what it was before.
   if (row.undo && !row.idle) {
@@ -185,7 +195,7 @@ function listRow(row, index, on) {
   if (row.kind === 'switch') item.append(squareSwitch(row.on));
   else if (row.kind === 'number') item.append(stepper(row.number, row.title));
   else if (row.kind) item.insertAdjacentHTML('beforeend', SIGNS[row.kind === 'open' ? 'open' : row.kind === 'find' ? 'find' : 'list']);
-  item.onclick = () => choose(index, true);
+  item.onclick = () => row.tap ? row.tap() : choose(index, true);
   return item;
 }
 
@@ -206,8 +216,8 @@ function numberOf(number) {
 /** Whether this page is a list of rows, without the card beside or over them. */
 const isListPage = one => !!one && !one.shelf && one.key !== 'library' && one.view !== 'stats';
 
-/** Room for the groups beside their rows: everything but a phone held upright and a second display's first. */
-const twoColumns = () => !document.body.classList.contains('lower') && !document.body.classList.contains('tall') && !document.body.classList.contains('two');
+/** Room for the groups beside their rows: everything but a phone held upright. A second display has one of the two at a time (below.js). */
+const twoColumns = () => !document.body.classList.contains('lower') && !document.body.classList.contains('tall');
 
 /** The groups at the left, and the title line, as the page shown needs them. */
 function drawPageHead(current) {
@@ -231,8 +241,9 @@ function drawPageHead(current) {
     putText(name, group.title);
     name.dataset.name = name.textContent;
     item.append(name);
-    if (group.sign) item.insertAdjacentHTML('beforeend', SIGNS[group.sign]);
-    item.onclick = () => { state.pane = 'groups'; group.act ? group.act() : openSettingsGroup(group.key); };
+    // On the second display, which has one column, every group opens there (.further, below.css).
+    item.insertAdjacentHTML('beforeend', group.sign ? SIGNS[group.sign] : SIGNS.open.replace('sign go', 'sign go further'));
+    item.onclick = () => { state.pane = Below.asking() && !group.act ? 'rows' : 'groups'; group.act ? group.act() : openSettingsGroup(group.key); };
     groups.append(item);
   }
   groups.scrollTop = scrolled;

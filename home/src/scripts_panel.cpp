@@ -16,22 +16,24 @@
 #include "ask_card.h"
 #include "paint_util.h"
 #include "panel_paint.h"
+#include "play_settings.h"
 
 namespace Home {
 namespace {
 
 // In the sheet's units, as the Dictionaries page's (dictionary_panel.cpp).
 constexpr double ToolbarTall = 30;
-constexpr double ChipsTop = 40;   ///< The consoles, a row of their own
-constexpr double FiltersTop = 70; ///< What the games want or have
-constexpr double HeadTop = 98;
-constexpr double ListTop = 116;
+constexpr double SearchWide = 280;
+constexpr double FiltersTop = 42; ///< What the games want or have
+constexpr double HeadTop = 70;
+constexpr double ListTop = 88;
 constexpr double RowTall = 25;
 constexpr double DetailTall = 44; ///< Full title and description of the selected game
 constexpr double FootTall = 54 + DetailTall;
 constexpr double Bar = 10;
 constexpr double CheckWide = 26;
 constexpr double TitleLeft = 34;
+constexpr double ColumnGap = 14; ///< Between two columns of the list
 
 using Script = ScriptGame::Script;
 using Names = ScriptGame::Names;
@@ -49,7 +51,7 @@ QString ScriptSaid(Script script) {
     return {};
 }
 
-/// A console as the list's narrow column and its strip of consoles say it.
+/// A console as the list's narrow column and the menu of consoles say it.
 QString ShortConsole(const QString& key, const QString& name) {
     static const QHash<QString, QString> short_names{
         {QStringLiteral("dc"), QStringLiteral("DC")}, {QStringLiteral("psvita"), QStringLiteral("VITA")}, {QStringLiteral("switch"), QStringLiteral("SWITCH")},
@@ -89,6 +91,8 @@ ScriptsPanel::ScriptsPanel(QWidget* parent, ScriptShelf* shelf_) : QWidget(paren
     search->setClearButtonEnabled(true);
     search->setFrame(false);
     search->installEventFilter(this);
+    menu.take = [this](const QString& key) { ChooseConsole(key); };
+    menu.sound = [this](int which) { Play(which); };
     connect(search, &QLineEdit::textChanged, this, [this] {
         first = 0;
         Filter();
@@ -133,7 +137,7 @@ void ScriptsPanel::resizeEvent(QResizeEvent*) {
 }
 
 void ScriptsPanel::PlaceSearch() {
-    search->setGeometry(QRectF(0, 0, 320 * style.scale, ToolbarTall * style.scale).toRect());
+    search->setGeometry(QRectF(0, 0, SearchWide * style.scale, ToolbarTall * style.scale).toRect());
 }
 
 void ScriptsPanel::Reload() {
@@ -512,6 +516,10 @@ void ScriptsPanel::Actions() {
     add(QStringLiteral("Install names"), [this, target] { Names(target); });
     add(QStringLiteral("Find box art"), [this] { Art(TargetGames()); });
     add(QStringLiteral("Remove script…"), [this, target] { QTimer::singleShot(0, this, [this, target] { AskRemove(target); }); });
+    add(QStringLiteral("Filter by console…"), [this] {
+        menu.Show();
+        update();
+    });
     add(QStringLiteral("Select all shown"), [this] { MarkAll(true); });
     if (!marked.isEmpty()) {
         add(QStringLiteral("Deselect all"), [this] { MarkAll(false); });
@@ -528,6 +536,10 @@ void ScriptsPanel::Actions() {
 bool ScriptsPanel::Key(int key) {
     const Qt::KeyboardModifiers held = QGuiApplication::keyboardModifiers();
     const bool shift = held & Qt::ShiftModifier, ctrl = held & Qt::ControlModifier, alt = held & Qt::AltModifier;
+    if (menu.Key(key)) {
+        update();
+        return true;
+    }
     int at = -1;
     for (int i = 0; i < shown.size(); ++i) {
         at = all[shown[i]].id == current ? i : at;
@@ -581,6 +593,13 @@ bool ScriptsPanel::Key(int key) {
     case Qt::Key_Delete:
         AskRemove(Target());
         return true;
+    case Qt::Key_C:
+        if (ctrl || alt) {
+            return false;
+        }
+        menu.Show();
+        update();
+        return true;
     case Qt::Key_Slash:
     case Qt::Key_F:
         search->setFocus();
@@ -611,12 +630,21 @@ bool ScriptsPanel::Key(int key) {
 }
 
 QList<QPair<QString, int>> ScriptsPanel::KeyHints() const {
+    if (menu.Open()) {
+        return {{QStringLiteral("↑"), Qt::Key_Up},
+                {QStringLiteral("↓"), Qt::Key_Down},
+                {QStringLiteral("←"), Qt::Key_Left},
+                {QStringLiteral("→ CONSOLE"), Qt::Key_Right},
+                {QStringLiteral("ENTER SELECT"), Qt::Key_Return},
+                {QStringLiteral("ESC CLOSE"), Qt::Key_Escape}};
+    }
     return {{QStringLiteral("↑"), Qt::Key_Up},
             {QStringLiteral("↓ ROW"), Qt::Key_Down},
             {QStringLiteral("SPACE MARK"), Qt::Key_Space},
             {QStringLiteral("→ INSTALL"), Qt::Key_Right},
             {QStringLiteral("ENTER ACTIONS"), Qt::Key_Return},
             {QStringLiteral("DEL REMOVE"), Qt::Key_Delete},
+            {QStringLiteral("C CONSOLE"), Qt::Key_C},
             {QStringLiteral("/ SEARCH"), Qt::Key_Slash},
             {marked.isEmpty() ? QStringLiteral("ESC SECTIONS") : QStringLiteral("ESC UNMARK"), Qt::Key_Escape}};
 }
@@ -626,6 +654,10 @@ void ScriptsPanel::ChooseConsole(const QString& key) {
     first = 0;
     Filter();
     update();
+}
+
+void ScriptsPanel::hideEvent(QHideEvent*) {
+    menu.Close();
 }
 
 void ScriptsPanel::Search(const QString& text) {
@@ -642,6 +674,10 @@ void ScriptsPanel::ClickAt(const QPointF& sheet, const QString& modifiers) {
 }
 
 bool ScriptsPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == search && event->type() == QEvent::FocusIn && menu.Open()) {
+        menu.Close();
+        update();
+    }
     if (watched == search && event->type() == QEvent::KeyPress) {
         const auto* key = static_cast<QKeyEvent*>(event);
         if (key->key() == Qt::Key_Escape) {
@@ -719,7 +755,7 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
                 files_ask();
             }
         }) - 6;
-    button(x, 3, updates > 0 ? QStringLiteral("UPDATE ALL %1").arg(updates) : QStringLiteral("UPDATE ALL"), updates > 0, updates > 0 && !work.busy,
+    const double toolbar_left = button(x, 3, updates > 0 ? QStringLiteral("UPDATE ALL %1").arg(updates) : QStringLiteral("UPDATE ALL"), updates > 0, updates > 0 && !work.busy,
            [this] {
                QStringList ids;
                for (const ScriptGame& row : all) {
@@ -735,45 +771,17 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
                }
            });
 
-    // Render console filters on their own row as a segmented bar so they stay compact and visually
-    // distinct from the status filter chips below.
+    // The console chosen, a menu beside the search (filter_menu.h): room for any number of them.
     {
-        double cx = 0;
-        // Where large text makes the row wider than the page: closer together, then without the counts.
-        const QFontMetricsF metrics(style.mono_small);
-        double with_counts = metrics.horizontalAdvance(QStringLiteral("ALL %1").arg(all.size()));
-        int segments = 1;
+        QList<FilterMenu::Item> list;
         for (const auto& [key, name] : shelf->Consoles()) {
             if (per_console.value(key) > 0 || console == key) {
-                with_counts += metrics.horizontalAdvance(QStringLiteral("%1 %2").arg(ShortConsole(key, name)).arg(per_console.value(key)));
-                ++segments;
+                list.append({key, ShortConsole(key, name), per_console.value(key), IsPcEngine(key)});
             }
         }
-        const bool roomy = with_counts + segments * 15 <= Width();
-        const bool counts = with_counts + segments * 9 <= Width();
-        const auto segment = [&](const QString& text, int n, bool on, std::function<void()> act) {
-            const QString said = counts || on ? QStringLiteral("%1 %2").arg(text).arg(n) : text;
-            const double wide = metrics.horizontalAdvance(said) + (roomy || !counts ? 16 : 10);
-            const QRectF box(cx, ChipsTop, wide, 22);
-            const bool over = hover_hit == hits.size();
-            if (on) {
-                p.fillRect(box, style.ink);
-            } else if (over) {
-                p.fillRect(box, Faded(style.ink, 0.08));
-            }
-            p.setPen(QPen(style.rule, 1));
-            p.setBrush(QBrush(Qt::NoBrush));
-            p.drawRect(box.adjusted(0.5, 0.5, -0.5, -0.5));
-            Put(p, style.mono_small, box.center().x(), ChipsTop + 15, said, on ? style.ground : over ? style.ink : style.muted, 2);
-            hits.append({box, std::move(act)});
-            cx += wide - 1;
-        };
-        segment(QStringLiteral("ALL"), static_cast<int>(all.size()), console.isEmpty(), [this] { ChooseConsole({}); Play(0); });
-        for (const auto& [key, name] : shelf->Consoles()) {
-            if (per_console.value(key) > 0 || console == key) {
-                segment(ShortConsole(key, name), per_console.value(key), console == key, [this, key] { ChooseConsole(key); Play(0); });
-            }
-        }
+        menu.Set(QStringLiteral("ALL CONSOLES"), static_cast<int>(all.size()), list, console, QStringLiteral("CONSOLES"), QStringLiteral("PC"));
+        const double from = SearchWide + 12;
+        menu.PaintButton(p, QPointF(from, 3), 24, toolbar_left - 12 - from, style.mono_small, style);
     }
     // Status filter chips (single selection).
     {
@@ -796,9 +804,38 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
         }
     }
 
-    // The heads of the columns.
-    const double spine_right = right, cover_right = right - 50, library_right = right - 100, names_left = right - 214,
-                 script_left = right - 330, console_left = right - 388, id_right = console_left - 12;
+    // The columns, from the right, each as wide as its head and the longest word that this list has in
+    // it: the same whatever is filtered or scrolled, so that nothing moves. The game's title has the
+    // rest. One console chosen: its name is on the menu above, so the column is left out.
+    QHash<QString, QString> console_names;
+    for (const auto& [key, name] : shelf->Consoles()) {
+        console_names.insert(key, name);
+    }
+    const QFontMetricsF head_metrics(style.head), cell_metrics(style.mono_small);
+    const auto head_wide = [&](const char* head) { return head_metrics.horizontalAdvance(QLatin1String(head)); };
+    double script_wide = head_wide("SCRIPT"), names_wide = head_wide("NAMES"), console_wide = head_wide("CONSOLE");
+    {
+        QSet<Script> scripts;
+        QSet<ScriptGame::Names> names;
+        for (const ScriptGame& game : all) {
+            scripts.insert(game.script);
+            names.insert(game.names);
+        }
+        for (const Script script : scripts) {
+            script_wide = std::max(script_wide, cell_metrics.horizontalAdvance(ScriptSaid(script)));
+        }
+        for (const ScriptGame::Names said : names) {
+            names_wide = std::max(names_wide, cell_metrics.horizontalAdvance(NamesSaid(said)));
+        }
+        for (auto it = per_console.cbegin(); it != per_console.cend(); ++it) {
+            console_wide = std::max(console_wide, cell_metrics.horizontalAdvance(ShortConsole(it.key(), console_names.value(it.key()))));
+        }
+    }
+    const bool consoles_shown = console.isEmpty();
+    const double spine_right = right, cover_right = spine_right - head_wide("SPINE") - ColumnGap,
+                 library_right = cover_right - head_wide("COVER") - ColumnGap,
+                 names_left = library_right - head_wide("LIBRARY") - ColumnGap - names_wide, script_left = names_left - ColumnGap - script_wide,
+                 console_left = script_left - ColumnGap - console_wide, id_right = (consoles_shown ? console_left : script_left) - ColumnGap;
     const bool every = !shown.isEmpty() && std::all_of(shown.begin(), shown.end(), [this](int i) { return marked.contains(all[i].id); });
     {
         const QRectF box(7, HeadTop + 3, 11, 11);
@@ -806,7 +843,9 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
         hits.append({box.adjusted(-6, -6, 6, 6), [this, every] { MarkAll(!every); Play(1); }});
         Put(p, style.head, TitleLeft, HeadTop + 13, QStringLiteral("GAME"), style.muted);
         Put(p, style.head, id_right, HeadTop + 13, QStringLiteral("ID"), style.muted, 1);
-        Put(p, style.head, console_left, HeadTop + 13, QStringLiteral("CONSOLE"), style.muted);
+        if (consoles_shown) {
+            Put(p, style.head, console_left, HeadTop + 13, QStringLiteral("CONSOLE"), style.muted);
+        }
         Put(p, style.head, script_left, HeadTop + 13, QStringLiteral("SCRIPT"), style.muted);
         Put(p, style.head, names_left, HeadTop + 13, QStringLiteral("NAMES"), style.muted);
         Put(p, style.head, library_right, HeadTop + 13, QStringLiteral("LIBRARY"), style.muted, 1);
@@ -816,10 +855,6 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
     p.fillRect(QRectF(0, ListTop - 1, right, 1), style.rule);
 
     // The rows, a console's together: its name at the head of its games.
-    QHash<QString, QString> console_names;
-    for (const auto& [key, name] : shelf->Consoles()) {
-        console_names.insert(key, name);
-    }
     const int rows = Rows();
     p.save();
     p.setClipRect(QRectF(0, ListTop, W, rows * RowTall));
@@ -844,7 +879,7 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
         const QString id_said = more > 0 ? QStringLiteral("%1 +%2").arg(game.id).arg(more) : game.id;
         const double id_wide = Put(p, style.mono_small, id_right, base, id_said, style.muted, 1);
         Put(p, style.row, TitleLeft, base, Fit(game.title, style.row, id_right - id_wide - TitleLeft - 14), has_script || here ? style.ink : SoftInk(style));
-        if (group) {
+        if (group && consoles_shown) {
             Put(p, style.mono_small, console_left, base, ShortConsole(game.console, console_names.value(game.console)), style.ink);
         }
         // The accent only for what asks something of the reader: an update of the script or of the program.
@@ -855,20 +890,20 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
         const QColor names_colour = game.names == Names::None ? Faded(style.muted, 0.7) : style.muted;
         Put(p, style.mono_small, names_left, base, NamesSaid(game.names), names_colour);
         const auto [cover, spine] = art ? ArtOf(game.id) : std::pair<bool, bool>{false, false};
-        const auto dot = [&](double x_right, bool have) {
+        const auto dot = [&](double x_right, const char* head, bool have) {
             // A full dot: it has it; a ring: it has none (only the library's games want it).
-            const QPointF at(x_right - 14, top + RowTall / 2);
+            const QPointF at(x_right - head_wide(head) / 2, top + RowTall / 2);
             p.setPen(QPen(have || game.in_library ? style.muted : Faded(style.muted, 0.6), 1.2));
             p.setBrush(have ? QBrush(style.muted) : QBrush(Qt::NoBrush));
             p.drawEllipse(at, 3.5, 3.5);
         };
-        dot(cover_right, cover);
-        dot(spine_right, spine);
+        dot(cover_right, "COVER", cover);
+        dot(spine_right, "SPINE", spine);
         if (game.in_library) {
             // On the shelf: a dot, else nothing.
             p.setPen(Qt::NoPen);
             p.setBrush(QBrush(style.muted));
-            p.drawEllipse(QPointF(library_right - 18, top + RowTall / 2), 3.5, 3.5);
+            p.drawEllipse(QPointF(library_right - head_wide("LIBRARY") / 2, top + RowTall / 2), 3.5, 3.5);
         }
         p.fillRect(QRectF(0, top + RowTall - 1, right, 1), group && i > first ? style.rule : Faded(style.rule, 0.45));
         if (group && i > first) {
@@ -999,6 +1034,7 @@ void ScriptsPanel::paintEvent(QPaintEvent*) {
             y = used.bottom() + 10;
         }
     }
+    menu.PaintList(p, H, style.mono_small, style.head, style);
 }
 
 void ScriptsPanel::mousePressEvent(QMouseEvent* event) {
@@ -1012,6 +1048,10 @@ void ScriptsPanel::mousePressEvent(QMouseEvent* event) {
         return;
     }
     const QPointF at = Sheet(event->position());
+    if (menu.Press(at)) {
+        update();
+        return;
+    }
     for (const Hit& hit : hits) {
         if (hit.area.contains(at) && hit.act) {
             hit.act();
@@ -1045,15 +1085,17 @@ void ScriptsPanel::mousePressEvent(QMouseEvent* event) {
 
 void ScriptsPanel::mouseMoveEvent(QMouseEvent* event) {
     const QPointF at = Sheet(event->position());
+    bool changed = false;
+    const bool on_menu = menu.Hover(at, changed);
     int over = -1;
-    for (int i = 0; i < hits.size(); ++i) {
+    for (int i = 0; i < hits.size() && !menu.Open(); ++i) {
         over = hits[i].act && hits[i].area.contains(at) ? i : over;
     }
-    const int row = RowAt(at.y());
-    if (over != hover_hit || row != hover_row) {
+    const int row = menu.Open() ? -1 : RowAt(at.y());
+    if (changed || over != hover_hit || row != hover_row) {
         hover_hit = over;
         hover_row = row;
-        setCursor(over >= 0 || row >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        setCursor(on_menu || over >= 0 || row >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
         update();
     }
 }
@@ -1063,7 +1105,7 @@ void ScriptsPanel::mouseDoubleClickEvent(QMouseEvent* event) {
         return;
     }
     const QPointF at = Sheet(event->position());
-    if (at.x() >= CheckWide && RowAt(at.y()) >= 0) {
+    if (!menu.Open() && at.x() >= CheckWide && RowAt(at.y()) >= 0) {
         Actions();
     }
 }
@@ -1075,6 +1117,9 @@ void ScriptsPanel::leaveEvent(QEvent*) {
 }
 
 void ScriptsPanel::wheelEvent(QWheelEvent* event) {
+    if (menu.Open()) {
+        return;
+    }
     const int steps = -event->angleDelta().y() / 40;
     first = std::clamp(first + (steps == 0 ? (event->angleDelta().y() < 0 ? 1 : -1) : steps), 0, std::max(0, static_cast<int>(shown.size()) - Rows()));
     hover_row = RowAt(Sheet(event->position()).y());

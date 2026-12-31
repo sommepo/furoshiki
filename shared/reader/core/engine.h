@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -16,7 +17,9 @@
 #include <utility>
 #include <vector>
 #include "reader/core/console.h"
+#include "reader/core/read_lines.h"
 #include "reader/core/registers.h"
+#include "reader/core/skip_read.h"
 #include "reader/core/types.h"
 
 struct lua_State;
@@ -80,6 +83,10 @@ struct TextEvent {
     std::string source_id; ///< Stable identity of this text within the game
     std::string meta_json; ///< Flat JSON object with profile-defined extras, or empty
     std::string window;    ///< What the text is shown in, when the profile reports layouts
+    /// On the first text after a choice was answered: which answer the game's cursor was left on, or
+    /// -1 where the profile did not say. Not set on any other.
+    std::optional<int> answered;
+    u64 states_loaded{}; ///< Engine::StatesLoaded when the event was produced
 
     /// Serialises the event as a single-line JSON object (valid UTF-8).
     [[nodiscard]] std::string ToJson() const;
@@ -333,6 +340,21 @@ public:
     }
     /// Whether the latest text of a window is a choice that is on the screen now.
     [[nodiscard]] bool ChoiceShown() const;
+    /// How many savestates were loaded since the game was.
+    [[nodiscard]] u64 StatesLoaded() const {
+        return states_loaded.load(std::memory_order_relaxed);
+    }
+
+    // ---- Going on to the first line that was not read before (reader/core/skip_read.h) ----
+
+    /// Quiet, as SetQuiet(true), and every line kept from the frontend is looked for among those
+    /// that were read before.
+    void SkipFrom(std::shared_ptr<const ReadLines> read);
+    /// What came since SkipFrom: called once a frame while a run goes on.
+    [[nodiscard]] SkipRead::Seen Skipped() const;
+    /// Ends it. The latest line goes out as SetQuiet(false) sends it; with `keep_line`, also when
+    /// the script has not said where it is.
+    void EndSkip(bool keep_line);
 
     // ---- Progress set by hand (reader.progress) ----
 
@@ -366,6 +388,9 @@ public:
     [[nodiscard]] std::optional<AnswerCursor> Cursor() const;
     /// Used by the Lua bindings.
     void SetCursor(std::optional<AnswerCursor> cursor);
+    /// The player pressed the pointer on this answer of the choice on screen, and the press went to
+    /// the game: which answer was given, for a profile that does not say where the cursor is.
+    void MarkAnswer(int index);
 
     // ---- Profiles ----
 
@@ -523,6 +548,10 @@ private:
     bool action_chosen{}; ///< One of them was run since the profile was loaded
     std::unordered_set<u64> unusable_reported;
     std::optional<AnswerCursor> cursor;
+    bool cursor_told{};    ///< The profile reported a cursor since the last state was loaded
+    int marked_answer{-1}; ///< The answer the cursor was on last while the open choice was up
+    u64 choice_sequence{}; ///< The open choice
+    bool choice_open{};    ///< A choice was emitted, and nothing yet that came after it was answered
 
     /// What is known about a window that events were emitted for.
     struct WindowText {
@@ -533,13 +562,26 @@ private:
         bool quiet{};             ///< The text was kept from the frontend (SetQuiet)
         u64 closed_audio_position{}; ///< AudioTap position when this window's layout closed
         bool has_closed_audio{};  ///< True between CloseLayout and the next ShowLayout/Emit
+        bool gone{};              ///< Its layout was reported and closed
     };
     std::unordered_map<std::string, WindowText> windows;
     bool quiet{};
     std::optional<TextEvent> last_quiet;        ///< The latest text kept from the frontend
     std::optional<TextLayout> last_quiet_layout; ///< And where it is
+    void EndQuiet(bool keep_line);
+    std::shared_ptr<const ReadLines> read_lines; ///< Set while SkipFrom goes on
+    u64 unread_lines{};                          ///< Lines since SkipFrom that are not among them
+    /// The latest line, that is, text that is neither a choice nor a menu's.
+    std::string latest_id;
+    /// The lines that a skip stopped on, each with the line before it. The backlog has another one before
+    /// it, because the skipped ones are not in there, and a short line is known by the one before it.
+    std::set<std::pair<std::string, std::string>> stopped_on;
+    std::string latest_window;
+    u64 latest_sequence{};
     std::atomic<u64> choices_emitted{};
     std::atomic<u64> texts_emitted{};
+    std::atomic<u64> states_loaded{};
+    [[nodiscard]] bool ChoiceShownLocked() const;
     void CloseAllLayouts();
     std::string last_error;
     std::shared_ptr<ScriptTrace> trace;

@@ -44,6 +44,7 @@ object PlayStationLook : ConsoleLook.Look {
             val area = RectF(bounds)
             val one = max(1f, density)
             paint.style = Paint.Style.FILL
+            paint.color = argb(255, 0, 0, 0) // else the last stroke of the drawing before thins it
             paint.shader = LinearGradient(0f, area.top, 0f, area.bottom,
                 argb(255, 0xEE, 0xED, 0xE8), argb(255, 0xDC, 0xDB, 0xD5), Shader.TileMode.CLAMP)
             canvas.drawRect(area, paint)

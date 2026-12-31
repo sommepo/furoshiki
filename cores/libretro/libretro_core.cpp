@@ -2870,6 +2870,9 @@ int32_t LoadStateSlot(int32_t slot) {
                 }
             }
         }
+        if (loaded && g_has_discs) {
+            RefreshDiscs(); // a state may have put another disc in
+        }
         if (loaded && HOST_HAS(state_loaded)) {
             g_host->state_loaded(g_host->user);
         }

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <exception>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,6 +25,8 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include "anki/decks.h"
+#include "backlog/new_words.h"
+#include "backlog/picture_scroll.h"
 #include "reader/qt/host.h"
 #include "reader/core/audio_tap.h"
 #include "reader/desktop/card_builder.h"
@@ -52,6 +55,8 @@ constexpr int SilenceThreshold = 180;
 constexpr int VoiceLookbackMs = 600;
 constexpr int VoiceLeadPaddingMs = 200;
 constexpr int VoiceTailPaddingMs = 280;
+/// For how many older pictures at once it is asked whether their line has a new word.
+constexpr int PicturesAskedAtOnce = 10;
 
 qint64 Now() {
     return QDateTime::currentMSecsSinceEpoch();
@@ -85,9 +90,79 @@ QString PictureExtension(const QByteArray& bytes) {
 
 // ---- MediaCapture ----
 
+namespace {
+constexpr QLatin1String LeftNote("/left.json");
+QString LeftDirectory() {
+    return CacheDirectory() + QStringLiteral("/media-left");
+}
+} // namespace
+
+void MediaCapture::LeaveClips(const QByteArray& note) {
+    QSaveFile out(CacheDirectory() + QStringLiteral("/media") + LeftNote);
+    if (out.open(QIODevice::WriteOnly) && out.write(note) == note.size()) {
+        out.commit();
+    }
+}
+
+void MediaCapture::HoldLeftClips() {
+    const QString media = CacheDirectory() + QStringLiteral("/media");
+    if (QFile::exists(media + LeftNote)) {
+        // One rename, whatever the number of clips.
+        RemoveLeftClips();
+        QDir().rename(media, LeftDirectory());
+    }
+}
+
+std::pair<QByteArray, QHash<qint64, QString>> MediaCapture::LeftClips() {
+    QFile note(LeftDirectory() + LeftNote);
+    if (!note.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    QHash<qint64, QString> files;
+    for (const QFileInfo& file : QDir(LeftDirectory()).entryInfoList({QStringLiteral("line-*.ogg")}, QDir::Files)) {
+        files.insert(file.completeBaseName().mid(5).toLongLong(), file.filePath());
+    }
+    return {note.readAll(), files};
+}
+
+void MediaCapture::RemoveLeftClips() {
+    QDir(LeftDirectory()).removeRecursively();
+}
+
+namespace {
+
+/// A kept clip read back: its file as it is, and its samples as the game's audio has them.
+MediaCapture::Clip ReadClip(const QString& file) {
+    MediaCapture::Clip clip;
+    QFile in(file);
+    if (!in.open(QIODevice::ReadOnly)) {
+        return clip;
+    }
+    clip.ogg = in.readAll();
+    int channels = 0;
+    std::vector<qint16> pcm = ReaderApp::DecodeOggOpus(clip.ogg, channels);
+    if (channels == 1) {
+        std::vector<qint16> stereo(pcm.size() * 2);
+        for (std::size_t i = 0; i < pcm.size(); ++i) {
+            stereo[i * 2] = stereo[i * 2 + 1] = pcm[i];
+        }
+        pcm = std::move(stereo);
+    }
+    if (pcm.empty()) {
+        clip.ogg.clear();
+    } else {
+        clip.samples = std::make_shared<const std::vector<qint16>>(ReaderApp::PcmTools::Resample(
+            pcm, Channels, ReaderApp::OggOpusRate, static_cast<int>(Reader::AudioTap::SampleRate)));
+    }
+    return clip;
+}
+
+} // namespace
+
 MediaCapture::MediaCapture(ReaderApp::ReaderSettings& settings_) : settings{settings_} {
     directory =
         CacheDirectory() + QStringLiteral("/media");
+    HoldLeftClips();
     QDir().mkpath(directory);
     background.setMaxThreadCount(1);
     // Screenshots of an earlier run belong to lines that can no longer be matched reliably.
@@ -99,12 +174,22 @@ MediaCapture::MediaCapture(ReaderApp::ReaderSettings& settings_) : settings{sett
 }
 
 MediaCapture::~MediaCapture() {
+    Rest();
+}
+
+void MediaCapture::Rest() {
+    resting = true;
     for (QTimer* timer : std::as_const(pending)) {
         timer->stop();
         delete timer;
     }
     pending.clear();
+    frame_source = nullptr;
+    lines_with_new_words = nullptr;
+    on_clip_kept = nullptr;
     background.waitForDone();
+    QMutexLocker lock(&held_mutex);
+    held = {};
 }
 
 QString MediaCapture::FileFor(qint64 backlog_id) const {
@@ -145,15 +230,11 @@ void MediaCapture::CaptureInto(qint64 backlog_id) {
     }
     frame_source(settings.ScreenshotMaxWidth(), [this, self = QPointer<MediaCapture>(this), backlog_id](const QImage& image) {
         // A window's picture can take its time, and come once another reading has begun.
-        if (!self || image.isNull() || captured.contains(backlog_id)) {
+        if (!self || resting || image.isNull() || captured.contains(backlog_id)) {
             return;
         }
         captured.append(backlog_id);
-        QStringList evicted;
-        while (captured.size() > settings.ScreenshotCacheLines()) {
-            evicted.append(FileFor(captured.takeFirst()));
-        }
-        background.start([image, file = FileFor(backlog_id), evicted, choice = ChoiceOf(settings)] {
+        background.start([this, backlog_id, image, file = FileFor(backlog_id), choice = ChoiceOf(settings)] {
             const QByteArray bytes = EncodePicture(image, choice);
             if (!bytes.isEmpty()) {
                 // Written under another name first: a card may ask for it at any moment.
@@ -162,12 +243,128 @@ void MediaCapture::CaptureInto(qint64 backlog_id) {
                     out.write(bytes);
                     out.commit();
                 }
-            }
-            for (const QString& old : evicted) {
-                QFile::remove(old);
+                if (IsNewScene(image)) {
+                    KeepScene(backlog_id);
+                }
             }
         });
+        DropPictures();
     });
+}
+
+void MediaCapture::DropPictures() {
+    const qsizetype any = settings.ScreenshotCacheLines();
+    if (resting || captured.size() <= any) {
+        return;
+    }
+    QList<qint64> unknown;
+    for (const qint64 id : captured.first(captured.size() - any)) {
+        if (!has_new_word.contains(id)) {
+            unknown.append(id);
+        }
+    }
+    // Asked for several lines at once, and only once their pictures would go.
+    if (!unknown.isEmpty() && !asking_new_words) {
+        asking_new_words = unknown.size() >= PicturesAskedAtOnce;
+        const auto answered = [this, unknown, self = QPointer<MediaCapture>(this)](const std::optional<QSet<qint64>>& with) {
+            if (!self) {
+                return;
+            }
+            asking_new_words = false;
+            if (with) {
+                for (const qint64 id : unknown) {
+                    has_new_word.insert(id, with->contains(id));
+                }
+                DropPictures();
+            }
+        };
+        if (!lines_with_new_words || (asking_new_words && !lines_with_new_words(unknown, answered))) {
+            asking_new_words = false;
+            for (const qint64 id : std::as_const(unknown)) {
+                has_new_word.insert(id, false);
+            }
+        }
+    }
+    std::vector<std::optional<bool>> has;
+    for (const qint64 id : std::as_const(captured)) {
+        const auto known = has_new_word.constFind(id);
+        has.push_back(known == has_new_word.constEnd() ? std::nullopt : std::optional(*known));
+    }
+    const std::vector<std::size_t> drop =
+        NewWords::PicturesToDrop(has, static_cast<std::size_t>(any), static_cast<std::size_t>(std::max<qsizetype>(any, MostPictures)));
+    QList<qint64> gone;
+    for (auto at = drop.rbegin(); at != drop.rend(); ++at) {
+        const qint64 id = captured.takeAt(static_cast<qsizetype>(*at));
+        has_new_word.remove(id);
+        gone.append(id);
+    }
+    if (!gone.isEmpty()) {
+        background.start([this, gone] {
+            for (const qint64 old : gone) {
+                Evict(old);
+            }
+        });
+    }
+}
+
+bool MediaCapture::IsNewScene(const QImage& image) {
+    constexpr int Side = PictureScroll::Side;
+    // The scenes before the last as well: a talk that cuts between two places is one scene each.
+    constexpr qsizetype Compared = 4;
+    const QImage top = image.copy(0, 0, image.width(), std::max(1, image.height() * 2 / 3))
+                           .scaled(Side, Side, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                           .convertToFormat(QImage::Format_RGB888);
+    QByteArray small;
+    for (int row = 0; row < top.height(); ++row) {
+        small.append(reinterpret_cast<const char*>(top.constScanLine(row)), Side * 3);
+    }
+    const auto view = [](const QByteArray& bytes) { return std::string_view(bytes.constData(), static_cast<std::size_t>(bytes.size())); };
+    if (!PictureScroll::OtherScene(view(small), {}) ||
+        std::ranges::any_of(last_scenes, [&](const QByteArray& one) { return !PictureScroll::OtherScene(view(small), view(one)); })) {
+        return false;
+    }
+    last_scenes.append(small);
+    if (last_scenes.size() > Compared) {
+        last_scenes.removeFirst();
+    }
+    return true;
+}
+
+void MediaCapture::KeepScene(qint64 backlog_id) {
+    qint64 dropped = -1;
+    {
+        QMutexLocker lock(&scenes_mutex);
+        scenes.append(backlog_id);
+        if (scenes.size() > KeptScenes) {
+            dropped = scenes.takeFirst();
+        }
+    }
+    if (dropped >= 0 && outlived.remove(dropped)) {
+        QFile::remove(FileFor(dropped));
+    }
+}
+
+void MediaCapture::Evict(qint64 backlog_id) {
+    {
+        QMutexLocker lock(&scenes_mutex);
+        if (scenes.contains(backlog_id)) {
+            outlived.insert(backlog_id);
+            return;
+        }
+    }
+    QFile::remove(FileFor(backlog_id));
+}
+
+MediaCapture::Kept MediaCapture::KeptFiles() const {
+    Kept out;
+    for (const qint64 id : kept_clips) {
+        out.voices.insert(id, ClipFileFor(id));
+    }
+    QMutexLocker lock(&scenes_mutex);
+    for (const qint64 id : scenes) {
+        out.scenes.insert(id, FileFor(id));
+    }
+    return out;
 }
 
 QByteArray MediaCapture::ScreenshotFor(qint64 backlog_id) const {
@@ -241,32 +438,12 @@ void MediaCapture::KeepAudioOf(qint64 backlog_id, qint64 start) {
 
 void MediaCapture::AudioClip(qint64 backlog_id, qint64 start, std::optional<qint64> end,
                              std::function<void(const Clip&)> callback,
-                             std::optional<qint64> floor, bool single_utterance) {
+                             std::optional<qint64> floor, bool single_utterance, bool encode) {
     if (single_utterance && settings.CaptureAudio() && kept_clips.contains(backlog_id)) {
         // The line's clip was kept as it gave way to the next: read it back (after any write
         // of it, as the pool has one thread) rather than from a history that has moved on.
         background.start([this, file = ClipFileFor(backlog_id), callback = std::move(callback)] {
-            Clip clip;
-            QFile in(file);
-            if (in.open(QIODevice::ReadOnly)) {
-                clip.ogg = in.readAll();
-                int channels = 0;
-                std::vector<qint16> pcm = ReaderApp::DecodeOggOpus(clip.ogg, channels);
-                if (channels == 1) {
-                    std::vector<qint16> stereo(pcm.size() * 2);
-                    for (std::size_t i = 0; i < pcm.size(); ++i) {
-                        stereo[i * 2] = stereo[i * 2 + 1] = pcm[i];
-                    }
-                    pcm = std::move(stereo);
-                }
-                if (pcm.empty()) {
-                    clip.ogg.clear();
-                } else {
-                    clip.samples = std::make_shared<const std::vector<qint16>>(
-                        ReaderApp::PcmTools::Resample(pcm, Channels, ReaderApp::OggOpusRate,
-                                                      static_cast<int>(Reader::AudioTap::SampleRate)));
-                }
-            }
+            const Clip clip = ReadClip(file);
             QMetaObject::invokeMethod(this, [callback, clip] { callback(clip); },
                                       Qt::QueuedConnection);
         });
@@ -289,7 +466,7 @@ void MediaCapture::AudioClip(qint64 backlog_id, qint64 start, std::optional<qint
     const bool voice = settings.AudioVoiceTrim();
     const bool trim_start = settings.AudioLeadMs() == 0;
     background.start([this, backlog_id, from, to, over, anchor, rate, voice, trim_start, bounded_end,
-                      single_utterance, callback = std::move(callback)] {
+                      single_utterance, encode, callback = std::move(callback)] {
         Clip clip;
         u64 actual = 0;
         std::vector<s16> samples;
@@ -340,14 +517,18 @@ void MediaCapture::AudioClip(qint64 backlog_id, qint64 start, std::optional<qint
                       : ReaderApp::PcmTools::TrimTrailingSilence(
                             samples, Channels, SilenceThreshold,
                             static_cast<int>(rate * VoiceTailPaddingMs / 1000));
+            clip.whole = voice && !over &&
+                         first_frame * Channels + static_cast<qint64>(trimmed.size()) < static_cast<qint64>(samples.size());
             clip.cut = over && first_frame * Channels + static_cast<qint64>(trimmed.size()) >= static_cast<qint64>(samples.size());
             if (trimmed.size() >= shortest) {
                 ReaderApp::PcmTools::FadeEdges(trimmed, Channels, static_cast<int>(rate / 100));
-                clip.ogg = ReaderApp::EncodeOggOpusAt(trimmed, Channels, static_cast<int>(rate));
+                if (encode) {
+                    clip.ogg = ReaderApp::EncodeOggOpusAt(trimmed, Channels, static_cast<int>(rate));
+                }
                 LOG_INFO(Frontend, "[Reader] Audio clip: {:.1f} s, {} bytes",
                          static_cast<double>(trimmed.size()) / Channels / static_cast<double>(rate),
                          clip.ogg.size());
-                if (!clip.ogg.isEmpty()) {
+                if (!encode || !clip.ogg.isEmpty()) {
                     clip.samples =
                         std::make_shared<const std::vector<qint16>>(std::move(trimmed));
                 }
@@ -362,8 +543,45 @@ void MediaCapture::AudioClip(qint64 backlog_id, qint64 start, std::optional<qint
     });
 }
 
+void MediaCapture::JoinedClip(const QList<qint64>& ids, std::function<void(const Clip&)> callback) {
+    QStringList files;
+    for (const qint64 id : ids) {
+        if (kept_clips.contains(id)) {
+            files.append(ClipFileFor(id));
+        }
+    }
+    const auto rate = static_cast<int>(Reader::AudioTap::SampleRate);
+    const std::size_t most = static_cast<std::size_t>(settings.AudioClipMaxSeconds()) * rate * Channels;
+    background.start([this, files, rate, most, callback = std::move(callback)] {
+        Clip joined;
+        std::vector<s16> samples;
+        for (const QString& file : files) {
+            if (const Clip clip = ReadClip(file); clip.samples) {
+                samples.insert(samples.end(), clip.samples->begin(), clip.samples->end());
+            }
+            if (samples.size() > most) {
+                joined.cut = true;
+                break;
+            }
+        }
+        if (!samples.empty()) {
+            joined.ogg = joined.cut ? QByteArray() : ReaderApp::EncodeOggOpusAt(samples, Channels, rate);
+            joined.samples = std::make_shared<const std::vector<qint16>>(std::move(samples));
+        }
+        QMetaObject::invokeMethod(this, [callback, joined] { callback(joined); }, Qt::QueuedConnection);
+    });
+}
+
 QString MediaCapture::ClipFileFor(qint64 backlog_id) const {
     return directory + QStringLiteral("/line-%1.ogg").arg(backlog_id);
+}
+
+QHash<qint64, QString> MediaCapture::KeptClipFiles() const {
+    QHash<qint64, QString> files;
+    for (const qint64 id : kept_clips) {
+        files.insert(id, ClipFileFor(id));
+    }
+    return files;
 }
 
 void MediaCapture::KeepClip(qint64 backlog_id, qint64 start, qint64 end,
@@ -373,10 +591,13 @@ void MediaCapture::KeepClip(qint64 backlog_id, qint64 start, qint64 end,
         return;
     }
     AudioClip(backlog_id, start, end, [this, backlog_id](const Clip& clip) {
-        if (clip.IsEmpty() || kept_clips.contains(backlog_id)) {
+        if (resting || clip.IsEmpty() || kept_clips.contains(backlog_id)) {
             return;
         }
         kept_clips.append(backlog_id);
+        if (on_clip_kept) {
+            on_clip_kept(backlog_id, clip);
+        }
         QStringList evicted;
         while (kept_clips.size() > KeptClipLines) {
             evicted.append(ClipFileFor(kept_clips.takeFirst()));
@@ -410,6 +631,11 @@ void MediaCapture::PlayLine(qint64 backlog_id, qint64 start, std::optional<qint6
         }
         if (!player) {
             player = std::make_unique<ClipPlayer>();
+            connect(player.get(), &ClipPlayer::PlayingChanged, this, [this](bool playing) {
+                if (!playing) {
+                    emit PlayingEnded();
+                }
+            });
         }
         const bool played = player->Play(clip.samples);
         LOG_INFO(Frontend, "[Reader] Replay of line {}: {:.1f} s {}, {}", backlog_id,
@@ -1106,7 +1332,7 @@ void Miner::Mine(const PresentedLine& presented, const std::optional<LookupResul
         return;
     }
     auto& session = ReaderSession::Instance();
-    MediaCapture* media = session.Media();
+    MediaCapture* media = session.KeptMedia();
     const qint64 id = presented.backlog_id;
     const bool is_current = session.Current() && session.Current()->backlog_id == id;
     const QStringList templates = setup.templates.values();
@@ -1209,16 +1435,15 @@ void Miner::Mine(const PresentedLine& presented, const std::optional<LookupResul
     const qint64 floor_id =
         presented.first_backlog_id >= 0 ? presented.first_backlog_id : id;
     const auto with_audio = [this, self, send, on_its_way, wants_audio, asks, question, callback, id, floor_id,
-                             single_utterance, joined, note, too_long,
+                             single_utterance, joined, lines = presented.joined, note, too_long,
                              position = presented.line.audio_position](const QByteArray& picture) {
         auto& current_session = ReaderSession::Instance();
-        MediaCapture* capture = current_session.Media();
+        MediaCapture* capture = current_session.KeptMedia();
         if (!wants_audio || !capture) {
             send(picture, {});
             return;
         }
-        capture->AudioClip(
-            id, position, current_session.AudioEndFor(id),
+        const std::function<void(const MediaCapture::Clip&)> heard =
             [this, self, send, on_its_way, picture, asks, question, callback, joined, note, too_long](const MediaCapture::Clip& clip) {
                 if (!self) {
                     return;
@@ -1249,6 +1474,15 @@ void Miner::Mine(const PresentedLine& presented, const std::optional<LookupResul
                         send(picture, *keep ? clip.ogg : QByteArray());
                     }
                 });
+            };
+        capture->AudioClip(
+            id, position, current_session.AudioEndFor(id),
+            [capture, heard, lines](const MediaCapture::Clip& clip) {
+                if (lines.size() > 1 && clip.IsEmpty() && !clip.cut) {
+                    capture->JoinedClip(lines, heard); // the history has moved on, or the game was quit
+                } else {
+                    heard(clip);
+                }
             },
             current_session.AudioFloorFor(floor_id), single_utterance);
     };
@@ -1341,6 +1575,20 @@ void Miner::KeepIndex(const QStringList& addresses, const ReaderApp::AnkiIndex::
     });
 }
 
+namespace {
+
+/// What the copy of the deck says of a card with `value` in the field.
+void AskCopy(Miner::Known& known, const ReaderApp::AnkiIndex::Source& source, const QString& value, int min_reviews) {
+    const ReaderApp::AnkiIndex::Found found = deck_index.Find(source, value);
+    known.answer = found.answer;
+    known.notes = found.notes;
+    if (found.answer == ReaderApp::AnkiIndex::Answer::Present) {
+        known.reviewed = deck_index.Reviewed(source, min_reviews, found.notes);
+    }
+}
+
+} // namespace
+
 Miner::Known Miner::KnownNow(const PresentedLine& presented, const LookupResult& word, int first,
                              int last) {
     const Setup setup = Snapshot(presented.game);
@@ -1361,12 +1609,71 @@ Miner::Known Miner::KnownNow(const PresentedLine& presented, const LookupResult&
     if (!key) {
         return known;
     }
-    const ReaderApp::AnkiIndex::Found found = deck_index.Find(source, key->value);
-    known.answer = found.answer;
-    known.notes = found.notes;
-    if (found.answer == ReaderApp::AnkiIndex::Answer::Present) {
-        known.reviewed = deck_index.Reviewed(source, min_reviews, found.notes);
+    AskCopy(known, source, key->value, min_reviews);
+    return known;
+}
+
+struct Miner::DeckCheck::Data {
+    Setup setup;
+    QString field;
+    ReaderApp::AnkiIndex::Source source;
+    int min_reviews{};
+    /// What every word's card has alike.
+    CardContext card;
+    /// What the cards that wait for Anki have in the field, read by the first question.
+    std::once_flag waiting_read;
+    QSet<QString> waiting;
+};
+
+Miner::DeckCheck Miner::DeckCheckFor(const QString& game) {
+    DeckCheck check;
+    Setup setup = Snapshot(game);
+    if (!setup.Complete()) {
+        return check;
     }
+    const QString field = FieldOf(setup);
+    // Only what the field takes is gathered for a word: not the lines before each line, say.
+    setup.templates = {{field, setup.templates.value(field)}};
+    check.data = std::make_shared<DeckCheck::Data>();
+    DeckCheck::Data& data = *check.data;
+    data.card = ContextOf({}, setup, std::nullopt, 0, 0);
+    data.min_reviews = ReaderSession::Instance().Settings().ReadMinReviews();
+    data.field = field;
+    data.source = SourceOf(setup, field);
+    review_min.store(data.min_reviews);
+    KeepIndex(setup.addresses, data.source, setup.key, setup.model);
+    data.setup = std::move(setup);
+    return check;
+}
+
+bool Miner::DeckCheck::Ready() const {
+    return data != nullptr && !data->field.isEmpty() && deck_index.ReadyFor(data->source);
+}
+
+Miner::Known Miner::DeckCheck::Of(const PresentedLine& presented, const LookupResult& word, int first, int last) const {
+    if (!data) {
+        return {};
+    }
+    std::call_once(data->waiting_read, [this] {
+        for (const ReaderApp::CardQueue::Entry& entry : Queue().Jobs()) {
+            data->waiting.insert(ReaderApp::AnkiIndex::Normal(entry.job.fields.value(data->field)));
+        }
+    });
+    Known known{true, ReaderApp::AnkiIndex::Answer::NotReady, {}, {}};
+    CardContext card = data->card;
+    card.line = presented.line;
+    card.word = word;
+    card.word_first = first;
+    card.word_last = last;
+    const auto key = KeyIn(data->setup, data->field, card);
+    if (!key) {
+        return known;
+    }
+    if (data->waiting.contains(ReaderApp::AnkiIndex::Normal(key->value))) {
+        known.answer = ReaderApp::AnkiIndex::Answer::Present;
+        return known;
+    }
+    AskCopy(known, data->source, key->value, data->min_reviews);
     return known;
 }
 
@@ -1600,6 +1907,7 @@ bool ClipPlayer::Play(std::shared_ptr<const std::vector<qint16>> samples) {
     SDL_QueueAudio(device, playing->data(),
                    static_cast<Uint32>(playing->size() * sizeof(qint16)));
     SDL_PauseAudioDevice(device, 0);
+    began.start();
     poll.start();
     emit PlayingChanged(true);
     return true;
@@ -1610,10 +1918,24 @@ void ClipPlayer::Stop() {
         return;
     }
     poll.stop();
-    SDL_CloseAudioDevice(device);
+    // Quiet at once, and closed elsewhere: closing waits until the device has played what it took.
+    SDL_PauseAudioDevice(device, 1);
+    SDL_ClearQueuedAudio(device);
+    QThreadPool::globalInstance()->start([closing = device] { SDL_CloseAudioDevice(closing); });
     device = 0;
     playing.reset();
     emit PlayingChanged(false);
+}
+
+qint64 ClipPlayer::Position() const {
+    if (device == 0 || !playing) {
+        return 0;
+    }
+    // The device takes the sound in pieces of 2048 frames: the clock says where within one, and
+    // the pieces taken keep it right where the device stood still.
+    const qint64 taken = static_cast<qint64>((playing->size() * sizeof(qint16) - SDL_GetQueuedAudioSize(device)) /
+                                             (sizeof(qint16) * Channels));
+    return std::min(taken, began.elapsed() * static_cast<qint64>(Reader::AudioTap::SampleRate) / 1000);
 }
 
 void ClipPlayer::Poll() {

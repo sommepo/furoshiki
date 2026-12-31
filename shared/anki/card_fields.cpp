@@ -8,6 +8,7 @@
 #include "anki/card_fields.h"
 #include "anki/card_text.h"
 #include "reader/lookup/dictionary_titles.h"
+#include "text/pitch.h"
 #include "text/unicode.h"
 
 namespace Anki {
@@ -316,18 +317,9 @@ bool IsVerbOrAdjective(const Word& word) {
     return verb && !(suru && noun);
 }
 
-int MoraCount(const std::string& reading) {
-    static const std::u16string small = u"ぁぃぅぇぉゃゅょゎァィゥェォャュョヮ";
-    int morae = 0;
-    for (const char16_t c : Text::ToUtf16(reading)) {
-        morae += morae == 0 || small.find(c) == small.npos;
-    }
-    return morae;
-}
-
 /// The pattern as a small picture: a dot a mora, high or low, and a hollow one for what follows.
 std::string PitchGraph(const std::string& reading, int position) {
-    const int morae = MoraCount(reading);
+    const int morae = Text::MoraCount(reading);
     if (morae == 0 || position < 0) {
         return {};
     }
@@ -354,7 +346,7 @@ std::string PitchCategory(const std::string& reading, int position, bool verb) {
            : position < 0 ? ""
            : verb         ? "kifuku"
            : position == 1 ? "atamadaka"
-           : position >= MoraCount(reading) ? "odaka" : "nakadaka";
+           : position >= Text::MoraCount(reading) ? "odaka" : "nakadaka";
 }
 
 bool IsKanji(char32_t c) {

@@ -22,6 +22,7 @@
 #include "reader/desktop/discord_presence.h"
 #include "reader/desktop/screen_text.h"
 #include "reader/qt/host.h"
+#include "reader/qt/line_voice.h"
 #include "reader/qt/lookup_flow.h"
 #include "reader/qt/reader_cursor.h"
 #include "reader/qt/reader_overlay.h"
@@ -76,6 +77,8 @@ public:
 
     // ---- ReaderPointerFilter ----
 
+    /// A press that went to the game: on an answer of a choice, it is the answer given.
+    void OnGamePress(const QPointF& position);
     bool OnPointerPress(const QPointF& position, bool left_button) override;
     void OnPointerMove(const QPointF& position) override;
     void OnPointerRelease(const QPointF& position) override;
@@ -87,6 +90,10 @@ public:
     }
     [[nodiscard]] LookupFlow& Lookups() {
         return *lookups;
+    }
+    /// "Open up the line": a line of the game with readings and meanings at its new words.
+    [[nodiscard]] class OpenLineFlow& OpenedLine() {
+        return *opened;
     }
     [[nodiscard]] StickCursor* Cursor() const {
         return cursor;
@@ -111,8 +118,18 @@ public:
     /// Does what an action named in the settings does (reader_backlog, reader_menu,
     /// furoshiki_guide...): a back button's, or a button's the program gives one.
     void RunAction(const QString& name);
+    /// The same for an action that lasts while its button is held: true when `name` is one, and
+    /// then its release (`down` false) is to be told too.
+    bool HoldAction(const QString& name, bool down);
     /// While set, the back buttons go here first (a screen learning them); true: taken.
     static std::function<bool(int)>& BackButtonCapture();
+    /// The game's own mouse, set by the program: whether the game in play has one, and a click of its
+    /// left button at a place in the render window. A choice's answers are clicked with it.
+    struct GameMouse {
+        std::function<bool()> present;
+        std::function<void(const QPointF& at)> click;
+    };
+    static GameMouse& Mouse();
     /// While set, the reader's actions go here first, before the checks that want an emulator
     /// running (a game of the computer read beside the program has none); true: done.
     static std::function<bool(const QString&)>& ActionTaker();
@@ -123,6 +140,11 @@ public:
     [[nodiscard]] bool GamePausedByUser() const {
         return user_paused;
     }
+    /// The newest line's voice played again over the game (the action "reader_line_audio"). While
+    /// it is on, the game stands still and its buttons go here first: On, End.
+    [[nodiscard]] LineVoice& Voice() const {
+        return *voice;
+    }
     /// The Steam Controller without Steam (Windows), for the development channel.
     [[nodiscard]] class SteamControllerBridge* Steam() const {
         return steam;
@@ -131,6 +153,20 @@ public:
     [[nodiscard]] class ReaderPad* Pad() const {
         return pad;
     }
+
+    /// Whether a line of the story is on the screen, as far as the game's script says, and no choice.
+    [[nodiscard]] bool LineShown() const;
+    /// Whether the line on the screen was read before, so that there may be more read text after it
+    /// (SkipToUnread). A line that counts nothing (「……」) is as the one before it.
+    [[nodiscard]] bool LineReadBefore() const;
+    /// Runs the game to the first line that was not read before, or stops the run
+    /// (reader/core/skip_read.h). What was read is loaded on the session's worker first.
+    void SkipToUnread();
+
+    /// The words of a line, found on a thread and handed to `callback` on the main thread, whether
+    /// Lookup mode is on or not. LookupFlow::Judge says which of them are new to the player.
+    void WordsOf(const ReaderApp::PresentedLine& presented,
+                 std::function<void(const QList<ReaderApp::LineWord>&)> callback);
 
     // ---- Reading with a controller's d-pad, no pointer (the host's controller polling drives
     // it: Furoshiki's MainWindow::PollPads). The cursor is on a word of the game's text; the
@@ -183,7 +219,7 @@ protected:
 private:
     /// Swallow: the press called a card's question off and does nothing else.
     // GoOn and Answer are touch play's: a press beside the text, and one on a choice's answer.
-    enum class DownKind { None, Scrim, Box, Character, Swallow, GoOn, Answer };
+    enum class DownKind { None, Scrim, Box, Character, Swallow, GoOn, Answer, ClickAnswer };
     struct Down {
         DownKind kind{DownKind::None};
         QPointF position;
@@ -191,7 +227,7 @@ private:
         qint64 at{};    ///< when the press began (ms): a long one on an answer looks it up
         int answer{-1}; ///< which answer of the choice, for Answer
         ReaderApp::PresentedLine presented;
-        int offset{};
+        int offset{-1}; ///< the character pressed, or -1 beside the words
         QRectF rows;
         qreal near_x{};
     };
@@ -283,6 +319,9 @@ private:
 
     QPointer<ReaderOverlay> overlay;
     std::unique_ptr<LookupFlow> lookups;
+    class OpenLineFlow* opened{};
+    /// The reader's actions may run now: a game is read, and nothing of the reader's is in front.
+    [[nodiscard]] bool ActionsRun() const;
 
     QList<ReaderApp::PlacedText> placed;
     /// The word that is marked: a line of the backlog and a range of its text, or none.
@@ -297,10 +336,16 @@ private:
     bool running{};
     /// The user paused the game through the reader, to read what is on screen.
     bool user_paused{};
+    LineVoice* voice{};
+    /// The game was stopped for the line's voice, and goes on after it.
+    bool voice_paused{};
     class ReaderPad* pad{};
     class SteamControllerBridge* steam{};
     QAction* action_pause_game{};
     QAction* action_next_choice{};
+    QAction* action_skip_read{};
+    bool line_read_before{}; ///< LineReadBefore, kept as each line comes
+    int skip_request{};      ///< The newest call of SkipToUnread: what an older one loads is not used
     QAction* action_progress{};
     bool application_active{true};
     int dialogs_open{};

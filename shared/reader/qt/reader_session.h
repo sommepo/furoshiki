@@ -10,10 +10,12 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 #include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QHash>
+#include <QSet>
 #include <QString>
 #include <QThread>
 #include <QTimer>
@@ -27,6 +29,7 @@
 #include "reader/desktop/text_hook_server.h"
 #endif
 #include "reader/desktop/text_line.h"
+#include "reader/desktop/voice_book.h"
 
 namespace ReaderUi {
 
@@ -213,6 +216,10 @@ public:
     [[nodiscard]] QString NamesKeyOf(const QString& game) const {
         return names_of.value(game, game);
     }
+    /// Every game whose names dictionary goes by another ID, for a thread that asks as NamesKeyOf does.
+    [[nodiscard]] QHash<QString, QString> NamesIds() const {
+        return names_of;
+    }
     [[nodiscard]] const ProfileStatus& Profile() const {
         return profile_status;
     }
@@ -224,6 +231,18 @@ public:
     [[nodiscard]] const std::optional<ReaderApp::PresentedLine>& Current() const {
         return current;
     }
+    /// Where the game stands among its choices: what the next one follows (ChoiceMap::Came, with the
+    /// choice it speaks of).
+    struct ChoicePlace {
+        int came{};
+        qint64 origin{};
+    };
+    /// Asks the worker for that place now; `then` runs on the main thread.
+    void AskChoicePlace(std::function<void(const ChoicePlace&)> then);
+    /// Said just before a state is loaded whose place is known: one kept at a choice, one kept with
+    /// AskChoicePlace's answer, or the one the player stopped at (Came::Started, 0). After any other
+    /// state nothing is taken to be known. Nothing: the state was not loaded after all.
+    void ExpectState(const std::optional<ChoicePlace>& place);
     /// The latest choice list, shown beside the current line.
     [[nodiscard]] const std::optional<ReaderApp::PresentedLine>& CurrentChoices() const {
         return current_choices;
@@ -250,11 +269,49 @@ public:
     /// Audio history position of the line before `backlog_id` (strictly earlier), if known.
     /// Bounds pre-start voice lookback so it does not cross into an earlier line.
     [[nodiscard]] std::optional<qint64> AudioFloorFor(qint64 backlog_id) const;
+    /// The first line that came since the running game was started, or -1: the clips and pictures
+    /// kept are of lines from it on.
+    [[nodiscard]] qint64 FirstLineOfRun() const {
+        return first_of_run;
+    }
+    /// The same of `game`: the one running, or the one quit last until another is started; else -1.
+    [[nodiscard]] qint64 FirstLineOfRun(const QString& game) const {
+        return !game.isEmpty() && game == run_of ? first_of_run : -1;
+    }
+    /// The running game, or the one quit last.
+    [[nodiscard]] const QString& RunOf() const {
+        return run_of;
+    }
     /// A line of this run by its backlog id, with its audio position.
     [[nodiscard]] std::optional<ReaderApp::PresentedLine> RecentLine(qint64 backlog_id) const;
+    /// A word of a line, looked up in this run: its place in the line's text, its dictionary form
+    /// and reading.
+    struct LookedUp {
+        int first{};
+        int last{};
+        QString expression;
+        QString reading;
+    };
+    void NoteLookedUp(qint64 backlog_id, const LookedUp& word) {
+        looked_up[backlog_id].append(word);
+    }
+    /// The words looked up in this run, by their lines. Not kept beyond it.
+    [[nodiscard]] QHash<qint64, QList<LookedUp>> LookedUpWords() const {
+        return looked_up;
+    }
     /// Screenshots and audio for cards. Null while no game is running.
     [[nodiscard]] MediaCapture* Media() const {
         return media.get();
+    }
+    /// What is kept of the lines of the run: the running game's, or that of the game quit last until
+    /// another is started. Null before the first game.
+    [[nodiscard]] MediaCapture* KeptMedia() const {
+        return media ? media.get() : past_media.get();
+    }
+    /// Who speaks the running game's characters (voice_book.h). Null until it is read, and for a
+    /// game whose cast is not known.
+    [[nodiscard]] const std::shared_ptr<const ReaderApp::VoiceBook>& Voices() const {
+        return voices;
     }
     /// Address other programs can connect to, or empty when the text server is off.
     [[nodiscard]] QString TextHookAddress() const;
@@ -305,6 +362,10 @@ private:
     void HandleLine(const ReaderApp::TextLine& line, qint64 now); // worker thread
     void PublishActivity();                                         // worker thread
     void FlushTracker();                                            // worker thread
+    /// What a line says about the choices: a state loaded before it, the open choice answered.
+    void FollowChoices(const ReaderApp::TextLine& line);            // worker thread
+    /// The same once it is stored as line `id`.
+    void KeepChoice(const ReaderApp::TextLine& line, qint64 id);    // worker thread
     void Present(const ReaderApp::PresentedLine& presented);
     void AdoptWindowLine(const ReaderApp::PresentedLine& presented);
     void ClearScreenTexts();
@@ -319,6 +380,7 @@ private:
     /// The same, and waits for it; what it throws is thrown here. Main thread.
     void OnWorkerAndWait(const std::function<void()>& task);
 
+    QHash<qint64, QList<LookedUp>> looked_up;
     std::unique_ptr<ReaderApp::ReaderSettings> settings;
     std::unique_ptr<ReaderApp::ReaderDatabase> database;
     std::unique_ptr<ReaderApp::DictionaryDatabase> dictionaries;
@@ -334,6 +396,15 @@ private:
     std::optional<ReaderApp::ReadingCounters> published_today;
     qint64 last_flush{};
     QString worker_title_id;
+    /// The choice that is up: its line and its answers.
+    std::optional<std::pair<qint64, std::vector<std::string>>> open_choice;
+    /// The open choice's answer was read from the screen (ChoiceMap::AnswerLeft): surer than a cursor.
+    bool answer_left{};
+    ChoicePlace choice_place;
+    qint64 choice_before_start{}; ///< The last choice of the time before this one
+    qint64 line_before{};         ///< The last line that is no choice, 0 since a state was loaded
+    qint64 states_seen{};
+    std::optional<std::pair<qint64, ChoicePlace>> state_expected; ///< With the count it will have
 
     // Main thread only.
     QList<QPointer<ReadingSource>> sources;
@@ -350,9 +421,16 @@ private:
     std::optional<ReaderApp::PresentedLine> current_choices;
     std::optional<ReaderApp::ReadingCounters> session_activity;
     std::optional<ReaderApp::ReadingCounters> today_activity;
+    qint64 first_of_run{-1};
+    QString run_of; ///< The game that first_of_run, recent, looked_up and the media are of
     /// Recent narrative lines, oldest first, to find where a line's audio ends.
     QList<ReaderApp::PresentedLine> recent;
     std::unique_ptr<MediaCapture> media;
+    std::unique_ptr<MediaCapture> past_media; ///< Of the game quit last
+    std::shared_ptr<const ReaderApp::VoiceBook> voices;
+    QSet<QString> voices_kept; ///< The speakers of this game a line is kept of
+    /// Keeps the clip of a line that just ended as its speaker's, when it is the first good one.
+    void KeepVoice(qint64 backlog_id, const QByteArray& ogg);
 #ifndef READER_NO_TEXT_SERVER
     std::unique_ptr<ReaderApp::TextHookServer> hook_server;
 #endif

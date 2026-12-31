@@ -77,6 +77,17 @@ class GpuDriversTest {
         assertTrue(GpuDrivers.opens(gpu("Samsung Xclipse 940"), GpuDrivers.VITA))
     }
 
+    @Test
+    fun `a core from a file has a release recommended for the GPU`() {
+        fun pick(name: String) = GpuDrivers.recommended(gpu(name), "other")?.id to GpuDrivers.recommendedRelease(gpu(name), "other")
+        assertEquals("purple" to "T23", pick("Adreno (TM) 740"))
+        assertEquals("purple" to "T19", pick("Adreno (TM) 650"))
+        assertEquals("gamehub" to "", pick("Adreno (TM) 830"))
+        assertEquals(null to "", pick("Mali-G610 MC4"))
+        assertEquals("purple", GpuDrivers.sourcesFor(gpu("Adreno (TM) 740"), "other").first().id)
+        assertEquals("", GpuDrivers.recommendedRelease(gpu("Adreno (TM) 740"), GpuDrivers.PS2))
+    }
+
     private fun release(tag: String, name: String, vararg assets: String) =
         """{"tag_name":"$tag","name":"$name","assets":[${assets.joinToString(",") {
             """{"name":"$it","browser_download_url":"https://example.org/$tag/$it","digest":"sha256:ab"}"""

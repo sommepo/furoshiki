@@ -37,14 +37,6 @@ OftenWords::~OftenWords() {
     worker.waitForDone();
 }
 
-bool OftenWords::IsOpen() const {
-    return lines != nullptr && lines->isVisible();
-}
-
-bool OftenWords::Key(int key) {
-    return IsOpen() && lines->Key(key);
-}
-
 void OftenWords::Open() {
     if (asking) {
         return;
@@ -183,9 +175,7 @@ void OftenWords::Chosen(const ReaderApp::LookedUpWord& word) {
             home->Say(QStringLiteral("%1 isn't in any backlog").arg(word.expression));
             return;
         }
-        const QImage page = home->grab().toImage();
-        lines = GameBacklogOverlay::OpenAt(home, home->ShelfThemeColours(home->width(), home->height()), place->game, place->query);
-        lines->SetGamePicture(page, home->rect());
+        home->open_backlog(place->game, place->query);
     });
 }
 

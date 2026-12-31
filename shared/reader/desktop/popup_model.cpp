@@ -210,6 +210,10 @@ Kept Make(const LookupResult& result, const QHash<QString, QString>& kinds) {
             put("reading", card.reading);
             put("romaji", card.romaji);
             put("role", card.role);
+            put("voice", card.voice);
+            for (auto fact = card.facts.cbegin(); fact != card.facts.cend(); ++fact) {
+                shown.insert(fact.key(), fact.value());
+            }
             put("about", card.about);
             put("image", Names::Picture(entry.dictionary, card.image));
             if (made.card.isEmpty()) {

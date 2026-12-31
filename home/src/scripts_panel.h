@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QWidget>
 #include "dictionary_panel.h"
+#include "filter_menu.h"
 #include "script_shelf.h"
 
 class QLineEdit;
@@ -60,6 +61,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -107,6 +109,7 @@ private:
     QString current;
     QString anchor;
     QString console; ///< The console filter's key, empty for all
+    FilterMenu menu; ///< Chooses it
     State state{AnyState};
     int first{};
     QList<Hit> hits;

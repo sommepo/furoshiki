@@ -903,6 +903,10 @@ QString HomeWindow::TitleRecordKey(const QString& id) {
     return RecordOf(id).key;
 }
 
+QString HomeWindow::VndbOf(const QString& id) {
+    return RecordOf(id).vndb;
+}
+
 QColor HomeWindow::ReadColour(ReadBy way) const {
     return way == ReadBy::None ? shelf_look->accent : way == ReadBy::Script ? shelf_look->ink : shelf_look->muted;
 }
@@ -1561,6 +1565,16 @@ void HomeWindow::RunMusic() {
     App app;
     app.program = music.command.first();
     Launch(app, music.command.mid(1), music.label);
+}
+
+void HomeWindow::RunEditionTab(int index) {
+    const QList<Edition::Command>& tabs = TheEdition().tabs;
+    if (index < 0 || index >= tabs.size() || tabs[index].command.isEmpty() || !running.isEmpty()) {
+        return;
+    }
+    App app;
+    app.program = tabs[index].command.first();
+    Launch(app, tabs[index].command.mid(1), tabs[index].label);
 }
 
 void HomeWindow::AskQuit(const char* from) {
@@ -2556,21 +2570,16 @@ void HomeWindow::AskRemoveTitle() {
                 });
 }
 
-double HomeWindow::PaintGameKeys(QPainter& p, double x, double y, double right, int index, const Game& game, bool live, bool opened) {
+QList<HomeWindow::GameKey> HomeWindow::GameKeys(double width, const Game& game, bool opened) {
     // Under a game page's play key, as Furoshiki for Android's game card has them: the backlog
     // (when lines were read here), the game's own settings on its core's options (a core's game)
-    // and the way off the shelf (Delete does the same). Returns the bottom of the row.
+    // and the way off the shelf (Delete does the same).
     if (IsMissing(game)) {
-        return y - 12; // no save, settings or place in the library to act on
+        return {}; // no save, settings or place in the library to act on
     }
-    const ShelfLook& l = *shelf_look;
-    const QFont face = ShelfFont(l.display, 11, 0.16);
-    const double tall = 36;
-    struct Key {
-        QString said;
-        int kind;
-    };
-    QList<Key> keys;
+    const QFont face = ShelfFont(shelf_look->display, 11, 0.16);
+    constexpr double tall = 36;
+    QList<GameKey> keys;
     if (!ReadingOf(game.id).lines.isEmpty()) {
         keys.append({QStringLiteral("BACKLOG"), 36});
     }
@@ -2583,21 +2592,39 @@ double HomeWindow::PaintGameKeys(QPainter& p, double x, double y, double right, 
     if (opened && hooks_to_try.contains(game.id)) {
         keys.append({QStringLiteral("TRY TEXT HOOKS"), 46});
     }
+    if (const SessionSave audio = ReadingMode() && session_audio ? session_audio(game.id) : SessionSave::None; audio != SessionSave::None) {
+        keys.append({audio == SessionSave::Saved ? QStringLiteral("OPEN AUDIO FOLDER") : QStringLiteral("SAVE AUDIO"), 47});
+    }
+    if (const SessionSave log = ReadingMode() && session_log ? session_log(game.id) : SessionSave::None; log != SessionSave::None) {
+        keys.append({log == SessionSave::Saved ? QStringLiteral("OPEN READING LOGS") : QStringLiteral("SAVE READING LOG"), 48});
+    }
     // A resume state the play key does not offer (the game was quit without saving since, or
     // its saves changed): the way to it all the same.
     if (opened && ResumeSaved(game) == 0 && ResumeStateKept(game)) {
         keys.append({QStringLiteral("RESUME FROM LAST STATE"), 38});
     }
     keys.append({QStringLiteral("REMOVE FROM LIBRARY"), 37});
-    const double left = x;
-    for (const Key& key : keys) {
+    double x = 0, y = 0;
+    for (GameKey& key : keys) {
         const double wide = QFontMetricsF(face).horizontalAdvance(key.said) + 40;
-        if (x > left && x + wide > right) {
+        if (x > 0 && x + wide > width) {
             // No room left on this line: the next key under the first.
-            x = left;
+            x = 0;
             y += tall + 10;
         }
-        const QRectF box(x, y, wide, tall);
+        key.box = QRectF(x, y, wide, tall);
+        x = key.box.right() + 10;
+    }
+    return keys;
+}
+
+double HomeWindow::PaintGameKeys(QPainter& p, double x, double y, double right, int index, const Game& game, bool live, bool opened) {
+    // Returns the bottom of the last row.
+    const ShelfLook& l = *shelf_look;
+    const QFont face = ShelfFont(l.display, 11, 0.16);
+    const QList<GameKey> keys = GameKeys(right - x, game, opened);
+    for (const GameKey& key : keys) {
+        const QRectF box = key.box.translated(x, y);
         const bool over = ShelfHovered(key.kind, index);
         p.setPen(QPen(over ? l.ink : l.rule, 1));
         p.setBrush(Qt::NoBrush);
@@ -2606,9 +2633,8 @@ double HomeWindow::PaintGameKeys(QPainter& p, double x, double y, double right, 
         if (live) {
             shelf_hits.append({box, key.kind, index});
         }
-        x = box.right() + 10;
     }
-    return y + tall;
+    return keys.isEmpty() ? y - 12 : y + keys.last().box.bottom();
 }
 
 void HomeWindow::PaintBoxArtKey(QPainter& p, const QRectF& box, const Game& game) {
@@ -2661,53 +2687,95 @@ void HomeWindow::OpenBoxArt(const QString& id, const QString& title, const QStri
     ShowBoxArt(BoxArtGameOf(id, title, system, path, shelved));
 }
 
-QList<HomeWindow::ShelfTitle> HomeWindow::GamesWithoutArt() {
-    // Every section's games, as the shelf has them, that show no cover.
-    QList<ShelfTitle> missing;
-    for (const QString& system : Systems()) {
-        for (const Game& game : GamesOf(system)) {
-            if (ArtMissing(game)) {
-                missing.append({game, system});
-            }
-        }
-    }
-    return missing;
+BoxArtBox::Game HomeWindow::BoxArtGameOf(const ShelfTitle& title) {
+    const Game& game = title.game;
+    return BoxArtGameOf(game.id, ShelfName(game.title), title.system, IsMissing(game) ? QString() : game.path, game);
 }
 
-void HomeWindow::BoxArtRun(bool every) {
-    // Those without a cover; with `every`, every game after them, to put a cover of one's own.
-    art_run = GamesWithoutArt();
-    if (every) {
-        for (const QString& system : Systems()) {
-            for (const Game& game : GamesOf(system)) {
-                if (!ArtMissing(game)) {
-                    art_run.append({game, system});
-                }
-            }
+QList<HomeWindow::ShelfTitle> HomeWindow::GamesForArt(ArtGames which) const {
+    QList<ShelfTitle> games;
+    if (which == ArtGames::NotInLibrary) {
+        for (const Game& game : MissingGames()) {
+            games.append({game, game.system});
         }
+        return games;
+    }
+    for (const QString& system : Systems()) {
+        for (const Game& game : GamesOf(system)) {
+            games.append({game, system});
+        }
+    }
+    return games;
+}
+
+QList<HomeWindow::ShelfTitle> HomeWindow::GamesWithoutArt(ArtGames which) {
+    QList<ShelfTitle> games = GamesForArt(which);
+    games.removeIf([this](const ShelfTitle& title) { return !ArtMissing(title.game); });
+    return games;
+}
+
+void HomeWindow::BoxArtRun(ArtGames which, bool every) {
+    // Those without a cover; with `every`, every game after them, to put a cover of one's own.
+    art_run = GamesWithoutArt(which);
+    if (every) {
+        QList<ShelfTitle> others = GamesForArt(which);
+        others.removeIf([this](const ShelfTitle& title) { return ArtMissing(title.game); });
+        art_run.append(others);
     }
     art_run_at = 0;
     if (art_run.isEmpty()) {
         sounds.Play(Sound::Refuse);
-        Say(every ? QStringLiteral("The library has no games") : QStringLiteral("Every game has box art"));
+        Say(!every                         ? QStringLiteral("Every game has box art")
+            : which == ArtGames::Library ? QStringLiteral("The library has no games")
+                                         : QStringLiteral("No supported games outside the library"));
         return;
     }
-    const ShelfTitle& first = art_run.first();
-    BoxArtBox::Game game = BoxArtGameOf(first.game.id, ShelfName(first.game.title), first.system, first.game.path, first.game);
+    BoxArtBox::Game game = BoxArtGameOf(art_run.first());
     game.step = QStringLiteral("1 OF %1").arg(art_run.size());
+    qInfo("box art: choosing for %lld games %s", static_cast<long long>(art_run.size()), which == ArtGames::Library ? "of the library" : "not in the library");
     ShowBoxArt(game);
 }
 
-void HomeWindow::SetBoxArt() {
-    const qsizetype missing = GamesWithoutArt().size();
+void HomeWindow::SetBoxArt(ArtGames which) {
+    const QString outside = QStringLiteral("Set box art for supported games not in library");
+    if (which == ArtGames::NotInLibrary && FindingArt() && !script_art_quiet) {
+        OpenChoices(outside, {QStringLiteral("Stop finding box art")}, 0, [this](int) { StopFindingArt(); });
+        return;
+    }
+    const QList<ShelfTitle> without = GamesWithoutArt(which);
+    const qsizetype missing = without.size();
     if (missing == 0) {
-        BoxArtRun(true);
+        BoxArtRun(which, true);
+        return;
+    }
+    if (which == ArtGames::NotInLibrary) {
+        OpenChoices(outside,
+                    {QStringLiteral("Find automatically (%1)").arg(missing), QStringLiteral("Choose for games without box art"),
+                     QStringLiteral("Choose for all games")},
+                    0, [this, without](int idx) {
+                        if (idx != 0) {
+                            BoxArtRun(ArtGames::NotInLibrary, idx == 2);
+                            return;
+                        }
+                        const Art::Sources sources = Art::LoadSources();
+                        if (!sources.vndb && !sources.collections && !sources.ScreenScraperReady()) {
+                            sounds.Play(Sound::Refuse);
+                            Say(QStringLiteral("Turn on a box art source first"));
+                            return;
+                        }
+                        QList<ScriptGame> games;
+                        for (const ShelfTitle& title : without) {
+                            games.append({title.game.id, title.game.title, title.game.app.mid(QStringLiteral("reader-home-").size())});
+                        }
+                        qInfo("box art: finding for %lld games not in the library", static_cast<long long>(games.size()));
+                        FindArtOfAll(games);
+                    });
         return;
     }
     OpenChoices(QStringLiteral("Set box art"),
                 {missing == 1 ? QStringLiteral("The game without box art") : QStringLiteral("The %1 games without box art").arg(missing),
                  QStringLiteral("Every game")},
-                0, [this](int idx) { BoxArtRun(idx == 1); });
+                0, [this, which](int idx) { BoxArtRun(which, idx == 1); });
 }
 
 void HomeWindow::ShowBoxArt(const BoxArtBox::Game& game) {
@@ -2732,7 +2800,7 @@ void HomeWindow::ShowBoxArt(const BoxArtBox::Game& game) {
                 return false;
             }
             const ShelfTitle& title = art_run[art_run_at];
-            following = BoxArtGameOf(title.game.id, ShelfName(title.game.title), title.system, title.game.path, title.game);
+            following = BoxArtGameOf(title);
             following.step = QStringLiteral("%1 OF %2").arg(art_run_at + 1).arg(art_run.size());
             return true;
         };
@@ -2866,7 +2934,7 @@ void HomeWindow::ShelfHover(const QPointF& at, bool lights) {
         shelf_hover_index = index;
         HistoryHover(kind, index);
         WallHover(kind, index);
-        if (shelf_layout == 3 && !shelf_stage && !shelf_pages && !shelf_stats && !wizard_on && kind == 1 && index >= 0) {
+        if (shelf_layout == 3 && !shelf_stage && !shelf_pages && !shelf_stats && shelf_ext_tab < 0 && !wizard_on && kind == 1 && index >= 0) {
             NeoSelectShelf(index, false);
         }
         update();
@@ -2915,21 +2983,102 @@ const HomeWindow::TitleReading& HomeWindow::ReadingOf(const QString& game) {
     return *found;
 }
 
-void HomeWindow::SetLog(bool on) {
-    if (shelf_log == on) {
+void HomeWindow::OpenBacklog() {
+    const QList<ShelfTitle>& titles = ShelfTitles();
+    if (shelf_choice >= titles.size() || ReadingOf(titles[shelf_choice].game.id).lines.isEmpty()) {
+        sounds.Play(Sound::Refuse);
+        Say(QStringLiteral("No lines read yet"));
         return;
     }
-    if (on) {
-        const QList<ShelfTitle>& titles = ShelfTitles();
-        if (shelf_choice >= titles.size() || ReadingOf(titles[shelf_choice].game.id).lines.isEmpty()) {
-            sounds.Play(Sound::Refuse);
-            Say(QStringLiteral("No lines read yet"));
+    sounds.Play(Sound::Select);
+    if (open_backlog) {
+        open_backlog(titles[shelf_choice].game.id, {});
+    }
+}
+
+int HomeWindow::ActiveTopTab() const {
+    return shelf_ext_tab >= 0 ? 3 + shelf_ext_tab : shelf_pages ? 2 : shelf_stats ? 1 : 0;
+}
+
+QList<int> HomeWindow::TopTabOrder() const {
+    QList<int> order{0};
+    if (StatsTab()) {
+        order.append(1);
+    }
+    order.append(2);
+    const int extra = static_cast<int>(TheEdition().tabs.size());
+    for (int i = 0; i < extra; ++i) {
+        order.append(3 + i);
+    }
+    return order;
+}
+
+void HomeWindow::SetTopTab(int id) {
+    if (id == 0) {
+        if (shelf_ext_tab >= 0) {
+            SetExtTab(-1);
+        }
+        if (shelf_stats) {
+            SetStats(false);
+        }
+        if (shelf_pages) {
+            SetPages(false);
+        }
+    } else if (id == 1) {
+        SetStats(true);
+    } else if (id == 2) {
+        SetPages(true);
+    } else if (id >= 3) {
+        SetExtTab(id - 3);
+    }
+}
+
+void HomeWindow::StepTopTab(int by) {
+    const QList<int> order = TopTabOrder();
+    if (order.isEmpty()) {
+        return;
+    }
+    const int cur = static_cast<int>(order.indexOf(ActiveTopTab()));
+    const int n = static_cast<int>(order.size());
+    const int next = ((cur < 0 ? 0 : cur) + by % n + n) % n;
+    SetTopTab(order[next]);
+}
+
+void HomeWindow::SetExtTab(int index) {
+    const QList<Edition::Command>& tabs = TheEdition().tabs;
+    if (index >= tabs.size()) {
+        return;
+    }
+    if (index < 0) {
+        if (shelf_ext_tab < 0) {
             return;
         }
-        log_line = -1;
+        tab_dir = -1;
+        shelf_ext_tab = -1;
+        sounds.Play(Sound::Tab);
+        update();
+        return;
     }
-    shelf_log = on;
-    sounds.Play(on ? Sound::Select : Sound::Back);
+    if (shelf_ext_tab == index) {
+        return;
+    }
+    const int from = ActiveTopTab();
+    const int to = 3 + index;
+    tab_dir = to >= from ? 1 : -1;
+    shelf_stage = false;
+    shelf_sorting = false;
+    if (shelf_pages) {
+        shelf_pages = false;
+        pages_rows = false;
+        find_text = QString();
+    }
+    if (shelf_stats) {
+        shelf_stats = false;
+    }
+    shelf_ext_tab = index;
+    shelf_ext_shown = index;
+    history = History{};
+    sounds.Play(Sound::Tab);
     update();
 }
 
@@ -2937,11 +3086,14 @@ void HomeWindow::SetPages(bool on) {
     if (shelf_pages == on) {
         return;
     }
-    const int from = shelf_pages ? 2 : shelf_stats ? 1 : 0;
+    const int from = ActiveTopTab();
     const int to = on ? 2 : 0;
     tab_dir = to >= from ? 1 : -1;
     if (on && shelf_stats) {
         shelf_stats = false;
+    }
+    if (on && shelf_ext_tab >= 0) {
+        shelf_ext_tab = -1;
     }
     history = History{};
     if (on) {
@@ -2959,7 +3111,7 @@ void HomeWindow::SetPages(bool on) {
     }
     if (!on && !back_to_game && cores_from_welcome) {
         cores_from_welcome = false;
-        OpenWelcomeAt(2);
+        OpenWelcomeAt(1, cores_from_welcome_add); // the step it was opened from, which says what is installed now
     }
     if (on) {
         // On the page it was on, if that is a settings section; else the first of the settings.
@@ -2987,17 +3139,19 @@ void HomeWindow::SetStats(bool on) {
     if (shelf_stats == on) {
         return;
     }
-    const int from = shelf_pages ? 2 : shelf_stats ? 1 : 0;
+    const int from = ActiveTopTab();
     const int to = on ? 1 : 0;
     tab_dir = to >= from ? 1 : -1;
     if (on) {
         shelf_stage = false;
-        shelf_log = false;
         shelf_sorting = false;
         if (shelf_pages) {
             shelf_pages = false;
             pages_rows = false;
             find_text = QString();
+        }
+        if (shelf_ext_tab >= 0) {
+            shelf_ext_tab = -1;
         }
     }
     shelf_stats = on;
@@ -3062,7 +3216,11 @@ void HomeWindow::GoToSetting(int index) {
     const QString section = QString::fromLatin1(SettingRows[index].section);
     if (section == QStringLiteral("Saves")) {
         find_text = QString();
-        ChooseSaveFolders();
+        if (qstrcmp(SettingRows[index].name, "Save folders") == 0) {
+            ChooseSaveFolders();
+        } else {
+            ShowSaves(SavesPanel::States); // the switch is over the list of states
+        }
         return;
     }
     if (section == QStringLiteral("Dictionaries")) {
@@ -3227,10 +3385,34 @@ bool HomeWindow::ShelfKey(int key) {
             return true;
         }
     }
-    // The music program's button works on the settings and statistics pages as in the library.
-    if (key == Qt::Key_M && (shelf_pages || shelf_stats) && !shelf_stage && !wizard_on && !TheEdition().music.command.isEmpty()) {
+    // The music program's button works on the settings, statistics and launcher pages as in the library.
+    if (key == Qt::Key_M && (shelf_pages || shelf_stats || shelf_ext_tab >= 0) && !shelf_stage && !wizard_on && !TheEdition().music.command.isEmpty()) {
         RunMusic();
         return true;
+    }
+    if (shelf_ext_tab >= 0) {
+        switch (key) {
+        case Qt::Key_Escape:
+        case Qt::Key_Backspace:
+            SetTopTab(0);
+            return true;
+        case Qt::Key_Q:
+        case Qt::Key_PageUp:
+            StepTopTab(-1);
+            return true;
+        case Qt::Key_E:
+        case Qt::Key_PageDown:
+        case Qt::Key_Tab:
+            StepTopTab(1);
+            return true;
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+        case Qt::Key_Space:
+            RunEditionTab(shelf_ext_tab);
+            return true;
+        default:
+            return key < Qt::Key_F1 || key > Qt::Key_F35;
+        }
     }
     if (shelf_stats) {
         // Statistics dashboard: Q/E (L1/R1) switch top tabs, Up/Down move focus between
@@ -3279,12 +3461,12 @@ bool HomeWindow::ShelfKey(int key) {
                 return true;
             case Qt::Key_Q:
             case Qt::Key_PageUp:
-                SetStats(false);
+                StepTopTab(-1);
                 return true;
             case Qt::Key_E:
             case Qt::Key_PageDown:
             case Qt::Key_Tab:
-                SetPages(true);
+                StepTopTab(1);
                 return true;
             case Qt::Key_Return:
             case Qt::Key_Enter:
@@ -3337,12 +3519,12 @@ bool HomeWindow::ShelfKey(int key) {
             return true;
         case Qt::Key_Q:
         case Qt::Key_PageUp:
-            SetStats(false); // back to Library
+            StepTopTab(-1);
             return true;
         case Qt::Key_E:
         case Qt::Key_PageDown:
         case Qt::Key_Tab:
-            SetPages(true); // forward to Settings
+            StepTopTab(1);
             return true;
         case Qt::Key_Up:
             if (stats_focus == 1) {
@@ -3444,11 +3626,7 @@ bool HomeWindow::ShelfKey(int key) {
             case Qt::Key_Q:
             case Qt::Key_PageUp:
                 if (!pages_back) {
-                    if (StatsTab()) {
-                        SetStats(true);
-                    } else {
-                        SetPages(false);
-                    }
+                    StepTopTab(-1);
                     return true;
                 }
                 break;
@@ -3456,7 +3634,7 @@ bool HomeWindow::ShelfKey(int key) {
             case Qt::Key_PageDown:
             case Qt::Key_Tab:
                 if (!pages_back) {
-                    SetPages(false); // wrap around to Library
+                    StepTopTab(1);
                     return true;
                 }
                 break;
@@ -3572,59 +3750,6 @@ bool HomeWindow::ShelfKey(int key) {
             return true;
         }
     }
-    if (shelf_log) {
-        const QList<ShelfTitle>& titles = ShelfTitles();
-        const int count = shelf_choice < titles.size() ? static_cast<int>(ReadingOf(titles[shelf_choice].game.id).lines.size()) : 0;
-        const int at = log_line < 0 ? count - 1 : log_line;
-        const auto go = [&](int to) {
-            const int next = std::clamp(to, 0, std::max(0, count - 1));
-            if (next != at) {
-                log_line = next;
-                sounds.Play(Sound::Move);
-                update();
-            }
-        };
-        switch (key) {
-        case Qt::Key_Up:
-            go(at - 1);
-            return true;
-        case Qt::Key_Down:
-            go(at + 1);
-            return true;
-        case Qt::Key_PageUp:
-        case Qt::Key_Q:
-            go(at - 8);
-            return true;
-        case Qt::Key_PageDown:
-        case Qt::Key_E:
-            go(at + 8);
-            return true;
-        case Qt::Key_Home:
-            go(0);
-            return true;
-        case Qt::Key_End:
-            go(count - 1);
-            return true;
-        case Qt::Key_Return:
-        case Qt::Key_Enter:
-        case Qt::Key_Space:
-            if (at >= 0 && at < count) {
-                QGuiApplication::clipboard()->setText(ReadingOf(titles[shelf_choice].game.id).lines[at].text);
-                sounds.Play(Sound::Select);
-                Say(QStringLiteral("Copied"));
-            }
-            return true;
-        case Qt::Key_Escape:
-        case Qt::Key_Backspace:
-        case Qt::Key_Left:
-            SetLog(false);
-            return true;
-        case Qt::Key_F4:
-            break;
-        default:
-            return false;
-        }
-    }
     // The Neo game page's summary: M shows it whole or as it fits; while whole, up and down
     // scroll it and back puts it as it fits.
     if (shelf_stage && IsNeoLayout()) {
@@ -3671,7 +3796,7 @@ bool HomeWindow::ShelfKey(int key) {
         return true;
     case Qt::Key_Down:
         if (shelf_stage) {
-            SetLog(true); // further in: what was read of it
+            OpenBacklog(); // further in: what was read of it
         } else if (shelf_layout == 1 || shelf_layout == 4) {
             ShelfMove(1);
         } else if (shelf_section < ShelfSections().size()) {
@@ -3705,7 +3830,7 @@ bool HomeWindow::ShelfKey(int key) {
     case Qt::Key_Q:
     case Qt::Key_PageUp:
         if (!shelf_stage) {
-            SetPages(true); // wrap left to Settings
+            StepTopTab(-1);
         } else {
             SetShelfSection(shelf_section - 1);
         }
@@ -3714,11 +3839,7 @@ bool HomeWindow::ShelfKey(int key) {
     case Qt::Key_PageDown:
     case Qt::Key_Tab:
         if (!shelf_stage) {
-            if (StatsTab()) {
-                SetStats(true);
-            } else {
-                SetPages(true);
-            }
+            StepTopTab(1);
         } else {
             SetShelfSection(shelf_section + 1);
         }
@@ -3869,16 +3990,9 @@ bool HomeWindow::ShelfClick(const QPointF& at, bool held) {
                 pages_drag_area = hit.area;
                 PagesDrag(at);
             } else if (hit.kind == 20) {
-                if (hit.index == 0) {
-                    SetStats(false);
-                    SetPages(false);
-                } else if (hit.index == 1) {
-                    SetStats(true);
-                } else if (hit.index == 2) {
-                    SetPages(true);
-                } else if (hit.index == 3) {
-                    RunMusic();
-                }
+                SetTopTab(hit.index);
+            } else if (hit.kind == 28) {
+                RunEditionTab(hit.index);
             } else if (hit.kind == 21) {
                 stats_focus = 0;
                 stats_range = (stats_range + 1) % 4;
@@ -3899,24 +4013,25 @@ bool HomeWindow::ShelfClick(const QPointF& at, bool held) {
             } else if (hit.kind == 23) {
                 AskQuit("top bar");
             } else if (hit.kind == 24) {
-                SetLog(true);
+                OpenBacklog();
             } else if (hit.kind == 19) {
                 const QList<FoundSetting> found = FoundSettings(find_text);
                 if (hit.index < found.size()) {
                     GoToFound(found[hit.index]);
                     sounds.Play(Sound::Select);
                 }
-            } else if (hit.kind == 8) {
-                SetLog(false);
-            } else if (hit.kind == 9) {
-                log_line = hit.index;
-                update();
             } else if (hit.kind == 7) {
                 SetPages(false);
             } else if (hit.kind == 4) {
                 SetStage(false);
             } else if (hit.kind == 3) {
                 ShelfPlay();
+            } else if (hit.kind == 47) {
+                sounds.Play(Sound::Select);
+                save_session_audio();
+            } else if (hit.kind == 48) {
+                sounds.Play(Sound::Select);
+                save_session_log();
             } else if (hit.kind == 46) {
                 TryHooksOf(ShelfTitles().value(hit.index).game.id);
             } else if (hit.kind == 30) {
@@ -3943,7 +4058,7 @@ bool HomeWindow::ShelfClick(const QPointF& at, bool held) {
                     shelf_choice = hit.index;
                 }
                 if (hit.kind == 36) {
-                    SetLog(true);
+                    OpenBacklog();
                 } else {
                     AskRemoveTitle();
                 }
@@ -4022,7 +4137,8 @@ void HomeWindow::ShelfStep() {
         update();
     }
     if (std::fabs(pages_at - (shelf_pages ? 1 : 0)) > 0.001 || std::fabs(stats_at - (shelf_stats ? 1 : 0)) > 0.001 ||
-        std::fabs(log_at - (shelf_log ? 1 : 0)) > 0.001 || std::fabs(wizard_at - (wizard_on ? 1 : 0)) > 0.001 ||
+        std::fabs(ext_at - (shelf_ext_tab >= 0 ? 1 : 0)) > 0.001 ||
+        std::fabs(wizard_at - (wizard_on ? 1 : 0)) > 0.001 ||
         std::fabs(stats_range_at - stats_range) > 0.001) {
         update();
     }
@@ -4085,7 +4201,6 @@ void HomeWindow::SetStage(bool on) {
             NeoPrepareStageBlur();
         }
         shelf_stage = on;
-        shelf_log = false;
         sounds.Play(on ? Sound::Select : Sound::Back);
         update();
     }
@@ -4119,8 +4234,8 @@ void HomeWindow::PaintShelf(const QRect& part) {
     glide(stage_at, shelf_stage ? 1 : 0, 0.085, 0.02);
     glide(pages_at, shelf_pages ? 1 : 0, 0.085, 0.02);
     glide(stats_at, shelf_stats ? 1 : 0, 0.085, 0.02);
+    glide(ext_at, shelf_ext_tab >= 0 ? 1 : 0, 0.085, 0.02);
     glide(stats_range_at, static_cast<double>(stats_range), 0.075);
-    glide(log_at, shelf_log ? 1 : 0, 0.085, 0.02);
     if (dots_on && !still) {
         dots_time += std::min(since, 0.1) * 0.8; // the dots drift by the clock too
         tea_time += std::min(since, 0.1);
@@ -4172,7 +4287,7 @@ void HomeWindow::PaintShelf(const QRect& part) {
     const double fit = std::min(width() / SheetW, height() / SheetH);
     // An open game page's own backdrop covers the whole window: nothing is drawn under it.
     const bool covered = IsNeoLayout() && shelf_stage && neo_stage_p >= 1.0 && !neo_stage_bg.isNull() && pages_at <= 0 && stats_at <= 0 &&
-                         wizard_at <= 0 && log_at <= 0 && SheetW * fit >= width() - 0.01 && SheetH * fit >= height() - 0.01;
+                         ext_at <= 0 && wizard_at <= 0 && SheetW * fit >= width() - 0.01 && SheetH * fit >= height() - 0.01;
     if (!covered) {
         p.fillRect(rect(), l.ground);
         PaintTeaCheck(p);
@@ -4190,23 +4305,22 @@ void HomeWindow::PaintShelf(const QRect& part) {
     // (Library, Statistics, Settings) slide horizontally left and right.
     // The wizard that adds a title comes over whichever of them it was opened from.
     const double behind = 1 - wizard_at;
-    const double over = std::min(1.0, pages_at + stats_at);
+    const double over = std::min(1.0, pages_at + stats_at + ext_at);
     const double under = (1 - over) * behind;
     const double tab_slide = 56.0;
-    const bool lib_target = !shelf_pages && !shelf_stats;
+    const bool lib_target = !shelf_pages && !shelf_stats && shelf_ext_tab < 0;
     const double lib_dx = (lib_target ? 1.0 : -1.0) * tab_dir * tab_slide * over;
-    const double sub_at = std::max(stage_at, log_at);
     const bool neo_stage_active = IsNeoLayout() && (shelf_stage || neo_stage_p > 0.002);
-    const double neo_bg_hide = neo_stage_active ? std::clamp(neo_stage_p, 0.0, 1.0) : sub_at;
-    // The library with whatever is over it (the game page, the log), at `alpha`, slid by `dx`.
+    const double neo_bg_hide = neo_stage_active ? std::clamp(neo_stage_p, 0.0, 1.0) : stage_at;
+    // The library with the game page over it, at `alpha`, slid by `dx`.
     const auto paint_library = [&](QPainter& p, double alpha, double dx) {
-        if ((neo_stage_active ? (neo_bg_hide < 0.999 && log_at < 0.999) : (sub_at < 0.999)) && alpha > 0.001) {
+        if (neo_bg_hide < 0.999 && alpha > 0.001) {
             p.save();
             if (neo_stage_active) {
-                p.setOpacity((1.0 - neo_bg_hide * 0.65) * (1.0 - log_at) * alpha);
+                p.setOpacity((1.0 - neo_bg_hide * 0.65) * alpha);
             } else {
-                p.setOpacity((1 - sub_at) * alpha);
-                p.translate(0, -14 * sub_at);
+                p.setOpacity((1 - stage_at) * alpha);
+                p.translate(0, -14 * stage_at);
             }
             tab_body_dx = dx;
             if (!lift_old.isNull() && leave < 1) {
@@ -4227,45 +4341,37 @@ void HomeWindow::PaintShelf(const QRect& part) {
             tab_body_dx = 0;
             p.restore();
         }
-        if (neo_stage_active && alpha > 0.001 && log_at < 0.999) {
+        if (neo_stage_active && alpha > 0.001) {
             if (neo_stage_p > 0.5) {
                 shelf_hits.clear();
             }
             p.save();
-            p.setOpacity(alpha * (1 - log_at));
-            p.translate(dx, -14 * log_at);
+            p.setOpacity(alpha);
+            p.translate(dx, 0);
             PaintNeoStage(p);
             p.restore();
-        } else if (stage_at > 0.001 && alpha > 0.001 && log_at < 0.999) {
+        } else if (stage_at > 0.001 && alpha > 0.001) {
             if (stage_at > 0.5) {
                 shelf_hits.clear(); // the stage's own
             }
             p.save();
-            p.setOpacity(stage_at * alpha * (1 - log_at));
-            p.translate(dx, 18 * (1 - stage_at) - 14 * log_at);
+            p.setOpacity(stage_at * alpha);
+            p.translate(dx, 18 * (1 - stage_at));
             PaintStage(p);
             p.restore();
         }
-        if (log_at > 0.001 && alpha > 0.001) {
-            if (log_at > 0.5) {
-                shelf_hits.clear();
-            }
-            p.save();
-            p.setOpacity(log_at * alpha);
-            p.translate(dx, 18 * (1 - log_at));
-            PaintLog(p);
-            p.restore();
-        }
     };
-    // The settings pages or Statistics, at `alpha`, slid by `dx`.
+    // The settings pages, Statistics, or an edition launcher tab, at `alpha`, slid by `dx`.
     const auto paint_tab = [&](QPainter& p, int which, double alpha, double dx) {
         p.save();
         p.setOpacity(alpha);
         tab_body_dx = dx;
         if (which == 1) {
             PaintPages(p);
-        } else {
+        } else if (which == 2) {
             PaintStats(p);
+        } else {
+            PaintExtTab(p);
         }
         tab_body_dx = 0;
         p.restore();
@@ -4276,7 +4382,7 @@ void HomeWindow::PaintShelf(const QRect& part) {
     // picture at rest cannot slide) made each frame of the change cost two to five frames at
     // rest, so a slower machine showed it in a few steps. What moves inside a page stands still
     // for that third of a second. The foot (from FootTop down) stays where it is, as when drawn.
-    const bool tab_change = pages_at != (shelf_pages ? 1 : 0) || stats_at != (shelf_stats ? 1 : 0);
+    const bool tab_change = pages_at != (shelf_pages ? 1 : 0) || stats_at != (shelf_stats ? 1 : 0) || ext_at != (shelf_ext_tab >= 0 ? 1 : 0);
     constexpr double FootTop = 640;
     const double dpr = devicePixelRatioF();
     const QSize sheet_pixels(static_cast<int>(std::ceil(SheetW * fit * dpr)), static_cast<int>(std::ceil(SheetH * fit * dpr)));
@@ -4315,7 +4421,7 @@ void HomeWindow::PaintShelf(const QRect& part) {
             shelf_hits.append(hit);
         }
     };
-    const double alphas[3] = {under, pages_at * behind, stats_at * behind};
+    const double alphas[4] = {under, pages_at * behind, stats_at * behind, ext_at * behind};
     if (!tab_change) {
         for (TabPicture& one : tab_pictures) {
             one = TabPicture();
@@ -4324,8 +4430,8 @@ void HomeWindow::PaintShelf(const QRect& part) {
         // The pictures still missing, the pages that leave first: a page that comes waits for the
         // next frame when another was drawn in this one, so that no frame draws two pages (on a
         // slow machine the first frame of a change took both, and the rest of it a few steps).
-        const bool leaving[3] = {shelf_pages || shelf_stats, !shelf_pages, !shelf_stats};
-        int order[3] = {0, 1, 2};
+        const bool leaving[4] = {shelf_pages || shelf_stats || shelf_ext_tab >= 0, !shelf_pages, !shelf_stats, shelf_ext_tab < 0};
+        int order[4] = {0, 1, 2, 3};
         std::stable_sort(std::begin(order), std::end(order), [&](int a, int b) { return leaving[a] > leaving[b]; });
         bool made = false;
         for (const int which : order) {
@@ -4347,9 +4453,9 @@ void HomeWindow::PaintShelf(const QRect& part) {
     } else if (under > 0.001 && ready(0)) {
         put_picture(tab_pictures[0], under, lib_dx);
     }
-    for (const int which : {1, 2}) {
-        const double at = which == 1 ? pages_at : stats_at;
-        const bool shown = which == 1 ? shelf_pages : shelf_stats;
+    for (const int which : {1, 2, 3}) {
+        const double at = which == 1 ? pages_at : which == 2 ? stats_at : ext_at;
+        const bool shown = which == 1 ? shelf_pages : which == 2 ? shelf_stats : shelf_ext_tab >= 0;
         if (at <= 0.001 || behind <= 0.001) {
             continue;
         }
@@ -4363,19 +4469,17 @@ void HomeWindow::PaintShelf(const QRect& part) {
             put_picture(tab_pictures[which], alphas[which], dx);
         }
     }
-    // Pinned top header across Library / Statistics / Settings (never slides horizontally).
-    const double header_sub = neo_stage_active ? std::max(neo_stage_p, log_at) : sub_at;
+    // Pinned top header across Library / Statistics / Settings / edition tabs (never slides horizontally).
+    const double header_sub = neo_stage_active ? neo_stage_p : stage_at;
     const double header_alpha = behind * (1.0 - header_sub * (1.0 - over));
     if (header_alpha > 0.001) {
-        const int active_tab = shelf_pages ? 2 : shelf_stats ? 1 : 0;
+        const int active_tab = ActiveTopTab();
         QString right_note;
         if (active_tab == 0) {
             const int count = ShelfOwned();
             right_note = QStringLiteral("%1 %2 · ").arg(count).arg(count == 1 ? QStringLiteral("GAME") : QStringLiteral("GAMES"));
         } else if (active_tab == 2 && renaming) {
             right_note = QStringLiteral("RENAMING · CLICK A ROW OR PRESS ENTER · ");
-        } else if (active_tab == 2 && cores_from_welcome) {
-            right_note = QStringLiteral("ESC · BACK TO SETUP · ");
         }
         p.save();
         p.setOpacity(header_alpha);
@@ -4391,18 +4495,20 @@ void HomeWindow::PaintShelf(const QRect& part) {
         p.translate(0, 18 * (1 - wizard_at));
         PaintWizard(p);
         p.restore();
-    } else if (!shelf_pages && !shelf_stats && notice.isEmpty()) {
-        // Show ongoing background downloads (cores or dictionaries started in Setup) or missing
-        // essentials on an empty library without cluttering the shelf.
+    } else if (!shelf_pages && !shelf_stats && shelf_ext_tab < 0 && notice.isEmpty()) {
+        // Show ongoing background downloads (cores or dictionaries started in Setup, the scripts of
+        // the games found) or missing essentials on an empty library without cluttering the shelf.
         const CoreWork cw = cores != nullptr ? cores->Work() : CoreWork{};
         const DictionaryWork dw = dictionaries != nullptr ? dictionaries->Work() : DictionaryWork{};
-        const bool busy_work = cw.busy || dw.busy;
+        const ScriptWork sw = FoundScriptWork();
+        const bool busy_work = cw.busy || dw.busy || sw.busy;
         const QFont foot_font = ShelfFont(l.mono, 9.5, 0.14);
         if (busy_work) {
             const QString doing = cw.busy ? (cw.doing.isEmpty() ? QStringLiteral("INSTALLING CORES") : cw.doing.toUpper())
-                                          : (dw.doing.isEmpty() ? QStringLiteral("DOWNLOADING DICTIONARIES") : dw.doing.toUpper());
-            const qint64 done = cw.busy ? cw.done : dw.done;
-            const qint64 total = cw.busy ? cw.total : dw.total;
+                                  : dw.busy ? (dw.doing.isEmpty() ? QStringLiteral("DOWNLOADING DICTIONARIES") : dw.doing.toUpper())
+                                            : sw.doing.toUpper();
+            const qint64 done = cw.busy ? cw.done : dw.busy ? dw.done : sw.done;
+            const qint64 total = cw.busy ? cw.total : dw.busy ? dw.total : sw.total;
             const double text_w = Put(p, foot_font, ShelfLeft, 676, doing, l.ink);
             const QRectF track(ShelfLeft + text_w + 14, 670, 140, 3);
             p.fillRect(track, Faded(l.muted, 0.35));
@@ -4460,7 +4566,7 @@ void HomeWindow::PaintTeaCheck(QPainter& p) {
     const double ratio = devicePixelRatioF();
     const double fit = std::min(width() / SheetW, height() / SheetH);
     const double top = (height() - SheetH * fit) / 2;
-    const double page = std::max({pages_at, stats_at, wizard_at, log_at, stage_at});
+    const double page = std::max({pages_at, stats_at, wizard_at, stage_at});
     const double side = Tea::Side * fit;
     const auto colour = [light](const Tea::Colour& of, bool is_back) {
         const Tea::Colour shown = Tea::Shown(of, light, is_back);
@@ -4601,7 +4707,16 @@ void HomeWindow::PaintTopTabs(QPainter& p, int active_tab, const QString& right_
     const bool light_ground = l.ground.lightness() > 140;
 
     double x = ShelfLeft;
-    if (active_tab == 2 && pages_back) {
+    if (active_tab == 2 && cores_from_welcome) {
+        // In place of the tabs: the way back to the first steps, as a button.
+        const QString label = QStringLiteral("‹  BACK TO SETUP");
+        const double lit = Ease(7, 0, ShelfHovered(7, 0));
+        const QRectF button(x, 26, Advance(tab_face, label) + 32, 32);
+        p.fillRect(button, l.ink);
+        p.fillRect(QRectF(button.left(), button.bottom() - 3 * lit, button.width(), 3 * lit), l.accent);
+        Put(p, tab_face, button.left() + 16, 47, label, l.ground);
+        shelf_hits.append({button, 7, 0});
+    } else if (active_tab == 2 && pages_back) {
         const double w = Put(p, small, x, 49, QStringLiteral("‹  BACK TO GAME"), Mix(l.muted, l.ink, Ease(7, 0, ShelfHovered(7, 0))));
         shelf_hits.append({QRectF(x - 4, 28, w + 12, 34), 7, 0});
     } else {
@@ -4618,8 +4733,9 @@ void HomeWindow::PaintTopTabs(QPainter& p, int active_tab, const QString& right_
             tabs.append({1, QStringLiteral("STATISTICS")});
         }
         tabs.append({2, QStringLiteral("SETTINGS")});
-        if (!TheEdition().music.command.isEmpty()) {
-            tabs.append({3, TheEdition().music.label}); // another program: it opens over this one
+        const QList<Edition::Command>& extra_tabs = TheEdition().tabs;
+        for (int i = 0; i < extra_tabs.size(); ++i) {
+            tabs.append({3 + i, extra_tabs[i].label});
         }
         constexpr double Pad = 10;
         for (TabDef& tab : tabs) {
@@ -5430,85 +5546,38 @@ void HomeWindow::PaintStats(QPainter& p) {
     }
 }
 
-void HomeWindow::PaintLog(QPainter& p) {
-    const ShelfLook& l = *shelf_look;
-    const QList<ShelfTitle>& titles = ShelfTitles();
-    if (shelf_choice >= titles.size()) {
+void HomeWindow::PaintExtTab(QPainter& p) {
+    const QList<Edition::Command>& tabs = TheEdition().tabs;
+    const int idx = shelf_ext_tab >= 0 ? shelf_ext_tab : shelf_ext_shown;
+    if (idx < 0 || idx >= tabs.size()) {
         return;
     }
-    const Game& game = titles[shelf_choice].game;
-    const TitleReading& reading = ReadingOf(game.id);
-    const int count = static_cast<int>(reading.lines.size());
-    const int chosen = std::clamp(log_line < 0 ? count - 1 : log_line, 0, std::max(0, count - 1));
-    const QFont small = ShelfFont(l.mono, 11, 0.14);
+    const Edition::Command& tab = tabs[idx];
+    const ShelfLook& l = *shelf_look;
+    const QFont title_font = ShelfFont(l.display, 48, 0.06);
+    const QFont btn_font = ShelfFont(l.display, 13, 0.16);
     const QFont tiny = ShelfFont(l.mono, 9.5, 0.14);
 
-    double x = ShelfLeft;
-    x += Put(p, small, x, 49, QStringLiteral("‹  "), ShelfHovered(8, 0) ? l.ink : l.muted);
-    // Its name: in the text face where it is Japanese (the mono face has none).
-    const QString said = ShelfTitleOf(game.id, game.title);
-    x += HasJapanese(said) ? Put(p, ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 13), x, 49, said, ShelfHovered(8, 0) ? l.ink : l.muted)
-                           : Put(p, small, x, 49, said.toUpper(), ShelfHovered(8, 0) ? l.ink : l.muted);
-    Put(p, small, x, 49, QStringLiteral(" · BACKLOG"), l.ink);
-    double right = ShelfRight;
-    right -= Put(p, small, right, 49, shelf_minute, l.ink, 1);
-    Put(p, small, right, 49, QStringLiteral("%1 OF %2 LINES · ").arg(chosen + 1).arg(CountText(reading.line_count)), l.muted, 1);
-    p.fillRect(QRectF(ShelfLeft, 64, ShelfRight - ShelfLeft, 1), l.rule);
-    shelf_hits.append({QRectF(ShelfLeft, 30, 240, 30), 8, 0});
-
-    // The lines as they were read, the one in hand two thirds of the way down, in ink; those
-    // before it above, those after it below, each with when it came and who said it.
-    const double text_left = ShelfLeft + 190, text_width = ShelfRight - text_left - 40;
-    const QFont face = ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 19);
-    const QFontMetricsF metrics(face);
-    const auto tall = [&](int i) {
-        return metrics.boundingRect(QRectF(0, 0, text_width, 2000), Qt::TextWordWrap | Qt::AlignLeft, reading.lines[i].text).height() + 18;
-    };
-    const auto draw = [&](int i, double top, bool on) {
-        const TitleReading::Line& line = reading.lines[i];
-        const double height = tall(i);
-        if (on) {
-            p.fillRect(QRectF(ShelfLeft, top + 4, 3, height - 8), l.accent);
-        }
-        const QDateTime when = QDateTime::fromMSecsSinceEpoch(line.time);
-        Put(p, tiny, ShelfLeft + 16, top + 26, when.toString(QStringLiteral("yyyy/MM/dd HH:mm")), l.muted);
-        if (!line.speaker.isEmpty()) {
-            const QFont who = ShelfFont(QStringLiteral("ZenKakuGothicNew-Medium.ttf"), 12.5);
-            Put(p, who, ShelfLeft + 16, top + 46, Paint::Fit(line.speaker, who, 160), l.muted);
-        }
-        p.setFont(face);
-        p.setPen(on ? l.ink : Faded(l.ink, ShelfHovered(9, i) ? 0.8 : 0.5));
-        p.drawText(QRectF(text_left, top + 8, text_width, height), Qt::TextWordWrap | Qt::AlignLeft | Qt::AlignTop, line.text);
-        shelf_hits.append({QRectF(ShelfLeft, top, ShelfRight - ShelfLeft, height), 9, i});
-    };
     p.save();
-    p.setClipRect(QRectF(0, ShelfTop - 6, SheetW, ShelfBottom - ShelfTop + 14));
-    if (count > 0) {
-        const double anchor = ShelfTop + (ShelfBottom - ShelfTop) * 0.62;
-        double top = anchor - tall(chosen) / 2;
-        draw(chosen, top, true);
-        double above = top;
-        for (int i = chosen - 1; i >= 0 && above > ShelfTop - 10; --i) {
-            above -= tall(i);
-            draw(i, above, false);
-        }
-        double below = top + tall(chosen);
-        for (int i = chosen + 1; i < count && below < ShelfBottom; ++i) {
-            draw(i, below, false);
-            below += tall(i);
-        }
-    }
+    p.translate(tab_body_dx, 0);
+    const QString title = tab.label.toUpper();
+    const QString action = (tab.button.isEmpty() ? QStringLiteral("OPEN ") + tab.label : tab.button).toUpper();
+    Put(p, title_font, SheetW / 2, 300, title, l.ink, 2);
+
+    const double bw = std::max(280.0, Advance(btn_font, action) + 64.0);
+    const QRectF button(SheetW / 2 - bw / 2, 344, bw, 48);
+    p.fillRect(button, ShelfHovered(28, idx) ? Faded(l.ink, 0.82) : l.ink);
+    Put(p, btn_font, button.center().x(), button.center().y() + 4.8, action, l.ground, 2);
+    shelf_hits.append({button.translated(tab_body_dx, 0), 28, idx});
     p.restore();
 
     p.fillRect(QRectF(ShelfLeft, 646, ShelfRight - ShelfLeft, 1), l.rule);
-    if (!notice.isEmpty()) {
-        const QFont say = ShelfFont(l.text, 14);
-        Put(p, say, SheetW / 2, 676, Paint::Fit(notice, say, ShelfRight - ShelfLeft), l.ink, 2);
-        return;
+    if (!PaintNotice(p)) {
+        PutKeys(p, tiny, ShelfRight, 674,
+                {{QStringLiteral("ENTER OPEN"), Qt::Key_Return},
+                 {QStringLiteral("Q"), Qt::Key_Q}, {QStringLiteral("E TAB"), Qt::Key_E},
+                 {QStringLiteral("ESC LIBRARY"), Qt::Key_Escape}});
     }
-    PutKeys(p, tiny, ShelfRight, 674,
-            {{QStringLiteral("↑"), Qt::Key_Up}, {QStringLiteral("↓ LINE"), Qt::Key_Down}, {QStringLiteral("Q"), Qt::Key_Q},
-             {QStringLiteral("E PAGE"), Qt::Key_E}, {QStringLiteral("ENTER COPY"), Qt::Key_Return}, {QStringLiteral("ESC BACK"), Qt::Key_Escape}});
 }
 
 void HomeWindow::PaintPages(QPainter& p) {
@@ -5547,16 +5616,16 @@ void HomeWindow::PaintPages(QPainter& p) {
         // A core's options stand under Cores: the section stays lit while they are shown.
         const bool here = !searching && (i == axis_choice || (HiddenItem(item) && items[i].kind == Item::Cores));
         const QString lbl = page_label(items[i]);
-        double width = 0;
         if (here) {
             if (l.beam) {
                 PaintBeam(p, ShelfLeft - 10, std::min(ShelfLeft + Advance(section_face, lbl) + 28, 420.0), y - 11, l.ink, l.accent, dots_time);
             }
-            width = PutHalo(p, section_face, ShelfLeft, y, lbl, pages_rows || find_in_hand ? Faded(l.ink, 0.85) : l.ink, l.accent, dots_time, light_ground);
+            PutHalo(p, section_face, ShelfLeft, y, lbl, pages_rows || find_in_hand ? Faded(l.ink, 0.85) : l.ink, l.accent, dots_time, light_ground);
         } else {
-            width = Put(p, section_face, ShelfLeft + 4 * lit, y, lbl, Mix(Faded(QuietInk(l), 0.8), l.ink, lit));
+            Put(p, section_face, ShelfLeft + 4 * lit, y, lbl, Mix(Faded(QuietInk(l), 0.8), l.ink, lit));
         }
-        shelf_hits.append({QRectF(ShelfLeft, y - 34, std::min(width + 20, 380.0), pitch - 4), 5, i});
+        // The whole width of the list, whatever the word's: a click beside a short one counts too.
+        shelf_hits.append({QRectF(ShelfLeft, y - 9 - pitch / 2, 380, pitch), 5, i});
         y += pitch;
     }
 
@@ -6629,35 +6698,14 @@ void HomeWindow::PaintShelfBody(QPainter& p) {
         PaintSortLine(p, 674);
         return;
     }
-    if (!unread_games.isEmpty() && scripts != nullptr && scripts->Work().busy) {
-        // Show a subtle animated humming indicator and brief status message centered in the
-        // footer while background script fetching is active.
-        const QFont say = ShelfFont(l.text, 14);
-        const QString words = QStringLiteral("Getting game scripts");
-        const double wide = Advance(say, words);
-        const double mark = 22, left = SheetW / 2 - (mark + 10 + wide) / 2;
-        PaintHum(p, QRectF(left, 676 - 15, mark, 16), l.accent);
-        Put(p, say, left + mark + 10, 676, words, l.ink);
-        return;
-    }
     PutKeys(p, tiny, ShelfRight, 674,
             WithMusic({{QStringLiteral("↑"), Qt::Key_Up}, {QStringLiteral("↓ CONSOLE"), Qt::Key_Down}, {QStringLiteral("←"), Qt::Key_Left},
              {QStringLiteral("→ BROWSE"), Qt::Key_Right}, {QStringLiteral("ENTER OPEN"), Qt::Key_Return}, {QStringLiteral("Q / E TAB"), Qt::Key_E},
              {QStringLiteral("ESC QUIT"), Qt::Key_Escape}}));
 }
 
-void HomeWindow::PaintHum(QPainter& p, const QRectF& box, const QColor& colour) {
-    // Five bars that rise and fall a little, each a moment after the one before: work going on
-    // quietly. Still where nothing moves (a picture for a test, less motion asked for).
-    const int bars = 5;
-    const double gap = 2, wide = (box.width() - gap * (bars - 1)) / bars;
-    const double turn = shelf_still ? 0.25 : static_cast<double>(QDateTime::currentMSecsSinceEpoch() % 1600) / 1600.0;
-    for (int i = 0; i < bars; ++i) {
-        const double wave = 0.5 + 0.5 * std::sin((turn - i * 0.14) * 2 * 3.14159265358979);
-        const double tall = box.height() * (0.3 + 0.7 * wave);
-        p.fillRect(QRectF(box.left() + i * (wide + gap), box.center().y() - tall / 2, wide, tall), Faded(colour, 0.55 + 0.45 * wave));
-    }
-    shelf_busy = shelf_busy || !shelf_still;
+ScriptWork HomeWindow::FoundScriptWork() const {
+    return scripts != nullptr && !unread_games.isEmpty() ? scripts->Work() : ScriptWork{};
 }
 
 void HomeWindow::PaintLibraryCaseStage(QPainter& p) {

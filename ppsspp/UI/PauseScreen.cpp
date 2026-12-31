@@ -40,6 +40,7 @@
 #include "Core/Reporting.h"
 #include "Core/Dialog/PSPSaveDialog.h"
 #include "Core/SaveState.h"
+#include "Core/Screenshot.h"
 #include "Core/System.h"
 #include "Core/Core.h"
 #include "Core/Config.h"
@@ -803,7 +804,7 @@ void GamePauseScreen::CreateViews() {
 		screenManager()->push(new DisplayLayoutScreen(gamePath_));
 	});
 	// The same condition as for the VR settings tab.
-	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR || g_Config.bForceVR) {
+	if (System_GetPropertyInt(SYSPROP_DEVICE_TYPE) == DEVICE_TYPE_VR) {
 		auto ms = GetI18NCategory(I18NCat::MAINSETTINGS);
 		mainGroup->Add(new Choice(ms->T("VR"), ImageID("I_VR")))->OnClick.Add([this](UI::EventParams &) {
 			GameSettingsScreen *settings = new GameSettingsScreen(gamePath_);
@@ -897,6 +898,14 @@ void GamePauseScreen::ShowContextMenu(UI::View *menuButton, bool portrait) {
 				FinishNextFrame(DR_BACK);  // resume
 			});
 		});
+		auto pa = GetI18NCategory(I18NCat::PAUSE);
+		Choice *screenshot = parent->Add(new Choice(pa->T("Take screenshot"), ImageID("I_DISPLAY")));
+		screenshot->OnClick.Add([](UI::EventParams &e) {
+			// The game's image, not the menu covering it.
+			TakeUserScreenshot(true);
+		});
+		// The game image can't be read back while paused with skip buffer effects on.
+		screenshot->SetEnabled(!g_Config.bSkipBufferEffects);
 		auto dev = GetI18NCategory(I18NCat::DEVELOPER);
 		parent->Add(new Choice(dev->T("DevMenu"), ImageID("I_DEBUGGER")))->OnClick.Add([this](UI::EventParams &e) {
 			screenManager()->push(new DevMenuScreen(gamePath_, I18NCat::DEVELOPER));
@@ -1095,16 +1104,16 @@ void GamePauseScreen::OnDeleteConfig(UI::EventParams &e) {
 	screenManager()->push(
 		// TODO: This string should be changed to better match the one in OnCreateConfig.
 		new UI::MessagePopupScreen(di->T("Delete"), di->T("DeleteConfirmGameConfig", "Do you really want to delete the settings for this game?"),
-			trashAvailable ? di->T("Move to trash") : di->T("Delete"), di->T("Cancel"), [this](bool yes) {
+			trashAvailable ? di->T("Move to trash") : di->T("Delete"), di->T("Cancel"), [gamePath = gamePath_, manager = screenManager()](bool yes) {
 		if (!yes) {
 			return;
 		}
-		std::shared_ptr<GameInfo> info = g_gameInfoCache->GetInfo(NULL, gamePath_, GameInfoFlags::PARAM_SFO);
+		std::shared_ptr<GameInfo> info = g_gameInfoCache->GetInfo(NULL, gamePath, GameInfoFlags::PARAM_SFO);
 		if (info->Ready(GameInfoFlags::PARAM_SFO)) {
 			g_Config.UnloadGameConfig();
 			g_Config.DeleteGameConfig(info->id);
 			info->hasConfig = false;
-			screenManager()->RecreateAllViews();
+			manager->RecreateAllViews();
 		}
 	}));
 }

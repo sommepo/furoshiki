@@ -9,8 +9,8 @@ which is which).
 REPO is the repository (home/publish/licenses, home/fonts, titles/LICENSE); FORKS is the checkout
 whose forks the cores were built from, with their submodules (the same folder in a build of a
 whole checkout). --cores names the cores the package has (station, flycast, ppsspp, azahar,
-pcsx2, armsx2, vita3k, melonds; the PC engines' xsystem4, openbgi, lucifen and nscripter, which only their
-core zips carry); all of the platform's by default.
+pcsx2, armsx2, vita3k, melonds; the PC engines' xsystem4, openbgi, lucifen, nscripter and siglus, and pc98, which only
+their core zips carry); all of the platform's by default.
 
 Into DIR it writes:
 - each core's licence (and PCSX2's or ARMSX2's list of its libraries);
@@ -92,9 +92,14 @@ FORKS = {
              "libraries": ["ymir/vendor/concurrentqueue/concurrentqueue", "ymir/vendor/dr_libs", "ymir/vendor/fmt",
                            "ymir/vendor/libchdr/libchdr", "ymir/vendor/mio", "ymir/vendor/stb/stb", "ymir/vendor/xxHash/xxHash"],
              "licence": "GPL-3.0"},
-    "np2kai": {"licences": [("np2kai/LICENSE", "NP2kai-LICENSE.txt"),
-                            ("openbgi/fonts/OFL-BIZUDGothic.txt", "NP2kai-font-BIZUDGothic.txt")],
-               "parents": ["np2kai/LICENSES"], "notices": ["np2kai/THIRD_PARTY_NOTICES.md"], "licence": "GPL-3.0"},
+    # Its folder is np2kai. The other texts that stand loose in its LICENSES folder are of code this core does not build.
+    "pc98": {"licences": [("np2kai/LICENSE", "NP2kai-LICENSE.txt"),
+                          ("openbgi/fonts/OFL-BIZUDGothic.txt", "NP2kai-font-BIZUDGothic.txt")],
+             "parents": ["np2kai/LICENSES"], "notices": ["np2kai/THIRD_PARTY_NOTICES.md", "np2kai/LICENSES/LICENSE-I386C.TXT",
+                                                          "np2kai/LICENSES/LICENSE-I386C-FPU.TXT", "np2kai/LICENSES/LICENSE-I386C-SIMD.TXT",
+                                                          "np2kai/LICENSES/LICENSE-GD54XX.TXT"],
+             "libraries": ["np2kai/sdl/libretro/libretro-common", "np2kai/sdl/libretro/libretro-common/formats/libchdr"],
+             "licence": "GPL-3.0"},
     "openbgi": {"licences": [("openbgi/LICENSE", "OpenBGI-LICENSE.txt")], "notices": ["openbgi/NOTICES"],
                 "licence": "GPL-2.0-only"},
 }
@@ -118,6 +123,7 @@ TEXTS = [
     # libwebp, built into Qt's WebP plugin (imageformats/qwebp), which writes WebP card pictures.
     ("home/publish/licenses/libwebp-COPYING.txt", "libwebp-COPYING.txt", ("windows", "linux")),
     ("home/publish/licenses/ONNXRuntime-LICENSE.txt", "ONNXRuntime-LICENSE.txt", ("windows", "android", "linux")),
+    ("home/publish/licenses/SileroVAD-LICENSE.txt", "SileroVAD-LICENSE.txt", ("windows", "linux")),
     # libdeflate, which the dictionary engine reads zip entries with (shared/dict/dict.cmake).
     ("home/publish/licenses/libdeflate-COPYING.txt", "libdeflate-COPYING.txt", ("windows", "android", "linux")),
     # The tokenizer's words (shared/reader/lookup/words.bin), made from UniDic.
@@ -132,6 +138,16 @@ NOT_A_LICENCE = {".py", ".c", ".h", ".hpp", ".cpp", ".cc", ".cmake", ".in", ".ht
                  ".yml", ".yaml", ".json", ".xml", ".rs", ".go", ".js", ".ts", ".java", ".kt", ".bat"}
 SKIP_DIRS = re.compile(r"^(\.git|tests?|testing|testdata|test_data|docs?|examples?|samples?|benchmarks?|fuzz\w*)$", re.I)
 LARGEST = 400_000
+
+
+def decoded(data: bytes) -> str:
+    """A licence file's text: UTF-8, or Shift-JIS as some of the PC-98 core's are."""
+    for encoding in ("utf-8", "cp932"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            pass
+    return data.decode("utf-8", errors="replace")
 
 
 def licence_files(library: pathlib.Path) -> list[pathlib.Path]:
@@ -169,7 +185,7 @@ def header_notice(library: pathlib.Path) -> str:
                      and not SKIP_DIRS.match(p.parent.name)), key=lambda p: p.as_posix().lower())
     for file in files[:40]:
         try:
-            lines = file.read_text(encoding="utf-8", errors="replace").splitlines()
+            lines = decoded(file.read_bytes()).splitlines()
         except OSError:
             continue
         for i, line in enumerate(lines):
@@ -216,7 +232,7 @@ def third_party(forks: pathlib.Path, core: str) -> tuple[str, int]:
         "This list is made from the fork's folders of bundled libraries: it may name a library the\n"
         "core does not link.\n"]
     for notice in fork.get("notices", []):
-        text = (forks / notice).read_text(encoding="utf-8", errors="replace").rstrip()
+        text = decoded((forks / notice).read_bytes()).rstrip()
         parts.append("=" * 78 + f"\n{notice}\n" + "=" * 78 + "\n" + text + "\n")
     seen: dict[str, str] = {}
     unchecked, headers_only = [], []
@@ -242,7 +258,7 @@ def third_party(forks: pathlib.Path, core: str) -> tuple[str, int]:
                 parts.append(f"--- {where}: the same text as {seen[digest]}\n")
                 continue
             seen[digest] = where
-            parts.append(f"--- {where}\n\n" + data.decode("utf-8", errors="replace").rstrip() + "\n")
+            parts.append(f"--- {where}\n\n" + decoded(data).rstrip() + "\n")
     if headers_only:
         parts.append("=" * 78 + "\nLibraries whose terms are stated in their source files' headers\n" + "=" * 78 + "\n"
                      + "\n".join(headers_only) + "\n")

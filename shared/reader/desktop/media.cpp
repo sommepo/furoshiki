@@ -11,6 +11,7 @@
 #include <QStringList>
 #include "reader/desktop/media.h"
 #include "reader/core/console.h"
+#include "sound/speech_levels.h"
 
 namespace ReaderApp {
 
@@ -111,37 +112,14 @@ std::vector<qint16> PcmTools::TrimToVoice(const std::vector<qint16>& input, int 
     // Speech-band (200-3400 Hz) energy on the mid/mono signal attenuates bass/rumble/cymbals and
     // wide stereo BGM while keeping human voices (including deep male voices) intact. Also keep
     // full-band RMS so low-frequency-only clips are not mistaken for silence.
-    constexpr double Pi = 3.14159265358979323846;
-    const double hp_alpha = 1.0 / (1.0 + 2.0 * Pi * 200.0 / static_cast<double>(rate));
-    const double lp_w = 2.0 * Pi * 3400.0 / static_cast<double>(rate);
-    const double lp_alpha = lp_w / (1.0 + lp_w);
-    double prev_x = 0.0;
-    double prev_hp = 0.0;
-    double prev_lp = 0.0;
-
-    std::vector<double> loud(static_cast<std::size_t>(windows));
+    const std::vector<double> loud = SpeechLevels(input.data(), frames, channels, rate);
     std::vector<double> full(static_cast<std::size_t>(windows));
     for (qint64 w = 0; w < windows; ++w) {
-        double bp_sum = 0.0;
         double full_sum = 0.0;
-        const qint64 base = w * window;
-        for (qint64 f = 0; f < window; ++f) {
-            const std::size_t at = static_cast<std::size_t>((base + f) * channels);
-            double mono = 0.0;
-            for (int c = 0; c < channels; ++c) {
-                const double v = input[at + static_cast<std::size_t>(c)];
-                mono += v;
-                full_sum += v * v;
-            }
-            mono /= static_cast<double>(channels);
-            const double hp = hp_alpha * (prev_hp + mono - prev_x);
-            const double lp = prev_lp + lp_alpha * (hp - prev_lp);
-            prev_x = mono;
-            prev_hp = hp;
-            prev_lp = lp;
-            bp_sum += lp * lp;
+        for (qint64 i = w * window * channels; i < (w + 1) * window * channels; ++i) {
+            const double v = input[static_cast<std::size_t>(i)];
+            full_sum += v * v;
         }
-        loud[static_cast<std::size_t>(w)] = std::sqrt(bp_sum / static_cast<double>(window));
         full[static_cast<std::size_t>(w)] =
             std::sqrt(full_sum / static_cast<double>(window * channels));
     }
@@ -503,6 +481,7 @@ namespace {
 constexpr int OpusRate = 48000;
 constexpr int FrameSamples = 960; // 20 ms
 constexpr int PacketsPerPage = 50; // one second: well under the 255 segments a page can hold
+constexpr quint32 Serial = 0x45524452; // any number: a file has one stream
 
 const std::array<quint32, 256>& CrcTable() {
     static const std::array<quint32, 256> table = [] {
@@ -578,21 +557,25 @@ QByteArray EncodeOggOpusAt(const std::vector<qint16>& samples, int channels, int
 }
 
 QByteArray EncodeOggOpus(const std::vector<qint16>& samples, int channels, int bitrate) {
+    OggOpusWriter writer(channels, bitrate);
+    writer.Add(samples.data(), channels > 0 ? static_cast<qint64>(samples.size()) / channels : 0);
+    return writer.Finish();
+}
+
+OggOpusWriter::OggOpusWriter(int channel_count, int bitrate) : channels(channel_count) {
     if (channels != 1 && channels != 2) {
-        return {};
+        return;
     }
     int error = OPUS_OK;
-    OpusEncoder* encoder = opus_encoder_create(OpusRate, channels, OPUS_APPLICATION_AUDIO, &error);
+    encoder = opus_encoder_create(OpusRate, channels, OPUS_APPLICATION_AUDIO, &error);
     if (!encoder || error != OPUS_OK) {
-        return {};
+        encoder = nullptr;
+        return;
     }
     opus_encoder_ctl(encoder, OPUS_SET_BITRATE(bitrate));
-    opus_int32 lookahead = 0;
-    opus_encoder_ctl(encoder, OPUS_GET_LOOKAHEAD(&lookahead));
-
-    const quint32 serial = 0x45524452; // any number: a file has one stream
-    quint32 sequence = 0;
-    QByteArray out;
+    opus_int32 delay = 0;
+    opus_encoder_ctl(encoder, OPUS_GET_LOOKAHEAD(&delay));
+    lookahead = delay;
 
     QByteArray head;
     head.append("OpusHead", 8);
@@ -602,7 +585,7 @@ QByteArray EncodeOggOpus(const std::vector<qint16>& samples, int channels, int b
     PutLe(head, OpusRate, 4);                        // the rate of what was put in
     PutLe(head, 0, 2);                               // output gain
     head.append('\0');                               // channel mapping family: mono or stereo
-    out += Page({head}, 0x02, 0, serial, sequence++);
+    out += Page({head}, 0x02, 0, Serial, sequence++);
 
     QByteArray tags;
     tags.append("OpusTags", 8);
@@ -610,47 +593,69 @@ QByteArray EncodeOggOpus(const std::vector<qint16>& samples, int channels, int b
     PutLe(tags, static_cast<quint64>(vendor.size()), 4);
     tags += vendor;
     PutLe(tags, 0, 4); // no comments
-    out += Page({tags}, 0x00, 0, serial, sequence++);
+    out += Page({tags}, 0x00, 0, Serial, sequence++);
+    frame.reserve(static_cast<std::size_t>(FrameSamples) * channels);
+}
 
-    const qint64 total_frames = static_cast<qint64>(samples.size()) / channels;
+OggOpusWriter::~OggOpusWriter() {
+    if (encoder) {
+        opus_encoder_destroy(encoder);
+    }
+}
+
+void OggOpusWriter::Add(const qint16* samples, qint64 frames) {
+    const std::size_t whole = static_cast<std::size_t>(FrameSamples) * channels;
+    const qint16* const end = samples + frames * channels;
+    while (encoder && samples < end) {
+        const qint64 taken = std::min<qint64>(end - samples, static_cast<qint64>(whole - frame.size()));
+        frame.insert(frame.end(), samples, samples + taken);
+        samples += taken;
+        added += taken / channels;
+        if (frame.size() == whole) {
+            EncodeFrame();
+        }
+    }
+}
+
+void OggOpusWriter::EncodeFrame() {
+    std::array<unsigned char, 4000> packet{};
+    const opus_int32 size = opus_encode(encoder, frame.data(), FrameSamples, packet.data(),
+                                        static_cast<opus_int32>(packet.size()));
+    frame.clear();
+    if (size < 0) {
+        opus_encoder_destroy(encoder);
+        encoder = nullptr;
+        return;
+    }
+    // A page holds at most 255 segments of at most 255 bytes.
+    const int needed = size / 255 + 1;
+    if (!pending.isEmpty() && (segments + needed > 255 || pending.size() >= PacketsPerPage)) {
+        out += Page(pending, 0x00, position, Serial, sequence++);
+        pending.clear();
+        segments = 0;
+    }
+    pending.append(QByteArray(reinterpret_cast<const char*>(packet.data()), size));
+    segments += needed;
+    position += FrameSamples;
+}
+
+QByteArray OggOpusWriter::Finish() {
     // The decoder throws the encoder's lookahead away at the start, so that much is fed in
     // again at the end for the last of the sound to come out.
-    const qint64 to_encode = total_frames + lookahead;
-    const qint64 packets = (to_encode + FrameSamples - 1) / FrameSamples;
-    std::vector<qint16> frame(static_cast<std::size_t>(FrameSamples) * channels);
-    std::array<unsigned char, 4000> packet{};
-    QList<QByteArray> pending;
-    int segments = 0;
-    qint64 position = 0; // samples encoded so far, the lookahead included
-    for (qint64 index = 0; index < packets; ++index) {
-        std::fill(frame.begin(), frame.end(), qint16{0});
-        const qint64 available = std::clamp<qint64>(total_frames - position, 0, FrameSamples);
-        if (available > 0) {
-            std::copy_n(samples.begin() + position * channels, available * channels,
-                        frame.begin());
-        }
-        const opus_int32 size = opus_encode(encoder, frame.data(), FrameSamples, packet.data(),
-                                            static_cast<opus_int32>(packet.size()));
-        if (size < 0) {
-            opus_encoder_destroy(encoder);
-            return {};
-        }
-        // A page holds at most 255 segments of at most 255 bytes.
-        const int needed = size / 255 + 1;
-        if (!pending.isEmpty() && (segments + needed > 255 || pending.size() >= PacketsPerPage)) {
-            out += Page(pending, 0x00, std::min(position, to_encode), serial, sequence++);
-            pending.clear();
-            segments = 0;
-        }
-        pending.append(QByteArray(reinterpret_cast<const char*>(packet.data()), size));
-        segments += needed;
-        position += FrameSamples;
+    const qint64 to_encode = added + lookahead;
+    while (encoder && position < to_encode) {
+        frame.resize(static_cast<std::size_t>(FrameSamples) * channels);
+        EncodeFrame();
+    }
+    if (!encoder) {
+        return {};
     }
     // The last page says where the sound truly ends, which tells the decoder how much of the
     // last packet is padding.
-    out += Page(pending, 0x04, to_encode, serial, sequence++);
+    out += Page(pending, 0x04, to_encode, Serial, sequence++);
     opus_encoder_destroy(encoder);
-    return out;
+    encoder = nullptr;
+    return std::move(out);
 }
 
 std::vector<qint16> DecodeOggOpus(const QByteArray& ogg, int& channels) {

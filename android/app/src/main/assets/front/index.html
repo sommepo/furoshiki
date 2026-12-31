@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="front.css">
 <link rel="stylesheet" href="neo.css">
 <link rel="stylesheet" href="rows.css">
+<link rel="stylesheet" href="below.css">
 </head>
 <body>
 <!-- The places down the left edge (front.js, drawRail): Library, Statistics, Settings. -->
@@ -16,7 +17,13 @@
     <div id="tab"><span id="tab-text"></span></div>
     <div id="right"><span id="status"></span><span id="clock"></span></div>
   </header>
+  <!-- The second display's bar and the game held in play (hand.js), kept out of sight on the first. -->
+  <nav id="handbar" aria-label="Pages"></nav>
+  <div id="handplay" hidden></div>
   <main id="main">
+    <!-- The second display's way back, and the game in hand or the Statistics page's controls (hand.js). -->
+    <div id="handhead" hidden></div>
+    <section id="hand"></section>
     <!-- Settings (rows.js): the groups beside their rows, or a title line with the way back over them. -->
     <ol id="groups" hidden></ol>
     <div id="pageline" hidden><button id="page-back" type="button" aria-label="Back"><svg viewBox="0 0 28 10" aria-hidden="true"><path d="M28 8.8H1.7L10 1"/></svg></button><h1 id="page-name"></h1></div>
@@ -44,6 +51,7 @@
       <!-- The console in hand on a two-display shelf (front.js, drawConsoleHead): its neighbours beside it. -->
       <div id="conhead" hidden></div>
       <ol id="rows"></ol>
+      <nav id="letters" aria-label="Letters" hidden></nav>
     </section>
   </main>
   <!-- The title in hand as a page of its own (front.js, drawStage): over its shelf. -->
@@ -76,17 +84,8 @@
     <button id="find-game" type="button" aria-label="Search games" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6.8" cy="6.8" r="4.6"/><path d="m10.3 10.3 4 4"/></svg></button>
     <button id="add-game" type="button" hidden>+ Add game</button>
   </footer>
-  <!-- The second display with something else in front (front.js, Lower.tell): the device itself. -->
-  <section id="away">
-    <div id="away-head"><span>Furoshiki</span><span id="away-status"></span></div>
-    <div id="away-clock"></div>
-    <div id="away-date"></div>
-    <div id="away-keys">
-      <button id="away-home" type="button">Home</button>
-      <div class="dial"><span>Volume</span><button type="button" data-dial="volume" data-by="-1" aria-label="Volume down">−</button><b id="away-volume"></b><button type="button" data-dial="volume" data-by="1" aria-label="Volume up">+</button></div>
-      <div class="dial" id="away-dim"><span>Brightness</span><button type="button" data-dial="brightness" data-by="-1" aria-label="Brightness down">−</button><b id="away-brightness"></b><button type="button" data-dial="brightness" data-by="1" aria-label="Brightness up">+</button></div>
-    </div>
-  </section>
+  <!-- The second display with another app in front (away.js). -->
+  <section id="away"></section>
   <!-- The controller mapping screen (map.js): the consoles, the controller drawn, what each button does. -->
   <section id="map" hidden>
     <header id="map-head">
@@ -118,9 +117,6 @@
     </div>
     <footer id="map-foot"></footer>
   </section>
-  <!-- The second display's own pages (front.js, Lower.page): the game in hand, the Statistics page's
-       controls, the sections of Settings. -->
-  <section id="lowpage" hidden></section>
   <div id="scan"></div>
 </div>
 <!-- The CRT filter's page (crt.js). -->
@@ -156,5 +152,9 @@
 <script src="crt.js"></script>
 <script src="popup-editor.js"></script>
 <script src="history.js"></script>
+<!-- A handheld's second display: what it has of its own, another app in front, and its copy of this page. -->
+<script src="hand.js"></script>
+<script src="away.js"></script>
+<script src="below.js"></script>
 </body>
 </html>

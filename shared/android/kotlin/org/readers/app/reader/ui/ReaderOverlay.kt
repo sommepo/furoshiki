@@ -26,7 +26,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -65,11 +64,14 @@ class ReaderOverlay(
     context: Context,
     private val host: Host,
     /** True for the overlay on the second display of a device with two: the trackpad. */
-    private val secondary: Boolean
+    private val secondary: Boolean,
+    /** The game draws on this display too: a console of two screens has its lower one on the second display. */
+    private val overGame: Boolean = !secondary
 ) : FrameLayout(context),
     ReaderSession.Listener,
     SharedPreferences.OnSharedPreferenceChangeListener,
     HoverCursor.Surface,
+    WordLink.Side,
     ReadMode.Host {
 
     /** What the overlay needs from the screen that owns it. */
@@ -114,6 +116,9 @@ class ReaderOverlay(
     private val panel = LinearLayout(context)
     private val speakerView = TextView(context)
     private val textScroll = MaxHeightScrollView(context)
+
+    /** The line's text and the answers under it. */
+    private val column = LinearLayout(context)
     private val textView = ReaderTextView(context)
     private val choicesView = ReaderTextView(context)
     private val handle = ImageButton(context)
@@ -155,6 +160,63 @@ class ReaderOverlay(
     private val screenText = ScreenTextLayer(context, secondary)
     private val lookups = LookupLayer(context, { message -> host.offerAnkiSetup(message) }) { host.openDictionaries() }
 
+    /** A second display that shows no game: the session, the line and the trackpad divide it. */
+    private val desk: LowerDesk? = if (secondary && !overGame) LowerDesk(
+        this, panel,
+        onPause = { ReaderSession.toggleStatsPaused() },
+        onSize = ::sizeText,
+        onStop = ::stopDesk,
+        makeStream = ::makeStream,
+        onMoved = ::deskMoved,
+    ) else null
+
+    /** Minus or plus in the strip: the same text size as in the settings. */
+    private fun sizeText(larger: Boolean) {
+        // The word that a popup stands beside is elsewhere in text of another size.
+        if (!lookupInGame) lookups.close()
+        settings.fontSizeSp += if (larger) SIZE_STEP else -SIZE_STEP
+    }
+
+    /** The handle or the arrow over the line was used: it goes to [wanted], and stays there from now on. */
+    private fun stopDesk(wanted: LowerDesk.Stop) {
+        if (coverHeight > 0) {
+            // The backlog is on top: it is that which goes, and only the arrow up asks for more.
+            onUncover()
+            if (wanted != LowerDesk.Stop.STREAM) return
+        }
+        settings.showLower(line = wanted != LowerDesk.Stop.FOLDED, stream = wanted == LowerDesk.Stop.STREAM)
+    }
+
+    /** All lines of the game, for a second display that they fill, with the one shown now at the foot. */
+    private fun makeStream(): BacklogView {
+        val look = desk!!.look
+        return BacklogView(
+            context, ReaderSession.gameKey, searchable = false, textScale = STREAM_SCALE,
+            stream = BacklogView.Stream(look, lookups, LOWER_SCALE) { view, line, offset, bounds -> lookupInPanel(view, line, offset, bounds, overLine = false) },
+        ) { host.openDictionaries() }.apply {
+            setBackgroundColor(look.ground)
+            shown?.let { arrived(it) }
+            shownChoices?.takeIf { it !== shown }?.let { arrived(it) }
+        }
+    }
+
+    /** How much of the display the backlog may take from its foot, in pixels. */
+    fun roomForBacklog(): Int = desk?.roomFor(SecondScreen.BACKLOG_PERCENT) ?: height
+
+    /** Something of the app's lies over the lower part of the display, that many pixels (the backlog). */
+    var coverHeight = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value > 0 && !lookupInGame) lookups.close()
+            desk?.cover(value)
+            desk?.let(::offerLine)
+            stir()
+        }
+
+    /** The handle over what covers the line was pressed: it is to go. */
+    var onUncover: () -> Unit = {}
+
     private var shown: PresentedLine? = null
     private var shownChoices: PresentedLine? = null
     private var userHidden = false
@@ -180,6 +242,12 @@ class ReaderOverlay(
 
     /** The game has a mouse: a tap beside a text's words is its click, unless it puts a popup away. */
     var gameHasMouse = false
+
+    /**
+     * The game's answers are clicked with its mouse: a tap on one always picks it, on its words too, and a
+     * held finger looks the word up.
+     */
+    var answersTakeClicks = false
 
     /**
      * Where the app draws something of its own over the game that takes touches (its settings
@@ -208,13 +276,16 @@ class ReaderOverlay(
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         buildScreenText()
         lookups.holdOpen = { cursorOnPopupOrItsWord() }
+        lookups.ownDisplay = desk != null
         buildSessionView()
         if (secondary) buildPadHint()
         buildPanel()
         buildHandle()
         lookups.passThrough = panel
-        lookups.passThroughAt = { x, y -> screenText.isTextBox(x, y) }
-        lookups.onClosed = { lookupInGame = false }
+        lookups.passThroughAt = { x, y ->
+            screenText.isTextBox(x, y) || desk?.stream?.let { it.isShown && it.textAt(x - it.left, y - it.top) } == true
+        }
+        lookups.onClosed = { lookupInGame = false; stir() }
         buildTouchButtons()
         addView(lookups)
         applySettings()
@@ -234,6 +305,10 @@ class ReaderOverlay(
             // Touch play: with a popup open a tap only closes it, as everywhere else.
             override fun onPictureTap() {
                 if (lookups.isOpen) lookups.close() else host.goOn()
+            }
+
+            override fun onAnswerClick(x: Float, y: Float) {
+                HoverCursor.gameMouse?.let { clickGame(it, right = false, x, y) }
             }
 
             override fun onAnswerTap(text: PlacedText, answer: Int) {
@@ -308,7 +383,9 @@ class ReaderOverlay(
         padHint.apply {
             id = R.id.reader_pad_hint
             setTextColor(ReaderStyle.PAD_HINT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = ReaderFaces.mono(context)
+            letterSpacing = .1f
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             includeFontPadding = false
             gravity = Gravity.CENTER
         }
@@ -323,7 +400,7 @@ class ReaderOverlay(
         removeCallbacks(fadePadHint)
         if (cursorOn && isSecondDisplay()) {
             padHint.setText(R.string.reader_pad_active)
-            padHint.setTextColor(ReaderStyle.PAD_HINT_ACTIVE)
+            padHint.setTextColor(desk?.look?.muted ?: ReaderStyle.PAD_HINT_ACTIVE)
             padHint.alpha = 1f
             // A trackpad that is there all the time says so once and is then only itself.
             if (HoverCursor.always) postDelayed(fadePadHint, PAD_HINT_MS)
@@ -352,10 +429,14 @@ class ReaderOverlay(
             includeFontPadding = false
         }
         header.addView(speakerView, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        if (secondary) {
+        if (desk != null) {
+            speakerView.setTextColor(desk.look.accent)
+            speakerView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            speakerView.letterSpacing = .06f
+        } else if (secondary) {
             header.addView(button(R.drawable.ic_reader_backlog, R.string.reader_backlog) { host.openBacklog() })
             header.addView(button(R.drawable.ic_reader_card, R.string.reader_mine_sentence) { mineSentence(it) })
-            header.addView(button(R.drawable.ic_reader_x_more_vert, R.string.reader_more) { showMenu(it) })
+            header.addView(button(R.drawable.ic_reader_x_more_vert, R.string.reader_more) { showMenu() })
             header.addView(button(R.drawable.ic_reader_down, R.string.reader_hide_panel) { setUserHidden(true) })
             header.addView(
                 button(R.drawable.ic_reader_next, R.string.reader_advance) { ReaderSession.pressAdvance() }
@@ -367,19 +448,24 @@ class ReaderOverlay(
             speakerView.letterSpacing = .12f
             speakerView.setPadding(0, 0, 0, dp(4f))
         }
-        panel.addView(header)
+        if (desk == null) panel.addView(header)
 
-        textView.setTextColor(ReaderStyle.TEXT)
+        textView.setTextColor(ink)
         textView.wordHighlightColor = ReaderStyle.HIGHLIGHT
         textView.setLineSpacing(0f, 1.1f)
         textView.onCharacterTap = { offset, bounds ->
             shown?.let { lookupInPanel(textView, it, offset, bounds) }
         }
         textView.onLongPress = { copyLine() }
-        val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        column.orientation = LinearLayout.VERTICAL
+        if (desk != null) {
+            // A short line lies at the foot, by the thumbs, with its speaker right over it.
+            column.gravity = Gravity.BOTTOM
+            column.addView(header)
+        }
         column.addView(textView)
 
-        choicesView.setTextColor(ReaderStyle.ACCENT)
+        choicesView.setTextColor(desk?.look?.accent ?: ReaderStyle.ACCENT)
         choicesView.wordHighlightColor = ReaderStyle.HIGHLIGHT
         choicesView.setPadding(0, dp(6f), 0, 0)
         choicesView.visibility = GONE
@@ -388,9 +474,14 @@ class ReaderOverlay(
         }
         column.addView(choicesView)
 
+        panel.clipToPadding = false
+        // The frame round a word at an end of a row, or on the first row, is a little outside the text.
+        column.clipChildren = false
+        column.clipToPadding = false
+        column.setPadding(dp(MARK_ROOM_DP), dp(MARK_ROOM_DP), dp(MARK_ROOM_DP), dp(MARK_ROOM_DP))
         textScroll.addView(column, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         if (secondary) {
-            panel.addView(textScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            panel.addView(textScroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { marginStart = -dp(MARK_ROOM_DP) })
         } else {
             val body = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -405,12 +496,87 @@ class ReaderOverlay(
                 }
             }
             body.addView(more, LinearLayout.LayoutParams(dp(buttonDp), dp(buttonDp)).apply { marginStart = dp(12f) })
-            panel.addView(body, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            panel.addView(body, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { marginStart = -dp(MARK_ROOM_DP) })
         }
 
+        if (desk != null) return desk.attach()
         panel.visibility = GONE
         addView(panel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
+
+    /** The line's colour: the app's on a display of its own, light over a game's picture. */
+    private val ink: Int get() = desk?.look?.ink ?: ReaderStyle.TEXT
+
+    /** The trackpad ends over the line: where that begins has moved. */
+    private fun deskMoved() {
+        val desk = desk ?: return
+        if (cursorOn) trackpad = padAreas()
+        padHint.translationY = -desk.taken / 2f
+        padHint.visibility = if (desk.taken < height) VISIBLE else INVISIBLE
+        invalidate()
+    }
+
+    /** Where this display is the trackpad: all of it that the line and its strip leave. */
+    private fun padAreas(): List<Area> {
+        val areas = screenText.screenAreas(ScreenLayout.SCREEN_PAD)
+        val foot = height - (desk?.taken ?: return areas)
+        return areas.filter { it.top < foot }.map { Area(it.left, it.top, it.right, minOf(it.bottom, foot)) }
+    }
+
+    // ---- The second display while the game has no text ----
+
+    /** What is dimmed while the game has no text to read: all that a second display has. Null: nothing. */
+    var dims: View? = null
+        set(value) {
+            field = value
+            stir()
+        }
+
+    /** Something else on that display is being read or worked with (a menu): it stays lit. */
+    var covered: () -> Boolean = { false }
+
+    /** That view is dimmed now. */
+    var dimmed = false
+        private set
+
+    private val dimNow = Runnable { if (inUse()) stir() else setDimmed(true) }
+
+    /** Something came to read or the display was touched: it is lit, and dims again after a while without either. */
+    fun stir() {
+        removeCallbacks(dimNow)
+        setDimmed(false)
+        if (desk == null || dims == null || !settings.lowerDim) return
+        postDelayed(dimNow, if (textGone()) DIM_WITHOUT_TEXT_MS else DIM_UNKNOWN_MS)
+    }
+
+    /**
+     * The game shows no text, as far as that can be known: none has come yet, or the last line was
+     * seen to leave the picture. A line whose place was never known may still be there to read,
+     * however long ago it came.
+     */
+    private fun textGone(): Boolean =
+        gameRunning && ReaderSession.onScreen.isEmpty() && (shown == null || shownPlaced)
+
+    private fun inUse(): Boolean = ReaderSession.onScreen.isNotEmpty() || ReaderSession.pausedForReading ||
+        ReadMode.active || lookups.isOpen || coverHeight > 0 || padPointer != -1 || desk?.stream?.scrolledBack == true || covered()
+
+    private fun setDimmed(on: Boolean) {
+        if (dimmed == on) return
+        dimmed = on
+        dims?.let { Motion.dim(it, on) }
+    }
+
+    // ---- WordLink.Side: the word looked up on the other display ----
+
+    override fun linked(line: PresentedLine, range: IntRange?) {
+        screenText.mark(line, range)
+        for ((view, own) in listOf(textView to shown, choicesView to shownChoices)) {
+            view.setHighlight(range?.takeIf { own?.backlogId == line.backlogId })
+        }
+        desk?.stream?.mark(line, range)
+    }
+
+    override fun lookedUpElsewhere() = lookups.close()
 
     /**
      * A lookup in the game's own text: the popup goes right next to the word, above or below
@@ -420,8 +586,9 @@ class ReaderOverlay(
     private fun lookUpInGame(text: PlacedText, character: PlacedText.Glyph, quiet: Boolean = false, maxLength: Int = Int.MAX_VALUE,
                              countAfter: Long = LookupLayer.COUNT_AFTER_MS) {
         lookupInGame = true
+        lookups.takesPad = true
         lookups.lookup(
-            screenText.targetFor(text.presented),
+            WordLink.target(this, text.presented, screenText.targetFor(text.presented)),
             text.presented,
             character.offset,
             LookupLayer.Anchor(
@@ -440,12 +607,71 @@ class ReaderOverlay(
         presented: PresentedLine,
         offset: Int,
         bounds: Rect,
-        quiet: Boolean = false
+        quiet: Boolean = false,
+        overLine: Boolean = desk != null,
+        maxLength: Int = Int.MAX_VALUE,
+        countAfter: Long = LookupLayer.COUNT_AFTER_MS,
+        withPad: Boolean = false,
     ) {
         lookupInGame = false
+        // Tapped on the second display, the word is worked by touch there and the game keeps the controller.
+        lookups.takesPad = !secondary || withPad
         val area = LookupLayer.areaOf(view, lookups)
-        val row = Area(area.left, area.top + bounds.top, area.right, area.top + bounds.bottom)
-        lookups.lookup(view, presented, offset, LookupLayer.Anchor(row, area.left + bounds.left), quiet)
+        // On a display of its own the popup goes over the whole line, never on top of the sentence;
+        // among all lines, beside the word's row, or beside all of a line that the controller walks.
+        val row = when {
+            desk != null && overLine -> Area(0f, height - desk.lineTaken, width.toFloat(), height.toFloat())
+            withPad && area.height <= height * DESK_LINE_PERCENT / 100 -> area
+            else -> Area(area.left, area.top + bounds.top, area.right, area.top + bounds.bottom)
+        }
+        lookups.lookup(WordLink.target(this, presented, view), presented, offset, LookupLayer.Anchor(row, area.left + bounds.left), quiet,
+            maxLength, countAfter)
+    }
+
+    // ---- Lookup mode on the line of a second display ----
+
+    /** The view that shows the line there: the line's own, or its row among all lines; null while it is not laid out. */
+    private fun lineView(): ReaderTextView? {
+        val line = shown ?: return null
+        val stream = desk?.stream?.takeIf { desk.stop == LowerDesk.Stop.STREAM } ?: return textView
+        return stream.viewOf(line)
+    }
+
+    /** That line as Lookup mode walks it; without places while it is not laid out. */
+    private fun lineText(): PlacedText? = shown?.let { lineView()?.placed(it) ?: textView.placed(it) }
+
+    /** Times that a lookup in the line waited for its layout. */
+    private var lineWaits = 0
+
+    /** Looks up the word that Lookup mode is on, in the line: brought into sight first, where the line scrolls. */
+    private fun lookUpInLine(line: PresentedLine, offset: Int, maxLength: Int, countAfter: Long) {
+        val view = lineView()
+        if (view == null || view.isLayoutRequested || view.layout == null) {
+            // A new line, or one scrolled away: it has its place after the next layout.
+            if (view == null) desk?.stream?.toNewest()
+            if (lineWaits++ < LINE_WAITS) postOnAnimation(readLookup)
+            return
+        }
+        lineWaits = 0
+        view.requestRectangleOnScreen(view.boundsOf(offset), true)
+        lookupInPanel(view, line, offset, view.boundsOf(offset), quiet = true, overLine = desk?.stop != LowerDesk.Stop.STREAM,
+            maxLength = maxLength, countAfter = countAfter, withPad = true)
+    }
+
+    /** Frames the word in hand in the line, which draws the frame itself: so it goes with it as that moves. */
+    private fun frameInLine() {
+        val desk = desk ?: return
+        val word = readWords.getOrNull(readIndex)
+        val line = word?.let { readTexts.getOrNull(it.text) }?.presented
+        val range = word?.let { readResizedSpan ?: it.span }?.let { it.first..it.last }?.takeIf { !ReadMode.choicesUp() }
+        textView.cursorRange = range?.takeIf { line?.backlogId == shown?.backlogId }
+        desk.stream?.cursor(line, range)
+    }
+
+    /** The word in hand is another one, or none: it is drawn anew. */
+    private fun readMoved() {
+        frameInLine()
+        invalidate()
     }
 
     private fun buildHandle() {
@@ -478,6 +704,8 @@ class ReaderOverlay(
         super.onAttachedToWindow()
         ReaderSession.addListener(this)
         HoverCursor.attach(this)
+        WordLink.join(this)
+        if (!secondary) corner = java.lang.ref.WeakReference(this)
         if (!secondary) ReadMode.attach(this)
         if (!secondary && width > 0) HoverCursor.setBounds(width, height)
         settings.preferences.registerOnSharedPreferenceChangeListener(this)
@@ -494,8 +722,13 @@ class ReaderOverlay(
         removeCallbacks(hoverLookup)
         removeCallbacks(readLookup)
         removeCallbacks(fadePadHint)
+        removeCallbacks(dimNow)
+        setDimmed(false)
         HoverCursor.detach(this)
-        if (!secondary) ReadMode.detach(this)
+        WordLink.leave(this)
+        desk?.dropStream()
+        if (desk != null) setStrip(false) else if (corner?.get() === this) corner = null
+        if (!secondary) ReadMode.detach(this) else ReadMode.below(this, false)
         cursorOn = false
         ReaderSession.removeListener(this)
         settings.preferences.unregisterOnSharedPreferenceChangeListener(this)
@@ -503,9 +736,17 @@ class ReaderOverlay(
     }
 
     override fun onSharedPreferenceChanged(prefs: SharedPreferences?, key: String?) {
+        if (key == ReaderSettings.KEY_LOWER_LINE || key == ReaderSettings.KEY_LOWER_STREAM) {
+            // The line alone comes or goes: nothing else is read or laid out again as it slides.
+            updateVisibility()
+            return
+        }
+        // Another rule for the panel: what was put away by hand under the one before counts no more.
+        if (key == ReaderSettings.KEY_PANEL_AUTO_HIDE || key == ReaderSettings.KEY_PANEL_ENABLED) userHidden = false
         // No key: the preferences were cleared, which changes all of them.
         if (key == null || key.startsWith("reader_")) {
-            applySettings()
+            // Minus and plus are pressed several times in a row: no hint each time.
+            applySettings(remind = key != ReaderSettings.KEY_FONT_SIZE)
             ReaderSession.onSettingsChanged()
         }
     }
@@ -514,8 +755,10 @@ class ReaderOverlay(
         super.onSizeChanged(w, h, oldw, oldh)
         applySizes()
         if (!secondary) HoverCursor.setBounds(w, h)
-        if (cursorOn && secondary) trackpad = screenText.screenAreas(ScreenLayout.SCREEN_PAD)
+        if (cursorOn && secondary) trackpad = padAreas()
         HoverCursor.refresh()
+        // What tells whether this display is the trackpad has its own size only after this one.
+        if (secondary) post(HoverCursor::refresh)
     }
 
     /** Call when the second screen appears or goes away. */
@@ -537,10 +780,14 @@ class ReaderOverlay(
             lookups.close()
             showLine(presented)
         }
+        if (!presented.line.isChoice || settings.showChoices) desk?.stream?.arrived(presented)
+        stir()
     }
 
     override fun onScreenTextChanged() {
         screenText.refresh()
+        // Lit as text comes back; the time to the dimming begins as the last of it goes.
+        if (dimmed != ReaderSession.onScreen.isEmpty()) stir()
         val line = shown
         if (line != null && !shownPlaced && ReaderSession.placementOf(line) != null) {
             shownPlaced = true
@@ -563,7 +810,7 @@ class ReaderOverlay(
             }
             hover()
         }
-        if (ReadMode.active && !secondary) {
+        if (ReadMode.active && !secondary && ReadMode.reads(this)) {
             rebuildReadWords(fresh)
         }
     }
@@ -598,13 +845,13 @@ class ReaderOverlay(
 
     /** The session or reading-day stats in the top right corner of the main screen. */
     private fun showSession() {
-        val byDay = settings.statsScope == "day"
-        val counters = if (byDay) ReaderSession.todayActivity else session
-        val line = settings.sessionHud && counters != null
+        val said = figures()
         // Paused statistics show as a small mark in the corner, with or without the line.
         val paused = settings.statsPaused
-        val wanted = !secondary && (line || paused)
-        val mark = paused && !secondary
+        desk?.let { return it.figures(said ?: "", paused) }
+        // Once on a device: in the strip over the line while a second display has one.
+        val wanted = !secondary && !stripShown && (said != null || paused)
+        val mark = wanted && paused
         if (mark != pauseShown) {
             pauseShown = mark
             sessionView.setCompoundDrawables(if (mark) pauseIcon else null, null, null, null)
@@ -622,15 +869,18 @@ class ReaderOverlay(
         sessionView.colours = SessionFace.colours
         sessionView.face = sessionFace
         sessionView.textScale = settings.statsScale
-        if (wanted) {
-            val text = if (line) {
-                val dailyGoal = if (settings.statsGoal) settings.dailyGoal else 0
-                val todayChars = if (byDay) -1L else (ReaderSession.todayActivity?.characters ?: counters!!.characters)
-                SessionSummary.format(counters!!, dailyGoal = dailyGoal, todayCharacters = todayChars)
-            } else ""
-            if (sessionView.text.toString() != text) sessionView.text = text
-        }
+        if (wanted && sessionView.text.toString() != (said ?: "")) sessionView.text = said ?: ""
         sessionView.visibility = if (wanted) VISIBLE else GONE
+    }
+
+    /** What the figures say, on whichever display they are; null when they are not shown or there are none yet. */
+    private fun figures(): String? {
+        val byDay = settings.statsScope == "day"
+        val counters = (if (byDay) ReaderSession.todayActivity else session) ?: return null
+        if (!settings.sessionHud) return null
+        val dailyGoal = if (settings.statsGoal) settings.dailyGoal else 0
+        val todayChars = if (byDay) -1L else ReaderSession.todayActivity?.characters ?: counters.characters
+        return SessionSummary.format(counters, dailyGoal = dailyGoal, todayCharacters = todayChars)
     }
 
     /**
@@ -645,6 +895,7 @@ class ReaderOverlay(
 
     override fun onProfileStatus(status: ProfileStatus) {
         gameRunning = status.loaded && status.error.isEmpty()
+        stir()
         showTouchButtons()
         // A game with text to point at has begun, or ended: the second display's trackpad
         // comes and goes with it.
@@ -661,7 +912,8 @@ class ReaderOverlay(
     override fun onCommand(command: ReaderSession.Command) {
         when (command) {
             ReaderSession.Command.TOGGLE_PANEL ->
-                if (holdsPanel() && shown != null) setUserHidden(!userHidden)
+                if (desk != null) settings.lowerLine = !settings.lowerLine
+                else if (holdsPanel() && shown != null) setUserHidden(!userHidden)
             // These work with or without a panel; one overlay answers, the main screen's.
             ReaderSession.Command.SENTENCE_CARD -> if (!secondary) mineSentence(panel)
             ReaderSession.Command.BACKLOG -> if (!secondary) host.openBacklog()
@@ -676,6 +928,7 @@ class ReaderOverlay(
 
     /** True when this overlay, rather than the one on the other screen, shows the panel. */
     private fun holdsPanel(): Boolean {
+        if (desk != null) return true
         if (!settings.panelEnabled) return false
         return when (settings.panelDisplay) {
             ReaderSettings.DISPLAY_PRIMARY -> !secondary
@@ -702,13 +955,14 @@ class ReaderOverlay(
 
     private val placementCheck = Runnable { updateVisibility() }
 
-    private fun applySettings() {
+    private fun applySettings(remind: Boolean = true) {
         settings = ReaderSettings(context)
         screenText.active = settings.screenText
         // The second display of a device with two is the trackpad, never played on.
         screenText.touchPlay = settings.touchPlay && !secondary
         screenText.touchMode = { ReaderCatalog.touch(context, ReaderSession.gameKey) }
         screenText.besideWordsIsGames = { gameHasMouse && !lookups.isOpen }
+        screenText.answersTakeClicks = { answersTakeClicks && HoverCursor.gameMouse != null }
         showTouchButtons()
         screenText.outline = settings.screenTextOutline
         screenText.markStyle = settings.wordMark
@@ -717,7 +971,7 @@ class ReaderOverlay(
         ReaderTextView.markColour = settings.wordMarkColour
         val top = settings.panelPosition == ReaderSettings.POSITION_TOP
         val edge = if (top) Gravity.TOP else Gravity.BOTTOM
-        (panel.layoutParams as LayoutParams).apply {
+        if (desk == null) (panel.layoutParams as LayoutParams).apply {
             gravity = edge or Gravity.CENTER_HORIZONTAL
             // Over the game: a band across the whole edge. On a second display: a card.
             val margin = if (secondary) dp(6f) else 0
@@ -728,11 +982,12 @@ class ReaderOverlay(
             val margin = dp(10f)
             setMargins(margin, margin, margin, margin)
         }
-        panel.background = GradientDrawable().apply {
+        if (desk == null) panel.background = GradientDrawable().apply {
             val alpha = settings.panelOpacityPercent * 255 / 100
             setColor((ReaderStyle.PANEL_BACKGROUND and 0x00FFFFFF) or (alpha shl 24))
             cornerRadius = if (secondary) dp(10f).toFloat() else 0f
         }
+        if (desk != null) panel.setPadding(dp(18f), dp(6f), dp(18f), dp(6f))
         if (!secondary) panel.setPadding(dp(28f), dp(12f), dp(12f), dp(12f))
         textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, settings.fontSizeSp.toFloat())
         choicesView.setTextSize(TypedValue.COMPLEX_UNIT_SP, settings.fontSizeSp * 0.85f)
@@ -743,9 +998,12 @@ class ReaderOverlay(
         shown?.let { showLine(it) }
         choices?.let { showChoices(it) }
         if (scrolled > 0) textScroll.post { textScroll.scrollTo(0, scrolled) }
+        desk?.stream?.restyle()
+        desk?.sizes(smaller = settings.fontSizeSp > ReaderSettings.FONT_SIZES.first, larger = settings.fontSizeSp < ReaderSettings.FONT_SIZES.last)
         updateVisibility()
         showSession()
-        showPadHint(remind = true)
+        if (remind) showPadHint(remind = true)
+        stir()
         cursorFrame = settings.cursorFrame
         hoverDelay = settings.hoverDelayMs.toLong()
         cursorHome = settings.cursorHome
@@ -754,6 +1012,16 @@ class ReaderOverlay(
 
     private fun applySizes() {
         if (height == 0) return
+        if (desk != null) {
+            // Room for two rows with their readings from the start: most lines then come and go
+            // without the trackpad's edge moving.
+            val row = (textView.textSize * 1.75f).toInt()
+            // Text of the largest sizes scrolls instead, so that there is always a trackpad.
+            val most = height * DESK_LINE_PERCENT / 100
+            column.minimumHeight = minOf(2 * row, most)
+            textScroll.maxHeight = most
+            return
+        }
         // The cap is for the whole panel: take off the button row (over the game, the speaker's) and the panel's padding.
         val chrome = (if (secondary) dp(buttonDp) else dp(22f)) + panel.paddingTop + panel.paddingBottom
         // On the second display, the trackpad's, the line is the thing to read there and the app's
@@ -763,6 +1031,7 @@ class ReaderOverlay(
     }
 
     private fun updateVisibility() {
+        if (desk != null) return showDesk(desk)
         val active = holdsPanel() && shown != null && panelNeeded()
         panel.visibility = if (active && !userHidden) VISIBLE else GONE
         if (panel.visibility != VISIBLE) closePanelMenu()
@@ -771,6 +1040,38 @@ class ReaderOverlay(
         // text stays.
         if ((!active || userHidden) && !lookupInGame) lookups.close()
     }
+
+    /**
+     * The one rule for the line on a second display: it is there while the setting has it
+     * ([ReaderSettings.lowerLine]) and a line has come, with all before it where
+     * [ReaderSettings.lowerStream] has them. Its strip is there as long as the trackpad is.
+     */
+    private fun showDesk(desk: LowerDesk) {
+        val line = shown
+        desk.shown = cursorOn && isSecondDisplay()
+        setStrip(desk.shown)
+        desk.hasLine = line != null
+        val before = desk.stop
+        desk.setStop(
+            when {
+                !settings.lowerLine || line == null -> LowerDesk.Stop.FOLDED
+                settings.lowerStream -> LowerDesk.Stop.STREAM
+                else -> LowerDesk.Stop.LINE
+            },
+            glide = true,
+        )
+        if (!desk.open && !lookupInGame) lookups.close()
+        offerLine(desk)
+        if (before != desk.stop && ReadMode.active && ReadMode.reads(this)) {
+            // The same word, where it is now.
+            lookups.close()
+            rebuildReadWords(resetPosition = false)
+        }
+    }
+
+    /** Lookup mode works on the line here while the setting says so and the line is in sight. */
+    private fun offerLine(desk: LowerDesk) =
+        ReadMode.below(this, settings.readLower && desk.shown && desk.open && coverHeight == 0 && shown?.line?.isChoice == false)
 
     private fun setUserHidden(hidden: Boolean) {
         userHidden = hidden
@@ -789,15 +1090,18 @@ class ReaderOverlay(
         choicesView.visibility = GONE
         val line = presented.line
         speakerView.text = line.speaker
+        if (desk != null) speakerView.visibility = if (line.speaker.isEmpty()) GONE else VISIBLE
         textView.setTextColor(
-            if (settings.rereadColour && presented.accounting.reread) ReaderStyle.TEXT_REREAD else ReaderStyle.TEXT
+            if (settings.rereadColour && presented.accounting.reread) desk?.look?.muted ?: ReaderStyle.TEXT_REREAD else ink
         )
         // Large on a second display that has nothing else to show: the line is read there.
-        val size = if (secondary && line.isFromPicture) settings.fontSizeSp * FROM_PICTURE_SCALE else settings.fontSizeSp.toFloat()
+        val size = if (desk != null || secondary && line.isFromPicture) settings.fontSizeSp * LOWER_SCALE else settings.fontSizeSp.toFloat()
         textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+        val fresh = readTexts.firstOrNull()?.presented?.backlogId != presented.backlogId
         textView.setLine(line.text, line.ruby, settings.showFurigana)
         textScroll.scrollTo(0, 0)
         updateVisibility()
+        if (secondary && ReadMode.active && ReadMode.reads(this)) rebuildReadWords(resetPosition = fresh)
     }
 
     private fun showChoices(presented: PresentedLine) {
@@ -812,6 +1116,7 @@ class ReaderOverlay(
             textView.setLine("", emptyList(), false)
         }
         updateVisibility()
+        frameInLine()
     }
 
     // ---- The cursor ----
@@ -996,7 +1301,7 @@ class ReaderOverlay(
             if (on) {
                 screenText.refresh()
                 trackpad = when {
-                    !HoverCursor.everywhere -> screenText.screenAreas(ScreenLayout.SCREEN_PAD)
+                    !HoverCursor.everywhere -> padAreas()
                     secondary -> emptyList()
                     else -> listOf(Area(0f, 0f, width.toFloat(), height.toFloat()))
                 }
@@ -1012,6 +1317,7 @@ class ReaderOverlay(
                 hovered = null
                 resting = null
             }
+            desk?.let { showDesk(it) }
             showPadHint(remind = false)
             invalidate()
         } else if (on && !placing && !pointed && (HoverCursor.x != restX || HoverCursor.y != restY)) {
@@ -1073,14 +1379,12 @@ class ReaderOverlay(
     }
 
     /**
-     * A click of the game's mouse where the cursor is: the button is held for a few frames, as a
+     * A click of the game's mouse, where the cursor is or at ([x], [y]): the button is held for a few frames, as a
      * game reads its buttons once a frame and misses a press shorter than that. An open popup
      * closes, as the game goes on under it.
      */
-    private fun clickGame(mouse: HoverCursor.GameMouse, right: Boolean) {
+    private fun clickGame(mouse: HoverCursor.GameMouse, right: Boolean, x: Float = HoverCursor.x, y: Float = HoverCursor.y) {
         if (lookups.isOpen) lookups.close()
-        val x = HoverCursor.x
-        val y = HoverCursor.y
         mouse.button(right, true, x, y)
         postDelayed({ mouse.button(right, false, x, y) }, MOUSE_PRESS_MS)
     }
@@ -1134,7 +1438,7 @@ class ReaderOverlay(
 
     /** True while the cursor at ([x], [y]), over [target], is the open popup's ([PlacedText.keptByPopup]). */
     private fun keptByPopup(x: Float, y: Float, target: Hover?): Boolean {
-        if (!cursorOn) return false
+        if (!cursorOn || secondary) return false // the cursor's place is on the game's display
         val popup = lookups.popupArea() ?: return false
         if (popup.contains(x, y)) return true
         val row = lookups.wordRow ?: return false
@@ -1183,7 +1487,7 @@ class ReaderOverlay(
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             // The line's panel and an open popup on the trackpad's display are tapped as themselves:
             // a word of the line looked up there, the popup's buttons pressed; the rest is the pad.
-            val reader = panel.visibility == VISIBLE && LookupLayer.areaOf(panel, this).contains(event.x, event.y) ||
+            val reader = desk == null && panel.visibility == VISIBLE && LookupLayer.areaOf(panel, this).contains(event.x, event.y) ||
                 lookups.popupContains(event.x - lookups.left, event.y - lookups.top)
             padArea = if (HoverCursor.active && !reader) trackpad.firstOrNull { it.contains(event.x, event.y) } else null
             padPointer = -1
@@ -1236,7 +1540,11 @@ class ReaderOverlay(
                 if (event.getPointerId(event.actionIndex) == padPointer) padLifted = true
 
             MotionEvent.ACTION_UP -> {
-                if (padTwoFingers) {
+                val tap = !padMoved && !padLifted && event.eventTime - padDownTime < TAP_MS
+                if (tap && !padTwoFingers && desk != null && lookups.isOpen) {
+                    // A tap beside the popup of a word of the line puts it away, as over the game.
+                    lookups.close()
+                } else if (padTwoFingers) {
                     if (!padMoved && event.eventTime - padDownTime < TAP_MS && HoverCursor.active) {
                         HoverCursor.moveBy(padCursorX - HoverCursor.x, padCursorY - HoverCursor.y)
                         HoverCursor.rightClick()
@@ -1301,6 +1609,16 @@ class ReaderOverlay(
      * to dim: it lights up a little instead, with an edge.
      */
     private fun drawPad(canvas: Canvas, area: Area) {
+        desk?.let {
+            // Over the line it is a field of the app's own, from edge to edge.
+            padPaint.style = Paint.Style.FILL
+            padPaint.color = it.look.raised
+            canvas.drawRect(area.left, area.top, area.right, area.bottom, padPaint)
+            if (padPointer != -1 && !padLifted) {
+                ConsoleLook.drawPointer(canvas, cursorPaint, padX, padY, maxOf(dp(44f).toFloat(), height / 9f))
+            }
+            return
+        }
         val inset = dp(10f).toFloat()
         val corner = dp(22f).toFloat()
         padRect.set(area.left + inset, area.top + inset, area.right - inset, area.bottom - inset)
@@ -1382,17 +1700,21 @@ class ReaderOverlay(
     private var readLanded = false
 
     private val readLookup = Runnable {
-        if (!ReadMode.active || ReadMode.choicesUp()) return@Runnable
+        if (!ReadMode.active || !ReadMode.reads(this) || ReadMode.choicesUp()) return@Runnable
         refreshReadTexts()
         val word = readWords.getOrNull(readIndex) ?: return@Runnable
         val text = readTexts.getOrNull(word.text) ?: return@Runnable
         val span = readResizedSpan ?: word.span
         val glyph = text.characters.firstOrNull { it.offset >= span.first } ?: return@Runnable
-        lookUpInGame(text, glyph, quiet = true, maxLength = span.last - span.first + 1,
-            countAfter = if (readLanded) LookupLayer.COUNT_ON_USE else LookupLayer.COUNT_STEPPED_AFTER_MS)
+        val length = span.last - span.first + 1
+        val countAfter = if (readLanded) LookupLayer.COUNT_ON_USE else LookupLayer.COUNT_STEPPED_AFTER_MS
+        if (secondary) lookUpInLine(text.presented, glyph.offset, length, countAfter)
+        else lookUpInGame(text, glyph, quiet = true, maxLength = length, countAfter = countAfter)
     }
 
-    override fun hasReadableText(): Boolean = screenText.texts.isNotEmpty()
+    /** The line stays below after its text has left the game's picture; the game then has the controller all the same. */
+    override fun hasReadableText(): Boolean =
+        if (secondary) shown?.line?.text?.isNotEmpty() == true && !textGone() else screenText.texts.isNotEmpty()
 
     /**
      * Where the texts lookup mode walks are drawn now. The game's picture may have moved since
@@ -1401,6 +1723,13 @@ class ReaderOverlay(
      * The words stay as they are: the same lines, only placed again.
      */
     private fun refreshReadTexts() {
+        if (secondary) {
+            val line = lineText() ?: return
+            if (readTexts.singleOrNull()?.presented?.backlogId != line.presented.backlogId) return
+            readTexts = listOf(line)
+            readWords = readWords.map { it.copy(place = line.marks(it.span.first..it.span.last).firstOrNull()) }
+            return
+        }
         screenText.refresh()
         val now = screenText.texts
         if (now.size == readTexts.size && now.indices.all { now[it].presented === readTexts[it].presented }) {
@@ -1416,13 +1745,13 @@ class ReaderOverlay(
     }
 
     override fun onReadModeChanged() {
-        if (secondary) return
         // The popup's tab marks: L2 and R2 in lookup mode, L1 and R1 outside it.
         lookups.padNamesChanged()
-        val started = ReadMode.active && !readModeWasOn
-        readModeWasOn = ReadMode.active
+        val reading = ReadMode.active && ReadMode.reads(this)
+        val started = reading && !readModeWasOn
+        readModeWasOn = reading
         if (ReadMode.inPopup) lookups.countLookup()
-        if (ReadMode.active) {
+        if (reading) {
             // Only a new start lands on the line's first word; into the popup and back keeps the word in hand.
             if (started) {
                 cancelHover()
@@ -1437,12 +1766,13 @@ class ReaderOverlay(
             readResizedSpan = null
             lookups.close()
         }
-        invalidate()
+        readMoved()
     }
 
     override fun onReadKey(key: ReadMode.Key): Boolean {
-        if (secondary || !ReadMode.active) return false
+        if (!ReadMode.active) return false
         readLanded = false
+        if (secondary) refreshReadTexts() // the line may have been laid out, sized or scrolled since
         when (key) {
             ReadMode.Key.LEFT, ReadMode.Key.RIGHT, ReadMode.Key.UP, ReadMode.Key.DOWN -> {
                 if (readWords.isEmpty()) return false
@@ -1488,7 +1818,7 @@ class ReaderOverlay(
                     readResizedSpan = resized
                     scheduleReadLookup()
                     splitAfterResized(word.text, resized)
-                    invalidate()
+                    readMoved()
                 }
                 return true
             }
@@ -1501,7 +1831,7 @@ class ReaderOverlay(
     }
 
     override fun onReadScroll(dy: Int) {
-        if (!secondary && ReadMode.active && lookups.isOpen) {
+        if (ReadMode.active && lookups.isOpen) {
             lookups.scrollBy(dy)
         }
     }
@@ -1511,11 +1841,12 @@ class ReaderOverlay(
         readIndex = index
         readResizedSpan = null
         scheduleReadLookup()
-        invalidate()
+        readMoved()
     }
 
     private fun scheduleReadLookup() {
         removeCallbacks(readLookup)
+        lineWaits = 0
         post(readLookup) // Coalesce steps in one event loop without a pointer dwell.
     }
 
@@ -1571,25 +1902,31 @@ class ReaderOverlay(
                     .takeIf { it >= 0 } ?: readWords.indexOf(resized)
                 readResizedSpan = null
                 if (readWords[readIndex].span != shown) scheduleReadLookup()
-                invalidate()
+                readMoved()
             }
         }
     }
 
     private fun rebuildReadWords(resetPosition: Boolean) {
         // The picture may have moved since the texts were last placed, as before a tap.
-        screenText.refresh()
-        val texts = screenText.texts.toList()
+        if (!secondary) screenText.refresh()
+        val texts = if (secondary) listOfNotNull(lineText()) else screenText.texts.toList()
         val token = ++readBuildToken
         if (texts.isEmpty()) {
             readTexts = emptyList()
             readWords = emptyList()
             readIndex = -1
             readResizedSpan = null
-            invalidate()
+            readMoved()
             return
         }
         val prevWord = if (!resetPosition) readWords.getOrNull(readIndex) else null
+        if (secondary && resetPosition) {
+            // The line's view has the new line already: a step before its words are known is not one in the old line.
+            readWords = emptyList()
+            readIndex = -1
+            readResizedSpan = null
+        }
         val prevId = prevWord?.let { readTexts.getOrNull(it.text)?.presented?.backlogId }
         val prevOffset = prevWord?.span?.first ?: -1
         val store = DictionaryStore.get(context)
@@ -1604,7 +1941,7 @@ class ReaderOverlay(
                 if (token != readBuildToken) return@execute
             }
             post {
-                if (token != readBuildToken || !ReadMode.active) return@post
+                if (token != readBuildToken || !ReadMode.active || !ReadMode.reads(this)) return@post
                 readTexts = texts
                 readWords = built
                 readResizedSpan = null
@@ -1616,7 +1953,7 @@ class ReaderOverlay(
                 if (readIndex in built.indices && !ReadMode.choicesUp()) {
                     scheduleReadLookup()
                 }
-                invalidate()
+                readMoved()
             }
         }
     }
@@ -1694,22 +2031,8 @@ class ReaderOverlay(
             val placed = word?.let { readTexts.getOrNull(it.text) }
             if (word != null && placed != null) {
                 val span = readResizedSpan ?: word.span
-                val marks = placed.marks(span.first..span.last)
-                val edge = dp(1.5f).toFloat().coerceAtLeast(1f)
-                val line = dp(2.5f).toFloat()
-                val pad = dp(2f).toFloat()
-                val corner = dp(4f).toFloat()
-                cursorPaint.style = Paint.Style.STROKE
-                for (rect in marks) {
-                    for (pass in 0..1) {
-                        cursorPaint.color = if (pass == 0) ReaderStyle.CURSOR_EDGE else ReaderStyle.CURSOR
-                        cursorPaint.strokeWidth = if (pass == 0) line + 2 * edge else line
-                        canvas.drawRoundRect(
-                            rect.left - pad, rect.top - pad, rect.right + pad, rect.bottom + pad,
-                            corner, corner, cursorPaint,
-                        )
-                    }
-                }
+                ReadCursor.draw(canvas, cursorPaint, placed.marks(span.first..span.last).map { RectF(it.left, it.top, it.right, it.bottom) },
+                    resources.displayMetrics.density)
             }
         }
         // Top-left status badge.
@@ -1843,36 +2166,58 @@ class ReaderOverlay(
         return true
     }
 
-    private fun showMenu(anchor: View) {
+    private fun showMenu() {
         val said = listOf<Pair<Int, () -> Unit>>(
             R.string.reader_copy_line to { copyLine() },
             R.string.reader_panel_hide to { settings.preferences.edit().putBoolean(ReaderSettings.KEY_PANEL_ENABLED, false).apply() },
             R.string.reader_panel_settings to { host.openPanelSettings() },
         )
-        val activity = runCatching { SheetBuilder.activityOf(context) }.getOrNull()
-        if (activity != null) {
-            val sheet = ReaderSheet(activity, context.getString(R.string.reader_section_text_panel))
-            for ((name, act) in said) sheet.row(context.getString(name)) { act() }
-            sheet.show()
-            return
-        }
-        // On a second display the panel's window is no activity's: a menu at the button.
-        val menu = PopupMenu(context, anchor)
-        for ((name, act) in said) menu.menu.add(name).setOnMenuItemClickListener { act(); true }
-        menu.show()
+        val sheet = ReaderSheet(SheetBuilder.hostOf(context) ?: return, context.getString(R.string.reader_section_text_panel))
+        for ((name, act) in said) sheet.row(context.getString(name)) { act() }
+        sheet.show()
     }
 
     private fun dp(value: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
 
     private companion object {
+        /** The strip over the line on a second display is there, with the session's figures in it. */
+        private var stripShown = false
+        /** The overlay of the game's display, which has the figures while the strip is not there. */
+        private var corner: java.lang.ref.WeakReference<ReaderOverlay>? = null
+
+        private fun setStrip(shown: Boolean) {
+            if (stripShown == shown) return
+            stripShown = shown
+            corner?.get()?.showSession()
+        }
+
         /** Spellings kept while Lookup mode is on, a few megabytes. */
         private const val MAX_READ_METAS = 6000
         /** How far a push of the left stick scrolls a popup whose page has no entries to go between. */
         private const val ENTRY_SCROLL = 104
 
-        /** How much larger a line read from the picture is drawn on a second display. */
-        private const val FROM_PICTURE_SCALE = 1.4f
+        /** How much larger a line is drawn on a second display, where it is the thing to read. */
+        private const val LOWER_SCALE = 1.4f
+
+        /** How much a press of minus or plus on a second display changes the text size, in sp. */
+        private const val SIZE_STEP = 2
+
+        /** The lines before it, where the display shows them all: a little smaller than the newest. */
+        private const val STREAM_SCALE = 1.15f
+
+        private const val MARK_ROOM_DP = 4f
+
+        /** A second display is dimmed this long after the game's last text went, and this long after a touch or a
+         * line where it cannot be known whether the text is still there. */
+        private const val DIM_WITHOUT_TEXT_MS = 8000L
+        private const val DIM_UNKNOWN_MS = 60_000L
+
+        /** At most this much of a second display is the line's, on one that shows no game. */
+        private const val DESK_LINE_PERCENT = 42
+
+        /** Frames that a lookup in the line waits at most for the line to be laid out: about half a second. */
+        private const val LINE_WAITS = 30
 
         /** At least this much of the second display may be the line's panel (applySizes). */
         private const val SECOND_PANEL_PERCENT = 55

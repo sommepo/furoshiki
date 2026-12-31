@@ -276,6 +276,15 @@ class LookupLayer(
 
     val isOpen: Boolean get() = popup.visibility == VISIBLE
 
+    /**
+     * Whether the popup has the controller while it is open ([PopupKeys]). False for one opened by
+     * touch on a second display: the buttons stay with the game on the first.
+     */
+    var takesPad = true
+
+    /** [takesPad], or Lookup mode went into the popup. */
+    val hasPad: Boolean get() = takesPad || org.readers.app.reader.cursor.ReadMode.inPopup
+
     /** True where the open popup is, in this layer's coordinates. */
     fun popupContains(x: Float, y: Float): Boolean =
         isOpen && x >= popup.left && x < popup.right && y >= popup.top && y < popup.bottom
@@ -336,6 +345,17 @@ class LookupLayer(
     }
 
     /**
+     * The popup is on a display that shows no game: there is no picture to leave in sight, so it
+     * may be taller than the setting for the one over the game says, nothing shows through it, and its
+     * card buttons are as big as a thumb wants them.
+     */
+    var ownDisplay = false
+        set(value) {
+            field = value
+            popup.thumbs = value
+        }
+
+    /**
      * Puts the popup beside its anchor: above the text if it fits there, else below, else on
      * the side with more room and only as tall as that room. It is as wide as it may be for words
      * found, and only as tall as its content.
@@ -362,7 +382,7 @@ class LookupLayer(
         // never so short that the definition's first lines are out of sight.
         val toEntry = settings.popupFitEntry && popup.isPage
         popup.fitEntry = toEntry && !fillRoom
-        val share = if (toEntry) ReaderSettings.POPUP_FIT_LIMIT_PERCENT else settings.popupHeightPercent
+        val share = maxOf(if (ownDisplay) OWN_DISPLAY_PERCENT else 0, if (toEntry) ReaderSettings.POPUP_FIT_LIMIT_PERCENT else settings.popupHeightPercent)
         measure(if (fillRoom) maxOf(above, below) else minOf(maxOf(height * share / 100, popup.needHeight), maxOf(above, below)))
         val goesAbove = popup.measuredHeight <= above || above >= below
         popup.anchorAbove = goesAbove
@@ -644,9 +664,10 @@ class LookupLayer(
                 popup.dictionaryKinds = settings.dictionaryKinds
                 popup.dictionaryCss = settings.dictionaryCss.let { css -> css.keys().asSequence().associateWith { css.optString(it) } }
                 // Marked with the controller's buttons only while a controller is the input.
-                popup.pad = PopupKeys.padInUse
+                popup.pad = PopupKeys.padInUse && hasPad
                 popup.look = settings.popupLook.apply {
                     if (!nameCards) put("cards", false)
+                    if (ownDisplay) put("opacity", 100)
                     // The height follows the entry scrolled to (popup.js, settled) where it fits the entry.
                     put("fit", settings.popupFitEntry && !fillRoom)
                 }
@@ -894,7 +915,7 @@ class LookupLayer(
             }
         }
         if (ReaderSession.gameKey.isEmpty()) { open(); return }
-        val activity = runCatching { SheetBuilder.activityOf(context) }.getOrNull() ?: return open()
+        val activity = SheetBuilder.hostOf(context) ?: return open()
         ReaderSheet.ask(activity, context.getString(R.string.reader_open_address), address, context.getString(R.string.reader_open_address_yes)) { open() }.show()
     }
 
@@ -905,11 +926,12 @@ class LookupLayer(
 
     /** The controller became the input, or touch did: the open popup's marks follow. */
     fun padChanged(pad: Boolean) {
-        popup.pad = pad
+        popup.pad = pad && hasPad
     }
 
     /** Lookup mode went into the popup, or back to the text. */
     fun insideChanged(inside: Boolean) {
+        padChanged(PopupKeys.padInUse)
         popup.insideChanged(inside)
     }
 
@@ -1032,6 +1054,9 @@ class LookupLayer(
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
 
     companion object {
+        /** How much of a display of its own the popup may always have. */
+        private const val OWN_DISPLAY_PERCENT = 60
+
         /** Headwords whose definitions are read before the popup shows; the others' just after. */
         const val READ_FIRST = 3
 

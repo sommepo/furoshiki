@@ -16,9 +16,10 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * The Vulkan drivers a user installs for the PlayStation 2 (ARMSX2) and the Vita (Vita3K): packages
- * in adrenotools' format, a zip with a driver's library and its `meta.json`. They come from the
- * GitHub releases of the projects in [SOURCES], which are those of ARMSX2's own app, or from a file.
+ * The Vulkan drivers a user installs for the PlayStation 2 (ARMSX2), the Vita (Vita3K) and any core
+ * installed from a file that has adrenotools' hooks beside it ([takes]): packages in adrenotools'
+ * format, a zip with a driver's library and its `meta.json`. They come from the GitHub releases of
+ * the projects in [SOURCES], which are those of ARMSX2's own app, or from a file.
  *
  * Each is unpacked into `files/gpu_drivers/<id>/`: Android loads no library from shared storage. The
  * consoles share the installed ones. Which one is used is a play setting ([setting]), for a console
@@ -116,15 +117,17 @@ object GpuDrivers {
     private val MALISX2 = Source("malisx2", "ARMSX2 MaliSX2", "bmdhacks/malisx2", Family.MALI)
     private val ARMSX2_TURNIP = Source("armsx2-turnip", "ARMSX2 Turnip", "bmdhacks/armsx2-turnip", Family.ADRENO)
     private val KIMCHI = Source("kimchi", "KIMCHI AdrenoTools", "K11MCH1/AdrenoToolsDrivers", Family.ADRENO)
+    private val PURPLE = Source("purple", "Mr. Purple Turnip", "MrPurple666/purple-turnip", Family.ADRENO)
+    private val GAMEHUB = Source("gamehub", "GameHub Adreno 8xx", "crueter/GameHub-8Elite-Drivers", Family.ADRENO)
     private val STEVEN = Source("stevenmxz", "StevenMXZ Adreno Tools", "StevenMXZ/Adreno-Tools-Drivers", Family.ADRENO)
 
     val SOURCES = listOf(
         MALISX2,
         ARMSX2_TURNIP,
         KIMCHI,
-        Source("purple", "Mr. Purple Turnip", "MrPurple666/purple-turnip", Family.ADRENO),
+        PURPLE,
         STEVEN,
-        Source("gamehub", "GameHub Adreno 8xx", "crueter/GameHub-8Elite-Drivers", Family.ADRENO),
+        GAMEHUB,
         Source("freedreno", "PojavLauncher freedreno", "PojavLauncherTeam/freedreno-builder", Family.ADRENO),
         Source("exynostools", "ExynosTools", "WearyConcern1165/ExynosTools", Family.XCLIPSE),
         Source("mdiex", "MdiEx", "avavo/MdiEx", Family.XCLIPSE),
@@ -154,8 +157,26 @@ object GpuDrivers {
     fun opens(gpu: Gpu, console: String): Boolean = console != VITA || gpu.family != Family.MALI
 
     /** The emulator's own recommendation for [gpu], or null where the system's driver is the one to use. */
-    fun recommended(gpu: Gpu, console: String): Source? =
-        if (console == VITA) KIMCHI.takeIf { gpu.family == Family.ADRENO } else recommendedByArmsx2(gpu)
+    fun recommended(gpu: Gpu, console: String): Source? = when (console) {
+        VITA -> KIMCHI.takeIf { gpu.family == Family.ADRENO }
+        PS2 -> recommendedByArmsx2(gpu)
+        else -> recommendedForOthers(gpu)?.first
+    }
+
+    /** What the name of the recommended release has in it, or empty where any release of [recommended] will do. */
+    fun recommendedRelease(gpu: Gpu, console: String): String =
+        if (console in CONSOLES) "" else recommendedForOthers(gpu)?.second.orEmpty()
+
+    /** For a core installed from a file: the source, and the release where one is known to work better than the newest. */
+    private fun recommendedForOthers(gpu: Gpu): Pair<Source, String>? = when {
+        gpu.family != Family.ADRENO -> null
+        gpu.model in 600..639 -> PURPLE to "EOL-24.3.4"
+        gpu.model in 640..699 -> PURPLE to "T19"
+        gpu.model in 700..710 -> KIMCHI to "25.2.0_r5"
+        gpu.model in 711..799 -> PURPLE to "T23"
+        gpu.model in 800..899 -> GAMEHUB to ""
+        else -> KIMCHI to ""
+    }
 
     private fun recommendedByArmsx2(gpu: Gpu): Source? = when (gpu.family) {
         Family.MALI -> MALISX2.takeIf { gpu.model in MALISX2_MODELS }
@@ -342,18 +363,28 @@ object GpuDrivers {
         return using(if (game.isEmpty()) "" else kept.raw(key, console, game), kept.raw(key, console), installed(context))
     }
 
-    /** Whether [console]'s installed core opens drivers here: it has the hooks for it in its own folder. */
-    fun supported(context: Context, console: String): Boolean {
-        val core = Places.CORES[console]?.takeIf { console in CONSOLES } ?: return false
-        return File(File(Places.corePath(context, core)).parentFile, "libhook_impl.so").isFile && opens(Gpu(gpuName()), console)
+    private fun hasHooks(context: Context, console: String): Boolean {
+        val core = Places.CORES[console] ?: return false
+        return File(File(Places.corePath(context, core)).parentFile, "libhook_impl.so").isFile
     }
+
+    /** Whether [console]'s core is handed a driver: the two that always take one, or a core from a file that brings the hooks. */
+    fun takes(context: Context, console: String): Boolean =
+        console in CONSOLES || (Places.extraCore(console) != null && hasHooks(context, console))
+
+    /** Whether [console]'s installed core opens drivers here: it has the hooks for it in its own folder. */
+    fun supported(context: Context, console: String): Boolean =
+        takes(context, console) && hasHooks(context, console) && opens(Gpu(gpuName()), console)
 
     /** Hands a starting game's driver to the core; its variables go into this process, which plays only that game. */
     fun start(context: Context, console: String, game: String) {
         val driver = using(context, console, game)
-        GameNative.applySetting(setting(console), driver?.library?.path.orEmpty())
-        if (driver == null) return
         val kept = Places.playSettings(context)
+        val key = setting(console)
+        // A core with drivers of its own lists them as this setting, and is told which of them was chosen.
+        val own = if (Places.coreSettings(context, console).any { it.key == key }) kept.raw(key, console, game).ifEmpty { kept.raw(key, console) } else ""
+        GameNative.applySetting(key, driver?.library?.path ?: own)
+        if (driver == null) return
         for ((name, value) in variables(kept.raw(settingVariables(console), console), kept.raw(settingHint(console), console) == "1")) {
             runCatching { android.system.Os.setenv(name, value, true) }
         }
@@ -394,6 +425,7 @@ object GpuDrivers {
             .put("shared", using(context, console, "")?.name.orEmpty())
             .put("installed", JSONArray(all.map { JSONObject().put("id", it.id).put("name", it.name) }))
             .put("recommended", recommended(gpu, console)?.id.orEmpty())
+            .put("release", recommendedRelease(gpu, console))
             .put("sources", JSONArray(sourcesFor(gpu, console).map { JSONObject().put("id", it.id).put("name", it.name) }))
             .put("hint", kept.raw(settingHint(console), console) == "1")
             .put("variables", kept.raw(settingVariables(console), console))

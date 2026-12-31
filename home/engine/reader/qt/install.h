@@ -44,6 +44,8 @@ void GamePicture(std::function<void(const QImage& frame, const QRectF& where)> d
 /// The pointer over the game, in the screen widget's own units, before the game hears of it.
 /// True when the reader keeps it.
 bool PointerPress(float x, float y, bool left_button);
+/// A press the reader did not take, on its way to the game.
+void GamePress(float x, float y);
 bool PointerMove(float x, float y);
 bool PointerRelease(float x, float y);
 /// A key pressed with Ctrl held (its letter, small: 'g'). True when it is one of the reader's:
@@ -63,6 +65,9 @@ void Notify(const QString& text);
 /// Does an action of the settings (reader_backlog, furoshiki_guide...): a button's the
 /// controller map gives one.
 void RunAction(const QString& name);
+/// The same for an action that lasts while its button is held: true when `name` is one, and then
+/// the button's release is to be told too.
+bool HoldAction(const QString& name, bool down);
 /// The lookups over the game's own text (the reader's popup there), or none before Install.
 [[nodiscard]] class LookupFlow* GameLookups();
 /// The reader over the game (reading with the controller's d-pad is its), or none before Install.

@@ -46,6 +46,7 @@ object PspLook : ConsoleLook.Look {
             val area = RectF(bounds)
             val one = max(1f, density)
             paint.style = Paint.Style.FILL
+            paint.color = argb(255, 0, 0, 0) // else the last stroke of the drawing before thins it
             paint.shader = LinearGradient(
                 area.left, area.top, area.right, area.bottom,
                 intArrayOf(argb(255, 40, 110, 200), argb(255, 20, 50, 130), argb(255, 60, 140, 220)),

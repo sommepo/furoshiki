@@ -1132,6 +1132,11 @@ std::function<void()>& DictionaryPages() {
     return open;
 }
 
+std::function<void(const QString& game, qint64 line)>& BacklogAtLine() {
+    static std::function<void(const QString&, qint64)> open;
+    return open;
+}
+
 std::function<void()>& BacklogPage() {
     static std::function<void()> open;
     return open;

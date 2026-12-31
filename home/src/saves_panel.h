@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <QWidget>
 #include "dictionary_panel.h"
+#include "filter_menu.h"
 #include "state_trash.h"
 
 class QLineEdit;
@@ -101,6 +102,11 @@ public:
     /// What the scenes that cards link to take on the disk, and the most they may. Asked on a worker thread.
     std::function<qint64()> scene_bytes;
     qint64 scene_limit{};
+    /// The same for the states kept at a game's choices, and whether they are kept.
+    std::function<qint64()> choice_bytes;
+    qint64 choice_limit{};
+    std::function<bool()> choices_on;
+    std::function<void(bool on)> set_choices_on;
     /// Chooses the folder a console's games keep their saves in (the foot's SAVE FOLDER…).
     std::function<void(const QString& console)> choose_folder;
 
@@ -198,7 +204,7 @@ private:
     /// What the consoles' folders hold: read on a worker thread (Reload), nothing of the page touched.
     struct Read {
         QList<Row> states, saves;
-        qint64 scenes{};
+        qint64 scenes{}, choices{};
     };
     [[nodiscard]] static Read ReadFolders(const QList<Console>& known, const GameIndex& index);
     void Apply(Read read);
@@ -210,11 +216,13 @@ private:
     int tab{States};
     QList<Row> states, saves, synced;
     qint64 scenes{}; ///< what the scenes of cards take, 0 without any
+    qint64 choices{}; ///< what the states kept at choices take
     QList<int> shown;
     QSet<QString> marked;
     QString current;
     QString anchor;
     QString console; ///< the console filter's key, empty for all
+    FilterMenu menu; ///< chooses it
     SyncFilter sync_filter{AnySync};
     bool sync_filter_chosen{};
     int slot_at{}; ///< the slot in hand of the current row (Save states)

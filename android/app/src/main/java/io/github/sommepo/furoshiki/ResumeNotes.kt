@@ -58,6 +58,38 @@ object ResumeNotes {
         else -> Resume.OFFER
     }
 
+    /** What to do about the place in a game that has gone out of sight without being quit ([left]). */
+    enum class Left { SAVE, WAIT, LEAVE }
+
+    /** Played less than this since the start, there is no place to keep yet. */
+    const val LEAST_PLAYED_MS = 30_000L
+
+    /** Played less than this, a place kept before that the player did not take is not replaced unasked. */
+    const val REPLACES_AFTER_MS = 10 * 60_000L
+
+    /**
+     * Whether the place is saved without being asked for, as Android may end a game that is out of
+     * sight and take everything since its last save with it. [away]: nothing of the game is to be
+     * seen and none of the app's own screens is in front of it. [ending]: it is being quit, which
+     * saves the place itself. [undecided]: the place kept before is still to be offered or loaded.
+     * [busy]: the core is at another state, which the player asked for. [older]: a place is kept that
+     * the player went on without; a look at a game's title must not cost it, so [playedMs] decides.
+     */
+    fun left(away: Boolean, ending: Boolean, undecided: Boolean, busy: Boolean, older: Boolean, playedMs: Long): Left = when {
+        !away || ending || undecided -> Left.LEAVE
+        playedMs < (if (older) REPLACES_AFTER_MS else LEAST_PLAYED_MS) -> Left.LEAVE
+        busy -> Left.WAIT
+        else -> Left.SAVE
+    }
+
+    /**
+     * The saves' time a note written with the game still running has: as measured [before] the state
+     * was written, unless the game stood still all along ([still]) and the core has only written
+     * down since what the state has too ([after]). A game played on meanwhile may have made a save
+     * that the state is older than, and the note must not vouch for it.
+     */
+    fun savesAsLeft(before: Long, after: Long, still: Boolean): Long = if (still) after else before
+
     /** Whether the note's saves were found as they are now, with [spots] (as [newestSave] takes them). */
     fun measured(note: JSONObject, spots: String): Boolean = spotsOf(note).isNullOrBlank() == spots.isBlank()
 

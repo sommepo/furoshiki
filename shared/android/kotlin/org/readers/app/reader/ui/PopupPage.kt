@@ -126,6 +126,15 @@ class PopupPage(context: Context, private val onMessage: (JSONObject) -> Unit) :
 .popup .also { margin-top: calc(2px * var(--scale)); }
 """
 
+        /** Bigger card buttons, for a popup on a display that is worked with the thumbs (after [DEVICE_CSS]). */
+        const val THUMB_CSS = """
+.popup .card { width: calc(36px * var(--scale)); height: calc(36px * var(--scale)); }
+.popup .card-buttons { gap: calc(8px * var(--scale)); }
+.popup .card-buttons.ask .card { width: calc(44px * var(--scale)); }
+.popup .entry > .head:has(> .card-buttons.in-head) { min-height: calc(38px * var(--scale)); }
+.popup[data-corner$="right"] .entry > .head:has(> .card-buttons.in-head) { padding-right: calc(90px * var(--scale)); }
+"""
+
         private const val PAGE = "file:///android_asset/reader/popup/popup.html"
         private const val THEMES = "reader/popup/themes/"
 

@@ -435,6 +435,12 @@ class ReaderSettingsActivity : ReaderScreen() {
             numbers(preferenceScreen)
             addReset()
             showIdle()
+            // Until it is chosen, this one follows two others: shown as it is, without choosing it.
+            findPreference<SwitchRow>(ReaderSettings.KEY_LOWER_LINE)?.apply {
+                isPersistent = false
+                isChecked = ReaderSettings(requireContext()).lowerLine
+                isPersistent = true
+            }
             findPreference<Preference>("reader_popup_editor")?.apply {
                 val editor = popupEditor
                 isVisible = editor != null
@@ -647,20 +653,22 @@ class ReaderSettingsActivity : ReaderScreen() {
 
         /**
          * The rows this device has no use for, left off the pages and out of the search: the
-         * on-screen buttons where there is a second display (which never shows them), the second
+         * on-screen buttons and the volume buttons' row where there is a second display, the second
          * display's rows where there is none, and the pointer's where no controller is in reach
          * (the pointer is held on a controller's button).
          */
         fun hiddenHere(context: Context): Set<String> {
             val hidden = HashSet<String>()
             if (ReaderSettings.hasSecondDisplay(context)) {
-                hidden += ReaderSettings.KEY_TOUCH_BUTTONS
+                hidden += listOf(ReaderSettings.KEY_TOUCH_BUTTONS, ReaderSettings.KEY_VOLUME_ADVANCE)
             } else {
-                hidden += listOf(ReaderSettings.KEY_SECOND_SCREEN, ReaderSettings.KEY_PANEL_DISPLAY)
+                hidden += listOf(ReaderSettings.KEY_SECOND_SCREEN, ReaderSettings.KEY_PANEL_DISPLAY, ReaderSettings.KEY_LOWER_LINE, ReaderSettings.KEY_LOWER_DIM,
+                    ReaderSettings.KEY_READ_LOWER)
             }
             if (!ReaderSettings.hasController(context)) {
                 hidden += listOf(
                     ReaderSettings.KEY_CURSOR_TOGGLE, ReaderSettings.KEY_READ_MARK, ReaderSettings.KEY_READ_HINTS, ReaderSettings.KEY_READ_INPUT_SHOWN,
+                    ReaderSettings.KEY_READ_LOWER,
                     ReaderSettings.KEY_READ_SKIP_RANK, ReaderSettings.KEY_READ_STEP_SKIP_RANK, ReaderSettings.KEY_READ_MIN_REVIEWS,
                     ReaderSettings.KEY_CURSOR_SPEED, ReaderSettings.KEY_CURSOR_FRAME,
                     ReaderSettings.KEY_CURSOR_HOME, ReaderSettings.KEY_POPUP_HIDE_ON_EXIT,

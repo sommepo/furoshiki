@@ -250,10 +250,7 @@ void HomeWindow::ShowMissingGames(bool on) {
     shelf_section = section.isEmpty() ? 0 : static_cast<int>(ShelfSections().indexOf(section)) + 1;
     shelf_stale = true;
     if (on) {
-        FetchMissingLists();
-        if (missing_art_timer != nullptr) {
-            missing_art_timer->start(); // their boxes, once the lists are here
-        }
+        FetchMissingLists(); // the lists alone: their box art is only looked for by SetBoxArt
     }
 }
 
@@ -325,8 +322,7 @@ QList<HomeWindow::FoundSetting> HomeWindow::FoundSettings(const QString& text) {
         const SettingRow& row = SettingRows[i];
         const QString name = QString::fromLatin1(row.name);
         if (name == QStringLiteral("More") || RowUnused(row) ||
-            (qstrcmp(row.section, "Saves") == 0 && SaveFolderConsoles().isEmpty()) || (row.host == 4 && !GroupShown(i)) ||
-            (deleted_chars <= 0 && name == QStringLiteral("Restore deleted statistics"))) {
+            (name == QStringLiteral("Save folders") && SaveFolderConsoles().isEmpty()) || (row.host == 4 && !GroupShown(i)) || RowAbsent(i)) {
             continue;
         }
         FoundSetting one;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The licence texts of the Rust libraries linked into the Lucifen core, for its zip:
+"""The licence texts of the Rust libraries linked into a Rust core (Lucifen, Siglus), for its zip:
 
-    tools/reader/crate-licences.py linux|windows|android DIR
+    tools/reader/crate-licences.py linux|windows|android DIR [lucifen | siglus]
 
 Writes DIR/LIBRARIES-RUST.txt (each library with its version, its licence and where its source is)
 and DIR/libraries/rust/<library>/ (its licence files). The list is Cargo's own for the platform,
@@ -16,28 +16,30 @@ import shutil
 import subprocess
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+REPOSITORY = pathlib.Path(__file__).resolve().parents[3]
 TRIPLES = {"linux": "x86_64-unknown-linux-gnu", "windows": "x86_64-pc-windows-gnu", "android": "aarch64-linux-android"}
 # Every one of these goes with the GPL version 3, under which the core is distributed.
 KNOWN = {"MIT", "Apache-2.0", "MPL-2.0", "Unicode-3.0", "Zlib", "BSD-3-Clause", "BSD-2-Clause", "ISC", "Unlicense",
-         "CC0-1.0", "MIT-0", "BSL-1.0", "0BSD", "GPL-2.0-only", "LLVM-exception"}
+         "CC0-1.0", "MIT-0", "BSL-1.0", "0BSD", "GPL-2.0-only", "LLVM-exception", "CDLA-Permissive-2.0"}
 LICENCE = re.compile(r"^(licen[cs]e|copying|copyright|notice|unlicense|patents)", re.I)
 
 
 def main() -> int:
-    if len(sys.argv) != 3 or sys.argv[1] not in TRIPLES:
+    core = sys.argv[3] if len(sys.argv) == 4 else "lucifen"
+    if len(sys.argv) not in (3, 4) or sys.argv[1] not in TRIPLES or core not in ("lucifen", "siglus"):
         print(__doc__, file=sys.stderr)
         return 2
+    root = REPOSITORY / core
     triple, out = TRIPLES[sys.argv[1]], pathlib.Path(sys.argv[2])
     tools = pathlib.Path(os.environ.get("LUCIFEN_TOOLS", pathlib.Path.home() / ".local/share/lucifen-reader"))
     env = dict(os.environ, RUSTUP_HOME=str(tools / "rustup"), CARGO_HOME=str(tools / "cargo"))
     env["PATH"] = f"{tools}/rustup/toolchains/1.99.0-x86_64-unknown-linux-gnu/bin:{env['PATH']}"
 
     def cargo(*words):
-        return subprocess.run(["cargo", *words, "--offline", "--locked"], cwd=ROOT, env=env, check=True,
+        return subprocess.run(["cargo", *words, "--offline", "--locked"], cwd=root, env=env, check=True,
                               capture_output=True, text=True).stdout
 
-    tree = cargo("tree", "-p", "reader-lucifen", "--target", triple, "-e", "normal", "--prefix", "none", "-f", "{p}")
+    tree = cargo("tree", "-p", f"reader-{core}", "--target", triple, "-e", "normal", "--prefix", "none", "-f", "{p}")
     linked = {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
     packages = json.loads(cargo("metadata", "--format-version", "1", "--filter-platform", triple))["packages"]
     rows, without = [], []
@@ -45,8 +47,8 @@ def main() -> int:
         if (package["name"], "v" + package["version"]) not in linked:
             continue
         folder = pathlib.Path(package["manifest_path"]).parent
-        if ROOT in folder.parents:
-            continue  # this folder's own, under lucifen/LICENSE-MIT and LICENSE-APACHE
+        if root in folder.parents:
+            continue  # this folder's own, under the core's licence
         licence = package.get("license") or ""
         words = set(re.findall(r"[A-Za-z0-9.-]+", licence)) - {"OR", "AND", "WITH"}
         if not words or words - KNOWN:

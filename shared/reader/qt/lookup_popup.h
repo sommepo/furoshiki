@@ -63,8 +63,33 @@ public:
     /// The words that led to the one shown, each looked up inside the one before, and the one
     /// shown: the page draws them as steps back (BackRequested).
     void SetTrail(const QStringList& words, const QString& here);
+    /// What the names cards about to be shown say about their characters' voices, by the
+    /// character's id (ReaderApp::VoiceCard::ToJson). Call before ShowResults; it lasts until the
+    /// next call.
+    void SetVoices(const QJsonObject& cards) {
+        voices = cards;
+    }
+    /// The answer to VoiceRequested: the clip as a data: address, or nothing where it is gone.
+    void Heard(const QString& id, int at, const QString& address);
+    /// Whether the words shown get buttons for a card. Call before ShowResults.
+    void SetOffersCards(bool on) {
+        offers_cards = on;
+    }
     /// The answer to SayRequested: the recording as a data: address, or nothing where there is none.
     void Said(int index, const QString& address);
+    /// Whether the "Looked up" line of a word opens the lines it was read in before
+    /// (EarlierRequested), and whether one of those opens the backlog (LineRequested). With the next
+    /// ShowResults.
+    void SetEarlier(bool offered, bool opens) {
+        earlier_offered = offered;
+        earlier_opens = opens;
+    }
+    /// The answer to EarlierRequested, as they are found: more of result `index`'s lines, and whether
+    /// these were the last. Each: id, who, where, when, before, word, after, and play for one that
+    /// can be heard again.
+    void Earlier(int index, const QJsonArray& lines, bool done);
+    /// The line `id` of those is being played (or, with -1, none is).
+    void LinePlaying(qint64 id);
     /// The corner of each headword's part where its boxes stand.
     enum class Corner { BottomLeft, BottomRight, TopLeft, TopRight };
     void SetCardCorner(Corner corner);
@@ -305,6 +330,13 @@ signals:
     void ListenRequested();
     /// The speaker by the `index`th word was pressed (answered with Said).
     void SayRequested(int index);
+    /// Result `index`'s "Looked up" line was opened, or closed again (answered with Earlier).
+    void EarlierRequested(int index, bool on);
+    /// One of the lines under it: its audio (`play`), or the backlog there.
+    void LineRequested(qint64 id, bool play);
+    /// A kept line on a names card was pressed: the card's character, and which of those it lists
+    /// (-1: the character's own). Answered with Heard.
+    void VoiceRequested(const QString& id, int at);
     /// A word in a meaning was clicked: its text from there on.
     /// A word in a meaning was clicked: text from there on, and whether it is a link's whole text.
     void LookInsideRequested(const QString& text, bool whole);
@@ -375,6 +407,10 @@ private:
     std::vector<Entry> entries;
     int text_scale{100};
     bool allow_duplicates{};
+    bool earlier_offered{};
+    bool earlier_opens{};
+    QJsonObject voices;
+    bool offers_cards{true};
     QStringList trail;
     QString trail_here;
     bool mark_unknown{true};

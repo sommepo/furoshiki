@@ -313,12 +313,15 @@ class GameScriptsActivity : ReaderScreen() {
                     val address = "$ROOT/$folderName/index.json"
                     val list = ScriptStore.fetcher(address)
                     ScriptStore.installEngines(list, address, folder, ReaderNative::bundledScript)
-                    ScriptStore.parseIndex(list).also { MissingGames.keep(this, key, list) }
+                    ScriptStore.parseIndex(list).also {
+                        MissingGames.keep(this, key, list)
+                        ScriptStore.refreshNames(it, folder, address)
+                    }
                 }
                     .onSuccess { lists[key] = it }
                     .onFailure {
-                        // A PC engine's list that the scripts repository does not have yet: no scripts.
-                        if (it is ScriptStore.NotThere && Places.isPcEngine(key)) lists.remove(key)
+                        // A list that the scripts repository does not have yet: no scripts, and no error.
+                        if (it is ScriptStore.NotThere) lists.remove(key)
                         else problems.add("${Places.shortName(key)}: ${it.message ?: it.javaClass.simpleName}")
                     }
             }
@@ -932,7 +935,7 @@ class GameScriptsActivity : ReaderScreen() {
         internal val LISTS = linkedMapOf(
             "psp" to "psp", "dc" to "dreamcast", "3ds" to "3ds", "nds" to "nds", "ps1" to "ps1", "ps2" to "ps2", "psvita" to "vita",
             "system4" to "system4", "bgi" to "bgi", "lucifen" to "lucifen", "kirikiri" to "kirikiri", "nscripter" to "nscripter",
-            "catsystem2" to "catsystem2", "siglus" to "siglus", "saturn" to "saturn", "pc98" to "pc98",
+            "catsystem2" to "catsystem2", "siglus" to "siglus", "pc98" to "pc98",
         )
 
         /** The console a game's ID is of, where neither a list nor the library says; one of [LISTS]. */

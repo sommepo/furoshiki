@@ -1,0 +1,21 @@
+{
+ "title": "ペルソナ",
+ "english": "Shin Megami Tensei: Persona",
+ "ids": [
+  "ULJM05422"
+ ],
+ "furochibi": [],
+ "jellyfin": [],
+ "vndb": null,
+ "jiten": 139850,
+ "anilist": null,
+ "guide": null,
+ "jiten_figures": {
+  "difficulty": 2.57,
+  "words": 167601,
+  "decks": [
+   139850
+  ],
+  "fetched": "2026-12-30"
+ }
+}

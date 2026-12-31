@@ -280,6 +280,23 @@ TEST_CASE("ActivityTracker: a long break starts a new session", "[reader][stats]
     REQUIRE(restarted.Session()->characters == 2);
 }
 
+TEST_CASE("ReaderDatabase: where the last session of a game begins", "[reader][stats]") {
+    ReaderDatabase db(QStringLiteral(":memory:"));
+    const QString game = QStringLiteral("0100000000000001");
+    REQUIRE(db.FirstLineOfLastSession(game) == -1);
+    // Lines read while the statistics were paused belong to no session.
+    db.InsertLine(game, Line(Q(u"一"), QStringLiteral("s:1")), {});
+    REQUIRE(db.FirstLineOfLastSession(game) == -1);
+    const qint64 before = db.CreateSession(game, 1000);
+    const qint64 last = db.CreateSession(game, 9000);
+    db.InsertLine(game, Line(Q(u"二"), QStringLiteral("s:2")), LineAccounting{1, false, true, before});
+    const qint64 first = db.InsertLine(game, Line(Q(u"三"), QStringLiteral("s:3")), LineAccounting{1, false, true, last});
+    db.InsertLine(game, Line(Q(u"四"), QStringLiteral("s:4")), LineAccounting{1, false, true, last});
+    db.InsertLine(game, Line(Q(u"五"), QStringLiteral("s:5")), {});
+    db.InsertLine(QStringLiteral("other"), Line(Q(u"六"), QStringLiteral("s:6")), LineAccounting{1, false, true, last + 1});
+    REQUIRE(db.FirstLineOfLastSession(game) == first);
+}
+
 TEST_CASE("ReaderDatabase: the backlog keeps lines with their ruby", "[reader][stats]") {
     ReaderDatabase db(QStringLiteral(":memory:"));
     const QString game = QStringLiteral("0100000000000001");
@@ -345,6 +362,52 @@ TEST_CASE("ReaderDatabase: starred lines, and a star kept when repeats go", "[re
     REQUIRE(left.size() == 1);
     CHECK(left.at(0).id == kept);
     CHECK(left.at(0).starred);
+}
+
+TEST_CASE("ReaderDatabase: choices with the answers given", "[reader][stats][choices]") {
+    ReaderDatabase db(QStringLiteral(":memory:"));
+    const QString game = QStringLiteral("g");
+    const auto add = [&](const QString& text, bool choice = false) {
+        ReaderApp::TextLine line = Line(text, text);
+        line.channel = choice ? QStringLiteral("choice") : QStringLiteral("dialogue");
+        return db.InsertLine(game, line, LineAccounting{});
+    };
+    CHECK(db.LastChoice(game) == 0);
+    CHECK(db.Choices(game).isEmpty());
+    // From before answers were kept: the lines round it say what they can.
+    const qint64 asked = add(Q(u"行く？"));
+    const qint64 old = add(Q(u"行く\n行かない"), true);
+    add(Q(u"行かない"));
+    const qint64 before = add(Q(u"見る？"));
+    const qint64 first = add(Q(u"はい\nいいえ"), true);
+    db.AddChoice(first, before, 1, old);
+    db.SetChoiceAnswer(first, 1);
+    db.SetChoiceState(first, QStringLiteral("abc"));
+    const qint64 again = add(Q(u"はい\nいいえ"), true);
+    db.AddChoice(again, 0, 3, first);
+    const qint64 late = add(Q(u"そう？"));
+    db.SetChoiceBefore(again, late);
+
+    CHECK(db.LastChoice(game) == again);
+    QList<ReaderApp::ChoiceRow> rows = db.Choices(game);
+    REQUIRE(rows.size() == 3);
+    CHECK_FALSE(rows[0].known);
+    CHECK((rows[0].before == asked && rows[0].before_text == Q(u"行く？") && rows[0].next == Q(u"行かない") && rows[0].answer == -1));
+    CHECK((rows[1].known && rows[1].answer == 1 && rows[1].came == 1 && rows[1].origin == old && rows[1].state == QStringLiteral("abc")));
+    CHECK((rows[1].before_text == Q(u"見る？") && rows[1].next.isEmpty()));
+    CHECK((rows[2].answer == -1 && rows[2].came == 3 && rows[2].origin == first && rows[2].before_text == Q(u"そう？")));
+
+    SECTION("another answer is no repeat") {
+        db.SetChoiceAnswer(again, 0);
+        CHECK(db.DuplicateLineCount(game) == 0);
+    }
+    SECTION("a repeat gives what it knows to the one that stays") {
+        db.SetChoiceState(again, QStringLiteral("def"));
+        REQUIRE(db.ClearDuplicateLines(game) == 1);
+        rows = db.Choices(game);
+        REQUIRE(rows.size() == 2);
+        CHECK((rows[1].id == first && rows[1].answer == 1 && rows[1].state == QStringLiteral("def") && rows[1].before == before));
+    }
 }
 
 TEST_CASE("ReaderDatabase: totals, deleting and clearing", "[reader][stats]") {

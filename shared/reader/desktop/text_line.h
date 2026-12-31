@@ -42,6 +42,11 @@ struct TextLine {
     qint64 timestamp{};
     /// What the game shows the text in, when its profile reports where text is on screen.
     QString window;
+    /// On the first text after a choice was answered: the answer the game's cursor was left on, or -1
+    /// where the profile did not say (Reader::TextEvent::answered). Not kept with the line.
+    std::optional<int> answered;
+    /// How many states were loaded before it in the running game; -1 for text the engine did not read.
+    qint64 states_loaded{-1};
 
     /// A choice's answers, or a game's menu: what a click picks from when playing by touch.
     [[nodiscard]] bool IsChoice() const;

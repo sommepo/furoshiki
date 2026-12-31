@@ -197,6 +197,40 @@ Names, readings and aliases are VNDB's database (Open Database License, contents
 Database Contents License: attribution in `home/publish/NOTICES.md` and in each dictionary's
 `index.json`).
 
+## `titles/cast/vndb.json`: who speaks whom
+
+`tools/titles.py cast` writes the file whole from VNDB's voice credits, in a few requests: `actors` (VNDB's
+staff id and the name in Japanese) and `titles` (a title's key, then a character's id and its actor's). It
+covers the titles with a `vndb` entry and a names file.
+
+- A character that the names file marks as a spoiler is left out.
+- Where VNDB has several actors for a character, the note of each credit is matched with the consoles of
+  the title's `ids`. When that does not leave one actor, the character is left out.
+- `cast` in a title's record names the notes that belong to its edition, for a title whose notes name
+  editions and not consoles (`["D.C.P.S"]`).
+- A names dictionary's cards name the actor (`voices_told`, the card's `voice`; the plain text has a line
+  "Voice: …"), on the desktop and on Android. Where two people of a title have the same actor, neither
+  card names them: that would tell who a masked person is. The dictionary's revision has a mark of these
+  names (`-v…`), so that a new cast file reaches the devices. Voice credits are part of VNDB's database,
+  under the same licence and attribution as the names.
+- Such a card also has the actor's other games among the titles with a script (`games_told`, the card's
+  `games`: a line for each, its title, a tab, their characters there, a tab and the
+  names in romaji). A game where two people have that
+  voice is listed without a character. The popup opens the list under the actor's name; the plain text does
+  not have it. It is made from every title's cast, so a new title changes the revision of each dictionary
+  that lists it.
+- `titles.py check` lists titles and characters of the file that the records no longer have. Run `cast`
+  again after adding a title.
+
+## `titles/cast/people.json`: birthdays and the like
+
+`tools/titles.py people` writes the file whole from VNDB, a hundred people to a request: the birthday (month,
+day), age, height in cm and blood type of each person in the names files. Whoever is marked as a spoiler is
+left out, and VNDB's character traits are not used, as many of them give the story away. A names dictionary's
+cards have them (`person_facts`: the card's `birthday`, `age`, `height` and `blood`, and a line each in the plain
+text), and its revision has a mark of them (`-f…`). Run it again after adding a title. Licence and attribution
+are those of the names.
+
 ## `titles/notes/<key>.json`: descriptions and pictures (dev line only)
 
 ```json
@@ -314,7 +348,9 @@ appears: Appears), or Place or Thing; `also` the other names joined with 、. Th
 the same in plain lines, which is what every other reader of the format shows, the classic popup,
 Furochibi's page and an Anki card's glossary. `about` (the note's first sentences, never for a
 spoiler) and `image` (a picture fetched with `portraits`, in the zip as `img/<id>.jpg`, stored
-not deflated) are the dev line's only: a `--public` zip has neither.
+not deflated) are the dev line's only. The actor and the facts of `titles/cast/` are in every zip; a
+published one lists an actor's other games only where their script is public (`published_games` in
+`tools/public-tree.py`).
 
 A zip's revision is `<key>-<date>-c1` and then `-dev` on the dev line, and `-p<N>.<hash>` when it
 carries N pictures: a public zip's never has `-dev`, so a device that had the dev line's gets the

@@ -24,6 +24,8 @@ struct PresentedLine {
     qint64 backlog_id{-1};
     /// For several lines joined into one (Join): the oldest's backlog id, else -1.
     qint64 first_backlog_id{-1};
+    /// A choice's text that is only the answer given to the choice before it: nothing is asked.
+    bool answer_left{};
     /// The game's ID for a line out of the backlog; empty for one of the game being read.
     QString game;
     /// For several lines joined into one (Join): their backlog ids, oldest first.
@@ -155,6 +157,10 @@ public:
     /// What is under a pointer among all the texts on the screen. A character drawn there comes
     /// before another text's margin: one text can go on in the row where another ends.
     [[nodiscard]] static Hit HitAmong(const QList<PlacedText>& texts, const QPointF& point);
+    /// Which row of a choice's answers, from 0, a press at `point` was on or right beside: the
+    /// nearest one, as a game's button is larger than its words. -1 for none, and for a text that
+    /// is no choice.
+    [[nodiscard]] int AnswerAt(const QPointF& point) const;
     /// One rectangle per row for the characters at [first, last] of the line's text.
     [[nodiscard]] QList<QRectF> Marks(int first, int last) const;
 

@@ -1222,11 +1222,11 @@ void OcrPanel::PaintGames(QPainter& p, const Button& button, const Chip& chip) {
             line += QStringLiteral("OCR is off for this game. ");
         }
         if (!row->area.isValid()) {
-            line += QStringLiteral("Using the lower third of the screen. Use Game menu › Set OCR text area while playing to draw a custom area.");
+            line += QStringLiteral("Using the lower third of the screen. Use Game menu › Reading › Set OCR text area while playing to draw a custom area.");
         } else if (LowerThird(row->area, row->more)) {
             line += QStringLiteral("Using the lower third of the screen.");
         } else {
-            line += QStringLiteral("Use Game menu › Set OCR text area while playing to edit text areas.");
+            line += QStringLiteral("Use Game menu › Reading › Set OCR text area while playing to edit text areas.");
         }
         PutLines(p, style.row, 0, detail + 32, right, line, style.muted);
     }

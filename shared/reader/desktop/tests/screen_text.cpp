@@ -114,6 +114,24 @@ TEST_CASE("ScreenTexts: a line and its layout meet in either order", "[reader][s
     REQUIRE_FALSE(texts.Clear());
 }
 
+TEST_CASE("PlacedText: a press on a choice's button is on its answer", "[reader][screen]") {
+    // Two answers, 40 high, on rows at 500 and at the next row of TwoRows, three characters each.
+    PresentedLine choice = Presented(Q(u"あいう\nえおか"), 1, 10);
+    const auto place = [&choice] { return PlacedText::Place(choice, TwoRows(1), QRectF(0, 0, 1280, 720)); };
+    REQUIRE(place()->AnswerAt(QPointF(110, 510)) == -1); // no choice
+    choice.line.channel = QStringLiteral("choice");
+    const auto placed = place();
+    const QRectF first = placed->characters.at(0).drawn, second = placed->characters.at(3).drawn;
+    REQUIRE(placed->AnswerAt(first.center()) == 0);
+    REQUIRE(placed->AnswerAt(second.center()) == 1);
+    // The button goes on to the right of the words, and above and below them.
+    REQUIRE(placed->AnswerAt(second.center() + QPointF(300, 0)) == 1);
+    REQUIRE(placed->AnswerAt(first.center() - QPointF(0, 40)) == 0);
+    // Somewhere else on the screen.
+    REQUIRE(placed->AnswerAt(first.center() - QPointF(0, 200)) == -1);
+    REQUIRE(placed->AnswerAt(first.center() + QPointF(900, 0)) == -1);
+}
+
 TEST_CASE("PlacedText: characters are found where the picture is drawn", "[reader][screen]") {
     const PresentedLine presented = Presented(Q(u"あいう\nえおか"), 1, 10);
     // The picture at half size, 100 pixels in from the left and 50 down.

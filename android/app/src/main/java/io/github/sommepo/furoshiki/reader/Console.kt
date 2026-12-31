@@ -472,7 +472,7 @@ object Console {
 
     private val TABLE = listOf(
         PSP, DREAMCAST, THREE_DS, PLAYSTATION, PS2, VITA, DS,
-        SYSTEM4, BGI, LUCIFEN, KIRIKIRI, NSCRIPTER, CATSYSTEM2, SIGLUS,
+        SYSTEM4, BGI, LUCIFEN, KIRIKIRI, NSCRIPTER, CATSYSTEM2, SIGLUS, PC98,
     ).associateBy { it.key }
 
     /** Before a game: any console's ID, so that the reader's screens list every game's script. */

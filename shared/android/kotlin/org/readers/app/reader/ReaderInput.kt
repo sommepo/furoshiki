@@ -70,7 +70,7 @@ object ReaderInput {
                 if (!ReaderSession.isActive) return false
                 // Let the cursor button keep controlling the cursor while a popup is open, whether
                 // or not the game is paused; buttons not consumed by the cursor go to the popup.
-                if (PopupKeys.isOpen && code == HoverCursor.button &&
+                if (PopupKeys.takesPad && code == HoverCursor.button &&
                     HoverCursor.onButton(code, true, HoverCursor.SOURCE_KEY)) {
                     taken.add(code)
                     return true
@@ -78,7 +78,8 @@ object ReaderInput {
                 // An open popup is modal and consumes gamepad buttons (PopupKeys), except while
                 // reading mode is walking words on screen (ReadMode.active && !ReadMode.inPopup),
                 // where Start and the left stick stay with the game (South closes the popup there).
-                if (PopupKeys.isOpen && (!ReadMode.active || ReadMode.inPopup) &&
+                // A popup that leaves the controller with the game still closes on Back.
+                if ((PopupKeys.takesPad || PopupKeys.isOpen && code == KeyEvent.KEYCODE_BACK) && (!ReadMode.active || ReadMode.inPopup) &&
                     (KeyEvent.isGamepadButton(code) || code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_P ||
                         code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
                         code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {

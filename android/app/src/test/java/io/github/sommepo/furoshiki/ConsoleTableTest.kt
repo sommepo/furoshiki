@@ -27,6 +27,7 @@ class ConsoleTableTest {
         Triple("ps1", "SLPS-01794", "ULJM05718"),
         Triple("ps2", "SLPM-65550", "PCSG00488"),
         Triple("psvita", "PCSG00488", "SLPM-65550"),
+        Triple("pc98", "YUNO_1A2B3C4D", "SLPM-65550"),
     )
 
     @Test

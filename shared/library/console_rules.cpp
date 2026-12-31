@@ -55,7 +55,7 @@ std::string ConsoleName(std::string_view console) {
         {"3ds", "Nintendo 3DS"},         {"nds", "Nintendo DS"},         {"switch", "Nintendo Switch"},
         {"system4", "AliceSoft System 4"}, {"bgi", "BGI / Ethornell"},   {"lucifen", "Lucifen"},
         {"kirikiri", "KiriKiri"},        {"nscripter", "NScripter"},      {"catsystem2", "CatSystem2"},
-        {"siglus", "Siglus"},
+        {"siglus", "Siglus"},             {"pc98", "NEC PC-98"},
     };
     for (const auto& [key, name] : names) {
         if (key == console) {

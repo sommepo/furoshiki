@@ -132,7 +132,7 @@ object MissingGames {
             Covers.of(context, key, entry.id, File(Places.console(context, key, "covers"), "-"))?.let { game.put("cover", it.path) }
             val spine = Covers.spineOf(context, key, entry.id)
             if (spine != null) game.put("spine", spine.path)
-            else if (!hasSpine(context, entry.id)) Spines.drawn(context, key, entry.id, title)?.let { game.put("drawn", it.path) }
+            else if (!hasSpine(context, entry.id)) Spines.drawn(context, key, entry.id, title)?.let { Spines.put(game, it) }
             out.put(game)
         }
         return out

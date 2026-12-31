@@ -10,6 +10,7 @@ import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -44,6 +45,12 @@ class SpinesTest {
         // Made once: the same file while the title stays the same.
         val again = Spines.drawn(context, "ps2", "SLPM-66302", "CLANNAD")
         assertEquals(drawn[0]!!.lastModified(), again!!.lastModified())
+        // Drawn again for another title, the entry says so, which has the page load it again.
+        drawn[0]!!.setLastModified(1_000_000L)
+        val entry = org.json.JSONObject().also { Spines.put(it, drawn[0]!!) }
+        val changed = org.json.JSONObject().also { Spines.put(it, Spines.drawn(context, "ps2", "SLPM-66302", "CLANNAD 2")!!) }
+        assertEquals(entry.getString("drawn"), changed.getString("drawn"))
+        assertNotEquals(entry.getLong("drawn_at"), changed.getLong("drawn_at"))
         assertNotNull(Spines.drawn(context, "nds", "AWIJ", "ウィッシュルーム"))
         assertNull(Spines.drawn(context, "bgi", "SUBAHIBI", "素晴らしき日々"))
 

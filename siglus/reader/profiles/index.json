@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "system": "siglus",
+  "scripts": [
+    {
+      "id": "SIGLUS_68EEB1A2",
+      "title": "月の彼方で逢いましょう (Tsuki no Kanata de Aimashou)",
+      "reads": "Dialogue, speakers, narration, ruby, choices, phone messages and the backlog",
+      "version": "The free trial (Windows, version 1.00)",
+      "api": 1,
+      "script_api": 1,
+      "file": "SIGLUS_68EEB1A2.lua",
+      "size": 616,
+      "sha256": "04765424757e03e7b07d76eb622b86f2d8404a4f3213cbf1fb4829e501910fc4",
+      "names": {
+        "file": "names-tsukikana.zip",
+        "size": 5686,
+        "sha256": "1cc51733550c5da803a47aa1096738be7a5b6dc1683f147a78efa31623c8c3b2"
+      }
+    },
+    {
+      "id": "SIGLUS_A2CA8989",
+      "title": "月の彼方で逢いましょう (Tsuki no Kanata de Aimashou)",
+      "reads": "Dialogue, speakers, narration, ruby, choices, phone messages and the backlog",
+      "version": "The first-press disc of 2019-06-28 (Windows)",
+      "api": 1,
+      "script_api": 1,
+      "file": "SIGLUS_A2CA8989.lua",
+      "size": 622,
+      "sha256": "b12fbc8ad92ee8d2a5462c42ff698b063a8034e78c919f826ec06efc897b3805",
+      "names": {
+        "file": "names-tsukikana.zip",
+        "size": 5686,
+        "sha256": "1cc51733550c5da803a47aa1096738be7a5b6dc1683f147a78efa31623c8c3b2"
+      }
+    }
+  ],
+  "engines": [
+    {
+      "engine": "siglus",
+      "reads": "Dialogue, speakers, narration, ruby, choices and the backlog",
+      "api": 1,
+      "script_api": 1,
+      "file": "engine-siglus.lua",
+      "size": 8010,
+      "sha256": "ee7cebcc9dccff6197f8ebf875582d1314f83bcdbdabad512fa9b36b483db87d",
+      "modules": [
+        "SIGLUS"
+      ]
+    }
+  ]
+}

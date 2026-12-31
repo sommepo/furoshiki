@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QWidget>
 #include "controller_map.h"
+#include "filter_menu.h"
 #include "pad_names.h"
 #include "pad_picture.h"
 #include "page_theme.h"
@@ -20,8 +21,8 @@ namespace Home {
 
 /**
  * The controller map: over the whole window, in the shelf's look, every action with the button
- * it is on and a Learn for each; a tab for all consoles and one for each console, whose own
- * mapping wins while its games play; the tab's controller drawn beside (the console's own, or
+ * it is on and a Learn for each; a menu of all consoles and each console, whose own
+ * mapping wins while its games play; the chosen one's controller drawn beside (the console's own, or
  * the one in the hand), the row's button lit on it, a button pressed glowing a moment. The controller works it (the window
  * hands it the buttons, ControllerScreen::Pressed), as do the mouse and the keys.
  */
@@ -89,9 +90,10 @@ private:
     void Say(const QString& text);
     void ShowRow(int row);
     void PaintPad(QPainter& p, const QRectF& area);
-    /// The consoles along one line, as many as there are: the line moves to keep the tab in hand
-    /// in the middle, by the wheel, and by the arrow at an end that has more.
-    void PaintTabs(QPainter& p, bool asking);
+    /// The button that says which console's buttons these are; its menu is drawn last.
+    void PaintMenu(QPainter& p, bool asking);
+    /// The console before the first is the last.
+    void ChooseTab(int index);
 
     Look look;
     ControllerMap::Store store;
@@ -136,7 +138,7 @@ private:
     bool hand_steam{};
     bool heard{}; ///< A press came from a controller that has no name here
     bool hand_grips{}; ///< Back grips heard beside the controller (reader_pad.h), drawn as the Steam Controller's are
-    int tab{0};
+    int tab{0}; ///< Which of `consoles` is chosen
     int row{0};
     int hover{-1};
     int hover_kind{-1}; ///< What under the pointer on the `hover` row: 1 the row, 2 its button, 7 its Combo, 9 the × that clears it
@@ -145,10 +147,7 @@ private:
     int combos_hover{-1};
     int learning{-1};
     double top{0};
-    double strip{0};        ///< How far the line of consoles is moved to the left
-    double strip_to{0};     ///< Where it is going
-    int strip_tab{-1};      ///< The tab it was last moved for
-    qint64 strip_at{0};
+    FilterMenu menu; ///< Chooses the console
     qint64 learn_since{0};
     QSet<QString> lit;
     QHash<QString, qint64> lit_at; ///< When a button last went down, for its glow
@@ -161,7 +160,7 @@ private:
     qint64 left_at{0};
     struct Hit {
         QRectF area;
-        int kind; ///< 0 a tab, 1 a row, 2 a row's button, 3 Same as all consoles, 7 a row's Combo, 8 a combo list's entry, 9 a row's ×, 10 the tabs' arrow (-1, 1)
+        int kind; ///< 1 a row, 2 a row's button, 3 Same as all consoles, 7 a row's Combo, 8 a combo list's entry, 9 a row's ×
         int index;
     };
     QList<Hit> hits;
