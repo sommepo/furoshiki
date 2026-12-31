@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-31T10:40:34Z",
+ "generated": "2026-12-31T10:48:40Z",
  "cores": [
   {
    "id": "armsx2",
@@ -596,33 +596,33 @@
    "id": "openbgi",
    "releases": [
     {
-     "revision": 5,
+     "revision": 6,
      "platforms": {
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r6/openbgi-r6-android-arm64.zip",
+       "size": 17712790,
+       "unpacked_size": 30201390,
+       "sha256": "31c5775da70cb2c736a110f5ccbee874dc5d10092b9024d9d6964dd27f4e8a42"
+      },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r5/openbgi-r5-linux-x64.zip",
-       "size": 17750625,
-       "unpacked_size": 31015858,
-       "sha256": "422ba243bfbe61c411c72d3f7a636a0d6000b66288dc64c1d8c116b44f4a1c75"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r6/openbgi-r6-linux-x64.zip",
+       "size": 17752650,
+       "unpacked_size": 31020004,
+       "sha256": "59d2688f321d1680ac6068e3985db1801765910433723eeb1e67bd0ecb47edd9"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r5/openbgi-r5-windows-x64.zip",
-       "size": 18720708,
-       "unpacked_size": 32612749,
-       "sha256": "cfbf7481ba2c2aa9f44e07e5848b0a0cac4f3f84afbd2966fb51522c531f061f"
-      },
-      "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r5/openbgi-r5-android-arm64.zip",
-       "size": 17711371,
-       "unpacked_size": 30199580,
-       "sha256": "7d88c10801073a67034f09e939e2555fac15ce432d423b5877e2bab26db63372"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-openbgi-r6/openbgi-r6-windows-x64.zip",
+       "size": 18723552,
+       "unpacked_size": 32619380,
+       "sha256": "a1443ad18a31bd0f02be05dc815f8c20e698b2b565edba78a0a3a99c4d4b8ab4"
       }
      },
      "upstream_version": "OpenBGI",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "e1f7e5815ba682063273ee430685155df056ad34",
-     "source_tag": "cores-openbgi-r5",
-     "notes": "BGI (Ethornell) core from OpenBGI, revision 5. The flying scenes of Ao no Kanata no Four Rhythm play at full speed without sound dropouts, and the CRT filter has the new kinds of screen. Needs Furoshiki 0.7.0 or later."
+     "source_commit": "280c7efcea19e3acee4976833214d6f1e3cf4b71",
+     "source_tag": "cores-openbgi-r6",
+     "notes": "Fixed audio gaps when a device is slow to draw a game. The sound now plays without cutting out. This was tested on a tablet with the game slowed down on purpose, not yet on a slow phone.\n\nPlays BGI (Ethornell) visual novels.\n\nNeeds Furoshiki 0.7.0 or later."
     }
    ],
    "console": "bgi",
