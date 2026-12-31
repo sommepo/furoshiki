@@ -74,6 +74,9 @@ void BgiReader_Surface(struct OpenBGI* o, int bmp, int x, int y, const char* str
 void BgiReader_Clear(struct OpenBGI* o, struct Window* win);
 /* the host presented a picture: counts it and calls BgiReader_OnFrame */
 void BgiReader_Frame(void);
+/* set by the frontend's glue: how many calls' time the present one should cover, more than 1 when
+   the game is late; NULL: always 1 */
+extern unsigned (*BgiReader_FramesDue)(void);
 /* set by the frontend's glue: called once a picture, on the engine's thread */
 extern void (*BgiReader_OnFrame)(int viewW, int viewH);
 /* set by the frontend's glue: called once a game is about to start, before the engine opens any

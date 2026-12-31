@@ -26,7 +26,7 @@ enum class ReaderState { Running, Quit, Failed };
 bool ReaderOpen(const std::string& folder, const std::string& saves, std::string& error);
 void ReaderSize(uint32_t& width, uint32_t& height);
 /// Runs the engine for 1/60 s, or for as long as it takes to wait for something, up to a limit.
-ReaderState ReaderRunFrame(const ReaderInput& input);
+ReaderState ReaderRunFrame(const ReaderInput& input, unsigned ticks = 1);
 /// The picture as it was shown last, 0x00RRGGBB, width * height of them.
 void ReaderPicture(uint32_t* pixels);
 /// The mixer's next samples: 44100 Hz, 16 bits, two channels.

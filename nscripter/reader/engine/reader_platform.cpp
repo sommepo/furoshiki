@@ -3,7 +3,7 @@
 
 // The engine's clock, events, picture and sound device, and the thread it runs on.
 //
-// ReaderRunFrame moves the clock on by 1/60 s, lets the engine's thread go on and waits until the
+// ReaderRunFrame moves the clock on by 1/60 s for each tick, lets the engine's thread go on and waits until the
 // engine waits for something that has not happened yet, or for FrameLimit at most: a script that
 // loads pictures or counts in a loop must not hold up the program. The engine sees its own clock,
 // which goes from one timer to the next inside the frame, so a wait of 20 ms is 20 ms long and
@@ -473,7 +473,7 @@ void ReaderSize(uint32_t& width, uint32_t& height) {
     height = g_height;
 }
 
-ReaderState ReaderRunFrame(const ReaderInput& input) {
+ReaderState ReaderRunFrame(const ReaderInput& input, unsigned ticks) {
     {
         const std::lock_guard<std::mutex> lock{g_mutex};
         if (g_state != ReaderState::Running) {
@@ -482,7 +482,7 @@ ReaderState ReaderRunFrame(const ReaderInput& input) {
     }
     PushInput(input);
     std::unique_lock<std::mutex> lock{g_mutex};
-    ++g_frame;
+    g_frame += ticks;
     g_waiting = false;
     g_wake.notify_all();
     g_wake.wait_for(lock, FrameLimit, [] { return g_waiting; });

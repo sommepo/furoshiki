@@ -20,6 +20,7 @@ namespace {
 constexpr double FrameRate = 60.0;
 constexpr unsigned SampleRate = 48000;
 constexpr size_t FrameSamples = SampleRate / 60;
+constexpr unsigned MaxTicks = 6;
 
 retro_environment_t g_environment{};
 retro_video_refresh_t g_video{};
@@ -187,18 +188,19 @@ RETRO_API void retro_run(void) {
     }
     const LucifenInput input = ReadInput();
     // 1/60 s in whole microseconds, without drifting: 16667, 16667, 16666.
-    const uint64_t now = (g_frames + 1) * 1000000 / 60;
+    const unsigned ticks = std::clamp(LucifenTicks(), 1u, MaxTicks);
+    const uint64_t now = (g_frames + ticks) * 1000000 / 60;
     const uint64_t before = g_frames * 1000000 / 60;
-    ++g_frames;
+    g_frames += ticks;
     const int going = lucifen_run(g_player, static_cast<uint32_t>(now - before), &input);
     if (going < 0) {
         LucifenLogError(LucifenError());
     }
     lucifen_picture(g_player, g_pixels.data(), g_width, g_height);
-    int16_t samples[FrameSamples * 2];
-    lucifen_sound(g_player, samples, FrameSamples);
+    int16_t samples[FrameSamples * MaxTicks * 2];
+    lucifen_sound(g_player, samples, FrameSamples * ticks);
     LucifenFrame(g_width, g_height);
-    g_audio(samples, FrameSamples);
+    g_audio(samples, FrameSamples * ticks);
     g_video(g_pixels.data(), g_width, g_height, static_cast<size_t>(g_width) * 4);
     if (going < 0) {
         g_environment(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);

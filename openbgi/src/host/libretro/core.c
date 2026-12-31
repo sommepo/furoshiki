@@ -75,6 +75,7 @@
 
 #define FPS           60
 #define AUDIO_FRAMES  (OPENBGI_AUDIO_RATE / FPS) // the sound of one call
+#define MAX_CALLS_DUE 6 // Reader fork: the calls' time that one can make up for on a slow device
 #define AUDIO_LEAD    50                         // ms of sound the engine keeps ahead of the reads
 #define PATH_MAX_     2048
 #define DEFAULT_W     800 // the picture until the game has one
@@ -1733,8 +1734,14 @@ RETRO_API void retro_unload_game(void)
 
 RETRO_API void retro_run(void)
 {
-	static int16_t sound[AUDIO_FRAMES * 2];
+	static int16_t sound[AUDIO_FRAMES * MAX_CALLS_DUE * 2];
 	bool changed = false;
+	unsigned due = 1;
+#ifdef BGI_READER // Reader fork
+	if(BgiReader_FramesDue)
+		due = BgiReader_FramesDue();
+	due = due < 1 ? 1 : due > MAX_CALLS_DUE ? MAX_CALLS_DUE : due;
+#endif
 	if(!gEngine)
 	{ // a restart that found no engine: nothing to run
 		if(!gShutdownSent)
@@ -1754,7 +1761,7 @@ RETRO_API void retro_run(void)
 			FeedTouch();
 		else
 			FeedMouse();
-		gCalls++;
+		gCalls += due;
 		RunTo((uint32_t)(gCalls * 1000 / FPS));
 	}
 	SetCanvas(1);
@@ -1763,8 +1770,8 @@ RETRO_API void retro_run(void)
 	BgiReader_Frame();
 #endif
 	memset(sound, 0, sizeof sound);
-	OpenBGI_AudioRead(gEngine, sound, AUDIO_FRAMES);
-	gAudioBatch(sound, AUDIO_FRAMES);
+	OpenBGI_AudioRead(gEngine, sound, (int)(AUDIO_FRAMES * due));
+	gAudioBatch(sound, AUDIO_FRAMES * due);
 	if(!gRunning && !gShutdownSent)
 	{ // the game ended (its own "end", an error that stopped it): the frontend closes the core
 		StopGame();

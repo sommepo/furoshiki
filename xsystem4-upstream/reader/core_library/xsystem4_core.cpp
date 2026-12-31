@@ -71,6 +71,11 @@ extern "C" void xsystem4_lr_frame(unsigned width, unsigned height) {
     WatchSaves();
 }
 
+/// How many runs' sound the present one should give: more than 1 when the game is late.
+extern "C" unsigned xsystem4_lr_frames_due(void) {
+    return ReaderLibretro::FramesDue();
+}
+
 namespace {
 
 using ReaderLibretro::Host;
@@ -445,7 +450,7 @@ ReaderLibretro::Glue MakeGlue() {
     glue.game_loaded = &GameLoaded;
     glue.game_unloading = &GameUnloading;
     glue.save_locations = &SaveLocations;
-    glue.one_frame_a_run = true;
+    glue.makes_up_late_frames = true;
     return glue;
 }
 

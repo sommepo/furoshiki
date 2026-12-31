@@ -32,6 +32,7 @@ const char* bgi_reader_game_path(void);
 const char* bgi_reader_save_dir(void);
 const char* bgi_reader_game_save_dir(void);
 extern void (*BgiReader_OnStarting)(void);
+extern unsigned (*BgiReader_FramesDue)(void);
 }
 
 namespace {
@@ -355,6 +356,7 @@ void StartingNow() {
 
 void BeforeLoad() {
     BgiReader_OnFrame = &Frame;
+    BgiReader_FramesDue = &ReaderLibretro::FramesDue;
     BgiReader_OnStarting = &Starting;
 }
 
@@ -395,7 +397,7 @@ ReaderLibretro::Glue MakeGlue() {
     glue.game_loaded = &GameLoaded;
     glue.game_unloading = &GameUnloading;
     glue.save_locations = &SaveLocations;
-    glue.one_frame_a_run = true;
+    glue.makes_up_late_frames = true;
     glue.pointer_is_mouse = true;
     return glue;
 }

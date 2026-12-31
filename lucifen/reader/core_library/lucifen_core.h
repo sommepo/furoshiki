@@ -17,6 +17,8 @@ std::string LucifenGameFolder(const std::string& program);
 std::string LucifenSaveFolder(const std::string& program);
 /// The game's save folder is known and nothing in it has been read yet.
 void LucifenStarting();
+/// How many sixtieths of a second the engine's next run covers: more than 1 when the game is late.
+unsigned LucifenTicks();
 /// The engine ran one frame: a script's on_frame runs now, with the text block as it left it.
 void LucifenFrame(uint32_t width, uint32_t height);
 void LucifenLogError(const std::string& message);

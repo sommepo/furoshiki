@@ -45,6 +45,7 @@ int xsystem4_main(int argc, char *argv[]);
 #define LR_FPS 60.0
 #define LR_SAMPLE_RATE 44100
 #define LR_FRAMES_PER_RUN (LR_SAMPLE_RATE / 60)
+#define LR_MAX_RUNS_DUE 6
 #define LR_STACK_SIZE (64 * 1024 * 1024)
 #define LR_MAX_WIDTH 2560
 #define LR_MAX_HEIGHT 1440
@@ -187,6 +188,7 @@ static void yield_to_frontend(void)
 }
 
 void xsystem4_lr_frame(unsigned width, unsigned height);
+unsigned xsystem4_lr_frames_due(void);
 
 void lr_present(void)
 {
@@ -562,17 +564,20 @@ RETRO_API void retro_run(void)
 	else
 		video_cb(NULL, (unsigned)view_width, (unsigned)view_height, 0);
 
-	static float mix[LR_FRAMES_PER_RUN * 2];
-	static int16_t samples[LR_FRAMES_PER_RUN * 2];
+	// The engine goes by the clock, so a run that comes late owes the sound of the time that passed.
+	const unsigned due = xsystem4_lr_frames_due();
+	const int frames = LR_FRAMES_PER_RUN * (int)(due < 1 ? 1 : due > LR_MAX_RUNS_DUE ? LR_MAX_RUNS_DUE : due);
+	static float mix[LR_FRAMES_PER_RUN * LR_MAX_RUNS_DUE * 2];
+	static int16_t samples[LR_FRAMES_PER_RUN * LR_MAX_RUNS_DUE * 2];
 	if (engine_ended || !context_ready)
 		memset(mix, 0, sizeof(mix));
 	else
-		mixer_lr_render(mix, LR_FRAMES_PER_RUN);
-	for (int i = 0; i < LR_FRAMES_PER_RUN * 2; i++) {
+		mixer_lr_render(mix, frames);
+	for (int i = 0; i < frames * 2; i++) {
 		float v = mix[i] * 32767.0f;
 		samples[i] = v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : (int16_t)v;
 	}
-	audio_batch_cb(samples, LR_FRAMES_PER_RUN);
+	audio_batch_cb(samples, (size_t)frames);
 }
 
 RETRO_API size_t retro_serialize_size(void) { return 0; }

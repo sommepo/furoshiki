@@ -363,7 +363,7 @@ ReaderLibretro::Glue MakeGlue() {
     glue.game_loaded = &GameLoaded;
     glue.game_unloading = &GameUnloading;
     glue.save_locations = &SaveLocations;
-    glue.one_frame_a_run = true;
+    glue.makes_up_late_frames = true;
     glue.pointer_is_mouse = true;
     glue.says_why_not_loaded = true;
     return glue;
@@ -396,6 +396,10 @@ std::string NscripterSaveFolder(const std::string& program) {
 /// The game's save folder has to be there before the engine reads it. Save sync then puts the newest
 /// save in it; the program waits for the service meanwhile. A failure leaves the game to start
 /// without it.
+unsigned NscripterTicks() {
+    return ReaderLibretro::FramesDue();
+}
+
 void NscripterStarting() {
     try {
         std::string id, title, former;

@@ -211,6 +211,8 @@ void BgiReader_Clear(OpenBGI_t* o, Window_t* win)
 	Publish(s);
 }
 
+unsigned (*BgiReader_FramesDue)(void);
+
 void BgiReader_Frame(void)
 {
 	if(gBlock.header.magic != BGI_READER_MAGIC)

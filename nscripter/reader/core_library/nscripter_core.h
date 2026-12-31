@@ -16,6 +16,8 @@ std::string NscripterGameFolder(const std::string& program);
 std::string NscripterSaveFolder(const std::string& program);
 /// A game is about to read its saves.
 void NscripterStarting();
+/// How many sixtieths of a second the engine's next run covers: more than 1 when the game is late.
+unsigned NscripterTicks();
 /// A frame was run.
 void NscripterFrame(uint32_t width, uint32_t height);
 void NscripterLogError(const std::string& message);

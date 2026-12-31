@@ -322,7 +322,7 @@ ReaderLibretro::Glue MakeGlue() {
     glue.game_loaded = &GameLoaded;
     glue.game_unloading = &GameUnloading;
     glue.save_locations = &SaveLocations;
-    glue.one_frame_a_run = true;
+    glue.makes_up_late_frames = true;
     glue.pointer_is_mouse = true;
     return glue;
 }
@@ -335,6 +335,10 @@ ReaderLibretro::Glue g_glue;
 
 std::string LucifenGameFolder(const std::string& program) {
     return Utf8FromPath(PathFromUtf8(program).parent_path());
+}
+
+unsigned LucifenTicks() {
+    return ReaderLibretro::FramesDue();
 }
 
 std::string LucifenSaveFolder(const std::string& program) {

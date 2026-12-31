@@ -20,6 +20,7 @@ namespace {
 constexpr double FrameRate = 60.0;
 constexpr unsigned SampleRate = ReaderSampleRate;
 constexpr size_t FrameSamples = SampleRate / 60;
+constexpr unsigned MaxTicks = 6;
 
 retro_environment_t g_environment{};
 retro_video_refresh_t g_video{};
@@ -184,15 +185,16 @@ RETRO_API void retro_run(void) {
     if (!g_playing) {
         return;
     }
-    const ReaderState state = ReaderRunFrame(ReadInput());
+    const unsigned ticks = std::clamp(NscripterTicks(), 1u, MaxTicks);
+    const ReaderState state = ReaderRunFrame(ReadInput(), ticks);
     if (state == ReaderState::Failed) {
         NscripterLogError(ReaderError());
     }
     ReaderPicture(g_pixels.data());
-    int16_t samples[FrameSamples * 2];
-    ReaderSound(samples, FrameSamples);
+    int16_t samples[FrameSamples * MaxTicks * 2];
+    ReaderSound(samples, FrameSamples * ticks);
     NscripterFrame(g_width, g_height);
-    g_audio(samples, FrameSamples);
+    g_audio(samples, FrameSamples * ticks);
     g_video(g_pixels.data(), g_width, g_height, static_cast<size_t>(g_width) * 4);
     if (state == ReaderState::Failed) {
         Close();
