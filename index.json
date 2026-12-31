@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-31T10:48:40Z",
+ "generated": "2026-12-31T11:00:13Z",
  "cores": [
   {
    "id": "armsx2",
@@ -500,33 +500,33 @@
    "id": "lucifen",
    "releases": [
     {
-     "revision": 1,
+     "revision": 2,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-lucifen-r1/lucifen-r1-android-arm64.zip",
-       "size": 21902092,
-       "unpacked_size": 38367127,
-       "sha256": "9b36a37691637728f2e656bdb161fc63f2c1999a5a24a0739dfb865f0d49a9c4"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-lucifen-r2/lucifen-r2-android-arm64.zip",
+       "size": 21902416,
+       "unpacked_size": 38367529,
+       "sha256": "9489bac3df4ce695c312bfcbcf3670fb114b21cf95604a70f3588aa403b6d8c2"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-lucifen-r1/lucifen-r1-linux-x64.zip",
-       "size": 22352937,
-       "unpacked_size": 39740537,
-       "sha256": "8770764134d51ec8a7b7e1aaa8dbf02b4d62e43e30f13f7e833818a1fb867e2f"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-lucifen-r2/lucifen-r2-linux-x64.zip",
+       "size": 22353464,
+       "unpacked_size": 39740619,
+       "sha256": "fd121be8ded3c62eb7fc4cf6e507710ce1437c02bcf3b23b7d85fbc9c3d66553"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-lucifen-r1/lucifen-r1-windows-x64.zip",
-       "size": 28912438,
-       "unpacked_size": 56001329,
-       "sha256": "5c9752181ad89a085515a691491bf87a99dde744f27f91ea8d709bcec148c142"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-lucifen-r2/lucifen-r2-windows-x64.zip",
+       "size": 28913522,
+       "unpacked_size": 56003043,
+       "sha256": "e3d55f8118837d21fff32da0305df1abc7f8d1d8701ed7447ba7e4049b6cdd8c"
       }
      },
      "upstream_version": "0.1.0",
      "api_version": 1,
      "min_program": "0.8.0",
-     "source_commit": "f1f19f05c5db7627b0a3ca1ad5232640efde122c",
-     "source_tag": "cores-lucifen-r1",
-     "notes": "This new core plays 俺たちに翼はない (Oretachi ni Tsubasa wa Nai, the 2009 disc) on Windows, Linux and Android. Add the folder with the game's .exe and .LPK files to your games folder. On the disc, this is the SET_UP folder.\n\nThe opening verses and chapter titles are images, so they need OCR.\n\nNeeds Furoshiki 0.8.0 or later."
+     "source_commit": "280c7efcea19e3acee4976833214d6f1e3cf4b71",
+     "source_tag": "cores-lucifen-r2",
+     "notes": "Fixed audio gaps when a device is slow to draw a game. The sound now plays without cutting out. This was tested on a tablet with the game slowed down on purpose, not yet on a slow phone.\n\nPlays 俺たちに翼はない (Oretachi ni Tsubasa wa Nai, the 2009 disc). Add the folder containing the game's .exe and .LPK files to your games folder. On the disc, this is the SET_UP folder.\n\nThe opening verses and chapter titles are images, so they need OCR.\n\nNeeds Furoshiki 0.8.0 or later."
     }
    ],
    "console": "lucifen",
