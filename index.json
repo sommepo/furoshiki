@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-31T04:12:23Z",
+ "generated": "2026-12-31T04:14:32Z",
  "cores": [
   {
    "id": "armsx2",
@@ -218,6 +218,71 @@
    "unique_file_types": [],
    "runs_on": "Windows, Linux, Steam Deck, Android",
    "saves_note": "Your saves and states stay in Furoshiki's folder if you remove or update this core."
+  },
+  {
+   "id": "pc98",
+   "releases": [
+    {
+     "revision": 6,
+     "platforms": {
+      "android-arm64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r6/pc98-r6-android-arm64.zip",
+       "size": 1113410,
+       "unpacked_size": 3362808,
+       "sha256": "592f029208b8c0e057a509f59311b43cb90aee012a0d988b1716c3efe80f5058"
+      },
+      "linux-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r6/pc98-r6-linux-x64.zip",
+       "size": 1792277,
+       "unpacked_size": 4820396,
+       "sha256": "aec3d90dd69cd176f6431f82eafa50e9f8161f89e599a62469261f0273f61c3e"
+      },
+      "windows-x64": {
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r6/pc98-r6-windows-x64.zip",
+       "size": 1679437,
+       "unpacked_size": 4302636,
+       "sha256": "0057427ca9663f25368bb01b43e69b17d9243946aeed39edb4f00474175752fc"
+      }
+     },
+     "upstream_version": "rev.22",
+     "api_version": 1,
+     "min_program": "0.9.0",
+     "source_commit": "9482fabf0f6f3be16c6b88c17eac23440b1c44b0",
+     "source_tag": "cores-pc98-r6",
+     "notes": "Plays NEC PC-98 games on Windows, Linux and Android from hard disk images (.hdi, .nhd, .thd, .hdn) and floppy images (.d88, .fdi, .hdm and others), with no BIOS needed. This core is experimental. There is no CD drive, so install a CD game to a hard disk image first.\n\nOne script reads text drawn with the PC-98's built-in font, so games need no script of their own. Text a game draws as its own graphics cannot be read, which is common in fan translations. It has been tried with Doukyuusei (同級生), Isaku (遺作), Pia Carrot (Pia♥キャロットへようこそ!!), YU-NO (この世の果てで恋を唄う少女YU-NO) and Giten Megami Tensei (偽典・女神転生 東京黙示録).\n\nSave states work. The original disk image is never changed; the game's own saves go into Furoshiki's copy.\n\nNeeds Furoshiki 0.9.0 or later."
+    }
+   ],
+   "console": "pc98",
+   "kind": "console",
+   "name": "Neko Project II kai",
+   "system": "NEC PC-98",
+   "short_name": "PC-98",
+   "file_types": [
+    "hdi",
+    "nhd",
+    "thd",
+    "hdn",
+    "d88",
+    "88d",
+    "d98",
+    "98d",
+    "fdi",
+    "xdf",
+    "hdm",
+    "nfd",
+    "dcp",
+    "dcu",
+    "tfd",
+    "2hd",
+    "fdd",
+    "m3u"
+   ],
+   "script_index_url": "https://raw.githubusercontent.com/sommepo/furoshiki-scripts/main/scripts/pc98/index.json",
+   "licence": "GPL-3.0",
+   "source_url": "https://github.com/sommepo/furoshiki",
+   "unique_file_types": [],
+   "runs_on": "",
+   "saves_note": ""
   },
   {
    "id": "pcsx2",
