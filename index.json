@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2026-12-31T13:50:27Z",
+ "generated": "2027-01-01T12:09:54Z",
  "cores": [
   {
    "id": "armsx2",
@@ -223,33 +223,33 @@
    "id": "pc98",
    "releases": [
     {
-     "revision": 7,
+     "revision": 8,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r7/pc98-r7-android-arm64.zip",
-       "size": 1115312,
-       "unpacked_size": 3366088,
-       "sha256": "cff41b0c0b8ef9e06ed0d2b5bb5808d8ef50d2706b21705b61806e38ee3e7526"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r8/pc98-r8-android-arm64.zip",
+       "size": 1122701,
+       "unpacked_size": 3381624,
+       "sha256": "990c6063ffbcd75ca07f13298ebd4dd155cede2d06c18193149468d45fd7d20a"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r7/pc98-r7-linux-x64.zip",
-       "size": 1797374,
-       "unpacked_size": 4832684,
-       "sha256": "2c39a1e2d40415933ea08968ff5fabdfcc7eb8cac22e4b22c951ecfcc44f9853"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r8/pc98-r8-linux-x64.zip",
+       "size": 1806711,
+       "unpacked_size": 4853164,
+       "sha256": "49d7359b07c5dc8cdb3ce84b7f78752e967a3bee2b7ebfebe13e3f891e555237"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r7/pc98-r7-windows-x64.zip",
-       "size": 1683487,
-       "unpacked_size": 4312876,
-       "sha256": "3a33603fac1daf2c4900c0e6b2a732cddb36f21a8238e4dfa232aaa6a5f579b2"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r8/pc98-r8-windows-x64.zip",
+       "size": 1695059,
+       "unpacked_size": 4333868,
+       "sha256": "7d860ad68878db80d5dc049cd2915b572c03e6804c1b251d10cd5461c7d34626"
       }
      },
      "upstream_version": "rev.22",
      "api_version": 1,
      "min_program": "0.9.0",
-     "source_commit": "57709f152f31c6f289d20c0cc2fa6d506d232d5d",
-     "source_tag": "cores-pc98-r7",
-     "notes": "In the Game menu, Change disc now shows each floppy disk's letter and number, such as \"Disk C (3)\", because many games ask for a disk by letter while the disk files are numbered. With Furoshiki 0.9.1 or later, it also shows which drive a disk is in, such as \"In drive 2\". Nothing else changed, and saves and save states from the earlier version still work. This update requires Furoshiki 0.9.0 or later."
+     "source_commit": "b1450fa62dbf6d3d9b029ba329b81e06b35d5c5c",
+     "source_tag": "cores-pc98-r8",
+     "notes": "Revision 8 lets the PC-98 core load your own unzipped 96 KB bios.rom (and optional YM2608 drum files) so older games that start through N88-BASIC can run. Place bios.rom in a BIOS/PC98 folder in your games folder (for example Games/BIOS/PC98/bios.rom) or in the game's own folder; on Windows and Linux, program/consoles/pc98/system/np2kai still works too. Most PC-98 games still do not need a BIOS. Your existing saves and save states continue to work."
     }
    ],
    "console": "pc98",
