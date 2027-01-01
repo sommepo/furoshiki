@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "bios_files.h"
 #include "identify/pc98.h"
 #include "library/discs.h"
 #include "text_screen.h"
@@ -162,6 +163,7 @@ int ReaderStart(const char* game, const char* saves, const char* system) {
             g_error = "The PC-98's font could not be written to the system folder.";
             return -1;
         }
+        ReaderPlaceBios(PathOf(game), PathOf(system) / "np2kai");
         std::vector<std::unique_ptr<char[]>> words;
         std::vector<char*> arguments;
         const auto add = [&](const std::string& word) {

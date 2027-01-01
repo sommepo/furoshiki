@@ -56,7 +56,7 @@ Open **Settings › Cores** (press `F2` on the desktop and choose *Cores*, or op
 
 ## PC-98 games
 
-The PC-98 core needs Furoshiki 0.9 or later. It plays games from **disk images** and doesn't need a BIOS.
+The PC-98 core needs Furoshiki 0.9 or later. It plays games from **disk images**. Most games don't need a BIOS, though some older ones do.
 
 - **Hard disk images:** `.hdi`, `.nhd`, `.thd`, and `.hdn`.
 - **Floppy images:** `.d88`, `.fdi`, `.hdm`, `.xdf`, `.nfd`, and other common types. For multi-disk games, put the disks in one folder named `Name (Disk 1).d88`, `Name (Disk 2).d88`, and so on to group them as one game. An `.m3u` list of the disks works too.
@@ -65,7 +65,8 @@ The PC-98 core needs Furoshiki 0.9 or later. It plays games from **disk images**
 - **Renaming:** Furoshiki identifies a game from its file name, size, and the first 16 KB of the disk. If you rename the image, Furoshiki treats it as a new game with no saves.
 - **Reading:** One script (`engine-pc98`) reads text drawn with the PC-98's built-in font, which covers most games. Text that a game draws as its own graphics (common in fan translations) can't be read.
 - **Controls:** Your mouse or touchscreen controls the PC-98 mouse. On a controller, `A` is Return, `B` is Esc, `X` is Space, `Y` is left click, and `L1` is right click.
-- **Optional files:** On Windows and Linux, `program/consoles/pc98/system/np2kai` holds the core's font, `font.bmp`. Replace it with one from a real PC-98 to use the original font. The six YM2608 drum files (`2608_BD.WAV`, `2608_SD.WAV`, `2608_TOP.WAV`, `2608_HH.WAV`, `2608_TOM.WAV`, and `2608_RIM.WAV`) go in the same folder. Without them, games that use the chip's drums play without drum sounds.
+- **BIOS:** Most games run without a BIOS, but some older ones start through N88-BASIC (built into a real PC-98's BIOS) and need it. Without it, those games stop at "BASICの起動には BIOS.ROMが必要です" (starting BASIC needs BIOS.ROM). "システムディスクをセットしてください" (insert the system disk) means the machine found nothing to start: the BIOS may be missing, or the first disk isn't the one the game starts from. Furoshiki doesn't include a BIOS; supply your own dump. The file must be unzipped, named `bios.rom` (capitals don't matter), and exactly 96 KB (98,304 bytes); a file with another name or size is ignored. From revision 8 of the PC-98 core, on Windows, Linux, and Android, put it in a `BIOS/PC98` folder in your games folder, for example `Games/BIOS/PC98/bios.rom`. The core looks in the game's own folder first, then for `BIOS/PC98` in each folder above the game (so if your games are in `Retro/PC98`, `Retro/BIOS/PC98` is found). On Windows and Linux, `program/consoles/pc98/system/np2kai` still works too, and a `bios.rom` placed there is used first.
+- **Optional files:** The six YM2608 drum files (`2608_BD.WAV`, `2608_SD.WAV`, `2608_TOP.WAV`, `2608_HH.WAV`, `2608_TOM.WAV`, and `2608_RIM.WAV`) can go in `BIOS/PC98` (or `program/consoles/pc98/system/np2kai` on Windows and Linux). Without them, games that use the chip's drums play without drum sounds. On Windows and Linux, `program/consoles/pc98/system/np2kai` also holds the core's font, `font.bmp`; replace it with one from a real PC-98 to use the original font. `font.bmp` isn't taken from `BIOS/PC98`.
 
 ---
 

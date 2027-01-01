@@ -36,7 +36,7 @@ To update later, run `scoop update furoshiki`. Your settings, dictionaries and s
 ## What you need
 
 - **Your own games:** No games are included. Bring your own Japanese console dumps or installed Windows visual novels.
-- **BIOS or firmware** for PlayStation, PS2, and PS Vita. PSP, Dreamcast, DS, decrypted 3DS games, and PC engines need none.
+- **BIOS or firmware** for PlayStation, PS2, PS Vita, and some older PC-98 games. PSP, Dreamcast, DS, decrypted 3DS games, most PC-98 games, and PC engines need none.
 - **A dictionary:** Setup offers free Yomitan dictionaries (JMdict, KANJIDIC, and Jiten; about 24 MB), or you can import your own `.zip` files.
 - **Anki (optional):** Needed only for making cards (Anki with [AnkiConnect](https://ankiweb.net/shared/info/2055492159), or [AnkiDroid](https://github.com/ankidroid/Anki-Android)).
 

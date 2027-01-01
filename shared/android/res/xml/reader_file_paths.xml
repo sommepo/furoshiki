@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Files the reader hands to other apps: card media for AnkiDroid and statistics exports. -->
+<!-- Files the reader hands to other apps: card media for AnkiDroid, statistics exports and a downloaded update. -->
 <paths>
     <cache-path name="reader_media" path="reader/media/" />
+    <cache-path name="update" path="update/" />
     <cache-path name="reader_export" path="reader/export/" />
 </paths>

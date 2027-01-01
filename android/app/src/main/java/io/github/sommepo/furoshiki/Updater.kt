@@ -11,6 +11,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import io.github.sommepo.furoshiki.reader.Net
 import io.github.sommepo.furoshiki.reader.replaceText
 import org.json.JSONObject
@@ -119,7 +120,7 @@ object Updater {
     /**
      * Downloads [release]'s APK into the cache (kept there: a second try does not fetch it again),
      * checks it is this app's package, and hands it to `PackageInstaller`. Never on the main thread.
-     * [progress] is told the percentage now and then.
+     * [progress] is told each percent.
      */
     fun install(context: Context, release: Releases.Release, progress: (Int) -> Unit) {
         val folder = cache(context).apply { mkdirs() }
@@ -133,6 +134,14 @@ object Updater {
             apk.delete()
             error("the download is not Furoshiki")
         }
+        // Android was asked before and never answered: some makers' versions do not open the window
+        // that a session asks for. The file goes to the device's own installer instead.
+        if (unanswered) {
+            unanswered = false
+            Log.i(TAG, "no answer to the last session: the file is opened instead")
+            openFile(context, apk)
+            return
+        }
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
             .apply { setAppPackageName(context.packageName); setSize(apk.length()) }
@@ -145,8 +154,24 @@ object Updater {
             val status = PendingIntent.getBroadcast(context, id,
                 Intent(context, UpdateReceiver::class.java).setAction(ACTION_STATUS),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+            unanswered = true
             session.commit(status.intentSender)
+            Log.i(TAG, "${release.version} handed to Android")
         }
+    }
+
+    /** Set from the moment Android is asked to install until it says how that went ([UpdateReceiver]). */
+    @Volatile internal var unanswered = false
+
+    /** The downloaded update, or null. */
+    internal fun downloaded(context: Context): File? =
+        cache(context).listFiles()?.firstOrNull { it.name.endsWith(".apk") }
+
+    /** Opens [apk] with the device's own installer, as a file manager does. */
+    internal fun openFile(context: Context, apk: File) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.reader.files", apk)
+        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 
     private fun download(release: Releases.Release, into: File, progress: (Int) -> Unit): File {
@@ -155,7 +180,9 @@ object Updater {
             val total = if (whole > 0) whole else release.size
             if (total > 0) {
                 val percent = (got * 100 / total).toInt()
-                if (percent / 10 != said / 10) { said = percent; progress(percent) }
+                // Each percent: the page's message goes after three seconds, and on a slow
+                // connection a tenth of the file takes far longer.
+                if (percent != said) { said = percent; progress(percent) }
             }
         }
         if (release.size > 0 && into.length() != release.size) {
@@ -169,12 +196,19 @@ object Updater {
 /** Handles `PackageInstaller` callbacks, launching confirmation intents and showing error toasts. */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        Log.i("Updater", "Android's answer: $status")
+        if (status != PackageInstaller.STATUS_PENDING_USER_ACTION) Updater.unanswered = false
+        when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
                 runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    .onFailure { Log.w("Updater", "could not ask to install: ${it.message}") }
+                    .onFailure {
+                        Log.w("Updater", "could not ask to install: ${it.message}")
+                        runCatching { Updater.downloaded(context)?.let { apk -> Updater.openFile(context, apk) } }
+                            .onFailure { e -> Log.w("Updater", "could not open the file: ${e.message}") }
+                    }
             }
             PackageInstaller.STATUS_SUCCESS -> Unit // App is replaced; no further action needed.
             PackageInstaller.STATUS_FAILURE_ABORTED -> Unit // Installation cancelled at confirmation prompt.

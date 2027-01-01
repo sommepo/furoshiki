@@ -75,6 +75,7 @@ foreach(name compat/compat_strcasestr compat/compat_fnmatch compat/compat_getopt
 endforeach()
 set(READER_SOURCES
 	${NP2}/reader/core/text_screen.cpp
+	${NP2}/reader/core/bios_files.cpp
 	${NP2}/reader/core/front.cpp
 	${NP2}/reader/core/input.cpp
 	${NP2}/reader/core/font_data.S
@@ -135,6 +136,10 @@ if(NOT ANDROID)
 	target_compile_options(np2kai_text_test PRIVATE -w -fsigned-char)
 	target_link_libraries(np2kai_text_test PRIVATE np2kai_libretro $<$<BOOL:${WIN32}>:-static>)
 	set_target_properties(np2kai_text_test PROPERTIES CXX_STANDARD 20 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+	add_executable(np2kai_bios_test EXCLUDE_FROM_ALL ${NP2}/reader/tests/bios_files_test.cpp ${NP2}/reader/core/bios_files.cpp)
+	target_include_directories(np2kai_bios_test PRIVATE ${NP2})
+	target_link_libraries(np2kai_bios_test PRIVATE $<$<BOOL:${WIN32}>:-static>)
+	set_target_properties(np2kai_bios_test PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 	add_executable(np2kai_sound_test EXCLUDE_FROM_ALL ${NP2}/reader/tests/sound_test.cpp)
 	target_include_directories(np2kai_sound_test PRIVATE $<TARGET_PROPERTY:np2kai_libretro,INCLUDE_DIRECTORIES>)
 	target_compile_definitions(np2kai_sound_test PRIVATE $<TARGET_PROPERTY:np2kai_libretro,COMPILE_DEFINITIONS>)

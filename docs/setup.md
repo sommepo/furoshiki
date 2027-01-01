@@ -64,7 +64,7 @@ Furoshiki checks for new releases and lets you know when one is out. Open **Sett
 | Dreamcast | None (`dc_boot.bin` optional) | `program/consoles/dc/system/dc` |
 | Nintendo 3DS | Decrypted games (`aes_keys.txt` only if a game needs it) | `program/consoles/3ds/system` |
 | PS Vita | Firmware (`PSP2UPDAT.PUP`, plus `PSVUPDAT.PUP` if available) | `program/consoles/psvita/system` |
-| NEC PC-98 | None ([font and drum sounds](cores.md#pc-98-games) optional) | `program/consoles/pc98/system/np2kai` |
+| NEC PC-98 | None for most games (`bios.rom` for some older N88-BASIC games; [BIOS, font, and drum sounds](cores.md#pc-98-games)) | `program/consoles/pc98/system/np2kai` (or `BIOS/PC98` in your games folder for `bios.rom` and drum sounds) |
 | System 4, BGI, Lucifen, NScripter, Siglus | None (the game's installed folder is all they need) | Not needed |
 
 For save locations, save states, and 3DS save migration, see [Game saves and save states](saves.md).
@@ -82,7 +82,7 @@ Controls: the right trackpad moves the pointer (firm press clicks) and the left 
 1. Install the APK, open Furoshiki, and grant *Allow file access* so it can scan your games.
 2. Choose *Add games folder* during Setup (a top-level `Games` folder on internal storage or SD card is found automatically).
 3. Download the cores your games need when Setup offers them, or choose *Not now* and get them later under **Settings › Cores**.
-4. Place BIOS or firmware files in `Games/BIOS/PS1`, `Games/BIOS/PS2`, and `Games/BIOS/Vita` (other consoles don't need them). A `BIOS` folder inside a games folder is found too, such as `Furoshiki/Games/BIOS/PS1`. To use another folder, open **Settings › Cores** › the core › *BIOS folder* (*Firmware folder* for the Vita).
+4. Place BIOS or firmware files in `Games/BIOS/PS1`, `Games/BIOS/PS2`, and `Games/BIOS/Vita`, and `Games/BIOS/PC98` for older PC-98 games that start through N88-BASIC (most PC-98 games and other consoles don't need them; see [PC-98 games](cores.md#pc-98-games)). A `BIOS` folder inside a games folder is found too, such as `Furoshiki/Games/BIOS/PS1`. To use another folder for PlayStation, PS2, or Vita, open **Settings › Cores** › the core › *BIOS folder* (*Firmware folder* for the Vita).
 5. Download the recommended dictionaries (JMdict, KANJIDIC, and Jiten word frequency; about 24 MB) during Setup, or place Yomitan `.zip` files in `Games/Dictionaries` so they're imported on the next launch.
 6. For optional Anki cards, install [AnkiDroid](https://github.com/ankidroid/Anki-Android) or connect to desktop AnkiConnect under **Settings › Anki › Anki setup** (see [Anki cards and Lookup records](anki.md)).
 
