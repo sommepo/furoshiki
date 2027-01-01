@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2027-01-01T12:09:54Z",
+ "generated": "2027-01-01T14:49:14Z",
  "cores": [
   {
    "id": "armsx2",
@@ -223,33 +223,33 @@
    "id": "pc98",
    "releases": [
     {
-     "revision": 8,
+     "revision": 9,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r8/pc98-r8-android-arm64.zip",
-       "size": 1122701,
-       "unpacked_size": 3381624,
-       "sha256": "990c6063ffbcd75ca07f13298ebd4dd155cede2d06c18193149468d45fd7d20a"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r9/pc98-r9-android-arm64.zip",
+       "size": 1122772,
+       "unpacked_size": 3381768,
+       "sha256": "51d9b451968b2d5ee257573c5bd69dbc44b96ba6aa6c66a3f0d2d07535f9650c"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r8/pc98-r8-linux-x64.zip",
-       "size": 1806711,
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r9/pc98-r9-linux-x64.zip",
+       "size": 1806765,
        "unpacked_size": 4853164,
-       "sha256": "49d7359b07c5dc8cdb3ce84b7f78752e967a3bee2b7ebfebe13e3f891e555237"
+       "sha256": "cdddf788b396ff153303425bf0822bf2658fffe53c89536aed97d1ae5bd36fb5"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r8/pc98-r8-windows-x64.zip",
-       "size": 1695059,
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-pc98-r9/pc98-r9-windows-x64.zip",
+       "size": 1695275,
        "unpacked_size": 4333868,
-       "sha256": "7d860ad68878db80d5dc049cd2915b572c03e6804c1b251d10cd5461c7d34626"
+       "sha256": "696665efd5b32c15757f517b486cfc5fca69fdde8cca6b3542b1396a0c433595"
       }
      },
      "upstream_version": "rev.22",
      "api_version": 1,
      "min_program": "0.9.0",
-     "source_commit": "b1450fa62dbf6d3d9b029ba329b81e06b35d5c5c",
-     "source_tag": "cores-pc98-r8",
-     "notes": "Revision 8 lets the PC-98 core load your own unzipped 96 KB bios.rom (and optional YM2608 drum files) so older games that start through N88-BASIC can run. Place bios.rom in a BIOS/PC98 folder in your games folder (for example Games/BIOS/PC98/bios.rom) or in the game's own folder; on Windows and Linux, program/consoles/pc98/system/np2kai still works too. Most PC-98 games still do not need a BIOS. Your existing saves and save states continue to work."
+     "source_commit": "6a0e9b2dccf2a70a4c9e13bca3c677ab1f4db0a2",
+     "source_tag": "cores-pc98-r9",
+     "notes": "Revision 9 fixes an issue where older PC-98 games that start through N88-BASIC stopped at a black screen saying \"Disk version\" when a real bios.rom was in place. Rance 1 now starts, though other N88-BASIC games have not been tested yet. Place bios.rom in a BIOS/PC98 folder inside your games folder (for example, Games/BIOS/PC98/bios.rom) or in the game's own folder. Most PC-98 games still do not need a BIOS. Your existing saves and save states continue to work."
     }
    ],
    "console": "pc98",
