@@ -37,6 +37,7 @@
 #include	<vram/videofilter.h>
 #endif
 #include	<sound/sound.h>
+#include	<sound/soundrom.h>
 #include	<sound/fmboard.h>
 #ifdef SUPPORT_SOUND_SB16
 #include	<cbus/ct1741io.h>
@@ -936,6 +937,17 @@ void pccore_reset(void) {
 	pal_change(1);
 
 	bios_initialize();
+
+	/* Reader fork: N88-BASIC calls the sound board's ROM at CC000 when memory switch 4 says that there is one.
+	 * The switch follows the ROM, or BASIC would run into empty memory. */
+	if (pccore.rom & PCROM_BIOS) {
+		if (soundrom.name[0] != '\0' && soundrom.address == 0xcc000) {
+			mem[MEMX_MSW + 3*4] |= 0x08;
+		}
+		else {
+			mem[MEMX_MSW + 3*4] &= ~0x08;
+		}
+	}
 	
 	CS_BASE = 0xf0000;
 	CPU_CS = 0xf000;
