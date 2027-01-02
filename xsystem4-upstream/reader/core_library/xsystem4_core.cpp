@@ -25,15 +25,10 @@
 #include "libretro.h"
 #include "libretro_core.h"
 #include "save_watch.h"
+#include "../libretro/xsystem4_front.h"
 
 extern "C" {
-void xsystem4_lr_set_data_dir(const char* dir);
-const char* xsystem4_lr_game_path(void);
-void xsystem4_lr_each_library(void (*each)(void* context, const char* name), void* context);
-const char* xsystem4_lr_save_dir(void);
 char* sjis2utf(const char* src, size_t len);
-size_t lr_text_read(uint64_t address, void* buffer, size_t size);
-uint64_t lr_text_size(void);
 }
 
 namespace {
@@ -63,17 +58,12 @@ void WatchSaves();
 
 /// The engine presented a frame (reader/libretro/libretro_xsystem4.c): a script's on_frame runs
 /// now, on the engine's thread, with the text block as the engine left it.
-extern "C" void xsystem4_lr_frame(unsigned width, unsigned height) {
+void Xsystem4Frame(unsigned width, unsigned height) {
     const reader_core_host* host = ReaderLibretro::Host();
     if (host != nullptr && host->frame != nullptr) {
         host->frame(host->user, width, height);
     }
     WatchSaves();
-}
-
-/// How many runs' sound the present one should give: more than 1 when the game is late.
-extern "C" unsigned xsystem4_lr_frames_due(void) {
-    return ReaderLibretro::FramesDue();
 }
 
 namespace {
@@ -158,14 +148,14 @@ reader_core_info MakeInfo() {
 constexpr uint64_t TextBase = 0x10000000u;
 
 size_t ReadMemory(uint64_t address, void* buffer, size_t size) {
-    return lr_text_read(address, buffer, size);
+    return Xsystem4ReadText(address, buffer, size);
 }
 
 uint32_t MemoryRegions(reader_core_region* regions, uint32_t capacity) {
     if (regions != nullptr && capacity > 0) {
         regions[0] = reader_core_region{};
         regions[0].base = TextBase;
-        regions[0].size = lr_text_size();
+        regions[0].size = Xsystem4TextSize();
         regions[0].flags = READER_CORE_REGION_READ;
     }
     return 1;
@@ -328,10 +318,10 @@ std::string g_game_id;
 std::string g_save_folder;
 
 void SetGame(const std::string& id) {
-    const char* folder = id.empty() ? nullptr : xsystem4_lr_save_dir();
+    std::string folder = id.empty() ? std::string() : Xsystem4SaveFolder();
     const std::lock_guard<std::mutex> lock{g_game_mutex};
     g_game_id = id;
-    g_save_folder = folder != nullptr ? folder : "";
+    g_save_folder = std::move(folder);
 }
 
 /// The engine writes its save files itself (save data, the game's settings, message skip marks)
@@ -392,7 +382,7 @@ void BeforeLoad() {
     if (!std::filesystem::is_directory(PathFromUtf8(folder + "/shaders"), error) && !ReaderLibretro::SystemFolder().empty()) {
         folder = ReaderLibretro::SystemFolder() + DataFolder;
     }
-    xsystem4_lr_set_data_dir(folder.c_str());
+    Xsystem4SetDataFolder(folder);
 }
 
 void GameLoaded() {
@@ -404,13 +394,13 @@ void GameLoaded() {
         host->game_loading(host->user);
     }
     std::string id, title;
-    GameOf(xsystem4_lr_game_path(), id, title);
+    GameOf(Xsystem4Game(), id, title);
     SetGame(id);
     // The engine libraries the game uses, as its modules: an engine script names the ones it
     // reads (SACT2 and MsgLogManager for the System 4.0 games), so a game with no script of its
     // own is read by its era's.
     if (READER_LIBRETRO_HOST_HAS(module_loaded)) {
-        xsystem4_lr_each_library(
+        Xsystem4EachLibrary(
             [](void* context, const char* name) {
                 const auto* to = static_cast<const reader_core_host*>(context);
                 to->module_loaded(to->user, name, 0, 0, "");
@@ -422,12 +412,12 @@ void GameLoaded() {
     // newest save in the folder now, and the program waits for the service meanwhile.
     if (READER_LIBRETRO_HOST_HAS(saves_opening) && !id.empty()) {
         std::error_code error;
-        const char* save_dir = xsystem4_lr_save_dir();
-        if (save_dir != nullptr && *save_dir != '\0') {
+        const std::string save_dir = Xsystem4SaveFolder();
+        if (!save_dir.empty()) {
             std::filesystem::create_directories(PathFromUtf8(save_dir), error);
         }
         const reader_core_save_location where{sizeof(reader_core_save_location), READER_CORE_SAVE_FOLDER,
-                                              id.c_str(), save_dir};
+                                              id.c_str(), save_dir.c_str()};
         const reader_core_saves saves{sizeof(reader_core_saves), id.c_str(), title.c_str(), 0, &where, 1};
         host->saves_opening(host->user, &saves);
     }
@@ -451,6 +441,7 @@ ReaderLibretro::Glue MakeGlue() {
     glue.game_unloading = &GameUnloading;
     glue.save_locations = &SaveLocations;
     glue.makes_up_late_frames = true;
+    glue.says_why_not_loaded = true;
     return glue;
 }
 

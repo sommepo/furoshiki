@@ -39,6 +39,7 @@
 #include "input.h"
 #include "xsystem4.h"
 #include "libretro_frontend.h"
+#include "xsystem4_engine.h"
 
 int xsystem4_main(int argc, char *argv[]);
 
@@ -52,11 +53,7 @@ int xsystem4_main(int argc, char *argv[]);
 /* How long the engine may run in one retro_run before it hands control back at a wait. */
 #define LR_RUN_BUDGET_MS 14
 
-static retro_environment_t environ_cb;
-static retro_video_refresh_t video_cb;
-static retro_audio_sample_batch_t audio_batch_cb;
-static retro_input_poll_t input_poll_cb;
-static retro_input_state_t input_state_cb;
+static struct xsystem4_front front;
 static retro_log_printf_t log_cb;
 static struct retro_hw_render_callback hw_render;
 
@@ -136,23 +133,11 @@ static void sleep_ms(uint32_t ms)
 
 /* ---- What the engine asks of its front end (libretro_frontend.h) ---- */
 
-/* The glue sets this from where the core's library is, before a game is loaded. */
-void xsystem4_lr_set_data_dir(const char *dir)
-{
-	snprintf(data_dir, sizeof(data_dir), "%s", dir ? dir : ".");
-}
-
-/* The game file the front end loaded (its .ain), for the glue. */
-const char *xsystem4_lr_game_path(void)
-{
-	return game_path;
-}
-
 /* The engine libraries the loaded game's .ain names (SACT2, MsgLogManager, PartsEngine...),
  * one at a time, for the glue: they say which era of the engine the game is of, and so which
  * script reads a game that has none of its own. The file is read here on its own, before the
  * engine has started. */
-void xsystem4_lr_each_library(void (*each)(void *context, const char *name), void *context)
+static void each_library(void (*each)(void *context, const char *name), void *context)
 {
 	int error = 0;
 	struct ain *game = game_path[0] ? ain_open(game_path, &error) : NULL;
@@ -187,14 +172,11 @@ static void yield_to_frontend(void)
 	gfx_lr_restore_state();
 }
 
-void xsystem4_lr_frame(unsigned width, unsigned height);
-unsigned xsystem4_lr_frames_due(void);
-
 void lr_present(void)
 {
 	if (!on_engine_thread())
 		return;
-	xsystem4_lr_frame((unsigned)view_width, (unsigned)view_height);
+	front.frame((unsigned)view_width, (unsigned)view_height);
 	frame_presented = true;
 	yield_to_frontend();
 }
@@ -246,8 +228,8 @@ _Noreturn void lr_exit(int code)
 {
 	lr_log(code ? RETRO_LOG_ERROR : RETRO_LOG_INFO, "the game ended (code %d)", code);
 	engine_ended = true;
-	if (environ_cb)
-		environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
+	if (front.environment)
+		front.environment(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
 	for (;;)
 		co_switch(main_thread);
 }
@@ -296,13 +278,13 @@ static const struct { unsigned id; int key; } joypad_keys[] = {
 
 static void read_input(void)
 {
-	if (!input_state_cb)
+	if (!front.input_state)
 		return;
 
 	/* The pointer, from -0x7fff to 0x7fff over the picture, in the game's pixels. A game that
 	 * moved the cursor keeps it where it put it until the pointer moves again. */
-	int16_t rx = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X);
-	int16_t ry = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y);
+	int16_t rx = front.input_state(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_X);
+	int16_t ry = front.input_state(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_Y);
 	if (rx != last_pointer_raw_x || ry != last_pointer_raw_y || !pointer_moved_by_game) {
 		pointer_x = (int)(((int32_t)rx + 0x7fff) * (int64_t)view_width / 0xfffe);
 		pointer_y = (int)(((int32_t)ry + 0x7fff) * (int64_t)view_height / 0xfffe);
@@ -315,14 +297,14 @@ static void read_input(void)
 		last_pointer_raw_x = rx;
 		last_pointer_raw_y = ry;
 	}
-	bool left = input_state_cb(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED) != 0;
-	bool right = input_state_cb(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_RELOAD) != 0;
+	bool left = front.input_state(0, RETRO_DEVICE_POINTER, 0, RETRO_DEVICE_ID_POINTER_PRESSED) != 0;
+	bool right = front.input_state(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_RELOAD) != 0;
 
 	bool keys[VK_NR_KEYCODES] = { 0 };
 	keys[VK_LBUTTON] = left;
 	keys[VK_RBUTTON] = right;
 	for (size_t i = 0; i < sizeof(joypad_keys) / sizeof(*joypad_keys); i++) {
-		if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, joypad_keys[i].id))
+		if (front.input_state(0, RETRO_DEVICE_JOYPAD, 0, joypad_keys[i].id))
 			keys[joypad_keys[i].key] = true;
 	}
 	static const int used[] = { VK_LBUTTON, VK_RBUTTON, VK_RETURN, VK_SPACE, VK_CONTROL, VK_ESCAPE,
@@ -331,8 +313,8 @@ static void read_input(void)
 		input_lr_set_key(used[i], keys[used[i]]);
 
 	/* L and R2 turn the wheel back and forward once a press: the backlog in most games. */
-	bool l = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L) != 0;
-	bool r2 = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2) != 0;
+	bool l = front.input_state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L) != 0;
+	bool r2 = front.input_state(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_R2) != 0;
 	if (l && !wheel_held[0])
 		input_lr_wheel(1);
 	if (r2 && !wheel_held[1])
@@ -412,42 +394,11 @@ void gfx_lr_view_size(int width, int height)
 		.max_height = LR_MAX_HEIGHT,
 		.aspect_ratio = (float)width / height,
 	};
-	if (environ_cb)
-		environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
+	if (front.environment)
+		front.environment(RETRO_ENVIRONMENT_SET_GEOMETRY, &geometry);
 }
 
-RETRO_API void retro_set_environment(retro_environment_t cb)
-{
-	environ_cb = cb;
-	struct retro_log_callback logging;
-	if (cb(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging))
-		log_cb = logging.log;
-}
-
-RETRO_API void retro_set_video_refresh(retro_video_refresh_t cb) { video_cb = cb; }
-RETRO_API void retro_set_audio_sample(retro_audio_sample_t cb) { (void)cb; }
-RETRO_API void retro_set_audio_sample_batch(retro_audio_sample_batch_t cb) { audio_batch_cb = cb; }
-RETRO_API void retro_set_input_poll(retro_input_poll_t cb) { input_poll_cb = cb; }
-RETRO_API void retro_set_input_state(retro_input_state_t cb) { input_state_cb = cb; }
-RETRO_API void retro_set_controller_port_device(unsigned port, unsigned device) { (void)port; (void)device; }
-
-RETRO_API unsigned retro_api_version(void) { return RETRO_API_VERSION; }
-
-RETRO_API void retro_init(void) {}
-
-RETRO_API void retro_deinit(void) {}
-
-RETRO_API void retro_get_system_info(struct retro_system_info *info)
-{
-	memset(info, 0, sizeof(*info));
-	info->library_name = "xsystem4";
-	info->library_version = "Furoshiki";
-	info->valid_extensions = "ain";
-	info->need_fullpath = true;
-	info->block_extract = true;
-}
-
-RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info)
+static void av_info(struct retro_system_av_info *info)
 {
 	memset(info, 0, sizeof(*info));
 	info->geometry.base_width = (unsigned)view_width;
@@ -459,18 +410,21 @@ RETRO_API void retro_get_system_av_info(struct retro_system_av_info *info)
 	info->timing.sample_rate = LR_SAMPLE_RATE;
 }
 
-RETRO_API bool retro_load_game(const struct retro_game_info *game)
+static bool load_game(const struct xsystem4_front *from)
 {
-	if (!game || !game->path)
-		return false;
+	front = *from;
+	struct retro_log_callback logging;
+	if (front.environment(RETRO_ENVIRONMENT_GET_LOG_INTERFACE, &logging))
+		log_cb = logging.log;
 	if (engine_started) {
-		/* The engine keeps its state in globals and cannot start over in one process. */
-		lr_log(RETRO_LOG_ERROR, "a System 4 game already ran in this process; quit Furoshiki to play another");
+		/* The front loads another copy of the library for each game. */
+		lr_log(RETRO_LOG_ERROR, "a game already ran in this copy of the engine");
 		return false;
 	}
 
-	snprintf(game_path, sizeof(game_path), "%s", game->path);
-	snprintf(game_dir, sizeof(game_dir), "%s", game->path);
+	snprintf(data_dir, sizeof(data_dir), "%s", front.data_dir);
+	snprintf(game_path, sizeof(game_path), "%s", front.game);
+	snprintf(game_dir, sizeof(game_dir), "%s", front.game);
 	char *slash = strrchr(game_dir, '/');
 #ifdef _WIN32
 	char *backslash = strrchr(game_dir, '\\');
@@ -484,9 +438,9 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
 	read_view_size(game_dir);
 
 	const char *saves = NULL;
-	if (!environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saves) || !saves || !*saves)
+	if (!front.environment(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &saves) || !saves || !*saves)
 		saves = game_dir;
-	const char *name = slash ? slash + 1 : game->path;
+	const char *name = slash ? slash + 1 : front.game;
 	char base[256];
 	snprintf(base, sizeof(base), "%s", name);
 	char *dot = strrchr(base, '.');
@@ -495,7 +449,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
 	snprintf(save_dir, sizeof(save_dir), "%s/%s", saves, base);
 
 	enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;
-	environ_cb(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format);
+	front.environment(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format);
 
 	memset(&hw_render, 0, sizeof(hw_render));
 #ifdef USE_GLES
@@ -512,7 +466,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
 	hw_render.depth = true;
 	hw_render.stencil = true;
 	hw_render.bottom_left_origin = true;
-	if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render)) {
+	if (!front.environment(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render)) {
 		lr_log(RETRO_LOG_ERROR, "no OpenGL context of the version the engine needs");
 		return false;
 	}
@@ -527,31 +481,21 @@ RETRO_API bool retro_load_game(const struct retro_game_info *game)
 	return true;
 }
 
-/* The game's save folder, set by retro_load_game: the core's glue tells save sync about it. */
-const char *xsystem4_lr_save_dir(void)
+/* The game's save folder: the core's glue tells save sync about it. */
+static const char *get_save_dir(void)
 {
 	return save_dir;
 }
 
-RETRO_API bool retro_load_game_special(unsigned type, const struct retro_game_info *info, size_t num)
-{
-	(void)type; (void)info; (void)num;
-	return false;
-}
-
-RETRO_API void retro_unload_game(void)
+static void unload_game(void)
 {
 	/* The engine's coroutine stays as it is: it holds the game's memory and is never resumed. */
 	engine_ended = true;
 }
 
-RETRO_API unsigned retro_get_region(void) { return RETRO_REGION_NTSC; }
-
-RETRO_API void retro_reset(void) {}
-
-RETRO_API void retro_run(void)
+static void run(void)
 {
-	input_poll_cb();
+	front.input_poll();
 	main_thread = co_active();
 	frame_presented = false;
 	run_started_ms = now_ms();
@@ -560,12 +504,12 @@ RETRO_API void retro_run(void)
 		co_switch(engine_thread);
 
 	if (frame_presented)
-		video_cb(RETRO_HW_FRAME_BUFFER_VALID, (unsigned)view_width, (unsigned)view_height, 0);
+		front.video_refresh(RETRO_HW_FRAME_BUFFER_VALID, (unsigned)view_width, (unsigned)view_height, 0);
 	else
-		video_cb(NULL, (unsigned)view_width, (unsigned)view_height, 0);
+		front.video_refresh(NULL, (unsigned)view_width, (unsigned)view_height, 0);
 
 	// The engine goes by the clock, so a run that comes late owes the sound of the time that passed.
-	const unsigned due = xsystem4_lr_frames_due();
+	const unsigned due = front.frames_due();
 	const int frames = LR_FRAMES_PER_RUN * (int)(due < 1 ? 1 : due > LR_MAX_RUNS_DUE ? LR_MAX_RUNS_DUE : due);
 	static float mix[LR_FRAMES_PER_RUN * LR_MAX_RUNS_DUE * 2];
 	static int16_t samples[LR_FRAMES_PER_RUN * LR_MAX_RUNS_DUE * 2];
@@ -577,13 +521,20 @@ RETRO_API void retro_run(void)
 		float v = mix[i] * 32767.0f;
 		samples[i] = v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : (int16_t)v;
 	}
-	audio_batch_cb(samples, (size_t)frames);
+	front.audio_batch(samples, (size_t)frames);
 }
 
-RETRO_API size_t retro_serialize_size(void) { return 0; }
-RETRO_API bool retro_serialize(void *data, size_t size) { (void)data; (void)size; return false; }
-RETRO_API bool retro_unserialize(const void *data, size_t size) { (void)data; (void)size; return false; }
-RETRO_API void retro_cheat_reset(void) {}
-RETRO_API void retro_cheat_set(unsigned index, bool enabled, const char *code) { (void)index; (void)enabled; (void)code; }
-RETRO_API void *retro_get_memory_data(unsigned id) { (void)id; return NULL; }
-RETRO_API size_t retro_get_memory_size(unsigned id) { (void)id; return 0; }
+const struct xsystem4_engine *xsystem4_engine_get(void)
+{
+	static const struct xsystem4_engine engine = {
+		.load = load_game,
+		.unload = unload_game,
+		.run = run,
+		.av_info = av_info,
+		.save_dir = get_save_dir,
+		.each_library = each_library,
+		.text_read = lr_text_read,
+		.text_size = lr_text_size,
+	};
+	return &engine;
+}

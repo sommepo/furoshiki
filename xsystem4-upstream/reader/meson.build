@@ -11,7 +11,7 @@ add_languages('cpp', native : false)
 
 furoshiki_root = '../..'
 if host_machine.system() == 'windows'
-    # The DLL exports reader_core_get alone (__declspec(dllexport)) and carries every library
+    # The DLL exports reader_core_get and xsystem4_engine_get (__declspec(dllexport)) and carries every library
     # it links, so nothing of theirs is needed beside it. MSYS2's static turbojpeg carries a
     # zlib of its own with prefixed names, all but its z_errmsg table, which zlib's has too.
     platform_deps = []
@@ -27,7 +27,7 @@ else
     endif
     exports = custom_target('exports.map',
                             output : 'exports.map',
-                            command : ['sh', '-c', 'echo "{ global: reader_core_get; local: *; };" > @OUTPUT@'])
+                            command : ['sh', '-c', 'echo "{ global: reader_core_get; xsystem4_engine_get; local: *; };" > @OUTPUT@'])
     platform_link_args = ['-Wl,--version-script=' + exports.full_path(), '-Wl,--no-undefined',
                           '-Wl,-Bsymbolic']
     if host_machine.system() == 'android'
@@ -38,6 +38,7 @@ endif
 
 core = shared_module('reader_core_xsystem4',
     'libretro/libretro_xsystem4.c',
+    'libretro/xsystem4_front.cpp',
     'libretro/deps/libco/libco.c',
     'core_library/xsystem4_core.cpp',
     furoshiki_root / 'cores/libretro/libretro_core.cpp',
