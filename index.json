@@ -1,6 +1,6 @@
 {
  "format": 1,
- "generated": "2027-01-01T14:49:14Z",
+ "generated": "2027-01-02T01:16:23Z",
  "cores": [
   {
    "id": "armsx2",
@@ -692,33 +692,33 @@
    "id": "xsystem4",
    "releases": [
     {
-     "revision": 5,
+     "revision": 6,
      "platforms": {
       "android-arm64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r5/xsystem4-r5-android-arm64.zip",
-       "size": 18427471,
-       "unpacked_size": 35818617,
-       "sha256": "74a6b162ea4b7d5805f212898f9b6883bbd36570244bce7a76e09aa691cb98cd"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r6/xsystem4-r6-android-arm64.zip",
+       "size": 18429963,
+       "unpacked_size": 35818697,
+       "sha256": "185c1b3de67f8047268c3e280b19d088ffd08b260a79d6156b0c9de969ac3af5"
       },
       "linux-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r5/xsystem4-r5-linux-x64.zip",
-       "size": 19440390,
-       "unpacked_size": 38975563,
-       "sha256": "7df34c2606afb02ca6b7a23bb9f6ae457b0c6f65660c2498b360acfe0b356767"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r6/xsystem4-r6-linux-x64.zip",
+       "size": 19448837,
+       "unpacked_size": 38987947,
+       "sha256": "ff11b5d262ea5e58b2da7c63e0ecc4a172b74c6b82fcb3ce3d0b5fc5ab851ef2"
       },
       "windows-x64": {
-       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r5/xsystem4-r5-windows-x64.zip",
-       "size": 20811904,
-       "unpacked_size": 41308812,
-       "sha256": "769cf38ddda8818fd6ebf226ab24c3ae55dc166187bb9ee0885427f892a7ca17"
+       "url": "https://github.com/sommepo/furoshiki/releases/download/cores-xsystem4-r6/xsystem4-r6-windows-x64.zip",
+       "size": 20819949,
+       "unpacked_size": 41327756,
+       "sha256": "b2d39ad2c6ab5434581b19d5bec62706e0287756eae7a486ee502f5b20da6794"
       }
      },
      "upstream_version": "xsystem4",
      "api_version": 1,
      "min_program": "0.7.0",
-     "source_commit": "280c7efcea19e3acee4976833214d6f1e3cf4b71",
-     "source_tag": "cores-xsystem4-r5",
-     "notes": "Fixed audio gaps when a device is slow to draw a game. The sound now plays without cutting out. This was tested on a tablet with the game slowed down on purpose, not yet on a slow phone.\n\nPlays AliceSoft System 4 games.\n\nNeeds Furoshiki 0.7.0 or later."
+     "source_commit": "cb577ea12108f5f8a6bcab1755b637394b175e0a",
+     "source_tag": "cores-xsystem4-r6",
+     "notes": "Revision 6 lets you quit a System 4 game and start another, or the same game again, without closing Furoshiki first. Previously, the second game failed on Windows and Linux with \"the game did not load\"; Android was not affected. If a game cannot start, Furoshiki now shows the reason. Your existing saves continue to work."
     }
    ],
    "console": "system4",
